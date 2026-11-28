@@ -21,10 +21,10 @@
  
  namespace
  {
-+    // SSE4.1 is required by this runtime. MinGW's fesetround probes CPUID on
-+    // every call; update the same x87/SSE rounding bits directly on x86.
++    // On GNU-compatible Unix x86 targets, the C rounding constants match
++    // the x87 control word. Windows uses its CRT rounding API instead.
 +    int vectorRoundingMode() noexcept {
-+#if defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__))
++#if defined(__GNUC__) && !defined(_WIN32) && (defined(__i386__) || defined(__x86_64__))
 +        static_assert(FE_TOWARDZERO==0xc00 && FE_DOWNWARD==0x400 && FE_UPWARD==0x800);
 +        unsigned short control;__asm__ __volatile__("fnstcw %0" : "=m"(control));
 +        return control&0xc00u;
@@ -33,7 +33,7 @@
 +#endif
 +    }
 +    bool setVectorRoundingMode(int mode) noexcept {
-+#if defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__))
++#if defined(__GNUC__) && !defined(_WIN32) && (defined(__i386__) || defined(__x86_64__))
 +        if((mode&~0xc00)!=0)return false;
 +        unsigned short control;__asm__ __volatile__("fnstcw %0" : "=m"(control));
 +        control=static_cast<unsigned short>((control&~0xc00u)|unsigned(mode));
