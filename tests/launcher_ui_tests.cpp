@@ -444,9 +444,10 @@ int main(int argc,char** argv) {
             struct LocalService {
                 std::atomic<bool> stop{false};
                 std::atomic<uint16_t> port{0};
-                std::thread thread{[&] {
-                    openkai2::mqtt::serve(0,stop,[&](uint16_t value){port=value;},&online::allow_service_publish);
-                }};
+                std::thread thread;
+                LocalService() : thread([this] {
+                    openkai2::mqtt::serve(0,stop,[this](uint16_t value){port=value;},&online::allow_service_publish);
+                }) {}
                 ~LocalService() {stop=true;thread.join();}
             } broker;
             wait_until([&]{return broker.port.load()!=0;},"Test lobby service did not start");
