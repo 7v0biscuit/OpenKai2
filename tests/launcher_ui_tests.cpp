@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "launcher/settings.h"
 #include "launcher/layout.h"
+#include "launcher/version.h"
 #include "launcher/window.h"
 #include "launcher/update.h"
 #include "mods/mod_library.h"
 #include "speedrun_images.h"
 #include "speedrun_items.h"
+#include "online.h"
 #include "split_image_test_data.h"
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -437,6 +439,104 @@ int main(int argc,char** argv) {
         std::filesystem::create_directories(root);
         struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove_all(path,ec);}} cleanup{root};
         require(SetEnvironmentVariableW(L"LOCALAPPDATA",root.c_str())!=FALSE,"Cannot isolate settings");
+        if (argc==2 && std::string(argv[1])=="--online-hub") {
+            namespace online=openkai2::online;
+            struct LocalService {
+                std::atomic<bool> stop{false};
+                std::atomic<uint16_t> port{0};
+                std::thread thread{[&] {
+                    openkai2::mqtt::serve(0,stop,[&](uint16_t value){port=value;},&online::allow_service_publish);
+                }};
+                ~LocalService() {stop=true;thread.join();}
+            } broker;
+            wait_until([&]{return broker.port.load()!=0;},"Test lobby service did not start");
+            const auto service="127.0.0.1:"+std::to_string(broker.port.load());
+            const auto owner=online::make_profile(online::new_seed(),"Launcher Tester");
+            const auto friendProfile=online::make_profile(online::new_seed(),"Saved Friend");
+            const auto host=online::make_profile(online::new_seed(),"Room Host");
+            online::Directory hostDirectory;
+            online::Listing privateRoom,publicRoom;
+            std::string issue;
+            require(hostDirectory.open(service,host,application_version,issue),"Test host could not connect");
+            require(privateRoom.open(service,{online::new_id(),"Locked Arena",host.name,"127.0.0.1",application_version,9,true,false},issue),
+                    "Locked room could not register");
+            require(publicRoom.open(service,{online::new_id(),"Open Arena",host.name,"127.0.0.1",application_version,9,false,false},issue),
+                    "Open room could not register");
+            Settings wave;
+            wave.autoUpdates=false;wave.discordPresence=false;wave.onlineLobby=service;
+            wave.onlineName=owner.name;wave.onlineProfiles={owner.name};
+            wave.onlineKeys={openkai2::crypto::to_hex(owner.seed.data(),owner.seed.size())};
+            wave.onlineFriends.push_back({owner.id,friendProfile.id,friendProfile.name});
+            write_settings(settings_path(),wave);
+            std::exception_ptr failure;
+            std::thread driver([&] {
+                HWND window{};
+                try {
+                    window=wait_launcher();
+                    constexpr int roomList=254,joinPassword=255,players=257,playerFilter=1044;
+                    constexpr int rooms=1400,people=1401,hostView=1402,peopleSearch=1403,directPassword=1405;
+                    constexpr int fullProfile=1451,cardMatch=1453;
+                    const auto ctl=[&](int id){return GetDlgItem(window,id);};
+                    const auto command=[&](int id,int note=BN_CLICKED) {
+                        SendMessageW(window,WM_COMMAND,MAKEWPARAM(id,note),LPARAM(ctl(id)));
+                        wait_until([&]{return !GetPropW(window,L"OpenKai2.PendingUi");},"Online action stayed queued after painting");
+                    };
+                    const auto selectRoom=[&](const wchar_t* name) {
+                        const auto row=SendMessageW(ctl(roomList),LB_FINDSTRING,WPARAM(-1),LPARAM(name));
+                        require(row>=0,"Online room is missing its name");
+                        SendMessageW(ctl(roomList),LB_SETCURSEL,WPARAM(row),0);
+                        command(roomList,LBN_SELCHANGE);
+                    };
+                    const auto card=[&]{return FindWindowExW(window,nullptr,L"OpenKai2.PlayerCard",nullptr);};
+                    command(102);
+                    wait_until([&]{return IsWindowVisible(ctl(roomList)) && SendMessageW(ctl(roomList),LB_GETCOUNT,0,0)==2;},
+                               "Online rooms did not populate");
+                    selectRoom(L"Locked Arena");
+                    wait_until([&]{return IsWindowVisible(ctl(joinPassword));},"Selecting a locked room did not reveal its password field");
+                    SetWindowTextW(ctl(joinPassword),L"room secret");
+                    command(253); // Refresh preserves the current room and its password.
+                    require(GetWindowTextLengthW(ctl(joinPassword))==11,"Refreshing the current room cleared its password");
+                    selectRoom(L"Open Arena");
+                    require(GetWindowTextLengthW(ctl(joinPassword))==0 && !IsWindowVisible(ctl(joinPassword)),
+                            "Changing rooms retained the first room's password");
+                    command(hostView);
+                    require(IsWindowVisible(ctl(directPassword)) &&
+                            SendMessageW(ctl(directPassword),EM_GETPASSWORDCHAR,0,0)!=0 &&
+                            GetWindowTextLengthW(ctl(directPassword))==0,"Direct join did not get a separate masked password");
+                    command(people);
+                    SendMessageW(ctl(playerFilter),CB_SETCURSEL,2,0);
+                    command(playerFilter,CBN_SELCHANGE);
+                    wait_until([&]{return IsWindowVisible(ctl(players)) && SendMessageW(ctl(players),LB_GETCOUNT,0,0)==1;},
+                               "All friends did not include the saved offline friend");
+                    SetWindowTextW(ctl(peopleSearch),L"friend saved");
+                    require(SendMessageW(ctl(players),LB_GETCOUNT,0,0)==1,"Multi-word People search lost the offline friend");
+                    SendMessageW(ctl(players),LB_SETCURSEL,0,0);
+                    command(players,LBN_SELCHANGE);
+                    PostMessageW(ctl(players),WM_KEYDOWN,VK_RETURN,1);
+                    wait_until([&]{return card() && IsWindowVisible(card());},"Enter did not open the selected friend card");
+                    require(IsWindowVisible(ctl(players)) && !IsWindowEnabled(GetDlgItem(card(),cardMatch)),
+                            "The card replaced the list or allowed an invite to an offline friend");
+                    PostMessageW(GetDlgItem(card(),fullProfile),WM_KEYDOWN,VK_ESCAPE,1);
+                    wait_until([&]{return !IsWindowVisible(card());},"Escape did not close the friend card");
+                    command(players,LBN_DBLCLK);
+                    wait_until([&]{return IsWindowVisible(card());},"Double-click did not open the friend card");
+                    SendMessageW(GetDlgItem(card(),fullProfile),BM_CLICK,0,0);
+                    wait_until([&]{return !IsWindowVisible(ctl(peopleSearch));},"Full profile did not leave the hub");
+                    PostMessageW(window,WM_KEYDOWN,VK_ESCAPE,1);
+                    wait_until([&]{return IsWindowVisible(ctl(peopleSearch));},"Back did not return to Players & friends");
+                    require(SendMessageW(ctl(players),LB_GETCURSEL,0,0)==0,"Returning from the profile lost the selected friend");
+                    command(rooms);
+                    wait_until([&]{return IsWindowVisible(ctl(roomList)) && SendMessageW(ctl(roomList),LB_GETCOUNT,0,0)==2;},
+                               "People search affected the room results");
+                } catch (...) {failure=std::current_exception();}
+                if (window) PostMessageW(window,WM_CLOSE,0,0);
+            });
+            try {run_window();} catch (...) {driver.join();throw;}
+            driver.join();
+            if (failure) std::rethrow_exception(failure);
+            std::cout<<"Online hub, live room refresh, separate passwords and offline friend cards passed.\n";
+            return 0;
+        }
         if (argc==2 && std::string(argv[1])=="--wave-templates") {
             constexpr int templatePicker=1335, preview=1336, openPicker=1337;
             constexpr int finder=1100, finderSearch=1101, finderList=1102, settingsSearch=1110;

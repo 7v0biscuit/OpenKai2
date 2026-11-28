@@ -277,8 +277,19 @@ int main() {
         require(browse_rooms(browserRooms,"current",0,"").size()==2 && browse_rooms(browserRooms,"current",1,"").size()==3 &&
                 browse_rooms(browserRooms,"current",2,"").size()==1,"Room compatibility or password filtering is wrong");
         require(browse_rooms(browserRooms,"current",0,"vEgEtA").size()==1 && browse_rooms(browserRooms,"current",0,"SNOW").size()==1 &&
+                browse_rooms(browserRooms,"current",0,"vegeta snow").size()==1 &&
                 browse_rooms(browserRooms,"current",0,"missing").empty() && browserRooms.size()==3,
                 "Room search failed or changed the directory's room list");
+        for (int width : {450,720,1280}) {
+            const ui::OnlineLayout hub(width);
+            int right=hub.left+20;
+            for (int slot=0;slot<3;++slot) {
+                const auto cell=hub.action(hub.sectionNav,slot,3);
+                require(cell.x>=right && cell.width>0 && cell.x+cell.width<=hub.right-20,
+                        "Online navigation leaves the panel or overlaps");
+                right=cell.x+cell.width;
+            }
+        }
         const std::vector<openkai2::online::Player> browserPlayers={{"1","Goku","online","current",false},{"2","Vegeta","hosting","current",false}};
         const auto friendly=[](const std::string& id){return id=="2";};
         require(profile_status(0,false,false,false)=="online" && profile_status(1,false,false,false)=="away" &&

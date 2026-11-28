@@ -146,7 +146,7 @@ constexpr int contentLeft = 36, margin = 36;
 constexpr int shellHeader = 76, shellDockReserve = 116, waveDockReserve = 56;
 constexpr int speedrunTop = 112, splitsTop = 284, speedrunRulesTop = 526, classicSplitsTop = splitsTop;
 constexpr int onlineProfileTop = 112, onlineHostTop = 248, onlineHostBottom = 352, onlineListsTop = 364;
-constexpr int waveOnlinePlayersTop = 252, waveOnlineRoomsTop = 680, waveOnlineHostTop = 1092, waveOptionRow = 56;
+constexpr int waveOptionRow = 56;
 struct LoungeLayout {
     bool compact;
     int left=contentLeft, friendsLeft, friendsWidth, friendsBottom, centre, centreRight, details, detailsTop,
@@ -348,7 +348,10 @@ enum Id {
     ProfileFrame, ProfileBackdrop, ProfileTitle, ProfileFrameColor, ProfileFeatured, CoverChoose, CoverRemove,
     WaveTemplateChoice, PreviewWaveTemplate, OpenWaveTemplates, WaveActivate,
     ProfileSectionCard, ProfileSectionPicture, ProfileSectionAbout, ProfileSectionPrivacy, ProfileSectionUsers,
-    ClearNotifications
+    ClearNotifications,
+    OnlineRooms = 1400, OnlinePeople, OnlineHost, OnlinePeopleSearch, ClearPeopleSearch, DirectPassword,
+    OnlineInbox, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
+    OpenOnlinePeople, OpenOnlineHost
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -793,7 +796,7 @@ struct ControlsLayout {
     int column, pad, key;
     explicit ControlsLayout(int width) : stacked(width < 1180),
         column(stacked ? width - 40 : (width - 64) / 2),
-        pad(std::clamp(column * 36 / 100, 190, 282)), key((column - 104 - pad - 20) / 2) {}
+        pad(std::clamp(column * 36 / 100, 110, 282)), key((column - 104 - pad - 20) / 2) {}
     int x(unsigned index) const { return contentLeft + 20 + (stacked ? 0 : int(index / 8) * (column + 24)); }
     int y(unsigned index) const { return controlRowTop + int(index % 8) * 44 + (stacked ? int(index / 8) * 392 : 0); }
     int bottom() const { return controlRowTop + 8 * 44 + (stacked ? 392 : 0) + 8; }
@@ -802,6 +805,8 @@ LRESULT CALLBACK combo_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK button_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK edit_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK save_list_procedure(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK player_card_procedure(HWND, UINT, WPARAM, LPARAM);
+constexpr wchar_t playerCardClass[]=L"OpenKai2.PlayerCard";
 struct Window {
     HWND hwnd{}, hoverHints{};
     std::map<int, std::wstring> hintText;
@@ -911,6 +916,7 @@ struct Window {
     std::optional<StagedUpdate> staged;
     bool updatePending = true;
     std::wstring updateStatus = L"Checked automatically between game sessions.";
+    bool updateChecked=false;
     std::map<int, HWND> controls;
     std::vector<unsigned> rates{30, 60, 90, 120, 144, 165, 240, 0};
     std::vector<std::pair<unsigned, unsigned>> sizes{
@@ -968,7 +974,10 @@ struct Window {
     std::future<std::pair<std::unique_ptr<online::Directory>, std::string>> connecting;
     std::chrono::steady_clock::time_point lastConnect{};
     std::string connectedProfile, onlineProblem;
+    int onlineSection=0;
     std::vector<online::Room> roomRows, availableRooms;
+    std::vector<std::wstring> shownRoomTexts;
+    std::string passwordRoom;
     std::vector<std::pair<std::string, std::string>> playerRows, friendRows;
     std::vector<std::wstring> shownFriendTexts, shownPlayerTexts;
     std::map<std::string, int> roomPings;
@@ -991,6 +1000,7 @@ struct Window {
     bool trayAdded = false, wasRunning = false;
     unsigned launchState = 0;
     int pageScroll=0, laidOutPage=-1, wheelRemainder=0;
+    std::array<int,achievementsPage+1> waveScrollPositions{};
     ULONGLONG scrollActiveAt=0;
     double dockPosition=0, dockFrom=0;
     int dockTarget=-1;
@@ -1083,7 +1093,13 @@ struct Window {
         (pageDirty=true),RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_FRAME|RDW_ALLCHILDREN);
     }
     int finderFrom = 0, finderReturnPage = 0, profileReturnPage=0,helpReturnPage=0,helpOrigin=0,playerReturnPage=0,playerNavigation=0;
+    int notificationsReturnPage=onlinePage;
     std::string viewedPlayer,viewedName;
+    HWND playerCard{}, cardReturnFocus{};
+    std::string playerCardId,playerCardName;
+    ULONGLONG playerCardOpened=0;
+    int playerCardWidth=0;
+    unsigned playerCardDpi=0;
     struct Action { int id; const wchar_t *name; const wchar_t *keywords; };
     const std::vector<Action> actions{
         {Play, L"Play game", L"start offline launch"},
@@ -1092,6 +1108,8 @@ struct Window {
         {HomeSaves, L"Saves & backups", L"memory card import restore delete"},
         {HomeControls, L"Controls", L"keyboard controller bindings"},
         {OnlineTab, L"Online", L"friends rooms multiplayer"},
+        {OpenOnlinePeople,L"Players & friends",L"online social card recent opponents"},
+        {OpenOnlineHost,L"Host & direct join",L"online create room address multiplayer"},
         {HomeProfile, L"Customize profile", L"picture avatar gif name color fighter card"},
         {SpeedrunTab, L"Speedrun", L"timer categories splits"},
         {OpenOverlay, L"Customize speedrun overlay", L"split images png jpeg gif"},
@@ -1210,7 +1228,7 @@ struct Window {
             settingsHeight=grid.height();
         }
         if (page == wavePage) return pageVisibleHeight();
-        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 940 : page == overlayPage ? (waveStyle() ? 1820 : 880) : page == onlinePage ? (waveStyle() ? 1420 : 740) : page == modsPage && waveStyle() ? 960 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 940 : page == overlayPage ? (waveStyle() ? 1820 : 880) : page == onlinePage ? (waveStyle() ? ui::OnlineLayout::height(onlineSection) : 740) : page == modsPage && waveStyle() ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
                         page == settingsPage ? settingsHeight : page == notificationsPage ? notificationsHeight() : page == profilePage ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1420) : page == playerPage ? 820 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -1376,6 +1394,23 @@ struct Window {
             scrollPage(pageScroll+unscale(bounds.bottom)-shellHeader-pageVisibleHeight()+12);
         if (IsWindowVisible(control) && IsWindowEnabled(control)) SetFocus(control);
     }
+    void focusNextWaveControl(bool backwards) {
+        if (controlsDeferred) revealControls();
+        std::vector<int> eligible;
+        for (const int id : scrollOrder) {
+            const auto where=scrollPlan.find(id);
+            if (where==scrollPlan.end() || !where->second.wanted) continue;
+            const auto control=controls.at(id);
+            if ((GetWindowLongPtrW(control,GWL_STYLE)&WS_TABSTOP) && IsWindowEnabled(control))
+                eligible.push_back(id);
+        }
+        if (eligible.empty()) return;
+        const auto current=std::find(eligible.begin(),eligible.end(),GetDlgCtrlID(GetFocus()));
+        const int count=int(eligible.size());
+        const int next=current==eligible.end() ? (backwards ? count-1 : 0) :
+            (int(current-eligible.begin())+count+(backwards ? -1 : 1))%count;
+        focusControl(eligible[size_t(next)]);
+    }
     bool routeWheelToControl(WPARAM keys, LPARAM position) {
         const POINT screen{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
         POINT client=screen;ScreenToClient(hwnd,&client);
@@ -1395,6 +1430,12 @@ struct Window {
                 overflowing=GetScrollInfo(child,SB_VERT,&info) && info.nMax-info.nMin+1>int(info.nPage);
             }
             if((list || multiline) && overflowing && (style&WS_VSCROLL) && IsWindowEnabled(child)) {
+                SCROLLINFO scroll{sizeof(scroll),SIF_RANGE|SIF_PAGE|SIF_POS};
+                if (waveStyle() && GetScrollInfo(child,SB_VERT,&scroll)) {
+                    const int bottom=scroll.nMax-std::max(0,int(scroll.nPage)-1);
+                    const bool up=GET_WHEEL_DELTA_WPARAM(keys)>0;
+                    if ((up && scroll.nPos<=scroll.nMin) || (!up && scroll.nPos>=bottom)) return false;
+                }
                 forwardingWheel=true;
                 SendMessageW(child,WM_MOUSEWHEEL,keys,position);
                 forwardingWheel=false;
@@ -1467,9 +1508,11 @@ struct Window {
                               {OpenAchievements,L"Achievements",L"Built-in trophies and RetroAchievements.",OpenAchievements},
                               {ChooseIso,L"Choose ISO",L"Pick the Budokai 2 disc image.",UpdatesTab},
                               {VerifyIso,L"Verify ISO",L"Check the disc against the USA retail release.",FindAction}}},
-            {OnlineTab,L"Network",{{OnlineTab,L"Online lobby",L"Rooms, players and friends.",OnlineTab},
+            {OnlineTab,L"Network",{{OnlineTab,L"Online lobby",L"Find public rooms and join a match.",OnlineTab},
                                    {HomeProfile,L"Profile",L"Picture, name color, effects and player card.",HomeProfile},
-                                   {OpenNotifications,L"Notifications",L"Friend requests and match invitations.",OpenNotifications}}},
+                                   {OpenNotifications,L"Notifications",L"Friend requests and match invitations.",OpenNotifications},
+                                   {OpenOnlinePeople,L"Players & friends",L"Find friends, open cards or invite players.",HomeProfile},
+                                   {OpenOnlineHost,L"Host & direct join",L"Open a room or enter a host address.",OnlineTab}}},
             {SpeedrunTab,L"Speedrun",{{SpeedrunTab,L"Speedrun mode",L"Categories, splits and verified timing.",SpeedrunTab},
                                       {OpenOverlay,L"Overlay",L"Split names, images and layout.",SpeedrunTab}}},
             {ModsTab,L"Mods",{{ModsTab,L"Mod manager",L"Load order and what each mod adds.",ModsTab},
@@ -1545,15 +1588,14 @@ struct Window {
         switch(id) {
         case BackToPlay:case CloseImporter:case CloseOverlay:case CloseTabs:return true;
         case NavigateBack:return page!=playerPage;
-        case HomeProfile:return page==onlinePage;
-        case OpenOverlay:return page==speedrunPage;
-        case OpenImporter:return page==modsPage;
-        case ArrangeTabs:return page==settingsPage;
         default:return false;
         }
     }
     void waveBack() {
-        if(page==playerPage || page==helpPage || page==finderPage)navigateBack();
+        if (page==onlinePage && room) {
+            closeRoom(roomHost ? L"Room closed." : L"Stopped joining.");
+        } else if (page==playerPage || page==helpPage || page==finderPage || page==notificationsPage ||
+                   page==profilePage || page==importPage || page==overlayPage || page==tabsPage) navigateBack();
         else if(page==colorsPage)command(CloseColors,BN_CLICKED);
         else openWaveHome();
     }
@@ -3015,6 +3057,139 @@ struct Window {
         }
         return out;
     }
+    void placePlayerCard() {
+        if (playerCardId.empty()) return;
+        RECT client{};
+        GetClientRect(hwnd,&client);
+        const int width=std::max(1,std::min(int(client.right)-p(24),p(430)));
+        const int height=p(240);
+        const double progress=playerCardOpened && allowMotion() ?
+            std::clamp(double(motionTicks()-playerCardOpened)/180.0,0.0,1.0) : 1.0;
+        const double remaining=1.0-progress;
+        const int x=int(client.right)-width-p(16)+int(p(64)*remaining*remaining*remaining);
+        const int y=std::min(p(shellHeader+16),std::max(p(8),int(client.bottom)-height-p(10)));
+        SetWindowPos(playerCard,HWND_TOP,x,y,width,height,SWP_NOACTIVATE);
+        if (width!=playerCardWidth || dpi!=playerCardDpi) {
+            playerCardWidth=width;
+            playerCardDpi=dpi;
+            const int actions[]={CardMatch,CardProfile,CardCopyId};
+            for (int i=0;i<3;++i) {
+                const auto cell=ui::actionCell(p(16),width-p(32),p(185),i,3,p(36),p(8));
+                SetWindowPos(GetDlgItem(playerCard,actions[i]),nullptr,cell.x,cell.y,cell.width,cell.height,SWP_NOZORDER|SWP_NOACTIVATE);
+            }
+            SetWindowPos(GetDlgItem(playerCard,CardClose),nullptr,width-p(82),p(14),p(66),p(30),SWP_NOZORDER|SWP_NOACTIVATE);
+        }
+        if (progress>=1.0) {playerCardOpened=0;endFrames(14);}
+    }
+    bool cardContains(HWND target) const {
+        return playerCard && (target==playerCard || IsChild(playerCard,target));
+    }
+    void closePlayerCard(bool restore=true) {
+        if (playerCardId.empty()) return;
+        const bool hadFocus=cardContains(GetFocus());
+        playerCardId.clear();
+        playerCardName.clear();
+        playerCardOpened=0;
+        endFrames(14);
+        ShowWindow(playerCard,SW_HIDE);
+        if (restore && hadFocus) {
+            if (IsWindow(cardReturnFocus) && IsWindowVisible(cardReturnFocus) && IsWindowEnabled(cardReturnFocus))
+                SetFocus(cardReturnFocus);
+            else SetFocus(hwnd);
+        }
+        cardReturnFocus=nullptr;
+    }
+    void refreshPlayerCard() {
+        if (playerCardId.empty()) return;
+        const auto profile=activeProfile();
+        const bool own=profile && profile->id==playerCardId;
+        const auto live=directory && directory->connected() ? directory->player(playerCardId) : std::nullopt;
+        const auto hosted=live && !live->impostor ? roomHostedBy(live->name) : std::nullopt;
+        SetWindowTextW(GetDlgItem(playerCard,CardMatch),hosted && !room ? L"Join room" : L"Invite");
+        EnableWindow(GetDlgItem(playerCard,CardMatch),profile && !own && disc && !busy() && !running() &&
+                     live && !live->impostor && live->version==application_version &&
+                     !isBlocked(playerCardId) && (!room || roomHost));
+        InvalidateRect(playerCard,nullptr,FALSE);
+    }
+    void openPlayerCard(const std::string& id,HWND source,const std::string& name={}) {
+        if (id.empty()) return;
+        if (!playerCard) {
+            playerCard=CreateWindowExW(WS_EX_CONTROLPARENT,playerCardClass,L"Player card",WS_CHILD|WS_CLIPSIBLINGS|WS_CLIPCHILDREN,
+                0,0,0,0,hwnd,nullptr,GetModuleHandleW(nullptr),this);
+            if (!playerCard) throw std::runtime_error("Cannot open the player card");
+            const std::pair<int,const wchar_t*> buttons[]={
+                {CardMatch,L"Invite"},{CardProfile,L"Full profile"},{CardCopyId,L"Copy ID"},{CardClose,L"Close"}};
+            for (const auto& [id,label] : buttons) {
+                const auto button=CreateWindowExW(0,L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
+                    0,0,0,0,playerCard,reinterpret_cast<HMENU>(intptr_t(id)),GetModuleHandleW(nullptr),nullptr);
+                SendMessageW(button,WM_SETFONT,WPARAM(fonts.body),FALSE);
+            }
+        }
+        cardReturnFocus=source;
+        SetWindowTextW(GetDlgItem(playerCard,CardCopyId),L"Copy ID");
+        playerCardOpened=animateAmbient() ? motionTicks() : 0;
+        playerCardId=id;
+        playerCardName=name.empty() ? knownName(id) : name;
+        if (playerCardName.empty()) playerCardName="Player "+id.substr(0,8);
+        placePlayerCard();
+        refreshPlayerCard();
+        ShowWindow(playerCard,SW_SHOWNA);
+        SetFocus(GetDlgItem(playerCard,CardProfile));
+        if (playerCardOpened) frames(14);
+    }
+    void paintPlayerCard(HDC dc,const RECT& client) {
+        if (playerCardId.empty()) return;
+        const auto live=directory && directory->connected() ? directory->player(playerCardId) : std::nullopt;
+        const auto display=wide(live ? live->name : playerCardName);
+        const auto shown=shownCard(playerCardId);
+        const auto hosted=live && !live->impostor ? roomHostedBy(live->name) : std::nullopt;
+        const int width=unscale(client.right);
+        const auto base=mix(panel,background,42);
+        fill(dc,client,base);
+        box(dc,client,base,mix(border,orange,72),10);
+        line(dc,p(1),p(1),int(client.right)-p(2),mix(orange,ink,80));
+        caps(dc,isFriend(playerCardId) ? L"FRIEND" : L"PLAYER CARD",18,20,width-112,muted);
+        avatar(dc,p(53),p(85),p(27),display,playerCardId,base,live ? (live->status=="online" ? 1 : 2) : 0,!live,0);
+        nameText(dc,display,98,54,width-118,28,fonts.brand,nameInk(playerCardId,ink),
+                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,playerCardId);
+        const std::wstring availability=live ? (live->impostor ? L"Name not verified" : statusLabel(live->status)) :
+            isFriend(playerCardId) ? seenText(friendSeen(playerCardId)) :
+            recentSeen(playerCardId) ? playedText(recentSeen(playerCardId)) : std::wstring(L"Offline");
+        text(dc,availability,98,86,width-118,20,fonts.body,live ? (live->impostor ? red : green) : muted,
+             DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const std::wstring detail=hosted ? hostingLine(live->name) :
+            live && live->version!=application_version ? L"Uses OpenKai2 "+wide(live->version) :
+            shown.shared && !shown.card.tagline.empty() ? wide(shown.card.tagline) :
+            shown.shared ? L"Level "+std::to_wstring(profileLevel(shown.card.matches))+L" \u00b7 "+std::to_wstring(shown.card.matches)+L" matches" :
+            live ? L"Open the full profile for more." : L"Invite is available when this player is online.";
+        text(dc,detail,18,130,width-36,38,fonts.caption,muted,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+        line(dc,p(16),p(172),int(client.right)-p(32),border);
+    }
+    void playerCardCommand(int id) {
+        if (playerCardId.empty()) return;
+        if (id==CardClose) {closePlayerCard();return;}
+        const auto target=playerCardId, name=playerCardName;
+        if (id==CardCopyId) {
+            const bool copied=copyText(wide(target));
+            SetWindowTextW(GetDlgItem(playerCard,CardCopyId),copied ? L"Copied" : L"Try again");
+            InvalidateRect(GetDlgItem(playerCard,CardCopyId),nullptr,FALSE);
+            return;
+        }
+        if (id==CardProfile) {
+            closePlayerCard();
+            openPlayer(target,name);
+            return;
+        }
+        if (id==CardMatch && IsWindowEnabled(GetDlgItem(playerCard,CardMatch))) {
+            const auto player=directory ? directory->player(target) : std::nullopt;
+            if (!player || isBlocked(target)) {refreshPlayerCard();return;}
+            const auto hosted=!room && !player->impostor ? roomHostedBy(player->name) : std::nullopt;
+            closePlayerCard();
+            if (hosted) joinRoom(*hosted);
+            else invitePlayer(target);
+            (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+        }
+    }
     void openPlayer(const std::string& id,const std::string& name={}) {
         if(id.empty())return;
         if(page!=playerPage){playerReturnPage=page==finderPage ? finderReturnPage : page;playerNavigation=navigationPage();}
@@ -3211,7 +3386,7 @@ struct Window {
         const auto profile=activeProfile();const bool own=profile && profile->id==playerId;
         const auto player=directory && !playerId.empty() ? directory->player(playerId) : std::nullopt;
         const auto hosted=player && !roomChoice ? roomHostedBy(player->name) : std::nullopt;
-        enum {ViewProfile=1,InviteOrJoin,FriendToggle,CopyName,CopyId,BlockToggle,OpenChannel,CopyChannel};
+        enum {ViewProfile=1,InviteOrJoin,FriendToggle,CopyName,CopyId,BlockToggle,OpenChannel,CopyChannel,QuickCard};
         const auto channel=playerId.empty() ? std::string() : channelOf(playerId);
         menuEntries.clear();menuPlayer=playerId;
         std::wstring presence=L"Offline";
@@ -3222,7 +3397,10 @@ struct Window {
         menuEntries.push_back({0,wide(name),presence,menuHeader});
         menuEntries.push_back({0,{},{},menuSeparator});
         const bool ready=disc.has_value() && !busy() && directory && directory->connected();
-        if(!playerId.empty())menuEntries.push_back({ViewProfile,own ? L"View my profile" : L"View profile",{},menuProfile});
+        if (!playerId.empty()) {
+            menuEntries.push_back({QuickCard,L"Player card",{},menuProfile});
+            menuEntries.push_back({ViewProfile,own ? L"View my profile" : L"View full profile",{},menuProfile});
+        }
         if(roomChoice)menuEntries.push_back({InviteOrJoin,L"Join room",{},menuJoin,false,!(ready && !room && roomChoice->version==application_version)});
         else if(player && !own)menuEntries.push_back({InviteOrJoin,hosted ? L"Join their room" : L"Invite to play",{},hosted ? menuJoin : menuInvite,false,
                                                       !(ready && player->version==application_version && !isBlocked(playerId))});
@@ -3253,13 +3431,14 @@ struct Window {
         const int choice=int(TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON|TPM_NONOTIFY,point.x,point.y,0,hwnd,nullptr));
         DestroyMenu(menu);DeleteObject(menuBrush);menuEntries.clear();
         switch(choice) {
+        case QuickCard:openPlayerCard(playerId,child,name);break;
         case ViewProfile:openPlayer(playerId,name);break;
         case InviteOrJoin:
             if(roomChoice)joinRoom(*roomChoice);
             else if(hosted)joinRoom(*hosted);
-            else invitePlayer();
+            else invitePlayer(playerId);
             break;
-        case FriendToggle:toggleFriend();break;
+        case FriendToggle:toggleFriend(playerId);break;
         case CopyName:status=copyText(wide(name)) ? L"Name copied." : L"Could not access the clipboard.";error=false;break;
         case CopyId:status=copyText(wide(playerId)) ? L"Profile ID copied." : L"Could not access the clipboard.";error=false;break;
         case BlockToggle:setBlocked(playerId,name,!isBlocked(playerId));break;
@@ -4043,7 +4222,9 @@ struct Window {
         hint(ProfileRename,L"Rename the active profile to the name typed beside it. A [TTV], [YT] or [ToB] tag stays with the new name.");
         hint(PlayerChannel,L"Open this player's Twitch, YouTube or Kick channel in your browser.");
         hint(ProfileLink,L"Your Twitch, YouTube or Kick link. Only profiles with a [DEV], [TTV], [YT] or [ToB] key can share one.");
-        hint(PlayerProfile,L"Open the selected player's profile. You can also right-click any name.");
+        hint(PlayerProfile,L"Open the selected player's card. Enter and double-click open it from the list.");
+        hint(FriendList,L"Press Enter or double-click a friend for their player card.");
+        hint(PlayerList,L"Press Enter or double-click a player for their card.");
         hint(ProfilePreview,L"See your player card the way other players see it.");
         hint(ProfileAbout,L"Up to 160 characters. Shown on your player profile.");
         hint(PlayerBlock,L"Blocked players cannot send you invites or friend requests, and are listed last.");
@@ -4069,7 +4250,9 @@ struct Window {
         if (page < pageCount && page != savesPage && page != controlsPage)
             return false;
         navigatingBack = true;
-        page = page == helpPage ? helpReturnPage : page == finderPage ? finderReturnPage : page == profilePage ? profileReturnPage : page == playerPage ? playerReturnPage : navigationPage();
+        page=page==helpPage ? helpReturnPage : page==finderPage ? finderReturnPage :
+             page==profilePage ? profileReturnPage : page==playerPage ? playerReturnPage :
+             page==notificationsPage ? notificationsReturnPage : navigationPage();
         if (waveStyle() && page == 0) { page = wavePage; waveEnter = 0.0; }
         layout();
         if (page == wavePage) startWave();
@@ -4173,7 +4356,9 @@ struct Window {
                                                           {PlayerFriend,L"Add friend"},
                                                           {PlayerBlock,L"Block"},
                                                           {PlayerCopyId,L"Copy profile ID"},
-                                                          {PlayerProfile,L"Profile"},
+                                                          {PlayerProfile,L"Player card"},
+                                                          {OnlineRooms,L"Rooms"}, {OnlinePeople,L"Players & friends"}, {OnlineHost,L"Host & direct join"},
+                                                          {OnlineInbox,L"Notifications"}, {ClearPeopleSearch,L"Clear"},
                                                           {PlayerChannel,L"Open channel"},
                                                           {ProfileSave, L"Save profile"},
                                                           {ProfileReset, L"Use defaults"},
@@ -4291,8 +4476,12 @@ struct Window {
         combo(HomeFriendScope,{L"All friends",L"Online friends",L"Everyone online",L"Recent opponents"},int(std::min(settings.homeFriendScope,3u)));
         homeScope=int(std::min(settings.homeFriendScope,3u));
         combo(RoomFilter,{L"Same version",L"All versions",L"No password"},int(settings.onlineRoomFilter));
-        combo(PlayerFilter,{L"All players",L"Friends online"},int(settings.onlinePlayerFilter));
-        edit(OnlineSearch,L"Search rooms or players");
+        combo(PlayerFilter,{L"All players",L"Friends online",L"All friends",L"Recent players"},int(settings.onlinePlayerFilter));
+        edit(OnlineSearch,waveStyle() ? L"Search rooms or hosts" : L"Search rooms or players");
+        edit(OnlinePeopleSearch,L"Search players or friends");
+        edit(DirectPassword,L"Password");
+        SendMessageW(controls[DirectPassword],EM_SETPASSWORDCHAR,L'\u25cf',0);
+        SendMessageW(controls[DirectPassword],EM_SETLIMITTEXT,64,0);
         edit(ActionSearch, L"Search actions, settings and tools");
         edit(SaveSearch, L"Search saves or backup filenames");
         edit(SettingsSearch, L"Find a settings section");
@@ -4462,8 +4651,10 @@ struct Window {
         for (auto [id, limit] : {std::pair{RaUser, 64}, {RaPassword, 128}, {OnlineName, 24}, {OnlinePort, 5}, {OnlineAddress, 255}, {OnlineRoom, 40},
                                  {OnlinePassword, 64}, {OnlineLobby, 255}, {JoinPassword, 64}})
             SendMessageW(controls[id], EM_SETLIMITTEXT, WPARAM(limit), 0);
-        for (auto [id, c] : controls)
+        for (auto [id, c] : controls) {
+            SetWindowLongPtrW(c,GWL_STYLE,GetWindowLongPtrW(c,GWL_STYLE)|WS_CLIPSIBLINGS);
             SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(fonts.body), TRUE);
+        }
         SendMessageW(controls[TimingRules], WM_SETFONT, reinterpret_cast<WPARAM>(fonts.caption), TRUE);
         refreshStyleRows();
         initializeHints();
@@ -4518,8 +4709,10 @@ struct Window {
         const auto roomRow=SendMessageW(controls[RoomList],LB_GETCURSEL,0,0);
         const bool joinable=roomRow>=0 && size_t(roomRow)<roomRows.size() && roomRows[size_t(roomRow)].version==application_version && roomRows[size_t(roomRow)].id!=hostingRoom;
         if(!room)EnableWindow(controls[JoinRoom],active && joinable);
-        EnableWindow(controls[InvitePlayer], online && disc.has_value() && !busy() && !player.empty());
-        EnableWindow(controls[AddFriend], online && !player.empty());
+        const auto livePlayer=online && !player.empty() ? directory->player(player) : std::nullopt;
+        EnableWindow(controls[InvitePlayer],disc && !busy() && livePlayer && !isBlocked(player) && livePlayer->version==application_version);
+        EnableWindow(controls[AddFriend], online && !player.empty() && !isBlocked(player) &&
+                     (isFriend(player) || !requestedFriends.count(player)));
         EnableWindow(controls[PlayerProfile], !player.empty());
         EnableWindow(controls[HomeInvite],online && disc.has_value() && !busy() && !selectedPlayerId().empty() &&
             directory->player(selectedPlayerId()).has_value());
@@ -4621,7 +4814,11 @@ struct Window {
         if (rect.right<=0 || rect.bottom<=0) return;
         const bool pageChanged=laidOutPage!=page;
         if(pageChanged){
-            pageScroll=0;laidOutPage=page;scrollGliding=false;glideActive=false;motions.clear();motionTick=false;pageDirty=true;
+            closePlayerCard(false);
+            if (waveStyle() && laidOutPage>=0 && laidOutPage!=wavePage)
+                waveScrollPositions[size_t(laidOutPage)]=pageScroll;
+            pageScroll=waveStyle() && page!=wavePage ? waveScrollPositions[size_t(page)] : 0;
+            laidOutPage=page;scrollGliding=false;glideActive=false;motions.clear();motionTick=false;pageDirty=true;
             wheelRemainder=0;
             focusAfterTransition=0;
             controlsDeferred=false;
@@ -4652,7 +4849,8 @@ struct Window {
             order.push_back(id);
         };
         updateDockMotion();
-        SetPropW(controls[OnlineSearch],L"OpenKai2.EditHint",reinterpret_cast<HANDLE>(const_cast<wchar_t*>(page==0 ? L"Search rooms or hosts" : L"Search rooms or players")));
+        SetPropW(controls[OnlineSearch],L"OpenKai2.EditHint",reinterpret_cast<HANDLE>(
+            const_cast<wchar_t*>(page==0 || waveStyle() ? L"Search rooms or hosts" : L"Search rooms or players")));
         const auto dockTabs = visibleTabs();
         for (size_t slot = 0; slot < dockTabs.size(); ++slot)
             hint(PlayTab + dockTabs[slot], std::wstring(tab_names[dockTabs[slot]]) +
@@ -4686,7 +4884,7 @@ struct Window {
             if (actionRows.empty()) conceal(ActionList);
             position(ActionOpen, right - 160, h - 94, 140, 38);
         } else if(page==notificationsPage) {
-            SetWindowTextW(controls[NavigateBack],L"Back to Online");
+            SetWindowTextW(controls[NavigateBack],L"Back");
             position(NavigateBack,right-166,28,166,36);
         } else if(page==achievementsPage) {
             SetWindowTextW(controls[NavigateBack],waveStyle() ? L"Back to Home" : L"Back to Play");
@@ -4864,36 +5062,39 @@ struct Window {
             position(SaveSearch, contentLeft + 30, 390, content - 310, 24);
             position(ClearSaveSearch, right - 260, 382, 64, 38);
             position(SaveSort, right - 180, 382, 160, 38);
-            if (!gameSaveList())
-                position(Restore, contentLeft + 20, panelBottom - 52, 130, 36);
-            position(OpenBackups, contentLeft + (gameSaveList() ? 20 : 162), panelBottom - 52, 120, 36);
-            position(SelectSaves, right - 292, panelBottom - 52, 100, 36);
-            position(DeleteSelected, right - 180, panelBottom - 52, 160, 36);
+            const bool backupsShown=!gameSaveList();
+            const std::array<int,4> actions{Restore,OpenBackups,SelectSaves,DeleteSelected};
+            const int first=backupsShown ? 0 : 1;
+            for (int i=first;i<4;++i) {
+                const auto cell=ui::actionCell(contentLeft+20,content-40,panelBottom-52,i-first,4-first);
+                position(actions[size_t(i)],cell.x,cell.y,cell.width,cell.height);
+            }
         } else if (page == modsPage) {
             const int panelBottom = h - 64;
-            position(OpenImporter, right - 20 - 140, 142, 140, 36);
-            position(ModFolder, right - 20 - 140 - 12 - 160, 142, 160, 36);
-            position(ModExport, right - 20 - 140 - 12 - 160 - 12 - 130, 142, 130, 36);
-            position(ModInstall, right - 20 - 140 - 12 - 160 - 12 - 130 - 12 - 130, 142, 130, 36);
             if (waveStyle()) {
-                const int inner = content - 40;
-                position(ModList, contentLeft + 20, 268, inner, 260);
-                int x = contentLeft + 20;
-                for (auto [id, width] : {std::pair{ModToggle, 150}, {ModUp, 100}, {ModDown, 110}, {ModRefresh, 90}}) {
-                    position(id, x, 540, width, 36);
-                    x += width + 10;
-                }
-                const int name = std::max(120, right - 20 - 120 - 10 - (x + 6));
-                position(ModName, right - 20 - 120 - 10 - name + 10, 548, name - 20, 22);
-                position(ModCreate, right - 20 - 120, 540, 120, 36);
-                position(ModContents, contentLeft + 20, 656, inner, 200);
-                position(ModRemove, right - 20 - 150, 868, 150, 36);
-                position(ModDelete, right - 20 - 310, 868, 150, 36);
-                position(ModRename, right - 20 - 470, 868, 150, 36);
+                const int inner=content-40;
+                const auto row=[&](int y,std::initializer_list<int> actions) {
+                    int index=0;
+                    for (const int id : actions) {
+                        const auto cell=ui::actionCell(contentLeft+20,inner,y,index++,int(actions.size()));
+                        position(id,cell.x,cell.y,cell.width,cell.height);
+                    }
+                };
+                row(180,{ModFolder,ModInstall,ModExport,OpenImporter});
+                position(ModList,contentLeft+20,282,inner,246);
+                row(540,{ModToggle,ModUp,ModDown,ModRefresh});
+                position(ModName,contentLeft+30,591,inner-166,22);
+                position(ModCreate,right-150,584,130,36);
+                position(ModContents,contentLeft+20,704,inner,190);
+                row(906,{ModRename,ModRemove,ModDelete});
                 if (modList.empty())
                     for (int id : {ModList, ModContents, ModRename, ModDelete, ModRemove})
                         conceal(id);
             } else {
+            position(OpenImporter, right - 20 - 140, 142, 140, 36);
+            position(ModFolder, right - 20 - 140 - 12 - 160, 142, 160, 36);
+            position(ModExport, right - 20 - 140 - 12 - 160 - 12 - 130, 142, 130, 36);
+            position(ModInstall, right - 20 - 140 - 12 - 160 - 12 - 130 - 12 - 130, 142, 130, 36);
             const int half = (content - 52) / 2, contentsLeft = contentLeft + 32 + half;
             position(ModList, contentLeft + 20, 252, half, std::max(80, panelBottom - 64 - 252));
             position(ModContents, contentsLeft, 252, half, std::max(60, panelBottom - 112 - 252));
@@ -4950,45 +5151,51 @@ struct Window {
             SendMessageW(controls[RoomList],LB_SETITEMHEIGHT,0,p(50));
             const Grid grid(content);
             const int bottom = h - 64;
-            const int profileRow = Grid::field(onlineProfileTop - 20, 0), action = 84;
-            (void)action;
+            const int profileRow=Grid::field(onlineProfileTop-20,0);
             SetWindowTextW(controls[HomeProfile],activeProfile() ? L"Customize profile" : L"Create profile");
             position(HomeProfile,grid.x(1),profileRow,grid.column,36);
-            if (waveStyle()) position(ProfileCopyId,grid.x(1),profileRow,grid.x(2)+grid.column-grid.x(1),36);
-            else position(ProfileCopyId,grid.x(2),profileRow,grid.column,36);
+            position(ProfileCopyId,grid.x(2),profileRow,grid.column,36);
             if (waveStyle()) {
-                const int inner = content - 40, labelWidth = std::clamp(content * 2 / 5, 180, 420);
-                const int valueLeft = contentLeft + 24 + labelWidth, valueWidth = right - 24 - valueLeft;
-                position(PlayerFilter, right - 20 - 240, waveOnlinePlayersTop + 10, 240, 32);
-                position(PlayerList, contentLeft + 20, waveOnlinePlayersTop + 56, inner, 300);
-                const int third = 160;
-                position(PlayerProfile, right - 20 - third, waveOnlinePlayersTop + 368, third, 34);
-                position(AddFriend, right - 20 - 2 * third - 10, waveOnlinePlayersTop + 368, third, 34);
-                position(InvitePlayer, right - 20 - 3 * third - 20, waveOnlinePlayersTop + 368, third, 34);
-                position(RefreshRooms, right - 20 - 110, waveOnlineRoomsTop + 10, 110, 32);
-                const int searchWidth = inner - 200 - 64;
-                position(OnlineSearch, contentLeft + 30, waveOnlineRoomsTop + 61, searchWidth - 20, 22);
-                position(ClearOnlineSearch, contentLeft + 20 + searchWidth + 4, waveOnlineRoomsTop + 56, 56, 32);
-                position(RoomFilter, right - 20 - 190, waveOnlineRoomsTop + 56, 190, 32);
-                position(RoomList, contentLeft + 20, waveOnlineRoomsTop + 100, inner, 220);
-                const int half = (inner - 12) / 2;
-                if (selectedRoomLocked()) {
-                    position(JoinPassword, contentLeft + 30, waveOnlineRoomsTop + 340, half / 2 - 36, 22);
-                    position(JoinRoom, contentLeft + 20 + half / 2, waveOnlineRoomsTop + 334, half - half / 2, 34);
+                const ui::OnlineLayout hub(content);
+                const auto placeCell=[&](int id,ui::Cell cell){position(id,cell.x,cell.y,cell.width,cell.height);};
+                for (int i=0;i<3;++i) placeCell(OnlineRooms+i,hub.action(hub.sectionNav,i,3,40));
+                position(OnlineInbox,right-20-grid.column,hub.profileBottom-30,grid.column,30);
+                if (onlineSection!=2) {
+                    const bool people=onlineSection==1;
+                    const int filter=std::min(190,hub.inner/3), clear=60;
+                    position(RefreshRooms,right-120,hub.top+12,100,32);
+                    position(people ? OnlinePeopleSearch : OnlineSearch,contentLeft+30,hub.search+6,
+                             hub.inner-filter-clear-40,22);
+                    position(people ? ClearPeopleSearch : ClearOnlineSearch,right-20-filter-clear-10,hub.search,clear,34);
+                    position(people ? PlayerFilter : RoomFilter,right-20-filter,hub.search,filter,34);
+                    position(people ? PlayerList : RoomList,contentLeft+20,hub.list,hub.inner,hub.listBottom-hub.list);
+                    if (people) {
+                        if (playerRows.empty()) conceal(PlayerList);
+                        placeCell(PlayerProfile,hub.action(hub.peopleActions,0,3));
+                        placeCell(AddFriend,hub.action(hub.peopleActions,1,3));
+                        placeCell(InvitePlayer,hub.action(hub.peopleActions,2,3));
+                    } else {
+                        if (roomRows.empty()) conceal(RoomList);
+                        if (selectedRoomLocked()) {
+                            const auto cell=hub.action(hub.roomActions,0,2);
+                            position(JoinPassword,cell.x+10,cell.y+7,cell.width-20,22);
+                            placeCell(JoinRoom,hub.action(hub.roomActions,1,2));
+                        } else placeCell(JoinRoom,hub.action(hub.roomActions,0,1));
+                    }
                 } else {
-                    position(JoinRoom, contentLeft + 20, waveOnlineRoomsTop + 334, half, 34);
-                    conceal(JoinPassword);
+                    position(HostGame,right-20-std::min(160,hub.inner/3),hub.top+12,std::min(160,hub.inner/3),34);
+                    const int label=std::clamp(content*2/5,100,420);
+                    const int left=contentLeft+24+label, width=right-24-left;
+                    position(OnlineRoom,left+10,hub.hostRows+15,width-20,22);
+                    position(OnlinePassword,left+10,hub.hostRows+waveOptionRow+15,width-20,22);
+                    position(OnlineDelay,left,hub.hostRows+2*waveOptionRow+8,width,34);
+                    position(OnlineListed,left,hub.hostRows+3*waveOptionRow+8,width,34);
+                    const auto address=hub.action(hub.directTop+62,0,3);
+                    const auto password=hub.action(hub.directTop+62,1,3);
+                    position(OnlineAddress,address.x+10,address.y+7,address.width-20,22);
+                    position(DirectPassword,password.x+10,password.y+7,password.width-20,22);
+                    placeCell(JoinGame,hub.action(hub.directTop+62,2,3));
                 }
-                position(OnlineAddress, contentLeft + 30 + half + 12, waveOnlineRoomsTop + 340, half / 2 - 36, 22);
-                position(JoinGame, contentLeft + 20 + half + 12 + half / 2, waveOnlineRoomsTop + 334, half - half / 2, 34);
-                position(HostGame, right - 20 - 160, waveOnlineHostTop + 10, 160, 34);
-                const int rows = waveOnlineHostTop + 64;
-                position(OnlineRoom, valueLeft + 10, rows + 15, valueWidth - 20, 22);
-                position(OnlinePassword, valueLeft + 10, rows + waveOptionRow + 15, valueWidth - 20, 22);
-                position(OnlineDelay, valueLeft, rows + 2 * waveOptionRow + 8, valueWidth, 34);
-                position(OnlineListed, valueLeft, rows + 3 * waveOptionRow + 8, valueWidth, 34);
-                if (roomRows.empty()) conceal(RoomList);
-                if (playerRows.empty()) conceal(PlayerList);
             } else {
             const HostRow host(content);
             position(OnlineRoom,host.x(0)+10,HostRow::field+6,host.column-20,22);
@@ -5014,8 +5221,10 @@ struct Window {
                 position(JoinRoom, contentLeft + 20, bottom - 94, roomsRight - contentLeft - 40, 34);
                 conceal(JoinPassword);
             }
-            position(OnlineAddress,contentLeft+30,bottom-42,fieldWidth-20,22);
-            position(JoinGame, contentLeft + 30 + fieldWidth, bottom - 48, fieldWidth, 34);
+            const int directWidth=roomWidth/3;
+            position(OnlineAddress,contentLeft+30,bottom-42,directWidth-20,22);
+            position(DirectPassword,contentLeft+30+directWidth,bottom-42,directWidth-20,22);
+            position(JoinGame,contentLeft+20+2*directWidth,bottom-48,roomWidth-2*directWidth,34);
 
             position(PlayerList, playersLeft + 20, listTop, playersWidth, std::max(50, bottom - 60 - listTop));
             {
@@ -5128,11 +5337,11 @@ struct Window {
             position(CloseTabs,right-166,28,166,36);
             if (waveStyle()) {
                 position(TabList, contentLeft + 20, 268, content - 40, int(dock_tab_count) * 40 + 4);
-                const int y = 268 + int(dock_tab_count) * 40 + 20;
-                position(TabUp, contentLeft + 20, y, 150, 34);
-                position(TabDown, contentLeft + 180, y, 150, 34);
-                position(TabToggle, contentLeft + 340, y, 150, 34);
-                position(TabDefaults, right - 20 - 150, y, 150, 34);
+                const int y=268+int(dock_tab_count)*40+20;
+                for (int i=0;i<4;++i) {
+                    const auto cell=ui::actionCell(contentLeft+20,content-40,y,i,4,34);
+                    position(TabUp+i,cell.x,cell.y,cell.width,cell.height);
+                }
             } else {
             position(TabList, contentLeft + 20, 228, listWidth, std::min(int(dock_tab_count) * 40 + 4, panelBottom - 20 - 228));
             const int side = contentLeft + 20 + listWidth + 20;
@@ -5245,6 +5454,7 @@ struct Window {
         scrollPlan=plan;scrollOrder=order;scrollPlanPage=page;scrollPlanSize={rect.right,rect.bottom};scrollPlanReady=true;
         clipPageControls();
         refreshEnabled();
+        if (!playerCardId.empty()) placePlayerCard();
         if(pageChanged)(pageDirty=true),RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);
     }
     bool scrollControls() {
@@ -5280,14 +5490,14 @@ struct Window {
         if (dropdownOpen())
             return;
         const int viewportTop = p(shellHeader), viewportBottom = p(shellHeader + pageVisibleHeight());
-        for (const auto& [id, control] : controls) {
-            if ((id >= PlayTab && id <= ControlsTab) || id == FindAction || id == OpenNotifications)
-                continue;
+        for (const int id : scrollOrder) {
+            if (!pageControlId(id)) continue;
+            const auto control=controls.at(id);
+            if (!(GetWindowLongPtrW(control,GWL_STYLE)&WS_VISIBLE)) continue;
             RECT bounds{};
             GetWindowRect(control, &bounds);
             MapWindowPoints(nullptr, hwnd, reinterpret_cast<POINT*>(&bounds), 2);
-            const bool clipped = IsWindowVisible(control) &&
-                (bounds.top < viewportTop || bounds.bottom > viewportBottom);
+            const bool clipped=bounds.top<viewportTop || bounds.bottom>viewportBottom;
             auto region = clipped ? CreateRectRgn(0, std::max(0L, viewportTop - bounds.top),
                 bounds.right - bounds.left, std::min(bounds.bottom, LONG(viewportBottom)) - bounds.top) : nullptr;
             auto previous = CreateRectRgn(0, 0, 0, 0);
@@ -6322,18 +6532,19 @@ struct Window {
     }
     void paintMods(HDC dc, int h, int content) {
         const int right = contentLeft + content, panelBottom = h - 64;
+        if (waveStyle()) {
+            waveSection(dc,124,220,content,L"Mods folder",mods::default_mods_directory().make_preferred().wstring());
+            waveSection(dc,236,632,content,L"Load order",L"Top to bottom. Later mods win.",modList.size());
+            if (modList.empty())
+                waveEmpty(dc,contentLeft,right,282,528,L"No mods yet",L"Create a mod below, install a package, or open the import tool.",false);
+            waveSection(dc,648,956,content,L"Installed content",L"Select a mod to see the characters, stages and files it adds.");
+            return;
+        }
         panelBox(dc, contentLeft, 124, right, 196);
         const int folderWidth = std::max(80, content - 20 - (140 + 12 + 160 + 12 + 130 + 12 + 130) - 20 - 16);
         heading(dc, L"Mods folder", contentLeft + 20, 136, folderWidth);
         text(dc, mods::default_mods_directory().make_preferred().wstring(), contentLeft + 20, 160, folderWidth, 18,
              fonts.caption, muted, DT_LEFT | DT_SINGLELINE | DT_PATH_ELLIPSIS | DT_NOPREFIX);
-        if (waveStyle()) {
-            waveSection(dc, 212, 592, content, L"Load order", L"Top to bottom. Later mods win.", modList.size());
-            if (modList.empty())
-                waveEmpty(dc, contentLeft, right, 268, 528, L"No mods yet", L"Create one below, open the import tool, or drop mod folders into the mods folder.", false);
-            waveSection(dc, 608, 920, content, L"What it adds", modList.empty() ? std::wstring(L"Select a mod to see its contents.") : std::wstring(L"Choose a character or stage to remove it."));
-            return;
-        }
         panelBox(dc, contentLeft, 208, right, panelBottom);
         const int half = (content - 52) / 2, contentsLeft = contentLeft + 32 + half;
         heading(dc, L"Load order", contentLeft + 20, 220, 120);
@@ -6521,6 +6732,7 @@ struct Window {
         const bool effects=effectPainted,pageEffects=pageEffectPainted;effectPainted=pageEffectPainted=false;
         if (!effects && !animated) {KillTimer(hwnd,3);imageAnimationTicking=false;return;}
         if (dropdownOpen() || IsIconic(hwnd) || !appActive) {effectPainted=effects;pageEffectPainted=pageEffects;return;}
+        if (effects && !playerCardId.empty()) InvalidateRect(playerCard,nullptr,FALSE);
         const bool full=(animated || pageEffects) && motions.empty();
         if (const UINT wanted=full ? 33u : 16u; wanted!=motionInterval){motionInterval=wanted;SetTimer(hwnd,3,wanted,nullptr);}
         if (full) (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
@@ -6662,8 +6874,11 @@ struct Window {
         }
         panelBox(dc, contentLeft, 124, right, 212);
         heading(dc, L"OpenKai2 v" + wide(application_version), contentLeft + 20, 136, content - 200);
-        text(dc, release ? L"Version " + wide(release->version) + L" is available." : std::wstring(L"You have this version installed."),
-             contentLeft + 20, 162, content - 200, 18, fonts.caption, release ? gold : muted, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+        const std::wstring state=updating() ? L"Checking for an update..." : updateError ? L"Update check needs attention" :
+            staged ? L"Update ready to install" : release ? L"Version "+wide(release->version)+L" is available" :
+            updateChecked ? L"You're up to date" : L"Check for a newer version";
+        text(dc,state,contentLeft+20,162,content-200,18,fonts.caption,
+             updateError ? red : release ? gold : muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         text(dc, message, contentLeft + 20, 184, content - 200, 18, fonts.caption, updateError ? red : muted,
              DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         const Grid grid(content);
@@ -7103,24 +7318,48 @@ struct Window {
         text(dc,hint,left+20,mid+22,right-left-40,18,fonts.caption,faint,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     void paintOnlineWave(HDC dc,int content,bool online) {
-        const int right=contentLeft+content;
-        waveSection(dc,waveOnlinePlayersTop,waveOnlinePlayersTop+416,content,settings.onlinePlayerFilter ? L"Friends" : L"Players",
-            online ? L"Select a player, then invite, add or view their profile." : L"Players appear here when you are online.",playerRows.size());
-        if(playerRows.empty())
-            waveEmpty(dc,contentLeft,right,waveOnlinePlayersTop+56,waveOnlinePlayersTop+356,!online ? L"You are offline" : settings.onlinePlayerFilter ? L"No friends online" : L"No players yet",
-                !online ? L"Use Reconnect below to try the service again." : L"Try All players, or invite a friend by profile ID.",false);
-        const size_t openRooms=size_t(std::count_if(roomRows.begin(),roomRows.end(),[](const online::Room& candidate){return candidate.version==application_version;}));
-        waveSection(dc,waveOnlineRoomsTop,waveOnlineRoomsTop+392,content,L"Rooms",
-            openRooms<roomRows.size() ? std::to_wstring(roomRows.size()-openRooms)+L" need another version" : std::wstring(L"Join a room, or type a host's address."),roomRows.size());
-        if(roomRows.empty()) {
-            const bool filtered=!trimmed(textOf(OnlineSearch)).empty() || settings.onlineRoomFilter!=1;
-            waveEmpty(dc,contentLeft,right,waveOnlineRoomsTop+100,waveOnlineRoomsTop+320,online ? L"No matching rooms" : L"You are offline",
-                online ? (filtered ? L"Change the filter, or host a room below." : L"Host one below, or invite a player.") : L"Use Reconnect to try the service again.",true);
+        const ui::OnlineLayout hub(content);
+        if (onlineSection==2) {
+            waveSection(dc,hub.top,hub.directTop-12,content,L"Host a room",
+                room && roomHost ? L"Your room is open. Invite a player or wait for a challenger."
+                                 : L"Choose who can find your room and set an optional password.");
+            optionRows(dc,hub.hostRows,content,{L"Room name",L"Password",L"Input delay",L"Who can see it"});
+            waveSection(dc,hub.directTop,hub.directTop+112,content,L"Join by address",L"Enter the host address and an optional room password.");
+            return;
         }
-        const bool hosting=room && roomHost;
-        waveSection(dc,waveOnlineHostTop,waveOnlineHostTop+64+4*waveOptionRow+12,content,L"Host a room",
-            hosting ? L"Your room is open. Invite a player, or wait for someone to join." : online ? L"You are player 1. Your router's port is opened for you when it allows it." : L"Go online with a profile to host a room.");
-        optionRows(dc,waveOnlineHostTop+64,content,{L"Room name",L"Password",L"Input delay",L"Who can see it"});
+        const bool people=onlineSection==1;
+        const auto count=people ? playerRows.size() : roomRows.size();
+        const std::wstring heading=people ? L"Players & friends" : L"Match rooms";
+        const std::wstring hint=people ? L"Open a player card for their presence, profile and match actions."
+                                       : L"Pick a room to see its connection and access details.";
+        waveSection(dc,hub.top,hub.height(onlineSection)-18,content,heading,hint,count);
+        if (count==0) {
+            if (people) {
+                const bool savedList=settings.onlinePlayerFilter>=2;
+                waveEmpty(dc,hub.left,hub.right,hub.list,hub.listBottom,
+                    !online && !savedList ? L"You're offline" : L"No matching players",
+                    savedList ? L"Clear the search or choose another list." : L"Try reconnecting or choose All friends to see saved friends.",false);
+            } else waveEmpty(dc,hub.left,hub.right,hub.list,hub.listBottom,
+                online ? L"No matching rooms" : L"You're offline",
+                online ? L"Try a different filter or open Host & direct join." : L"Reconnect to see room listings. Direct join is also available.",true);
+        }
+        if (!people) {
+            line(dc,p(hub.left+20),p(hub.detail-8),p(hub.inner),mix(border,panel,120));
+            const auto row=SendMessageW(controls[RoomList],LB_GETCURSEL,0,0);
+            if (row>=0 && size_t(row)<roomRows.size()) {
+                const auto& chosen=roomRows[size_t(row)];
+                const auto ping=roomPings.find(chosen.id);
+                const std::wstring latency=ping==roomPings.end() ? L"Measuring latency" :
+                    ping->second<0 ? L"Relay connection" : std::to_wstring(ping->second)+L" ms";
+                text(dc,chosen.name.empty() ? wide(chosen.host)+L"'s room" : wide(chosen.name),
+                     hub.left+20,hub.detail,hub.inner,22,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                text(dc,L"Host "+wide(chosen.host)+L"  \u00b7  "+
+                     (chosen.version==application_version ? latency : L"Requires OpenKai2 "+wide(chosen.version))+
+                     (chosen.locked ? L"  \u00b7  Password required" : L"  \u00b7  Open room"),
+                     hub.left+20,hub.detail+25,hub.inner,20,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            } else text(dc,room ? L"Your room session is active." : L"Select a room to join.",
+                        hub.left+20,hub.detail+10,hub.inner,20,fonts.caption,muted);
+        }
     }
     void paintOnline(HDC dc, int h, int content) {
         const int right = contentLeft + content;
@@ -7181,7 +7420,10 @@ struct Window {
                  DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         }
         fill(dc, {p(grid.x(1) - 9), p(onlineProfileTop + 20), p(grid.x(1) - 8), p(onlineProfileTop + 84)}, mix(panel, border, 160));
-        if (waveStyle()) label(onlineProfileTop - 20, 0, 1, L"SHARE YOUR PROFILE ID");
+        if (waveStyle()) {
+            label(onlineProfileTop - 20,0,1,L"PLAYER CARD");
+            label(onlineProfileTop - 20,0,2,L"SHARE YOUR PROFILE ID");
+        }
         else {
             label(onlineProfileTop - 20, 0, 1, L"PLAYER CARD");
             label(onlineProfileTop - 20, 0, 2, L"SHARE");
@@ -7763,6 +8005,23 @@ struct Window {
             COLORREF label;
             const bool lit = (primary || taskChoice || id == ImportSelected || (page==0 && id==JoinRoom)) && enabled;
             const bool sectionChip=id>=ProfileSectionCard && id<=ProfileSectionUsers;
+            if (waveStyle() && id>=OnlineRooms && id<=OnlineHost) {
+                const bool active=id==OnlineRooms+onlineSection;
+                const auto face=active ? mix(raised,orange,22) : mix(panel,hover,glowMix);
+                box(dc,r,face,active ? mix(orange,border,64) : border,9);
+                if (active) line(dc,r.left+p(12),r.bottom-p(4),r.right-r.left-p(24),orange);
+                if (item.itemState&ODS_FOCUS) {
+                    RECT focus=r;InflateRect(&focus,-p(4),-p(4));DrawFocusRect(dc,&focus);
+                }
+                wchar_t title[96]{};
+                GetWindowTextW(item.hwndItem,title,96);
+                RECT area=r;InflateRect(&area,-p(8),0);
+                const auto prior=SelectObject(dc,fonts.strong);
+                SetBkMode(dc,TRANSPARENT);SetTextColor(dc,active || hot ? ink : muted);
+                DrawTextW(dc,title,-1,&area,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
+                SelectObject(dc,prior);
+                return;
+            }
             if (waveStyle() && ((id>=SettingsAll && id<=SettingsLauncher) || sectionChip)) {
                 const bool taskChoice=sectionChip ? unsigned(id-ProfileSectionCard)==profileSection : (searchText(trimmed(textOf(SettingsSearch)))==
                                         std::array<std::wstring,5>{L"",L"display",L"graphics",L"game",L"launcher"}[size_t(id-SettingsAll)]);
@@ -8018,12 +8277,22 @@ struct Window {
         }
         SelectObject(dc, old);
     }
+    const online::Room* selectedRoom() const {
+        const auto found=controls.find(RoomList);
+        if (found==controls.end()) return nullptr;
+        const auto row=SendMessageW(found->second,LB_GETCURSEL,0,0);
+        return row>=0 && size_t(row)<roomRows.size() ? &roomRows[size_t(row)] : nullptr;
+    }
     bool selectedRoomLocked() const {
-        const auto found = controls.find(RoomList);
-        if (found == controls.end())
-            return false;
-        const auto row = SendMessageW(found->second, LB_GETCURSEL, 0, 0);
-        return row >= 0 && size_t(row) < roomRows.size() && roomRows[size_t(row)].locked;
+        const auto* room=selectedRoom();
+        return room && room->locked;
+    }
+    void syncRoomPassword() {
+        const auto* room=selectedRoom();
+        const auto target=room && room->locked ? room->id : std::string();
+        if (target==passwordRoom) return;
+        passwordRoom=target;
+        SetWindowTextW(controls[JoinPassword],L"");
     }
     std::optional<online::Room> roomHostedBy(const std::string &name) const {
         for(const auto& candidate:availableRooms)
@@ -8094,16 +8363,17 @@ struct Window {
             }
         } else if (players) {
             const auto &player = playerDetails[row];
+            const bool online=player.status!="offline";
             const bool busy = player.status == "in a match" || player.status == "hosting" || player.status == "joining" || player.status == "away" || player.status == "do not disturb";
             title = wide(player.name);
-            line = statusLabel(player.status);
-            if (const auto hosted = hostingLine(player.name); !hosted.empty())
+            line=online ? statusLabel(player.status) : settings.onlinePlayerFilter==3 ? playedText(recentSeen(player.id)) : seenText(friendSeen(player.id));
+            if (const auto hosted = hostingLine(player.name); online && !hosted.empty())
                 line = hosted;
             else if (const auto card = cardLine(player.id); !card.empty())
                 line += L" \u00b7 " + card;
             titleColor = nameInk(player.id, titleColor);
-            avatar(dc, r.left + p(14) + radius, cy, radius, title, player.id, ring, busy ? 2 : 1);
-            if (player.version != application_version) {
+            avatar(dc,r.left+p(14)+radius,cy,radius,title,player.id,ring,online ? (busy ? 2 : 1) : 0,!online);
+            if (online && player.version != application_version) {
                 const auto value = player.version.empty() ? std::wstring(L"OTHER VERSION") : L"V" + wide(player.version);
                 tag(dc, right, cy, value, red);
                 right -= tagWidth(dc, value) + p(6);
@@ -9401,6 +9671,7 @@ struct Window {
                     updateStatus = staged && child ? L"Update ready. It installs after the game closes."
                                                   : result.message;
                     updateError = false;
+                    updateChecked=true;
                     if (result.kind == Job::downloadUpdate && staged) installRequested = true;
                 } else {
                     status = result.message;
@@ -10038,6 +10309,7 @@ struct Window {
         refreshEnabled();
     }
     void reconnect() {
+        closePlayerCard();
         if (directory)
             directory->close();
         directory.reset();
@@ -10148,6 +10420,22 @@ struct Window {
         write_settings(settings_path(), next);
         settings = std::move(next);
     }
+    void openOnlineSection(int section,int focus=0) {
+        const bool onOnline=page==onlinePage;
+        const bool changed=!onOnline || onlineSection!=section;
+        page=onlinePage;
+        onlineSection=section;
+        if (changed) {
+            closePlayerCard(false);
+            waveScrollPositions[onlinePage]=0;
+            if (onOnline) scrollPage(0);
+        }
+        layout();
+        if (focus) focusControl(focus);
+        else if (waveStyle()) focusControl(OnlineRooms+section);
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
+    }
     void refreshOnlineLists() {
         std::string selectedRoom, selectedPlayer, roomAnchor, playerAnchor;
         const auto oldRoomTop=SendMessageW(controls[RoomList],LB_GETTOPINDEX,0,0);
@@ -10159,16 +10447,20 @@ struct Window {
         if (const auto row = SendMessageW(controls[PlayerList], LB_GETCURSEL, 0, 0); row >= 0 && size_t(row) < playerRows.size())
             selectedPlayer = playerRows[size_t(row)].first;
         const auto query=utf8(trimmed(textOf(OnlineSearch)));
+        const auto playerQuery=utf8(trimmed(textOf(waveStyle() ? OnlinePeopleSearch : OnlineSearch)));
         availableRooms=directory ? directory->rooms() : std::vector<online::Room>{};
         roomRows = browse_rooms(availableRooms,application_version,settings.onlineRoomFilter,query);
-        std::stable_sort(roomRows.begin(), roomRows.end(), [](const online::Room &a, const online::Room &b) {
-            return (a.version == application_version) > (b.version == application_version);
-        });
         std::map<std::string, int> pings;
         {
             std::lock_guard lock(onlineShared->mutex);
+            for (auto it=onlineShared->pings.begin();it!=onlineShared->pings.end();) {
+                if (std::none_of(availableRooms.begin(),availableRooms.end(),[&](const auto& room){return room.id==it->first;}))
+                    it=onlineShared->pings.erase(it);
+                else ++it;
+            }
             pings = onlineShared->pings;
             for (const auto &room : roomRows) {
+                if (onlineShared->pinging.size()>=4) break;
                 if (onlineShared->pings.count(room.id) || onlineShared->pinging.count(room.id) || room.version != application_version)
                     continue;
                 onlineShared->pinging.insert(room.id);
@@ -10191,25 +10483,34 @@ struct Window {
             };
             return rank(a) < rank(b);
         });
-        SendMessageW(controls[RoomList], WM_SETREDRAW, FALSE, 0);
-        SendMessageW(controls[RoomList], LB_RESETCONTENT, 0, 0);
-        int roomSelection = -1;
-        for (const auto &room : roomRows) {
-            std::wstring ping = L"…";
-            if (const auto found = pings.find(room.id); found != pings.end())
-                ping = found->second < 0 ? L"via relay" : std::to_wstring(found->second) + L" ms";
-            std::wstring row = wide(room.name.empty() ? room.host + "'s room" : room.name) + L" · " + wide(room.host) +
-                               L" · " + (room.version == application_version ? ping : L"version " + wide(room.version)) +
-                               L" · " + (room.locked ? L"Password" : L"Open");
-            if (room.id == selectedRoom)
-                roomSelection = int(SendMessageW(controls[RoomList], LB_GETCOUNT, 0, 0));
-            SendMessageW(controls[RoomList], LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(row.c_str()));
+        std::vector<std::wstring> roomTexts;
+        roomTexts.reserve(roomRows.size());
+        for (const auto& room : roomRows) {
+            const auto ping=pings.find(room.id);
+            const std::wstring latency=ping==pings.end() ? L"Checking..." :
+                ping->second<0 ? L"Relay" : std::to_wstring(ping->second)+L" ms";
+            roomTexts.push_back(wide(room.name.empty() ? room.host+"'s room" : room.name)+L" \u00b7 "+wide(room.host)+
+                L" \u00b7 "+(room.version==application_version ? latency : L"Version "+wide(room.version))+
+                (room.locked ? L" \u00b7 Password" : L" \u00b7 Open")+L"\t"+wide(room.id));
         }
-        if (roomSelection >= 0)
-            SendMessageW(controls[RoomList], LB_SETCURSEL, WPARAM(roomSelection), 0);
-        for(size_t i=0;i<roomRows.size();++i)
-            if(roomRows[i].id==roomAnchor)SendMessageW(controls[RoomList],LB_SETTOPINDEX,i,0);
-        SendMessageW(controls[RoomList], WM_SETREDRAW, TRUE, 0);
+        const auto list=controls[RoomList];
+        if (roomTexts!=shownRoomTexts || SendMessageW(list,LB_GETCOUNT,0,0)!=LRESULT(roomRows.size())) {
+            shownRoomTexts=std::move(roomTexts);
+            const bool visible=(GetWindowLongPtrW(list,GWL_STYLE)&WS_VISIBLE)!=0;
+            if (visible) SendMessageW(list,WM_SETREDRAW,FALSE,0);
+            SendMessageW(list,LB_RESETCONTENT,0,0);
+            int top=-1;
+            for (size_t i=0;i<roomRows.size();++i) {
+                const auto label=shownRoomTexts[i].substr(0,shownRoomTexts[i].rfind(L'\t'));
+                SendMessageW(list,LB_ADDSTRING,0,LPARAM(label.c_str()));
+                if (roomRows[i].id==selectedRoom) SendMessageW(list,LB_SETCURSEL,i,0);
+                if (roomRows[i].id==roomAnchor) top=int(i);
+            }
+            if (top>=0) SendMessageW(list,LB_SETTOPINDEX,WPARAM(top),0);
+            if (visible) SendMessageW(list,WM_SETREDRAW,TRUE,0);
+            InvalidateRect(list,nullptr,FALSE);
+        }
+        syncRoomPassword();
         playerRows.clear();
         std::vector<std::wstring> labels;
         const auto profile = activeProfile();
@@ -10270,7 +10571,8 @@ struct Window {
         if (friendTexts != shownFriendTexts || SendMessageW(controls[FriendList], LB_GETCOUNT, 0, 0) != LRESULT(friendRows.size())) {
             shownFriendTexts = friendTexts;
             const auto top = SendMessageW(controls[FriendList], LB_GETTOPINDEX, 0, 0);
-            SendMessageW(controls[FriendList], WM_SETREDRAW, FALSE, 0);
+            const bool visible=(GetWindowLongPtrW(controls[FriendList],GWL_STYLE)&WS_VISIBLE)!=0;
+            if (visible) SendMessageW(controls[FriendList], WM_SETREDRAW, FALSE, 0);
             SendMessageW(controls[FriendList], LB_RESETCONTENT, 0, 0);
             for (size_t i = 0; i < friendRows.size(); ++i) {
                 const auto label = friendTexts[i].substr(0, friendTexts[i].find(L'\t'));
@@ -10280,12 +10582,24 @@ struct Window {
             }
             if (top > 0 && size_t(top) < friendRows.size())
                 SendMessageW(controls[FriendList], LB_SETTOPINDEX, WPARAM(top), 0);
-            SendMessageW(controls[FriendList], WM_SETREDRAW, TRUE, 0);
+            if (visible) SendMessageW(controls[FriendList], WM_SETREDRAW, TRUE, 0);
         }
         InvalidateRect(controls[FriendList], nullptr, FALSE);
         playerDetails.clear();
-        auto others = browse_players(players,settings.onlinePlayerFilter!=0,query,[&](const auto& id){return isFriend(id);});
-        std::stable_sort(others.begin(), others.end(), [&](const online::Player &a, const online::Player &b) {
+        const unsigned filter=settings.onlinePlayerFilter;
+        std::vector<online::Player> others;
+        if (filter>=2 && profile) {
+            const auto& saved=filter==2 ? settings.onlineFriends : settings.recentPlayers;
+            for (const auto& entry : saved) {
+                if (entry.owner!=profile->id || entry.id==profile->id || isBlocked(entry.id)) continue;
+                const auto live=std::find_if(players.begin(),players.end(),[&](const auto& player){return player.id==entry.id;});
+                online::Player candidate=live!=players.end() ? *live : online::Player{entry.id,entry.name,"offline",application_version};
+                if (matches_online_search(candidate.name,playerQuery)) others.push_back(std::move(candidate));
+            }
+        } else others=browse_players(players,filter==1,playerQuery,[&](const auto& id){return isFriend(id);});
+        if (profile) others.erase(std::remove_if(others.begin(),others.end(),[&](const auto& player){return player.id==profile->id;}),others.end());
+        if (filter!=3) std::stable_sort(others.begin(), others.end(), [&](const online::Player &a, const online::Player &b) {
+            if ((a.status=="offline")!=(b.status=="offline")) return b.status=="offline";
             if ((a.version == application_version) != (b.version == application_version))
                 return a.version == application_version;
             if (isBlocked(a.id) != isBlocked(b.id))
@@ -10307,7 +10621,8 @@ struct Window {
             playerTexts.push_back(labels[i] + L"\t" + wide(playerRows[i].first));
         if (playerTexts != shownPlayerTexts || SendMessageW(controls[PlayerList], LB_GETCOUNT, 0, 0) != LRESULT(labels.size())) {
             shownPlayerTexts = playerTexts;
-            SendMessageW(controls[PlayerList], WM_SETREDRAW, FALSE, 0);
+            const bool visible=(GetWindowLongPtrW(controls[PlayerList],GWL_STYLE)&WS_VISIBLE)!=0;
+            if (visible) SendMessageW(controls[PlayerList], WM_SETREDRAW, FALSE, 0);
             SendMessageW(controls[PlayerList], LB_RESETCONTENT, 0, 0);
             int playerSelection = -1;
             for (size_t i = 0; i < labels.size(); ++i) {
@@ -10319,14 +10634,16 @@ struct Window {
                 SendMessageW(controls[PlayerList], LB_SETCURSEL, WPARAM(playerSelection), 0);
             for(size_t i=0;i<playerRows.size();++i)
                 if(playerRows[i].first==playerAnchor)SendMessageW(controls[PlayerList],LB_SETTOPINDEX,i,0);
-            SendMessageW(controls[PlayerList], WM_SETREDRAW, TRUE, 0);
+            if (visible) SendMessageW(controls[PlayerList], WM_SETREDRAW, TRUE, 0);
         }
         InvalidateRect(controls[PlayerList], nullptr, FALSE);
         if (selectedPlayerId().empty() || !isFriend(selectedPlayerId()))
             SetWindowTextW(controls[AddFriend], L"Add friend");
         else
             SetWindowTextW(controls[AddFriend], L"Remove friend");
-        layout();refreshEnabled();
+        if (page==0 || page==onlinePage) layout();
+        else refreshEnabled();
+        refreshPlayerCard();
         (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
     }
     std::string selectedPlayerId() const {
@@ -10683,8 +11000,8 @@ struct Window {
         layout();
         InvalidateRect(controls[OnlineTab], nullptr, FALSE);
     }
-    void toggleFriend() {
-        const auto id = selectedPlayerId();
+    void toggleFriend(std::string id={}) {
+        if (id.empty()) id=selectedPlayerId();
         if (id.empty() || !directory) {
             status = L"Choose a player.";
             error = true;
@@ -10702,20 +11019,26 @@ struct Window {
             directory->send_friend(id, online::FriendKind::remove);
             status = wide(name) + L" removed from friends.";
         } else {
+            if (!directory->send_friend(id,online::FriendKind::request)) {
+                status=L"Couldn't send the request. Try reconnecting.";error=true;return;
+            }
             requestedFriends.insert(id);
-            directory->send_friend(id, online::FriendKind::request);
             status = L"Friend request sent to " + wide(name) + L".";
         }
         error = false;
         refreshOnlineLists();
     }
-    void invitePlayer() {
-        const auto id = selectedPlayerId();
+    void invitePlayer(std::string id={}) {
+        if (id.empty()) id=selectedPlayerId();
         const auto player = directory ? directory->player(id) : std::nullopt;
         if (!player) {
             status = L"Choose a player who is online.";
             error = true;
             return;
+        }
+        const auto profile=activeProfile();
+        if (!profile || profile->id==id || isBlocked(id) || player->impostor || !disc || busy()) {
+            status=L"This player cannot be invited right now.";error=true;return;
         }
         if (player->version != application_version) {
             status = wide(player->name) + L" uses another OpenKai2 version.";
@@ -10724,8 +11047,8 @@ struct Window {
         }
         if (running() || room) {
             if (!hostingRoom.empty() && directory->room(hostingRoom)) {
-                directory->invite(id, hostingRoom, hostingToken);
-                status = L"Invite sent to " + wide(player->name) + L".";
+                error=!directory->invite(id,hostingRoom,hostingToken);
+                status=error ? L"Couldn't send the invite. Try refreshing the lobby." : L"Invite sent to "+wide(player->name)+L".";
             } else {
                 status = room ? L"Your room is still opening. Try again in a moment."
                               : L"Close the running game first, or host a room to invite players.";
@@ -10736,6 +11059,7 @@ struct Window {
         pendingInvitee = id;
         inviteDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(90);
         startOnline(true);
+        if (!room) {pendingInvitee.clear();return;}
         status = L"Starting your room. " + wide(player->name) + L" is invited as soon as it opens.";
     }
     void onlineTick() {
@@ -10757,9 +11081,10 @@ struct Window {
         wasRunning = runningNow;
         if (!pendingInvitee.empty() && directory) {
             if (!hostingRoom.empty() && directory->room(hostingRoom)) {
-                directory->invite(pendingInvitee, hostingRoom, hostingToken);
+                error=!directory->invite(pendingInvitee,hostingRoom,hostingToken);
                 const auto player = directory->player(pendingInvitee);
-                status = L"Invite sent to " + (player ? wide(player->name) : std::wstring(L"the player")) + L".";
+                status=error ? L"Couldn't send the invite. Try refreshing the lobby." :
+                    L"Invite sent to "+(player ? wide(player->name) : std::wstring(L"the player"))+L".";
                 pendingInvitee.clear();
                 (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             } else if (std::chrono::steady_clock::now() > inviteDeadline) {
@@ -10779,14 +11104,16 @@ struct Window {
         joinRoom(roomRows[size_t(row)]);
     }
     void joinRoom(online::Room room) {
+        if (!disc || busy() || this->room || room.id==hostingRoom) return;
         if (room.version != application_version) {
             status = L"This room uses OpenKai2 " + wide(room.version) + L". Both players need the same version.";
             error = true;
             return;
         }
-        const auto password = textOf(JoinPassword);
+        const auto password=room.locked && room.id==passwordRoom ? textOf(JoinPassword) : std::wstring();
         if (room.locked && password.empty()) {
             page=onlinePage;
+            onlineSection=0;
             if(settings.onlineRoomFilter==2) {
                 auto next=settings;next.onlineRoomFilter=0;write_settings(settings_path(),next);settings=std::move(next);
                 SendMessageW(controls[RoomFilter],CB_SETCURSEL,0,0);
@@ -10794,10 +11121,11 @@ struct Window {
             SetWindowTextW(controls[OnlineSearch],L"");refreshOnlineLists();
             for(size_t i=0;i<roomRows.size();++i)
                 if(roomRows[i].id==room.id)SendMessageW(controls[RoomList],LB_SETCURSEL,i,0);
-            layout();scrollPage(pageCanvasHeight()-pageVisibleHeight());refreshEnabled();
-            status = L"This room has a password. Type it in the box below the list.";
+            syncRoomPassword();
+            layout();
+            status = L"Enter the password for "+(room.name.empty() ? wide(room.host)+L"'s room" : wide(room.name))+L".";
             error = true;
-            SetFocus(controls[JoinPassword]);
+            focusControl(JoinPassword);
             return;
         }
         directJoin = false;
@@ -10929,7 +11257,7 @@ struct Window {
         if (std::count(settings.onlineAddress.begin(), settings.onlineAddress.end(), ':') != 1)
             target += L":" + std::to_wstring(settings.onlinePort);
         directJoin = true;
-        launchOnline(false, target, textOf(JoinPassword));
+        launchOnline(false, target, textOf(DirectPassword));
     }
     void saveOptions() {
         Settings next = settings;
@@ -11004,11 +11332,13 @@ struct Window {
                 openSelectedAction();
             else if (focused(SplitNameField))
                 saveSplitName();
+            else if (page==speedrunPage && focused(SplitTime) && IsWindowEnabled(controls[SplitSet]))
+                command(SplitSet,BN_CLICKED);
             else if (focused(OnlineName))
                 addProfile();
             else if (focused(JoinPassword) && disc && !room)
                 joinRoom();
-            else if (focused(OnlineAddress) && disc && !room) {
+            else if ((focused(OnlineAddress) || focused(DirectPassword)) && disc && !room) {
                 directJoin = true;
                 startOnline(false);
             } else
@@ -11048,6 +11378,7 @@ struct Window {
         }
         if((id==NextDockTab || id==PreviousDockTab) && notification==BN_CLICKED) {
             if(dropdownOpen())return;
+            if(page==wavePage) {waveMove(id==NextDockTab ? 1 : -1,0);return;}
             const auto tabs=visibleTabs();if(tabs.empty())return;
             const int next=(std::max(0,tabSlot(navigationPage()))+(id==NextDockTab?1:int(tabs.size())-1))%int(tabs.size());
             command(PlayTab+tabs[size_t(next)],BN_CLICKED);return;
@@ -11072,7 +11403,17 @@ struct Window {
         }
         if(id==ToggleLauncher && notification==BN_CLICKED) {toggleFullscreen();return;}
         if (id == FindAction && notification == BN_CLICKED) { openActionFinder(); return; }
-        if(id==OpenNotifications && notification==BN_CLICKED) {page=notificationsPage;unreadToasts=0;for(size_t i=0;i<toasts.size();++i)dismissToast(i);waitingToasts.clear();layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;}
+        if (id==OpenNotifications && notification==BN_CLICKED) {
+            if (page!=notificationsPage) notificationsReturnPage=page;
+            page=notificationsPage;
+            unreadToasts=0;
+            for (size_t i=0;i<toasts.size();++i) dismissToast(i);
+            waitingToasts.clear();
+            layout();
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
         if(id==OpenAchievements && notification==BN_CLICKED) {openAchievements();return;}
         if(id==RaSignIn && notification==BN_CLICKED) {signInRetro();return;}
         if(id==RaSignOut && notification==BN_CLICKED) {
@@ -11103,7 +11444,9 @@ struct Window {
         }
         if (id == ClearSaveSearch && notification == BN_CLICKED) { SetWindowTextW(controls[SaveSearch], L""); SetFocus(controls[SaveSearch]); return; }
         if (id == SettingsSearch && notification == EN_CHANGE) {
-            pageScroll = 0; layout(); (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
+            waveScrollPositions[settingsPage]=0;
+            if (page==settingsPage) scrollPage(0);
+            layout(); (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             for (int chip = SettingsAll; chip <= SettingsLauncher; ++chip)
                 InvalidateRect(controls[chip], nullptr, FALSE);
             return;
@@ -11117,6 +11460,7 @@ struct Window {
         }
         if (id>=SettingsAll && id<=SettingsLauncher && notification==BN_CLICKED) {
             const wchar_t* filters[]={L"",L"display",L"graphics",L"game",L"launcher"};
+            waveScrollPositions[settingsPage]=0;
             page=settingsPage;SetWindowTextW(controls[SettingsSearch],filters[id-SettingsAll]);
             pageScroll=0;layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;
         }
@@ -11356,6 +11700,11 @@ struct Window {
         }
         if (id >= PlayTab && id <= ControlsTab) {
             if(dropdownOpen())suspendUi();
+            if (id==OnlineTab && waveStyle() && page==onlinePage) {openOnlineSection(0);return;}
+            if (id==OnlineTab && waveStyle()) {
+                onlineSection=0;
+                waveScrollPositions[onlinePage]=0;
+            }
             if (page == id - PlayTab) {
                 SetFocus(controls[id]);
                 return;
@@ -11458,19 +11807,32 @@ struct Window {
                 try{write_settings(settings_path(),next);settings=std::move(next);}catch(const std::exception&){}}
             refreshOnlineLists();layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;
         }
-        if(notification==BN_CLICKED && (id==HomeFindPlayers || id==HomeCreateRoom)) {
-            page=onlinePage;layout();SetFocus(controls[id==HomeCreateRoom ? OnlineRoom : OnlineSearch]);return;
+        if (notification==BN_CLICKED && id>=OnlineRooms && id<=OnlineHost) {
+            openOnlineSection(id-OnlineRooms);
+            return;
         }
+        if (notification==BN_CLICKED && (id==HomeFindPlayers || id==HomeCreateRoom || id==OpenOnlinePeople || id==OpenOnlineHost)) {
+            const bool host=id==HomeCreateRoom || id==OpenOnlineHost;
+            openOnlineSection(host ? 2 : 1,host ? OnlineRoom : waveStyle() ? OnlinePeopleSearch : OnlineSearch);
+            return;
+        }
+        if (id==OnlineInbox && notification==BN_CLICKED) {command(OpenNotifications,BN_CLICKED);return;}
         if(id==HomeInvite && notification==BN_CLICKED) {invitePlayer();return;}
-        if(id==OnlineSearch && notification==EN_CHANGE) {refreshOnlineLists();return;}
-        if(id==ClearOnlineSearch && notification==BN_CLICKED) {
-            SetWindowTextW(controls[OnlineSearch],L"");SetFocus(controls[OnlineSearch]);return;
+        if ((id==OnlineSearch || id==OnlinePeopleSearch) && notification==EN_CHANGE) {refreshOnlineLists();return;}
+        if ((id==ClearOnlineSearch || id==ClearPeopleSearch) && notification==BN_CLICKED) {
+            const int search=id==ClearPeopleSearch ? OnlinePeopleSearch : OnlineSearch;
+            SetWindowTextW(controls[search],L"");focusControl(search);return;
         }
         if(id==FocusOnlineSearch && notification==BN_CLICKED) {
             if(page==settingsPage) {focusControl(SettingsSearch);return;}
             if(page==savesPage) {focusControl(SaveSearch);return;}
             if(page==finderPage) {focusControl(ActionSearch);return;}
-            if(page==0 || page==onlinePage) {focusControl(OnlineSearch);return;}
+            if (page==onlinePage) {
+                if (waveStyle() && onlineSection==2) openOnlineSection(0,OnlineSearch);
+                else focusControl(waveStyle() && onlineSection==1 ? OnlinePeopleSearch : OnlineSearch);
+                return;
+            }
+            if (page==0) {focusControl(OnlineSearch);return;}
             openActionFinder();return;
         }
         if((id==RoomFilter || id==PlayerFilter) && notification==CBN_SELCHANGE) {
@@ -11544,9 +11906,9 @@ struct Window {
             toggleFriend();
             return;
         }
-        if (notification == BN_CLICKED && id == PlayerProfile) {
-            const auto chosen = selectedPlayerId();
-            openPlayer(chosen, knownName(chosen));
+        if (id>=CardClose && id<=CardMatch && notification==BN_CLICKED) {playerCardCommand(id);return;}
+        if ((id==PlayerProfile || id==OpenSelectedCard) && notification==BN_CLICKED) {
+            openPlayerCard(selectedPlayerId(),controls[page==0 ? FriendList : PlayerList]);
             return;
         }
         if (notification == BN_CLICKED && id == ProfilePreview) {
@@ -11577,11 +11939,9 @@ struct Window {
             return;
         }
         if (id == RoomList && notification == LBN_SELCHANGE) {
-            SetWindowTextW(controls[JoinPassword],L"");
-            layout();refreshEnabled();
+            syncRoomPassword();
+            layout();
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
-            if (selectedRoomLocked())
-                SetFocus(controls[JoinPassword]);
             return;
         }
         if ((id == PlayerList || id == FriendList) && notification == LBN_SELCHANGE) {
@@ -11589,20 +11949,8 @@ struct Window {
             SetWindowTextW(controls[AddFriend], isFriend(selectedPlayerId()) ? L"Remove friend" : L"Add friend");
             refreshEnabled();return;
         }
-        if (id == FriendList && notification == LBN_DBLCLK) {
-            const auto chosen = SendMessageW(controls[FriendList], LB_GETCURSEL, 0, 0);
-            const auto hosted = chosen >= 0 && size_t(chosen) < friendRows.size() && directory &&
-                                        directory->player(friendRows[size_t(chosen)].first)
-                                    ? roomHostedBy(friendRows[size_t(chosen)].second)
-                                    : std::nullopt;
-            if (disc && hosted && !room) {
-                SetWindowTextW(controls[JoinPassword],L"");
-                joinRoom(*hosted);
-            } else if (disc)
-                invitePlayer();
-            else
-                status = L"Choose your Budokai 2 ISO first.", error = true;
-            (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
+        if ((id==FriendList || id==PlayerList) && notification==LBN_DBLCLK) {
+            command(OpenSelectedCard,BN_CLICKED);
             return;
         }
         if ((id == UpdateChannel || id == AutomaticUpdates) && notification == CBN_SELCHANGE) {
@@ -11612,6 +11960,7 @@ struct Window {
             write_settings(settings_path(), settings);
             release.reset();
             staged.reset();
+            updateChecked=false;
             updatePending = true;
             updateStatus = settings.autoUpdates ? L"Update preferences saved."
                                                 : L"Automatic updates are off. Use Check now to look for a release.";
@@ -12170,7 +12519,7 @@ struct Window {
             startOnline(id == HostGame);
         else if (((id == JoinRoom && notification == BN_CLICKED) || (id == RoomList && notification == LBN_DBLCLK)) && disc && !room)
             joinRoom();
-        else if (((id == InvitePlayer && notification == BN_CLICKED) || (id == PlayerList && notification == LBN_DBLCLK)) && disc)
+        else if (id == InvitePlayer && notification == BN_CLICKED && disc)
             invitePlayer();
         else if (id == ImportFolder && disc) {
             auto p = choose(true);
@@ -12372,6 +12721,47 @@ struct Window {
             CloseHandle(child);
     }
 };
+LRESULT CALLBACK player_card_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
+    if (message==WM_NCCREATE) {
+        const auto* create=reinterpret_cast<CREATESTRUCTW*>(lp);
+        SetWindowLongPtrW(hwnd,GWLP_USERDATA,LONG_PTR(create->lpCreateParams));
+    }
+    auto* window=reinterpret_cast<Window*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+    if (!window) return DefWindowProcW(hwnd,message,wp,lp);
+    switch (message) {
+    case WM_ERASEBKGND: return 1;
+    case WM_COMMAND:
+        if (LOWORD(wp)==IDCANCEL) return SendMessageW(window->hwnd,WM_COMMAND,MAKEWPARAM(CardClose,BN_CLICKED),0);
+        return SendMessageW(window->hwnd,WM_COMMAND,wp,lp);
+    case WM_PAINT: {
+        PAINTSTRUCT paint{};
+        const auto dc=BeginPaint(hwnd,&paint);
+        RECT client{};
+        GetClientRect(hwnd,&client);
+        try {window->paintPlayerCard(dc,client);}
+        catch (const std::exception& failure) {std::cerr<<"[launcher:card] "<<failure.what()<<std::endl;}
+        EndPaint(hwnd,&paint);
+        return 0;
+    }
+    case WM_DRAWITEM: {
+        const auto& item=*reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
+        const bool enabled=!(item.itemState&ODS_DISABLED), focused=(item.itemState&ODS_FOCUS)!=0;
+        const auto face=!enabled ? panel : item.itemState&ODS_SELECTED ? hover : focused ? mix(raised,orange,50) : raised;
+        fill(item.hDC,item.rcItem,mix(panel,background,42));
+        window->box(item.hDC,item.rcItem,face,focused ? orange : border,8);
+        wchar_t title[64]{};
+        GetWindowTextW(item.hwndItem,title,64);
+        const auto prior=SelectObject(item.hDC,window->fonts.body);
+        SetBkMode(item.hDC,TRANSPARENT);
+        SetTextColor(item.hDC,enabled ? ink : faint);
+        RECT area=item.rcItem;InflateRect(&area,-window->p(4),0);
+        DrawTextW(item.hDC,title,-1,&area,DT_VCENTER|DT_CENTER|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
+        SelectObject(item.hDC,prior);
+        return TRUE;
+    }
+    }
+    return DefWindowProcW(hwnd,message,wp,lp);
+}
 LRESULT CALLBACK save_list_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     auto original = reinterpret_cast<WNDPROC>(GetPropW(hwnd, L"OpenKai2.SaveListProcedure"));
     auto *owner = reinterpret_cast<Window *>(GetWindowLongPtrW(GetParent(hwnd), GWLP_USERDATA));
@@ -12687,6 +13077,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
                 self->fadeScrollIndicator();
             else if (wp == 13)
                 self->animateHover();
+            else if (wp == 14)
+                self->placePlayerCard();
             else if (wp == 11)
                 self->animateSky();
             else if (wp == 9)
@@ -12728,6 +13120,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_SIZE:
             if (wp==SIZE_MINIMIZED) {
+                self->closePlayerCard(false);
                 self->wasMinimized=true;
                 self->setWaveInterval(0);
                 self->setSkyInterval(0);
@@ -12819,6 +13212,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             for (auto [id, c] : self->controls)
                 SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.body), TRUE);
             SendMessageW(self->controls[TimingRules], WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.caption), TRUE);
+            if (self->playerCard) for (int id=CardClose;id<=CardMatch;++id)
+                SendMessageW(GetDlgItem(self->playerCard,id),WM_SETFONT,WPARAM(self->fonts.body),TRUE);
             if (self->fullscreen)
                 self->coverMonitor();
             else if (!IsZoomed(hwnd) && !IsIconic(hwnd)) {
@@ -12971,6 +13366,10 @@ int run_window(const std::filesystem::path &initialIso) {
     type.hInstance = GetModuleHandleW(nullptr);
     type.lpszClassName = L"OpenKai2.Launcher";
     type.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    WNDCLASSEXW cardType=type;
+    cardType.lpszClassName=playerCardClass;
+    cardType.lpfnWndProc=player_card_procedure;
+    RegisterClassExW(&cardType);
     type.hIcon = static_cast<HICON>(LoadImageW(type.hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0,
                                                LR_DEFAULTSIZE | LR_SHARED));
     type.hIconSm = static_cast<HICON>(LoadImageW(type.hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON,
@@ -13051,10 +13450,23 @@ int run_window(const std::filesystem::path &initialIso) {
             }
             continue;
         }
-        if (message.message == WM_MOUSEWHEEL && message.hwnd != hwnd &&
-            !state.dropdownOpen() && state.routeWheelToControl(message.wParam, message.lParam))
-            continue;
+        if (message.message==WM_MOUSEWHEEL && IsChild(hwnd,message.hwnd) && !state.dropdownOpen()) {
+            if (state.waveStyle()) {
+                SendMessageW(hwnd,WM_MOUSEWHEEL,message.wParam,message.lParam);
+                continue;
+            }
+            if (state.routeWheelToControl(message.wParam,message.lParam)) continue;
+        }
         const bool keyDown=message.message==WM_KEYDOWN || message.message==WM_SYSKEYDOWN;
+        if (!state.playerCardId.empty()) {
+            if (keyDown && message.wParam==VK_ESCAPE) {
+                SendMessageW(hwnd,WM_COMMAND,MAKEWPARAM(CardClose,BN_CLICKED),0);
+                continue;
+            }
+            if ((message.message==WM_LBUTTONDOWN || message.message==WM_RBUTTONDOWN) && !state.cardContains(message.hwnd))
+                state.closePlayerCard(false);
+            else if (state.cardContains(message.hwnd) && IsDialogMessageW(state.playerCard,&message)) continue;
+        }
         if(keyDown && message.wParam==VK_ESCAPE && state.capturing>=0) {
             state.capturing=-1;state.pendingCaptureAlt=0;state.status=L"Binding unchanged.";state.error=false;state.refreshControls();continue;
         }
@@ -13090,12 +13502,23 @@ int run_window(const std::filesystem::path &initialIso) {
             const auto press=state.pendingCaptureAlt;state.pendingCaptureAlt=0;
             if(SendMessageW(hwnd,controlKeyMessage,message.wParam,press))continue;
         }
+        if (keyDown && message.wParam==VK_TAB && state.waveStyle() && state.page!=wavePage &&
+            state.playerCardId.empty() && state.capturing<0 && !state.dropdownOpen() &&
+            GetKeyState(VK_CONTROL)>=0 && GetKeyState(VK_MENU)>=0) {
+            state.focusNextWaveControl(GetKeyState(VK_SHIFT)<0);
+            continue;
+        }
+        if (keyDown && message.wParam==VK_RETURN && message.hwnd==state.controls[RoomList]) {
+            const auto button=state.controls[JoinRoom];
+            if (!(message.lParam & (1l<<30)) && IsWindowEnabled(button))
+                SendMessageW(hwnd,WM_COMMAND,MAKEWPARAM(JoinRoom,BN_CLICKED),0);
+            continue;
+        }
         if (keyDown && message.wParam == VK_RETURN && !state.controls.empty() &&
             (message.hwnd == state.controls[PlayerList] || message.hwnd == state.controls[FriendList])) {
-            if (const auto chosen = state.selectedPlayerId(); !chosen.empty()) {
-                state.openPlayer(chosen, state.knownName(chosen));
-                continue;
-            }
+            if (!(message.lParam & (1l<<30)))
+                SendMessageW(hwnd,WM_COMMAND,MAKEWPARAM(OpenSelectedCard,BN_CLICKED),0);
+            continue;
         }
         if (keyDown && !(state.capturing>=0 && (altKey || GetKeyState(VK_MENU)<0)) &&
             SendMessageW(hwnd, controlKeyMessage, message.wParam, message.lParam))

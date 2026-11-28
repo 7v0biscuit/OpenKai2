@@ -70,10 +70,9 @@ A message in the corner names your new character when a fight starts.
   played and any trophies you unlocked.
 
   Each Wave item opens its own page. The top left shows where you are (for
-  example Home › Settings › Display), and **Esc** goes back. Wave pages leave
-  out buttons that repeat a Wave item, such as Customize profile on Online,
-  Customize overlay on Speedrun, Import tool on Mods and the Settings section
-  buttons, and their panels take their tint from the Wave sky.
+  example Home › Settings › Display), and **Esc** goes back. You can open
+  the profile editor from Online, the overlay editor from Speedrun, and the
+  import tool from Mods. The panels take their tint from the Wave sky.
 - **Wave sky:** Time of day, Saiyan sunset, Namek, Kaio-ken, Kami's lookout,
   Frieza night, Ki blue, Time chamber, Planet Vegeta, Kame House dusk, Majin
   pink or Starry night. Small stars twinkle slowly in the sky on every Wave
@@ -587,6 +586,8 @@ The header keeps the clock and Notifications; the action search bar is removed.
 - **Ctrl+Home / End:** scroll to the top or bottom; text fields keep their normal caret shortcuts.
 - **Mouse wheel:** pages glide to each step. A slim bar at the right edge shows
   where you are on a long page; it brightens while you scroll and dims after.
+- **Tab / Shift+Tab:** Wave pages scroll to the next or previous control.
+  Returning from a detail page restores your scroll position.
 - **Ctrl+S:** save the profile you are editing, or the selected overlay split name.
 - **Ctrl+Z:** undo a settings change, or undo text editing when a text field has focus.
 - **F11:** fullscreen the launcher, or return to a window. The window keeps its size and position.

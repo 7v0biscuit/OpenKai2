@@ -10,6 +10,28 @@ namespace openkai2::launcher::ui {
 
 struct Cell { int x, y, width, height; };
 
+inline Cell actionCell(int left,int width,int row,int index,int count,int height=36,int gap=10) {
+    const int start=(width+gap)*index/count;
+    const int end=(width+gap)*(index+1)/count;
+    return {left+start,row,end-start-gap,height};
+}
+
+struct OnlineLayout {
+    static constexpr int profileBottom=228, sectionNav=244, top=296;
+    static constexpr int search=top+58, list=top+102, listBottom=list+208, detail=listBottom+16;
+    static constexpr int roomActions=detail+58, peopleActions=listBottom+12;
+    static constexpr int hostRows=top+62, directTop=hostRows+4*56+20;
+    int left, right, inner;
+
+    explicit OnlineLayout(int width,int x=36) : left(x),right(x+width),inner(width-40) {}
+    Cell action(int row,int index,int count,int height=36) const {
+        return actionCell(left+20,inner,row,index,count,height);
+    }
+    static constexpr int height(int section) {
+        return section==0 ? roomActions+70 : section==1 ? peopleActions+70 : directTop+126;
+    }
+};
+
 enum class WaveLayout { original, glassDeck, orbit, prism, strata, midnightConsole };
 struct WaveTemplate {
     const wchar_t* name;

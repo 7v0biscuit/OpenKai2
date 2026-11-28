@@ -45,6 +45,11 @@ longer work in new builds; ask the developer for the new file.
 The launcher connects to the online service on its own. The **Rooms** list and
 the **Players** list update live. **Refresh** also rechecks room latency.
 
+Wave home groups Online into **Rooms**, **Players & friends**, and **Host &
+direct join**. Rooms and people have separate searches. Selected rooms show
+the host, connection status, version and password requirement. The room
+password follows the selected listing. Direct join has its own password field.
+
 - **Join a room:** pick it and press **Join room**, or double-click it. When the
   room has a password, a password box appears below the list. Each room shows
   its ping in green, yellow or red; **RELAY** means the host can't be reached
@@ -95,10 +100,14 @@ freezes the match for a moment.
   and can accept. A request sent while they are offline waits until they come
   online. Friends are listed in quick access on Play, online ones first, and remain available in Online’s Players list.
   A green dot means online, yellow means in a match or hosting, and grey means
-  offline. A friend who is hosting shows the room's name; double-click them to
-  join it. Double-click any other friend to invite them, or pick a friend to
-  remove them. Offline friends show when they were last seen, for example
-  "Last seen 2 h ago". Friends are listed first in Online's Players list.
+  offline. A friend who is hosting shows the room's name. **All friends**
+  includes offline friends and their last-seen times. **Recent players**
+  keeps previous opponents within reach.
+- **Player card:** press Enter or double-click a friend or player to open a card
+  beside the list. The card shows their presence and shared profile details.
+  Use **Join room** or **Invite** when available, **Full profile** for the larger
+  card, or **Copy ID** to share their profile ID. Press Esc to close it and
+  return to the same row.
 - **Friend alerts:** when a friend comes online, a Windows notification shows
   their name and card. Turn it off per profile with **Friends coming online** on
   the Profile page (Ctrl+P). Quiet mode, Do not disturb and a running game

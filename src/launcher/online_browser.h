@@ -3,6 +3,7 @@
 #include "online.h"
 #include <algorithm>
 #include <cctype>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,12 @@ inline std::string search_text(std::string value) {
     return value;
 }
 inline bool matches_online_search(const std::string& text,const std::string& query) {
-    return query.empty() || search_text(text).find(search_text(query))!=std::string::npos;
+    const auto folded=search_text(text);
+    std::istringstream terms(search_text(query));
+    std::string term;
+    while (terms >> term)
+        if (folded.find(term)==std::string::npos) return false;
+    return true;
 }
 inline std::vector<online::Room> browse_rooms(const std::vector<online::Room>& rooms,
                                             const std::string& version,unsigned filter,const std::string& query) {
