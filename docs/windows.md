@@ -79,6 +79,13 @@ A message in the corner names your new character when a fight starts.
   pink or Starry night. Small stars twinkle slowly in the sky on every Wave
   page, only where the background shows, and a shooting star crosses now and
   then. With reduced motion the stars stay still.
+- **Home layout** in **Settings > Launcher** offers five templates alongside
+  **Original Wave**. Try **Glass Deck** for a cyan glass rail, **Orbit** for
+  a centered cross menu, **Prism** for angled violet panels, **Strata** for
+  tighter green-accented rows, or **Midnight Console** for a lower blue
+  navigation strip. Select **Preview home** to see your choice. The home
+  layout keeps your sky, background, cover art and category order. You can
+  also reach the picker from **Settings > Home layouts** on Wave home.
 - **Clock:** the Windows time format, 12-hour, 24-hour, or hidden.
 - **Wave background:** an animated space scene behind the Wave home: Spiral
   galaxy (a slowly turning galaxy), Nebula drift (colored clouds drifting

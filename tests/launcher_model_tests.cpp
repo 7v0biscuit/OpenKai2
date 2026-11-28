@@ -188,6 +188,23 @@ int main() {
         require(read.playSeconds==98765 && read.lastPlayed==1790000000 && read.sessions==42,"Play time did not round-trip");
         require(read.homeCategory==3 && read.homeItems==std::array<unsigned,6>{1,0,2,0,1,4},"Home cursor did not round-trip");
         auto badClock=s;badClock.launcherClock=4;rejects([&]{validate_settings(badClock);});
+        {
+            Settings appearance;
+            const auto file=root/"wave-template.ini";
+            for (unsigned choice=0;choice<ui::waveTemplates.size();++choice) {
+                appearance.waveTemplate=choice;
+                write_settings(file,appearance);
+                require(read_settings(file).waveTemplate==choice,"Wave template did not round-trip");
+            }
+            appearance.waveTemplate=unsigned(ui::waveTemplates.size());
+            rejects([&]{validate_settings(appearance);});
+            const auto legacy=root/"legacy-wave.ini";
+            std::ofstream(legacy)<<"version 1\nlauncher_wave 5 1 2 0\n";
+            const auto older=read_settings(legacy);
+            require(older.waveTemplate==0 && older.waveSky==5,"Older settings did not keep the original Wave layout");
+            std::ofstream(legacy,std::ios::app)<<"wave_template 99\n";
+            require(read_settings(legacy).waveTemplate==0,"An unknown Wave template did not fall back to Original Wave");
+        }
         require(read.profileStyles[0].frame==15 && read.profileStyles[0].backdrop==14 && read.profileStyles[0].title==31 &&
                 read.profileStyles[0].frameColor==11 && read.profileStyles[0].featured==29 &&
                 read.profileStyles[1].frame==0 && read.profileStyles[1].title==0 && read.profileStyles[1].frameColor==0,"Profile frames, card designs or titles did not round-trip");

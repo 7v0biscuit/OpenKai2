@@ -2,12 +2,33 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <string>
 #include <sstream>
 
 namespace openkai2::launcher::ui {
 
 struct Cell { int x, y, width, height; };
+
+enum class WaveLayout { original, glassDeck, orbit, prism, strata, midnightConsole };
+struct WaveTemplate {
+    const wchar_t* name;
+    double anchor, row;
+    int categorySpacing, itemSpacing, itemOffset;
+    uint32_t accent;
+};
+inline constexpr std::array<WaveTemplate,6> waveTemplates{{
+    {L"Original Wave",    0.27, 0.29, 156, 70,  96, 0xffe2aa},
+    {L"Glass Deck",       0.22, 0.26, 134, 69, 108, 0xa4ebff},
+    {L"Orbit",            0.48, 0.24, 106, 73, 112, 0xffce9a},
+    {L"Prism",            0.31, 0.31, 142, 77, 110, 0xe5b4ff},
+    {L"Strata",           0.19, 0.23, 118, 60,  87, 0xbdf9c6},
+    {L"Midnight Console", 0.37, 0.36, 120, 69,  92, 0x9cbcff},
+}};
+
+inline constexpr size_t waveTemplateIndex(unsigned value) {
+    return value < waveTemplates.size() ? value : 0;
+}
 
 // Restrict a canvas scroll copy to both the bitmap and the visible client.
 // Tiny/minimized windows and DPI rounding must never produce a negative byte count.
@@ -35,7 +56,7 @@ struct SettingsLayout {
     bool list;
     int start=top;
     std::array<int,4> sections{};
-    static constexpr std::array<int,4> fields{6,8,7,12};
+    static constexpr std::array<int,4> fields{6,8,7,13};
 
     explicit SettingsLayout(int contentWidth,int contentLeft=36,bool listMode=false,int startTop=top) : left(contentLeft),width(contentWidth),
         columns(listMode ? 1 : contentWidth<1040 ? 2 : 3),column((contentWidth-2*padding-(columns-1)*gap)/columns),list(listMode),start(startTop) {
@@ -44,7 +65,7 @@ struct SettingsLayout {
     int rowHeight() const {return list ? listRow : row;}
     int rows(int count) const {return (count+columns-1)/columns;}
     int bottom(int y,int count) const {return y+header+rows(count)*rowHeight()+(list ? 4 : 12);}
-    int labelWidth() const {return std::clamp(width*2/5,180,420);}
+    int labelWidth() const {return std::clamp(width*2/5,96,420);}
     Cell field(int y,int index) const {
         if(list) return {left+padding+labelWidth(),y+header+index*listRow+8,width-2*padding-labelWidth(),fieldHeight};
         return {left+padding+(index%columns)*(column+gap),y+header+(index/columns)*row+20,column,fieldHeight};
@@ -58,7 +79,7 @@ struct SettingsLayout {
             L"display window mode resolution aspect ratio frame rate cap fps vsync audio volume",
             L"graphics renderer anti aliasing texture filtering upscaling presets fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow brightness gamma",
             L"game cpu difficulty hd textures music randomizer ps2 load times counter run ahead input lag latency",
-            L"launcher theme accent colors tabs start page appearance discord activity privacy animation reduced motion help hints tooltips interface style wave home ps3 menu sky namek sunset night emblem dragon ball clock time 12 24 hour background galaxy nebula milky way stars space game cover picture box art"};
+            L"launcher theme accent colors tabs start page appearance discord activity privacy animation reduced motion help hints tooltips interface style wave home layout templates glass deck orbit prism strata midnight console ps3 menu sky namek sunset night emblem dragon ball clock time 12 24 hour background galaxy nebula milky way stars space game cover picture box art"};
         int next=start;
         for(size_t i=0;i<sections.size();++i) {
             const bool match=matchesTerms(words[i],query);

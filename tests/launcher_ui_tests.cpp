@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "launcher/settings.h"
+#include "launcher/layout.h"
 #include "launcher/window.h"
 #include "launcher/update.h"
 #include "mods/mod_library.h"
@@ -436,6 +437,77 @@ int main(int argc,char** argv) {
         std::filesystem::create_directories(root);
         struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove_all(path,ec);}} cleanup{root};
         require(SetEnvironmentVariableW(L"LOCALAPPDATA",root.c_str())!=FALSE,"Cannot isolate settings");
+        if (argc==2 && std::string(argv[1])=="--wave-templates") {
+            constexpr int templatePicker=1335, preview=1336, openPicker=1337;
+            constexpr int finder=1100, finderSearch=1101, finderList=1102, settingsSearch=1110;
+            constexpr int focusSearch=1046, firstBinding=410;
+            Settings wave;
+            wave.autoUpdates=false;
+            wave.discordPresence=false;
+            wave.waveRibbons=2;
+            wave.homeItems[0]=3; // Controls is the fourth Game item.
+            write_settings(settings_path(),wave);
+            std::exception_ptr failure;
+            std::thread driver([&] {
+                HWND w{};
+                try {
+                    w=wait_launcher();
+                    const auto command=[&](int id, int notification=BN_CLICKED) {
+                        SendMessageW(w,WM_COMMAND,MAKEWPARAM(id,notification),LPARAM(GetDlgItem(w,id)));
+                    };
+                    const auto getDpi=reinterpret_cast<UINT(WINAPI*)(HWND)>(
+                        GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow"));
+                    const auto focused=[&](int id) {
+                        GUITHREADINFO info{sizeof(info)};
+                        return GetGUIThreadInfo(GetWindowThreadProcessId(w,nullptr),&info) &&
+                               info.hwndFocus==GetDlgItem(w,id);
+                    };
+                    command(finder);
+                    wait_until([&]{return focused(finderSearch);},"Wave finder did not receive focus after its transition");
+                    SetWindowTextW(GetDlgItem(w,finderSearch),L"no matching entry at all");
+                    wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderList));},"Finder showed an empty result list");
+                    SetWindowTextW(GetDlgItem(w,finderSearch),L"home layout templates");
+                    wait_until([&]{return IsWindowVisible(GetDlgItem(w,finderList));},"Finder results stayed hidden after clearing a failed search");
+                    PostMessageW(GetDlgItem(w,finderSearch),WM_KEYDOWN,VK_ESCAPE,1);
+                    wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderSearch));},"Escape did not close the Wave finder");
+                    for (unsigned choice=0;choice<ui::waveTemplates.size();++choice) {
+                        command(openPicker);
+                        wait_until([&]{return focused(templatePicker);},"Wave layout picker did not focus the template control");
+                        const auto picker=GetDlgItem(w,templatePicker);
+                        require(SendMessageW(picker,CB_GETCOUNT,0,0)==LRESULT(ui::waveTemplates.size()),"Template picker is missing a layout");
+                        SendMessageW(picker,CB_SETCURSEL,choice,0);
+                        command(templatePicker,CBN_SELCHANGE);
+                        require(read_settings(settings_path()).waveTemplate==choice,"Choosing a layout did not save it");
+                        if (choice==1) {
+                            command(focusSearch);
+                            wait_until([&]{return focused(settingsSearch);},"Wave Settings search did not receive focus");
+                        }
+                        command(preview);
+                        wait_until([&]{return !IsWindowVisible(picker);},"Preview did not return to Wave home");
+                        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+                        RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+                        RECT client{};
+                        GetClientRect(w,&client);
+                        const auto& look=ui::waveTemplates[choice];
+                        const UINT dpi=getDpi ? getDpi(w) : 96;
+                        const auto scale=[&](int x){return MulDiv(x,int(dpi),96);};
+                        const double rail=std::max(double(scale(122)),client.bottom*look.row);
+                        const int x=int(client.right*look.anchor);
+                        const int y=int(std::min(rail+scale(look.itemOffset),double(client.bottom-scale(94))))+scale(6);
+                        SendMessageW(w,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
+                        wait_until([&]{return IsWindowVisible(GetDlgItem(w,firstBinding));},"Clicking the visible Wave tile did not open Controls");
+                        PostMessageW(w,WM_KEYDOWN,VK_ESCAPE,1);
+                        wait_until([&]{return !IsWindowVisible(GetDlgItem(w,firstBinding));},"Escape did not return to Wave home");
+                    }
+                } catch (...) {failure=std::current_exception();}
+                if (w) PostMessageW(w,WM_CLOSE,0,0);
+            });
+            try {run_window();} catch (...) {driver.join();throw;}
+            driver.join();
+            if (failure) std::rethrow_exception(failure);
+            std::cout<<"Wave template selection, preview, mouse navigation and keyboard focus passed.\n";
+            return 0;
+        }
         Settings initial;initial.autoUpdates=true;initial.discordPresence=false;initial.launcherInterface=0;
         initial.onlineName="UI test";initial.onlineProfiles={"UI test"};initial.onlineKeys={std::string(64,'a')};
         initial.onlineLobby="127.0.0.1:9";
@@ -659,7 +731,7 @@ int main(int argc,char** argv) {
                     if (GetWindow(hints,GW_OWNER)==w)break;
                 require(hints!=nullptr,"Launcher hover hints are missing");
                 wchar_t hint[512]{};
-                TOOLINFOW tool{TTTOOLINFOW_V2_SIZE};tool.uFlags=TTF_IDISHWND;tool.hwnd=w;
+                TOOLINFOW tool{UINT(TTTOOLINFOW_V2_SIZE)};tool.uFlags=TTF_IDISHWND;tool.hwnd=w;
                 tool.uId=reinterpret_cast<UINT_PTR>(GetDlgItem(w,101));tool.lpszText=hint;
                 SendMessageW(hints,TTM_GETTEXTW,512,reinterpret_cast<LPARAM>(&tool));
                 require(std::wstring(hint).find(L"Ctrl+1")!=std::wstring::npos,"Dock hints do not show the matching keyboard shortcut");
