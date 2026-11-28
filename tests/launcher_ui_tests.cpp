@@ -466,6 +466,7 @@ int main(int argc,char** argv) {
                     "Open room could not register");
             Settings wave;
             wave.autoUpdates=false;wave.discordPresence=false;wave.onlineLobby=service;
+            wave.windowWidth=1060;wave.windowHeight=680;
             wave.onlineName=owner.name;wave.onlineProfiles={owner.name};
             wave.onlineKeys={openkai2::crypto::to_hex(owner.seed.data(),owner.seed.size())};
             wave.onlineFriends.push_back({owner.id,friendProfile.id,friendProfile.name});
@@ -480,9 +481,16 @@ int main(int argc,char** argv) {
                     constexpr int rooms=1400,people=1401,hostView=1402,peopleSearch=1403,directPassword=1405;
                     constexpr int fullProfile=1451,cardMatch=1453,cardAbout=1458,cardNext=1460,noticePlayer=1461;
                     const auto ctl=[&](int id){return GetDlgItem(window,id);};
+                    const auto waitForUi=[&] {
+                        wait_until([&]{return !GetPropW(window,L"OpenKai2.PendingUi");},"Online action stayed queued after painting");
+                    };
                     const auto command=[&](int id,int note=BN_CLICKED) {
                         SendMessageW(window,WM_COMMAND,MAKEWPARAM(id,note),LPARAM(ctl(id)));
-                        wait_until([&]{return !GetPropW(window,L"OpenKai2.PendingUi");},"Online action stayed queued after painting");
+                        waitForUi();
+                    };
+                    const auto scrollToActions=[&] {
+                        SendMessageW(window,WM_VSCROLL,SB_BOTTOM,0);
+                        waitForUi();
                     };
                     const auto selectRoom=[&](const wchar_t* name) {
                         const auto row=SendMessageW(ctl(roomList),LB_FINDSTRING,WPARAM(-1),LPARAM(name));
@@ -504,6 +512,7 @@ int main(int argc,char** argv) {
                         return true;
                     },"Online rooms and latency results did not populate");
                     selectRoom(L"Locked Arena");
+                    scrollToActions();
                     wait_until([&]{return IsWindowVisible(ctl(joinPassword));},"Selecting a locked room did not reveal its password field");
                     SetWindowTextW(ctl(joinPassword),L"room secret");
                     command(253); // Refresh preserves the current room and its password.
@@ -512,6 +521,7 @@ int main(int argc,char** argv) {
                     require(GetWindowTextLengthW(ctl(joinPassword))==0 && !IsWindowVisible(ctl(joinPassword)),
                             "Changing rooms retained the first room's password");
                     command(hostView);
+                    scrollToActions();
                     require(IsWindowVisible(ctl(directPassword)) &&
                             SendMessageW(ctl(directPassword),EM_GETPASSWORDCHAR,0,0)!=0 &&
                             GetWindowTextLengthW(ctl(directPassword))==0,"Direct join did not get a separate masked password");
