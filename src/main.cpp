@@ -177,7 +177,11 @@ void use_full_host_performance() {
     throttling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
     throttling.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
     throttling.StateMask = 0;
-    const bool unthrottled = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof throttling) != 0;
+    using SetProcessInfo = BOOL (WINAPI *)(HANDLE, PROCESS_INFORMATION_CLASS, LPVOID, DWORD);
+    const auto setProcessInfo = reinterpret_cast<SetProcessInfo>(
+        GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetProcessInformation"));
+    const bool unthrottled = setProcessInfo && setProcessInfo(
+        GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof throttling) != 0;
     std::cout << "[host] cores=" << std::thread::hardware_concurrency() << " priority=" << (priority ? "above_normal" : "normal")
               << " power_throttling=" << (unthrottled ? "off" : "system") << " gpu_preference=high_performance" << std::endl;
 #else
