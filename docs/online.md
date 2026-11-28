@@ -104,10 +104,11 @@ freezes the match for a moment.
   includes offline friends and their last-seen times. **Recent players**
   keeps previous opponents within reach.
 - **Player card:** press Enter or double-click a friend or player to open a card
-  beside the list. The card shows their presence and shared profile details.
-  Use **Join room** or **Invite** when available, **Full profile** for the larger
-  card, or **Copy ID** to share their profile ID. Press Esc to close it and
-  return to the same row.
+  beside the list. **Overview** shows presence and match details, and **About**
+  shows the shared bio and main fighter. Use the arrow buttons or Left and
+  Right to browse the list. **Join room** and **Invite** are available when
+  the player can play. **Full profile** opens the larger card, and **Copy ID**
+  copies the profile ID. Press Esc to return to the selected row.
 - **Friend alerts:** when a friend comes online, a Windows notification shows
   their name and card. Turn it off per profile with **Friends coming online** on
   the Profile page (Ctrl+P). Quiet mode, Do not disturb and a running game
@@ -122,12 +123,12 @@ freezes the match for a moment.
   waiting. Below the card, **Recent** lists this session's alerts, newest
   first, with how long ago each arrived; **Clear all** empties it. A blue dot
   on the bell means alerts arrived since you last opened it.
-- **Pop-up alerts:** alerts also slide in at the top right of the launcher,
-  up to three at a time with the rest queued. Each shows a bar counting down
-  its time. Pointing at an alert pauses it, clicking it opens Notifications,
-  and its × closes it. While the launcher is minimized, for example during a
-  game, alerts wait and show when you return. Alerts don't pop up while
-  Notifications is open; they go straight into **Recent**.
+- **Pop-up alerts:** up to three alerts slide in along the edge of the
+  launcher. They move beside or below an open player card. Point at an alert
+  to pause it. Click its action to open the inbox or the relevant page, or
+  click × to dismiss it. Alerts wait while the launcher is inactive and go
+  straight to **Recent** while the inbox is open. **Quiet** and **Do not
+  disturb** keep social alerts in the inbox.
 
 ## In the match
 
@@ -192,8 +193,8 @@ The effects appear only when that tag's key is installed and a profile with the
 tag is active. The tag label is drawn in the tag's color and the avatar gets an
 animated ring that blends smoothly through the effect's colors. Each effect is
 signed with the tag's key and checked by every launcher before it is shown, so
-other profiles cannot use or fake them. They always animate; with **Reduced
-motion** on they move slowly instead. A player with a verified effect also gets
+other profiles cannot use or fake them. **Reduced motion** holds the effects
+still in the launcher. A player with a verified effect also gets
 a **Verified** badge in their tag's color on their profile. Older launchers show
 effects they do not know as a plain name.
 

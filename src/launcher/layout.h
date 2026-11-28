@@ -32,6 +32,24 @@ struct OnlineLayout {
     }
 };
 
+struct ToastLayout {
+    static constexpr int height=88, gap=10, margin=16, preferredWidth=392, maxVisible=3;
+    int right, width, top, visible;
+
+    ToastLayout(int clientWidth,int start,int bottom,const Cell& card={})
+        : right(clientWidth-margin),width(std::min(preferredWidth,clientWidth-2*margin)),top(start),visible(0) {
+        if (card.width>0) {
+            if (card.x-margin-gap>=300) {
+                right=card.x-gap;
+                width=std::min(preferredWidth,right-margin);
+            } else {
+                top=std::max(top,card.y+card.height+gap);
+            }
+        }
+        if (width>=220) visible=std::clamp((bottom-top+gap)/(height+gap),0,maxVisible);
+    }
+};
+
 enum class WaveLayout { original, glassDeck, orbit, prism, strata, midnightConsole };
 struct WaveTemplate {
     const wchar_t* name;

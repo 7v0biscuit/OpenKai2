@@ -453,6 +453,7 @@ int main(int argc,char** argv) {
             const auto service="127.0.0.1:"+std::to_string(broker.port.load());
             const auto owner=online::make_profile(online::new_seed(),"Launcher Tester");
             const auto friendProfile=online::make_profile(online::new_seed(),"Saved Friend");
+            const auto otherFriend=online::make_profile(online::new_seed(),"Second Friend");
             const auto host=online::make_profile(online::new_seed(),"Room Host");
             online::Directory hostDirectory;
             online::Listing privateRoom,publicRoom;
@@ -467,6 +468,7 @@ int main(int argc,char** argv) {
             wave.onlineName=owner.name;wave.onlineProfiles={owner.name};
             wave.onlineKeys={openkai2::crypto::to_hex(owner.seed.data(),owner.seed.size())};
             wave.onlineFriends.push_back({owner.id,friendProfile.id,friendProfile.name});
+            wave.onlineFriends.push_back({owner.id,otherFriend.id,otherFriend.name});
             write_settings(settings_path(),wave);
             std::exception_ptr failure;
             std::thread driver([&] {
@@ -475,7 +477,7 @@ int main(int argc,char** argv) {
                     window=wait_launcher();
                     constexpr int roomList=254,joinPassword=255,players=257,playerFilter=1044;
                     constexpr int rooms=1400,people=1401,hostView=1402,peopleSearch=1403,directPassword=1405;
-                    constexpr int fullProfile=1451,cardMatch=1453;
+                    constexpr int fullProfile=1451,cardMatch=1453,cardAbout=1458,cardNext=1460,noticePlayer=1461;
                     const auto ctl=[&](int id){return GetDlgItem(window,id);};
                     const auto command=[&](int id,int note=BN_CLICKED) {
                         SendMessageW(window,WM_COMMAND,MAKEWPARAM(id,note),LPARAM(ctl(id)));
@@ -506,7 +508,7 @@ int main(int argc,char** argv) {
                     command(people);
                     SendMessageW(ctl(playerFilter),CB_SETCURSEL,2,0);
                     command(playerFilter,CBN_SELCHANGE);
-                    wait_until([&]{return IsWindowVisible(ctl(players)) && SendMessageW(ctl(players),LB_GETCOUNT,0,0)==1;},
+                    wait_until([&]{return IsWindowVisible(ctl(players)) && SendMessageW(ctl(players),LB_GETCOUNT,0,0)==2;},
                                "All friends did not include the saved offline friend");
                     SetWindowTextW(ctl(peopleSearch),L"friend saved");
                     require(SendMessageW(ctl(players),LB_GETCOUNT,0,0)==1,"Multi-word People search lost the offline friend");
@@ -525,6 +527,29 @@ int main(int argc,char** argv) {
                     PostMessageW(window,WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return IsWindowVisible(ctl(peopleSearch));},"Back did not return to Players & friends");
                     require(SendMessageW(ctl(players),LB_GETCURSEL,0,0)==0,"Returning from the profile lost the selected friend");
+                    SetWindowTextW(ctl(peopleSearch),L"");
+                    wait_until([&]{return SendMessageW(ctl(players),LB_GETCOUNT,0,0)==2;},"Clearing People search lost a friend");
+                    command(players,LBN_DBLCLK);
+                    wait_until([&]{return IsWindowVisible(card());},"Friend card did not reopen");
+                    require(IsWindowEnabled(GetDlgItem(card(),cardNext)),"The next saved friend could not be browsed");
+                    SendMessageW(GetDlgItem(card(),cardNext),BM_CLICK,0,0);
+                    require(SendMessageW(ctl(players),LB_GETCURSEL,0,0)==1,"Browsing the next card did not select the next friend");
+                    SendMessageW(GetDlgItem(card(),cardAbout),BM_CLICK,0,0);
+                    require(IsWindowVisible(GetDlgItem(card(),cardAbout)),"The About tab was unavailable");
+                    require(hostDirectory.send_friend(owner.id,online::FriendKind::request),"The test friend request could not be sent");
+                    const auto toast=[&]{return FindWindowExW(window,nullptr,L"OpenKai2.Notification",nullptr);};
+                    wait_until([&]{return IsWindowVisible(toast());},"The friend request did not pop out");
+                    RECT cardBounds{},toastBounds{},overlap{};
+                    GetWindowRect(card(),&cardBounds);
+                    GetWindowRect(toast(),&toastBounds);
+                    require(!IntersectRect(&overlap,&cardBounds,&toastBounds),"A notification overlapped the open friend card");
+                    SendMessageW(toast(),WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(20,45));
+                    wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},"Clicking the request did not open the inbox");
+                    require(!IsWindowVisible(toast()),"The notification was still open inside the inbox");
+                    command(noticePlayer);
+                    wait_until([&]{return IsWindowVisible(card());},"The inbox could not show the sender's card");
+                    PostMessageW(GetDlgItem(card(),cardAbout),WM_KEYDOWN,VK_ESCAPE,1);
+                    wait_until([&]{return !IsWindowVisible(card());},"Escape did not close the sender's card");
                     command(rooms);
                     wait_until([&]{return IsWindowVisible(ctl(roomList)) && SendMessageW(ctl(roomList),LB_GETCOUNT,0,0)==2;},
                                "People search affected the room results");
@@ -562,6 +587,10 @@ int main(int argc,char** argv) {
                         return GetGUIThreadInfo(GetWindowThreadProcessId(w,nullptr),&info) &&
                                info.hwndFocus==GetDlgItem(w,id);
                     };
+                    command(1000); // An empty Profile should open directly to the name field.
+                    wait_until([&]{return focused(240);},"A new user could not reach the name field on the Wave profile page");
+                    PostMessageW(GetDlgItem(w,240),WM_KEYDOWN,VK_ESCAPE,1);
+                    wait_until([&]{return !IsWindowVisible(GetDlgItem(w,240));},"Escape did not return from the empty profile");
                     command(finder);
                     wait_until([&]{return focused(finderSearch);},"Wave finder did not receive focus after its transition");
                     SetWindowTextW(GetDlgItem(w,finderSearch),L"no matching entry at all");

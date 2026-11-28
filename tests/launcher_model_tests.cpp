@@ -290,6 +290,12 @@ int main() {
                 right=cell.x+cell.width;
             }
         }
+        const ui::Cell wideCard{824,88,440,302},compactCard{184,88,440,302};
+        const ui::ToastLayout sideToasts(1280,88,610,wideCard),belowToasts(640,88,610,compactCard);
+        require(sideToasts.right<wideCard.x && sideToasts.visible==3 &&
+                belowToasts.top>=compactCard.y+compactCard.height && belowToasts.visible==2,
+                "Notification layout covers the profile card or exceeds the available space");
+        require(ui::ToastLayout(640,88,420,compactCard).visible==0,"A short window did not queue notifications");
         const std::vector<openkai2::online::Player> browserPlayers={{"1","Goku","online","current",false},{"2","Vegeta","hosting","current",false}};
         const auto friendly=[](const std::string& id){return id=="2";};
         require(profile_status(0,false,false,false)=="online" && profile_status(1,false,false,false)=="away" &&
