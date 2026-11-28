@@ -492,8 +492,17 @@ int main(int argc,char** argv) {
                     };
                     const auto card=[&]{return FindWindowExW(window,nullptr,L"OpenKai2.PlayerCard",nullptr);};
                     command(102);
-                    wait_until([&]{return IsWindowVisible(ctl(roomList)) && SendMessageW(ctl(roomList),LB_GETCOUNT,0,0)==2;},
-                               "Online rooms did not populate");
+                    wait_until([&] {
+                        const auto list=ctl(roomList);
+                        if (!IsWindowVisible(list) || SendMessageW(list,LB_GETCOUNT,0,0)!=2) return false;
+                        // The first latency results can reorder the visible rooms.
+                        for (int row=0;row<2;++row) {
+                            wchar_t label[256]{};
+                            if (SendMessageW(list,LB_GETTEXT,row,LPARAM(label))==LB_ERR ||
+                                std::wcsstr(label,L"Checking...")) return false;
+                        }
+                        return true;
+                    },"Online rooms and latency results did not populate");
                     selectRoom(L"Locked Arena");
                     wait_until([&]{return IsWindowVisible(ctl(joinPassword));},"Selecting a locked room did not reveal its password field");
                     SetWindowTextW(ctl(joinPassword),L"room secret");
