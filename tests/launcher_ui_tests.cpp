@@ -400,6 +400,8 @@ struct FocusTarget {
         SendMessageW(window,WM_APP+1,GetCurrentProcessId(),0);
         SetForegroundWindow(launcher);
         wait_until([&]{return GetForegroundWindow()==launcher;},"Cannot return to the launcher");
+        // Focus can change before the test window is restacked on a headless desktop.
+        SetWindowPos(launcher,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         SendMessageW(launcher,WM_NULL,0,0);
     }
     ~FocusTarget() {
@@ -543,6 +545,10 @@ int main(int argc,char** argv) {
                     require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==2,"The pop-out lost saved offline friends");
                     SetWindowTextW(GetDlgItem(popup,1),L"saved friend");
                     require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==1,"Pop-out search did not filter independently");
+                    const auto clearPopupSearch=GetDlgItem(popup,6);
+                    SendMessageW(clearPopupSearch,BM_CLICK,0,0);
+                    require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==2 && !IsWindowEnabled(clearPopupSearch),
+                            "Clearing the Friends filter did not restore both rows");
                     const std::wstring recipientId(recipient.id.begin(),recipient.id.end());
                     SetWindowTextW(GetDlgItem(popup,1),recipientId.c_str());
                     const auto addById=GetDlgItem(popup,5);
@@ -554,11 +560,23 @@ int main(int argc,char** argv) {
                     command(people);
                     require(!IsWindowVisible(ctl(directPassword)) && !IsWindowVisible(ctl(friendScope)),
                             "Online Players showed the Host or Friends interface");
+                    SetWindowTextW(ctl(peopleSearch),L"unmatched directory query");
+                    command(friends);
+                    command(1470); // Back restores the directory's search and page, independently of Friends.
+                    wait_until([&] {
+                        wchar_t title[128]{},query[128]{};
+                        GetWindowTextW(window,title,128);
+                        GetWindowTextW(ctl(peopleSearch),query,128);
+                        return std::wcsstr(title,L"Online Players") && std::wstring(query)==L"unmatched directory query";
+                    },"Back did not restore the Online Players page and query");
                     command(friends);
                     wait_until([&]{return IsWindowVisible(ctl(players)) && SendMessageW(ctl(players),LB_GETCOUNT,0,0)==2;},
                                "All friends did not include the saved offline friend");
                     SetWindowTextW(ctl(peopleSearch),L"friend saved");
-                    require(SendMessageW(ctl(players),LB_GETCOUNT,0,0)==1,"Multi-word People search lost the offline friend");
+                    command(1240); // Help leaves Friends without using the network subnav.
+                    command(1470);
+                    wait_until([&]{return IsWindowVisible(ctl(players)) && SendMessageW(ctl(players),LB_GETCOUNT,0,0)==1;},
+                               "Back from Help lost the Friends filter or the saved offline friend");
                     SendMessageW(ctl(players),LB_SETCURSEL,0,0);
                     command(players,LBN_SELCHANGE);
                     PostMessageW(ctl(players),WM_KEYDOWN,VK_RETURN,1);
@@ -728,11 +746,32 @@ int main(int argc,char** argv) {
                 wait_until([] { return updateStarted.load(); }, "Background update did not start");
                 require(IsWindowEnabled(GetDlgItem(w,110)) != FALSE,
                         "Background update check blocked choosing an ISO");
-                require(!IsWindowVisible(GetDlgItem(w,1100)),"The header action search bar is still shown");
+                const auto findButton=GetDlgItem(w,1100);
+                wchar_t findClass[16]{};
+                GetClassNameW(findButton,findClass,16);
+                require(IsWindowVisible(findButton) && _wcsicmp(findClass,L"Button")==0,
+                        "The header should show a Find button");
                 {
                     click(w,106);SCROLLINFO page{sizeof(page),SIF_ALL};page_scroll(w,page);
                     require((GetWindowLongPtrW(w,GWL_STYLE)&WS_VSCROLL)==0,"The launcher shows a page scroll bar");
                     require(page.nMax+1>int(page.nPage),"The settings page is not taller than the window");
+                    SendMessageW(w,WM_VSCROLL,SB_TOP,0);
+                    RECT railBounds{};GetClientRect(w,&railBounds);
+                    const auto dpiForRail=reinterpret_cast<UINT(WINAPI*)(HWND)>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow"));
+                    const auto railDpi=dpiForRail ? dpiForRail(w) : 96;
+                    const auto railPosition=MAKELPARAM(railBounds.right-MulDiv(7,railDpi,96),MulDiv(76+int(page.nPage)-14,railDpi,96));
+                    SendMessageW(w,WM_LBUTTONDOWN,MK_LBUTTON,railPosition);
+                    SendMessageW(w,WM_LBUTTONUP,0,railPosition);
+                    const auto scrolled=reinterpret_cast<intptr_t>(GetPropW(w,L"OpenKai2.ScrollPos"));
+                    require(scrolled>0,"Clicking the page scroll rail did not move the content");
+                    RECT findBefore{},findAfter{};
+                    GetWindowRect(findButton,&findBefore);
+                    click(w,101);
+                    click(w,1470);
+                    require(reinterpret_cast<intptr_t>(GetPropW(w,L"OpenKai2.ScrollPos"))==scrolled,
+                            "Back did not restore the Settings scroll position");
+                    GetWindowRect(findButton,&findAfter);
+                    require(EqualRect(&findBefore,&findAfter),"The header moved with the scrolling page");
                     SendMessageW(w,WM_VSCROLL,SB_TOP,0);
                     const auto top=reinterpret_cast<intptr_t>(GetPropW(w,L"OpenKai2.ScrollPos"));
                     RECT client{};GetClientRect(w,&client);
@@ -783,7 +822,11 @@ int main(int argc,char** argv) {
                 }
                 key_press(VK_NEXT,VK_CONTROL);wait_until([&]{return IsWindowVisible(GetDlgItem(w,1042));},"Next-tab shortcut did not open Online");
                 key_press(VK_PRIOR,VK_CONTROL);wait_until([&]{return IsWindowVisible(GetDlgItem(w,112));},"Previous-tab shortcut did not return to Play");
-                key_press(VK_F1);wait_until([&]{return IsWindowVisible(GetDlgItem(w,1013));},"F1 did not open Help");
+                key_press(VK_F1);wait_until([&]{
+                    wchar_t title[100]{};
+                    GetWindowTextW(w,title,100);
+                    return std::wstring(title).find(L"Help")!=std::wstring::npos && IsWindowVisible(GetDlgItem(w,1470));
+                },"F1 did not open Help with a Back action");
                 key_press(VK_END,VK_CONTROL);reveal_control(GetDlgItem(w,1248));click(w,1248);
                 std::wstring summary;
                 wait_until([&] {
@@ -912,7 +955,8 @@ int main(int argc,char** argv) {
                 SetWindowTextW(GetDlgItem(w,1101),L"controls");
                 require(SendMessageW(GetDlgItem(w,1102),LB_GETCOUNT,0,0)==1,"Action search did not narrow the results");
                 key_press(VK_RETURN);
-                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1105));},"The action finder did not open Controls");
+                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1470)) && IsWindowVisible(GetDlgItem(w,410));},
+                           "The action finder did not open Controls");
                 const auto beforeCancel=read_settings(settings_path()).controls;
                 click(w,410);key_press(VK_ESCAPE);
                 wait_until([&]{wchar_t label[100]{};GetWindowTextW(GetDlgItem(w,410),label,100);return std::wstring(label).find(L"Press a key")==std::wstring::npos;},"Escape did not cancel binding capture");
@@ -924,7 +968,7 @@ int main(int argc,char** argv) {
                     SIZE extent{};GetTextExtentPoint32W(dc,label,int(wcslen(label)),&extent);SelectObject(dc,old);ReleaseDC(control,dc);
                     require(extent.cx+40<=bounds.right,"A controller binding label is clipped");
                 }
-                click(w,1105);
+                click(w,1470);
                 require(IsWindowVisible(GetDlgItem(w,1004)) && !IsWindowVisible(GetDlgItem(w,108)),
                         "Back to Play restored a removed dock tab");
                 keyboard_choice(GetDlgItem(w,1060),1);keyboard_choice(GetDlgItem(w,1060),0);
@@ -1001,8 +1045,9 @@ int main(int argc,char** argv) {
                         "Copying appearance lost its picture or overwrote notification preferences");
                 keyboard_choice(GetDlgItem(w,246),0);
                 require(read_settings(settings_path()).onlineName==initial.onlineName,"The profile page cannot switch identities");
-                click(w,1210);require(IsWindowVisible(GetDlgItem(w,1013)),"Notification inbox has no return action");
-                click(w,1013);click(w,101);click(w,1000);
+                click(w,1210);require(IsWindowVisible(GetDlgItem(w,1470)),"Notification inbox has no return action");
+                require(!IsWindowVisible(GetDlgItem(w,1110)),"Settings search appeared in the notification inbox");
+                click(w,1470);click(w,101);click(w,1000);
                 key_press(VK_LEFT,VK_MENU);
                 wait_until([&]{return IsWindowVisible(GetDlgItem(w,112)) && !IsWindowVisible(GetDlgItem(w,1007));},
                            "Alt+Left did not return from profile customization");
@@ -1064,7 +1109,11 @@ int main(int argc,char** argv) {
                 click(w,1000);
                 require(IsWindowVisible(GetDlgItem(w,1040)),"Online has no direct route to profile pictures");
                 mouse_click(GetDlgItem(w,106),16,16);
-                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1110));},"Settings did not open before the search shortcut");
+                wait_until([&]{
+                    wchar_t title[80]{};
+                    GetWindowTextW(w,title,80);
+                    return std::wstring(title).find(L"Settings")!=std::wstring::npos;
+                },"Settings did not open before the search shortcut");
                 key_press('F',VK_CONTROL);
                 wait_until([&]{GUITHREADINFO info{sizeof info};GetGUIThreadInfo(GetWindowThreadProcessId(w,nullptr),&info);return info.hwndFocus==GetDlgItem(w,1110);},"Ctrl+F did not focus settings search");
                 SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
@@ -1074,7 +1123,8 @@ int main(int argc,char** argv) {
                 keyboard_choice(GetDlgItem(w,1226),1);keyboard_choice(GetDlgItem(w,1227),1);
                 require(read_settings(settings_path()).reducedMotion && !read_settings(settings_path()).helpHints,
                         "Interface motion or hint preferences were not saved");
-                click(w,1114);require(read_settings(settings_path()).helpHints && read_settings(settings_path()).reducedMotion,
+                reveal_control(GetDlgItem(w,1114));click(w,1114);
+                require(read_settings(settings_path()).helpHints && read_settings(settings_path()).reducedMotion,
                         "Undo did not restore help hints independently");
                 keyboard_choice(GetDlgItem(w,1226),0);
                 click(w,1200);
@@ -1339,7 +1389,8 @@ int main(int argc,char** argv) {
                 require(appearance.splitStyles.size()==1 && appearance.splitStyles[0].index==12 &&
                             appearance.splitStyles[0].name=="Bonus split" && !appearance.splitStyles[0].image.empty(),
                         "A newly added split cannot save its name and image");
-                click(w,223);click(w,222);
+                click(w,1470);
+                reveal_control(GetDlgItem(w,222));click(w,222);
                 require(SendMessageW(list,LB_GETCOUNT,0,0)==13,"Reopening the editor lost an added split");
                 keyboard_choice(GetDlgItem(w,177),0);
                 require(!IsWindowEnabled(GetDlgItem(w,1021)) && !IsWindowEnabled(GetDlgItem(w,1022)),
@@ -1349,7 +1400,8 @@ int main(int argc,char** argv) {
                 SendMessageW(w,WM_COMMAND,MAKEWPARAM(1020,LBN_SELCHANGE),reinterpret_cast<LPARAM>(list));
                 click(w,1024);
                 require(SendMessageW(GetDlgItem(w,1020),LB_GETCOUNT,0,0)==12,"Resetting an added row left it behind");
-                click(w,223);
+                click(w,1470);
+                reveal_control(GetDlgItem(w,266));
                 SetWindowTextW(GetDlgItem(w,264),L"1:00:00.123");
                 click(w,266);
                 require(SendMessageW(GetDlgItem(w,263),LB_GETCOUNT,0,0)==1 &&
@@ -1436,7 +1488,7 @@ int main(int argc,char** argv) {
                         "Renaming a mod was not saved");
                 SendMessageW(w,WM_VSCROLL,SB_TOP,0);
                 click(w,188);
-                for(int id : {200,201,213,214,215,216,219,220})
+                for(int id : {200,201,214,215,216,219,220})
                     inside(id,"An import tool control is clipped at the minimum window size");
                 require(!IsWindowVisible(GetDlgItem(w,202)) && !IsWindowVisible(GetDlgItem(w,210)),
                         "Character lists were shown without a verified disc");
@@ -1445,7 +1497,8 @@ int main(int argc,char** argv) {
                 click(w,215);
                 require(!IsWindowVisible(GetDlgItem(w,202)),"Stages showed the character list");
                 click(w,214);
-                click(w,213);
+                require(IsWindowVisible(GetDlgItem(w,1470)),"The import tool has no Back action");
+                click(w,1470);
                 require(IsWindowVisible(GetDlgItem(w,180))!=FALSE,"Back to mods did not return to the mods page");
                 std::cout<<"[ui:stage] display scale and work-area bounds"<<std::endl;
                 MONITORINFO screen{sizeof screen};require(GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST),&screen)!=FALSE,"Cannot read the display work area");

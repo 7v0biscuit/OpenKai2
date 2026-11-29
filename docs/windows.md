@@ -86,6 +86,10 @@ A message in the corner names your new character when a fight starts.
   icon rail and a blue command grid with an action preview. Use **Preview
   layout** or find **Home layout templates** with Ctrl+K. The selected design
   applies across the launcher. Navigation stays fixed when the content scrolls.
+- **Page controls:** use **Back** or Alt+Left to retrace your route. **Find**
+  searches pages and tools, placing matching titles first. **Actions**
+  offers commands for the section you're on. The scroll rail supports
+  track clicks and thumb dragging while the navigation stays fixed.
 - **Launcher motion:** the animation clock follows the active display refresh
   rate up to 240 FPS. Windows animation preferences and Reduced motion remain
   available. The game frame-rate setting is separate.

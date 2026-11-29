@@ -144,6 +144,23 @@ struct ScrollCopy {
                                    clientHeight-destination}))) {}
 };
 
+struct ScrollRail {
+    int top, length, limit, thumbLength, thumbTop;
+
+    ScrollRail(int viewportTop,int viewportHeight,int canvasHeight,int scroll)
+        : top(viewportTop+10),length(std::max(0,viewportHeight-20)),
+          limit(std::max(0,canvasHeight-viewportHeight)),
+          thumbLength(std::min(length,std::max(28,int(int64_t(length)*viewportHeight/std::max(1,canvasHeight))))),
+          thumbTop(top+(limit ? int(int64_t(length-thumbLength)*std::clamp(scroll,0,limit)/limit) : 0)) {}
+
+    bool usable() const {return limit>0 && length>thumbLength;}
+    int positionFor(int y,int offset) const {
+        const int travel=length-thumbLength;
+        if (!usable()) return 0;
+        return int(int64_t(std::clamp(y-offset-top,0,travel))*limit/travel);
+    }
+};
+
 inline bool matchesTerms(const std::wstring& text,const std::wstring& query) {
     std::wistringstream words(query);std::wstring word;
     while(words>>word) {

@@ -352,6 +352,7 @@ enum Id {
     OnlineRooms = 1400, OnlinePeople, OnlineHost, OnlinePeopleSearch, ClearPeopleSearch, DirectPassword,
     OnlineInbox, OnlineFriends, OnlinePlayerScope, OnlineFriendScope, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
     OpenOnlinePeople, OpenOnlineHost, CardOverview, CardAbout, CardPrevious, CardNext, NoticePlayer, OpenOnlineFriends, FriendsPopout,
+    PageBackAction = 1470, PageTools,
     FirstToast = 1500
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
@@ -818,7 +819,7 @@ LRESULT CALLBACK save_list_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK player_card_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK friends_procedure(HWND, UINT, WPARAM, LPARAM);
 constexpr wchar_t friendsClass[]=L"OpenKai2.FriendsWindow";
-enum FriendsControl { FriendsQuery=1, FriendsRows, FriendsCard, FriendsBrowse, FriendsSend };
+enum FriendsControl { FriendsQuery=1, FriendsRows, FriendsCard, FriendsBrowse, FriendsSend, FriendsClear };
 
 constexpr wchar_t playerCardClass[]=L"OpenKai2.PlayerCard";
 constexpr wchar_t toastClass[]=L"OpenKai2.Notification";
@@ -1039,8 +1040,10 @@ struct Window {
     unsigned launchState = 0;
     int pageScroll=0, laidOutPage=-1, wheelRemainder=0;
     int contentLeft=defaultContentInset, margin=defaultContentInset, shellHeader=defaultHeader;
-    std::array<int,profileUsersPage+1> waveScrollPositions{};
+    std::array<int,profileUsersPage+1> pageScrollPositions{};
     ULONGLONG scrollActiveAt=0;
+    int scrollDragOffset=0;
+    bool draggingScrollRail=false;
     double dockPosition=0, dockFrom=0;
     int dockTarget=-1;
     ULONGLONG dockStarted=0;
@@ -1131,6 +1134,8 @@ struct Window {
             SetFocus(lastFocusedControl);
         (pageDirty=true),RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_FRAME|RDW_ALLCHILDREN);
     }
+    std::vector<int> pageHistory;
+    bool usingPageHistory=false;
     int finderFrom = 0, finderReturnPage = 0, profileReturnPage=0,profileNavigation=0,helpReturnPage=0,helpOrigin=0,playerReturnPage=0,playerNavigation=0;
     int notificationsReturnPage=onlinePage;
     std::string viewedPlayer,viewedName;
@@ -1151,10 +1156,12 @@ struct Window {
         {OnlineTab, L"Online", L"friends rooms multiplayer"},
         {OpenOnlinePeople,L"Online Players",L"online public directory social card recent opponents"},
         {OpenOnlineFriends,L"Friends",L"saved friends contacts offline social card"},
+        {FriendsPopout,L"Pop-out friends",L"window contacts add by id"},
         {OpenOnlineHost,L"Host & direct join",L"online create room address multiplayer"},
         {HomeProfile, L"Customize profile", L"picture avatar gif name color fighter card"},
         {SpeedrunTab, L"Speedrun", L"timer categories splits"},
         {OpenOverlay, L"Customize speedrun overlay", L"split images png jpeg gif"},
+        {OpenImporter,L"Import from a disc",L"characters stages movesets capsules mod tool"},
         {ModsTab, L"Mods", L"characters stages import"},
         {SettingsTab, L"Settings", L"display graphics audio theme"},
         {SettingsDisplay,L"Display settings",L"window resolution aspect ratio frame rate fps cap vsync volume audio fullscreen"},
@@ -1164,6 +1171,7 @@ struct Window {
         {OpenColors,L"Theme colors",L"custom colours palette background text panel accent"},
         {ArrangeTabs, L"Arrange tabs", L"dock navigation order hide"},
         {UpdatesTab, L"Updates", L"release patch notes download"},
+        {CheckUpdates,L"Check for updates",L"download release version check"},
         {OpenLogs, L"Open logs folder", L"diagnostics startup launcher"},
         {OpenHelp,L"Help & shortcuts",L"guide keyboard getting started support setup"},
         {CopySetup,L"Copy setup summary",L"support settings report clipboard"},
@@ -1174,6 +1182,9 @@ struct Window {
         {OpenWaveTemplates,L"Home layout templates",L"wave layouts appearance glass deck orbit prism strata midnight console"}
     };
     std::vector<size_t> actionRows;
+    std::wstring lastFinderQuery;
+    std::array<std::wstring,settingsDestinations.size()> settingsQueries;
+    bool restoringSettingsQuery=false;
     std::vector<std::pair<std::string,std::string>> finderPlayers;
     std::optional<Settings> previousSettings;
     static auto preferences(Settings &s) {
@@ -1193,13 +1204,30 @@ struct Window {
     void refreshActions() {
         const auto query = searchText(trimmed(textOf(ActionSearch)));
         const bool wasEmpty=actionRows.empty();
-        SendMessageW(controls[ActionList], LB_RESETCONTENT, 0, 0);
+        const bool sameQuery=query==lastFinderQuery;
+        lastFinderQuery=query;
+        const auto list=controls[ActionList];
+        const auto selected=SendMessageW(list,LB_GETCURSEL,0,0);
+        std::optional<size_t> previous;
+        if (sameQuery && selected>=0 && size_t(selected)<actionRows.size()) previous=actionRows[size_t(selected)];
+        const std::string oldPlayer=previous && *previous>=actions.size() ?
+            finderPlayers[*previous-actions.size()].first : std::string();
+        const bool redraw=IsWindowVisible(list);
+        if (redraw) SendMessageW(list,WM_SETREDRAW,FALSE,0);
+        SendMessageW(list,LB_RESETCONTENT,0,0);
         actionRows.clear();
-        for (size_t i = 0; i < actions.size(); ++i) {
-            const auto haystack = searchText(std::wstring(actions[i].name) + L" " + actions[i].keywords);
+        std::vector<std::pair<int,size_t>> ranked;
+        for (size_t i=0;i<actions.size();++i) {
+            const auto title=searchText(actions[i].name);
+            const auto haystack=title+L" "+actions[i].keywords;
             if (!matchesSearch(haystack,query)) continue;
-            actionRows.push_back(i);
-            SendMessageW(controls[ActionList], LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(actions[i].name));
+            const int priority=title==query ? 0 : title.find(query)==0 ? 1 : matchesSearch(title,query) ? 2 : 3;
+            ranked.emplace_back(priority,i);
+        }
+        std::sort(ranked.begin(),ranked.end());
+        for (const auto& result : ranked) {
+            actionRows.push_back(result.second);
+            SendMessageW(list,LB_ADDSTRING,0,LPARAM(actions[result.second].name));
         }
         finderPlayers.clear();
         if (const auto profile = activeProfile(); profile && !query.empty()) {
@@ -1227,7 +1255,17 @@ struct Window {
                 SendMessageW(controls[ActionList], LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
             }
         }
-        if (!actionRows.empty()) SendMessageW(controls[ActionList], LB_SETCURSEL, 0, 0);
+        if (!actionRows.empty()) {
+            const auto same=std::find_if(actionRows.begin(),actionRows.end(),[&](size_t index) {
+                if (index<actions.size()) return previous==index;
+                return !oldPlayer.empty() && finderPlayers[index-actions.size()].first==oldPlayer;
+            });
+            SendMessageW(list,LB_SETCURSEL,same==actionRows.end() ? 0 : WPARAM(same-actionRows.begin()),0);
+        }
+        if (redraw) {
+            SendMessageW(list,WM_SETREDRAW,TRUE,0);
+            InvalidateRect(list,nullptr,FALSE);
+        }
         EnableWindow(controls[ActionOpen], !actionRows.empty());
         if (page==finderPage && wasEmpty!=actionRows.empty()) layout();
         (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
@@ -1270,7 +1308,7 @@ struct Window {
             settingsHeight=grid.height();
         }
         if (page == wavePage) return pageVisibleHeight();
-        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 940 : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 960 : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1420) : page == playerPage ? 820 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -1421,7 +1459,7 @@ struct Window {
         RedrawWindow(hwnd,&area,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|(scrollGliding ? 0 : RDW_UPDATENOW));
     }
     double scrollIndicatorActivity() const {
-        if(scrollGliding)return 1.0;
+        if(scrollGliding || draggingScrollRail)return 1.0;
         if(!scrollActiveAt)return 0.0;
         const ULONGLONG since=motionTicks()-scrollActiveAt;
         if(since<800)return 1.0;
@@ -1439,26 +1477,49 @@ struct Window {
         const RECT area=scrollIndicatorArea();
         InvalidateRect(hwnd,&area,FALSE);
     }
+    bool beginScrollRailDrag(POINT point) {
+        if (page==wavePage || dropdownOpen()) return false;
+        const ui::ScrollRail rail(shellHeader,pageVisibleHeight(),pageCanvasHeight(),pageScroll);
+        const auto area=scrollIndicatorArea();
+        const int y=unscale(point.y);
+        if (!rail.usable() || !PtInRect(&area,point) || y<rail.top || y>=rail.top+rail.length)
+            return false;
+        const bool onThumb=y>=rail.thumbTop && y<rail.thumbTop+rail.thumbLength;
+        scrollDragOffset=onThumb ? y-rail.thumbTop : rail.thumbLength/2;
+        SetCapture(hwnd);
+        draggingScrollRail=true;
+        scrollPage(onThumb ? pageScroll : rail.positionFor(y,scrollDragOffset));
+        const auto dirty=scrollIndicatorArea();
+        InvalidateRect(hwnd,&dirty,FALSE);
+        return true;
+    }
+    void dragScrollRail(int y) {
+        const ui::ScrollRail rail(shellHeader,pageVisibleHeight(),pageCanvasHeight(),pageScroll);
+        scrollPage(rail.positionFor(unscale(y),scrollDragOffset));
+    }
+    void finishScrollRailDrag() {
+        if (!draggingScrollRail) return;
+        draggingScrollRail=false;
+        scrollActiveAt=motionTicks();
+        frames(12);
+    }
     void paintScrollIndicator(HDC dc,int width,int visibleHeight,int pageHeight) {
-        if(pageHeight<=visibleHeight+1 || visibleHeight<80)return;
+        const ui::ScrollRail rail(shellHeader,visibleHeight,pageHeight,pageScroll);
+        if (!rail.usable()) return;
         const double active=scrollIndicatorActivity();
-        const int trackTop=shellHeader+10,trackHeight=visibleHeight-20;
-        const int thumbHeight=std::max(40,trackHeight*visibleHeight/pageHeight);
-        const double fraction=std::clamp(double(pageScroll)/double(pageHeight-visibleHeight),0.0,1.0);
-        const int thumbTop=trackTop+int(std::lround(double(trackHeight-thumbHeight)*fraction));
-        const double thickness=3.0+2.0*active;
+        const double thickness=4.0+3.0*active;
         Gdiplus::Graphics graphics(dc);
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-        const Gdiplus::REAL w=Gdiplus::REAL(thickness*double(dpi)/96.0),x=Gdiplus::REAL(p(width-7))-w,y=Gdiplus::REAL(p(thumbTop)),h=Gdiplus::REAL(p(thumbHeight));
-        if(active>0.01) {
-            Gdiplus::SolidBrush track(Gdiplus::Color(BYTE(28*active),255,255,255));
-            Gdiplus::GraphicsPath lane;const Gdiplus::REAL ty=Gdiplus::REAL(p(trackTop)),th=Gdiplus::REAL(p(trackHeight));
-            lane.AddArc(x,ty,w,w,180,180);lane.AddArc(x,ty+th-w,w,w,0,180);lane.CloseFigure();
-            graphics.FillPath(&track,&lane);
-        }
+        const Gdiplus::REAL w=Gdiplus::REAL(thickness*double(dpi)/96.0),x=Gdiplus::REAL(p(width-7))-w;
+        const Gdiplus::REAL y=Gdiplus::REAL(p(rail.thumbTop)),h=Gdiplus::REAL(p(rail.thumbLength));
+        Gdiplus::SolidBrush track(Gdiplus::Color(BYTE(14+22*active),255,255,255));
+        Gdiplus::GraphicsPath lane;
+        const auto top=Gdiplus::REAL(p(rail.top)),length=Gdiplus::REAL(p(rail.length));
+        lane.AddArc(x,top,w,w,180,180);lane.AddArc(x,top+length-w,w,w,0,180);lane.CloseFigure();
+        graphics.FillPath(&track,&lane);
         Gdiplus::GraphicsPath pill;
         pill.AddArc(x,y,w,w,180,180);pill.AddArc(x,y+h-w,w,w,0,180);pill.CloseFigure();
-        Gdiplus::SolidBrush thumb(Gdiplus::Color(BYTE(70+150*active),226,234,255));
+        Gdiplus::SolidBrush thumb(Gdiplus::Color(BYTE(112+127*active),226,234,255));
         graphics.FillPath(&thumb,&pill);
     }
     void dropStaleHover() {
@@ -1658,7 +1719,10 @@ struct Window {
         L"Display settings",L"Graphics settings",L"Game settings",L"Launcher settings",
         L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles"};
     static_assert(std::size(pageTitles)==profileUsersPage+1);
-    static const wchar_t* pageTitle(int index) {return index>=0 && index<int(std::size(pageTitles)) ? pageTitles[index] : L"";}
+    const wchar_t* pageTitle(int index) const {
+        if (index==onlinePage && waveStyle()) return L"Rooms";
+        return index>=0 && index<int(std::size(pageTitles)) ? pageTitles[index] : L"";
+    }
     std::wstring clockText(const SYSTEMTIME& now) const {
         if(settings.launcherClock==3)return {};
         wchar_t clock[40]{};
@@ -1685,14 +1749,6 @@ struct Window {
     std::wstring waveTrail;
     int waveTrailPage=-1;
     bool waveTrailPending=false;
-    bool waveRedundant(int id) const {
-        if(!waveStyle())return false;
-        switch(id) {
-        case BackToPlay:case CloseImporter:case CloseOverlay:case CloseTabs:return true;
-        case NavigateBack:return page!=playerPage;
-        default:return false;
-        }
-    }
     void waveBack() {
         if (networkPage(page) && room) {
             closeRoom(roomHost ? L"Room closed." : L"Stopped joining.");
@@ -1827,6 +1883,7 @@ struct Window {
     int focusAfterTransition=0;
     bool pageControlId(int id) const {
         return !(id>=PlayTab && id<=ControlsTab) && id!=FindAction && id!=OpenNotifications &&
+               id!=PageBackAction && id!=PageTools &&
                id!=FriendsPopout && std::find(onlineTabs.begin(),onlineTabs.end(),id)==onlineTabs.end() &&
                !(waveStyle() && id>=SettingsAll && id<=SettingsLauncher);
     }
@@ -2642,7 +2699,7 @@ struct Window {
         const auto found=std::find_if(settings.profileStyles.begin(),settings.profileStyles.end(),[&](const auto& s){return s.id==id;});
         return found==settings.profileStyles.end() ? nullptr : &*found;
     }
-    void openProfile() {
+    void openProfile(int destination=-1) {
         const auto profile=activeProfile();
         const bool editing=isProfilePage(page);
         if (!editing) {
@@ -2672,7 +2729,8 @@ struct Window {
         SendMessageW(controls[ProfileFrameColor],CB_SETCURSEL,style ? style->frameColor : 0u,0);
         SendMessageW(controls[ProfileFeatured],CB_SETCURSEL,style ? style->featured : 0u,0);
         refreshEffectChoices(style);
-        if (!editing) page=profilePage;
+        if (destination>=0) page=destination;
+        else if (!editing) page=profilePage;
         layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
     }
     void applyCardLook(Settings::ProfileStyle& style) {
@@ -3555,7 +3613,7 @@ struct Window {
         row(6,L"Profile ID",wide(viewedPlayer.substr(0,16))+L"\u2026");
         text(dc,L"Right-click a name in Players, Friends or Rooms to open a profile. Ctrl+K finds players by name or profile ID.",side,630,width,40,fonts.caption,faint,DT_WORDBREAK|DT_NOPREFIX);
     }
-    enum MenuKind {menuHeader,menuSeparator,menuProfile,menuInvite,menuJoin,menuFriend,menuUnfriend,menuCopy,menuId,menuBlock,menuChannel};
+    enum MenuKind {menuHeader,menuSeparator,menuAction,menuProfile,menuInvite,menuJoin,menuFriend,menuUnfriend,menuCopy,menuId,menuBlock,menuChannel};
     struct MenuEntry {UINT command=0;std::wstring label,detail;MenuKind kind=menuProfile;bool danger=false,disabled=false;};
     std::vector<MenuEntry> menuEntries;std::string menuPlayer;
     void menuGlyph(HDC dc,MenuKind kind,int cx,int cy,COLORREF color) {
@@ -3568,6 +3626,7 @@ struct Window {
             auto line=[&](float a,float b,float c,float d){g.DrawLine(&pen,a,b,c,d);};
             auto person=[&](float dx){g.DrawEllipse(&pen,dx+5.f,3.f,8.f,8.f);g.DrawArc(&pen,dx+1.f,13.f,16.f,16.f,180.f,180.f);};
             switch(kind) {
+            case menuAction:line(8,6,14,12);line(14,12,8,18);break;
             case menuProfile:person(3.f);break;
             case menuInvite:{Gdiplus::PointF tri[]={{7,4},{20,12},{7,20}};g.FillPolygon(&brush,tri,3);break;}
             case menuJoin:line(3,12,15,12);line(11,8,15,12);line(15,12,11,16);g.DrawRectangle(&pen,15.f,4.f,6.f,16.f);break;
@@ -3626,6 +3685,22 @@ struct Window {
         }
         SelectObject(dc,old);
     }
+    int trackLauncherMenu(POINT point,UINT flags) {
+        HMENU menu=CreatePopupMenu();
+        if (!menu) {menuEntries.clear();return 0;}
+        HBRUSH menuBrush=CreateSolidBrush(raised);
+        MENUINFO info{};info.cbSize=sizeof(info);info.fMask=MIM_BACKGROUND;info.hbrBack=menuBrush;SetMenuInfo(menu,&info);
+        for(size_t i=0;i<menuEntries.size();++i) {
+            const auto& entry=menuEntries[i];
+            UINT flags=MF_OWNERDRAW;
+            if(entry.kind==menuSeparator)flags|=MF_SEPARATOR;
+            if(entry.kind==menuHeader || entry.disabled)flags|=MF_DISABLED;
+            AppendMenuW(menu,flags,entry.command ? entry.command : UINT(9000+i),reinterpret_cast<LPCWSTR>(i));
+        }
+        const int choice=int(TrackPopupMenu(menu,TPM_RETURNCMD|flags|TPM_NONOTIFY,point.x,point.y,0,hwnd,nullptr));
+        DestroyMenu(menu);DeleteObject(menuBrush);menuEntries.clear();
+        return choice;
+    }
     void contextMenu(HWND child,LPARAM lp) {
         const int id=GetDlgCtrlID(child);
         if(id!=PlayerList && id!=FriendList && id!=RoomList)return;
@@ -3682,18 +3757,7 @@ struct Window {
             menuEntries.push_back({0,{},{},menuSeparator});
             menuEntries.push_back({BlockToggle,isBlocked(playerId) ? L"Unblock" : L"Block",{},menuBlock,!isBlocked(playerId)});
         }
-        HMENU menu=CreatePopupMenu();if(!menu)return;
-        HBRUSH menuBrush=CreateSolidBrush(raised);
-        MENUINFO info{};info.cbSize=sizeof(info);info.fMask=MIM_BACKGROUND;info.hbrBack=menuBrush;SetMenuInfo(menu,&info);
-        for(size_t i=0;i<menuEntries.size();++i) {
-            const auto& entry=menuEntries[i];
-            UINT flags=MF_OWNERDRAW;
-            if(entry.kind==menuSeparator)flags|=MF_SEPARATOR;
-            if(entry.kind==menuHeader || entry.disabled)flags|=MF_DISABLED;
-            AppendMenuW(menu,flags,entry.command ? entry.command : UINT(9000+i),reinterpret_cast<LPCWSTR>(i));
-        }
-        const int choice=int(TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON|TPM_NONOTIFY,point.x,point.y,0,hwnd,nullptr));
-        DestroyMenu(menu);DeleteObject(menuBrush);menuEntries.clear();
+        const int choice=trackLauncherMenu(point,TPM_RIGHTBUTTON);
         switch(choice) {
         case QuickCard:openPlayerCard(playerId,child,name);break;
         case ViewProfile:openPlayer(playerId,name);break;
@@ -4393,7 +4457,7 @@ struct Window {
     void place(int id, int x, int y, int w, int h, bool visible = true) {
         auto c = controls.at(id);
         const bool pageControl = pageControlId(id);
-        if (page == wavePage || waveRedundant(id) || (controlsDeferred && pageControl)) visible = false;
+        if (page == wavePage || (controlsDeferred && pageControl)) visible = false;
         const int pageY = y, pageH = h;
         const bool wanted = visible;
         if (pageControl) {
@@ -4479,6 +4543,9 @@ struct Window {
         hint(VerifyIso, L"Check the selected disc and required game files.");
         hint(HomeProfile, L"Customize your profile picture, name color, main fighter and tagline (Ctrl+P).");
         hint(OpenNotifications,L"Friend requests and match invitations (Ctrl+Shift+N).");
+        hint(PageBackAction,L"Return to the last page, with its scroll position.");
+        hint(PageTools,L"Show shortcuts and actions for this page.");
+        hint(FindAction,L"Search launcher pages, tools and players (Ctrl+K).");
         hint(HomeFriendScope,L"Show your friends, friends who are online, everyone online, or players you recently played.");
         hint(HomeFindPlayers,L"Open the online player directory.");
         hint(HomeInvite,L"Invite the selected online friend. You can also double-click a friend to join or invite them.");
@@ -4551,6 +4618,8 @@ struct Window {
         }
         presence.enable(settings.discordPresence);
         fonts.make(dpi);
+        button(PageBackAction,L"Back");
+        button(PageTools,L"Actions");
         for (auto [id, label] :
              std::vector<std::pair<int, const wchar_t *>>{{PlayTab, L"Play"},
                                                           {SavesTab, L"Saves"},
@@ -4664,7 +4733,7 @@ struct Window {
                                                           {ProfileSectionPrivacy, L"Privacy"},
                                                           {ProfileSectionUsers, L"Users"},
                                                           {ChooseIso, L"Choose ISO…"},
-                                                          {FindAction, L"Find an action"},
+                                                          {FindAction, L"Find"},
                                                           {ActionOpen, L"Open"},
                                                           {ActionClose, L"Back"},
                                                           {BackToPlay, L"Back to Play"},
@@ -5101,10 +5170,30 @@ struct Window {
         }
         const bool pageChanged=laidOutPage!=page;
         if(pageChanged){
+            if (isSettingsPage(laidOutPage)) settingsQueries[size_t(settingsSection(laidOutPage)+1)]=textOf(SettingsSearch);
+            if (isSettingsPage(page)) {
+                restoringSettingsQuery=true;
+                SetWindowTextW(controls[SettingsSearch],settingsQueries[size_t(settingsSection(page)+1)].c_str());
+                restoringSettingsQuery=false;
+            }
+            if (draggingScrollRail) {
+                finishScrollRailDrag();
+                if (GetCapture()==hwnd) ReleaseCapture();
+            }
             closePlayerCard(false);
-            if (laidOutPage>=0 && laidOutPage!=wavePage && (waveStyle() || networkPage(laidOutPage)))
-                waveScrollPositions[size_t(laidOutPage)]=pageScroll;
-            pageScroll=page!=wavePage && (waveStyle() || networkPage(page)) ? waveScrollPositions[size_t(page)] : 0;
+            if (navigatingBack && !usingPageHistory && !pageHistory.empty() && pageHistory.back()==page)
+                pageHistory.pop_back();
+            if (laidOutPage>=0 && laidOutPage!=finderPage && !usingPageHistory && !navigatingBack &&
+                (pageHistory.empty() || pageHistory.back()!=laidOutPage)) {
+                if (pageHistory.size()==32) pageHistory.erase(pageHistory.begin());
+                pageHistory.push_back(laidOutPage);
+            }
+            const auto title=page==wavePage ? std::wstring(L"OpenKai2") : std::wstring(L"OpenKai2 — ")+pageTitle(page);
+            SetWindowTextW(hwnd,title.c_str());
+            if (laidOutPage>=0 && laidOutPage!=wavePage)
+                pageScrollPositions[size_t(laidOutPage)]=pageScroll;
+            const bool restoreScroll=page!=wavePage && (waveStyle() || navigatingBack);
+            pageScroll=restoreScroll ? pageScrollPositions[size_t(page)] : 0;
             laidOutPage=page;scrollGliding=false;glideActive=false;motions.clear();motionTick=false;pageDirty=true;
             wheelRemainder=0;
             focusAfterTransition=0;
@@ -5159,7 +5248,18 @@ struct Window {
                       tab!=dockTabs.end() && !waveStyle());
             }
         }
-        position(OpenNotifications,w-margin-40,22,40,34);
+        position(OpenNotifications,right-40,22,40,34);
+        const int toolsRight=right-(networkPage(page) ? 230 : 52);
+        const bool compactTools=toolsRight-contentLeft<450;
+        const int toolsWidth=compactTools ? 80 : 96;
+        int actionLeft=toolsRight-toolsWidth;
+        position(PageTools,actionLeft,22,toolsWidth,34);
+        if (page!=finderPage && !compactTools) {
+            actionLeft-=72;
+            position(FindAction,actionLeft,22,64,34);
+        }
+        if (!pageHistory.empty() || waveStyle() || page>=pageCount || page==savesPage || page==controlsPage)
+            position(PageBackAction,actionLeft-74,22,66,34);
         if (page==notificationsPage) if (const auto notice=noticeView()) {
             SetWindowTextW(controls[NoticeAccept],notice->invite ? L"Join match" : L"Accept friend");
             for (int i=0;i<3;++i) {
@@ -5171,22 +5271,18 @@ struct Window {
         if(page==notificationsPage && !toastHistory.empty())
             position(ClearNotifications,right-24-132,recentTop()+18,132,36);
         if(page==helpPage) {
-            SetWindowTextW(controls[NavigateBack],L"Back");position(NavigateBack,right-150,28,150,36);
-            position(CopySetup,contentLeft+24,794,180,40);
-            position(OpenLogs,contentLeft+218,794,164,40);
-            position(OpenIsoFolder,contentLeft+396,794,172,40);
+            const int diagnostics[]={CopySetup,OpenLogs,OpenIsoFolder};
+            for (int i=0;i<int(std::size(diagnostics));++i) {
+                const auto cell=ui::actionCell(contentLeft+24,std::min(content-48,550),866,i,
+                                               int(std::size(diagnostics)),40);
+                position(diagnostics[i],cell.x,cell.y,cell.width,cell.height);
+            }
         } else if (page == finderPage) {
-            position(ActionClose,right-166,28,166,36);
             position(ActionSearch, contentLeft + 30, 212, content - 60, 24);
             position(ActionList, contentLeft + 20, 258, content - 40, h - 366);
             if (actionRows.empty()) conceal(ActionList);
             position(ActionOpen, right - 160, h - 94, 140, 38);
-        } else if(page==notificationsPage) {
-            SetWindowTextW(controls[NavigateBack],L"Back");
-            position(NavigateBack,right-166,28,166,36);
         } else if(page==achievementsPage) {
-            SetWindowTextW(controls[NavigateBack],waveStyle() ? L"Back to Home" : L"Back to Play");
-            position(NavigateBack,right-166,28,166,36);
             const int row=324,gap=12;
             if(settings.raToken.empty()) {
                 const int field=std::clamp((content-48-2*gap-160-190-2*gap)/2,160,320);
@@ -5201,8 +5297,6 @@ struct Window {
                 for(const int id:{RaRefresh,RaCopyHash,RaOpenSet,RaSignOut}){position(id,x,row,150,40);x+=150+gap;}
             }
         } else if(page==playerPage) {
-            SetWindowTextW(controls[NavigateBack],L"Back");
-            position(NavigateBack,right-166,28,166,36);
             const int split=contentLeft+std::clamp(content/3,260,340),buttonWidth=split-contentLeft-48;
             const auto profile=activeProfile();const bool own=profile && profile->id==viewedPlayer;
             position(PlayerAction,contentLeft+24,536,buttonWidth,36);
@@ -5248,9 +5342,6 @@ struct Window {
             position(JoinRoom,g.details+20,g.bottom-62,g.detailsWidth()-40,36);
             position(ReleaseNotes,g.right-136,g.notesTop+25,112,28);
         } else if (isProfilePage(page)) {
-            const auto back=waveStyle() && (profileReturnPage==0 || profileReturnPage==wavePage) ? std::wstring(L"Back to Home") : L"Back to "+std::wstring(pageTitle(profileReturnPage));
-            SetWindowTextW(controls[NavigateBack],back.c_str());
-            position(NavigateBack,right-166,28,166,36);
             const int split=contentLeft+std::clamp(content/3,260,340),side=split+44,width=right-side-24;
             if(!waveStyle()) {
                 const bool recover=std::filesystem::exists(profileRecoveryPath());
@@ -5352,7 +5443,6 @@ struct Window {
             }
         } else if (page == savesPage) {
             SetWindowTextW(controls[BackToPlay], waveStyle() ? L"Back to Home" : L"Back to Play");
-            position(BackToPlay, right - 150, 28, 150, 34);
             const int panelBottom = h - 64;
             position(AutoBackup, right - 20 - 160, 142, 160, 34);
             const int gap = 12, action = (content - 40 - 3 * gap) / 4;
@@ -5549,7 +5639,6 @@ struct Window {
             }
         } else if (page == overlayPage) {
             const int panelBottom = h - 64, half = (content - 52) / 2, side = contentLeft + 32 + half;
-            position(CloseOverlay,right-166,28,166,36);
             if (waveStyle()) {
                 const int labelWidth = std::clamp(content * 2 / 5, 180, 420);
                 const int valueLeft = contentLeft + 24 + labelWidth, valueWidth = right - 24 - valueLeft;
@@ -5611,7 +5700,6 @@ struct Window {
             }
         } else if (page == colorsPage) {
             const int panelBottom = h - 64, listWidth = std::min(560, content - 40 - 200);
-            position(CloseColors,right-166,28,166,36);
             if (waveStyle()) {
                 position(ColorList, contentLeft + 20, 268, content - 40, 300);
                 const int gap = 10, button = (content - 40 - 5 * gap) / 6;
@@ -5633,7 +5721,6 @@ struct Window {
         } else if (page == controlsPage) {
             const ControlsLayout grid(content,contentLeft);
             SetWindowTextW(controls[BackToPlay], waveStyle() ? L"Back to Home" : L"Back to Play");
-            position(BackToPlay, right - 150, 28, 150, 34);
             position(ControlsReset, right - 20 - 160, controlsTop + 10, 160, 30);
             for (unsigned i = 0; i < input::button_count; ++i) {
                 const int x = grid.x(i) + 104, y = grid.y(i);
@@ -5643,7 +5730,6 @@ struct Window {
             }
         } else if (page == tabsPage) {
             const int panelBottom = h - 64, listWidth = std::min(420, content - 40 - 180);
-            position(CloseTabs,right-166,28,166,36);
             if (waveStyle()) {
                 position(TabList, contentLeft + 20, 268, content - 40, int(dock_tab_count) * 40 + 4);
                 const int y=268+int(dock_tab_count)*40+20;
@@ -5666,11 +5752,13 @@ struct Window {
                 position(id, x, 152, 120, 34);
                 x += 130;
             }
-            position(CloseImporter,right-166,28,166,36);
-            position(SourceIso, right - 20 - 130, 214, 130, 34);
-            position(SourceLast, right - 20 - 130 - 10 - 110, 214, 110, 34);
-            position(SourceGame, right - 20 - 130 - 10 - 110 - 10 - 116, 214, 116, 34);
-            position(SaveReport, right - 20 - 130 - 10 - 110 - 10 - 116 - 10 - 130, 214, 130, 34);
+            const int sourceActionsWidth=std::clamp(content-180,360,516);
+            const int sourceActions[]={SaveReport,SourceGame,SourceLast,SourceIso};
+            for (int i=0;i<int(std::size(sourceActions));++i) {
+                const auto cell=ui::actionCell(right-20-sourceActionsWidth,sourceActionsWidth,214,i,
+                                               int(std::size(sourceActions)),34,8);
+                position(sourceActions[i],cell.x,cell.y,cell.width,cell.height);
+            }
             if (characterView) {
                 const int listTop = 304, listHeight = listsBottom - 14 - listTop, half = (content - 52) / 2;
                 position(EntryFilter, contentLeft + 20 + half - 190, 276, 180, 20);
@@ -5688,7 +5776,7 @@ struct Window {
                     position(ImportSelected, right - 20 - 160, targetTop + 52, 160, 36);
                 }
             }
-        } else {
+        } else if (isSettingsPage(page)) {
             auto grid=settingsGrid(content);
             grid.filter(searchText(trimmed(textOf(SettingsSearch))),settingsSection(page));
             position(SettingsSearch,contentLeft+10,123,content-276,24);
@@ -5857,10 +5945,10 @@ struct Window {
         if (design.navigation==ui::LayoutNavigation::bottom)
             box(dc,{p(view.left-6),p(h-85),p(w-view.right+6),p(h-30)},surface,mix(surface,accent,76),20);
         text(dc,L"OpenKai2",view.left,12,186,29,fonts.brand,ink);
-        text(dc,pageTitle(page),view.left+188,19,std::max(80,w-view.left-view.right-380),24,fonts.caption,muted,
+        text(dc,pageTitle(page),view.left,44,std::max(80,w-view.left-view.right-420),20,fonts.caption,muted,
              DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         SYSTEMTIME now{};GetLocalTime(&now);
-        if (!networkPage(page)) text(dc,clockText(now),w-view.right-185,18,130,29,fonts.strong,ink,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+        if (w>=1080 && !networkPage(page)) text(dc,clockText(now),w-view.right-480,18,160,29,fonts.strong,ink,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
     }
     void paintShell(HDC dc, int h) {
         RECT client{};GetClientRect(hwnd,&client);const int w = unscale(client.right), right = w - margin;
@@ -5891,7 +5979,7 @@ struct Window {
             const std::wstring trail=L"Home  \u203a  "+((waveTrailPage==page || waveTrailPending) && !waveTrail.empty() ? waveTrail : std::wstring(pageTitle(page)));
             text(dc,trail,margin,46,std::max(230,w/2-margin-80),18,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             SYSTEMTIME now{};GetLocalTime(&now);
-            if (!networkPage(page)) text(dc,dateClock(now),w-margin-480,16,416,44,fonts.title,ink,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+            if (w>=1080 && !networkPage(page)) text(dc,dateClock(now),w-margin-540,19,220,30,fonts.strong,ink,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
             keyHints(dc,w/2+170,h-28,{{L"Esc",L"Back"},{L"F1",L"Help"},{L"Ctrl+K",L"Find"}},1.0);
             return;
         }
@@ -5900,8 +5988,8 @@ struct Window {
         text(dc,L"OpenKai2",margin,19,180,28,fonts.brand,ink);
         text(dc,L"Budokai 2 for Windows",margin,46,210,18,fonts.caption,muted);
         SYSTEMTIME now{};GetLocalTime(&now);
-        if(const auto clock=clockText(now);!clock.empty() && !networkPage(page))
-            text(dc,clock,w-margin-172,27,116,26,fonts.caption,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+        if(const auto clock=clockText(now);w>=1080 && !clock.empty() && !networkPage(page))
+            text(dc,clock,w-margin-480,27,160,26,fonts.caption,muted,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
         const auto tabs = visibleTabs();
         const ui::DockLayout dockLayout(w,h,int(tabs.size()));
         const int cell=dockLayout.cell,left=dockLayout.left;
@@ -5915,28 +6003,70 @@ struct Window {
 
         }
     }
+    std::pair<std::wstring,COLORREF> pageSummary() const {
+        const auto counted=[](size_t count,const wchar_t* single,const wchar_t* plural) {
+            return std::to_wstring(count)+L" "+(count==1 ? single : plural);
+        };
+        switch (page) {
+        case 0: return {stateLabel(),stateColor()};
+        case onlinePage: return {counted(roomRows.size(),L"room listed",L"rooms listed"),orange};
+        case playersPage: return {counted(playerRows.size(),L"player shown",L"players shown"),orange};
+        case friendsPage: return {counted(friendCount(),L"saved friend",L"saved friends"),orange};
+        case hostPage:
+            return room ? std::make_pair(std::wstring(roomHost ? L"Room open" : L"Joining room"),green)
+                        : std::make_pair(std::wstring(disc ? L"Disc ready" : L"Game disc required"),disc ? green : muted);
+        case speedrunPage: return {settings.speedrun ? L"Run rules enabled" : L"No run selected",settings.speedrun ? gold : muted};
+        case modsPage: return {counted(std::count_if(modList.begin(),modList.end(),[](const auto& mod){return mod.enabled;}),L"active mod",L"active mods"),orange};
+        case savesPage:
+            return gameSaveList() ? std::make_pair(counted(savedGames.size(),L"save",L"saves"),orange)
+                                  : std::make_pair(counted(backups.size(),L"backup",L"backups"),orange);
+        case updatesPage:
+            if (updating()) return {L"Checking or downloading",orange};
+            if (updateError) return {L"Check needs attention",red};
+            if (staged) return {L"Ready to install",green};
+            return {settings.updateChannel ? L"Stable and prerelease" : L"Stable channel",muted};
+        case controlsPage: return {capturing>=0 ? L"Listening for a binding" : L"Saved automatically",capturing>=0 ? orange : muted};
+        case importPage: return {source ? L"Source disc loaded" : L"Choose a source disc",source ? green : muted};
+        case overlayPage: return {settings.speedrun ? L"Run overlay" : L"Select a run to edit splits",muted};
+        case tabsPage: return {counted(visibleTabs().size(),L"visible tab",L"visible tabs"),orange};
+        case colorsPage: return {L"Preview changes live",muted};
+        case profilePage: return {L"Player card",orange};
+        case profilePicturePage: return {L"PNG, JPEG or GIF",muted};
+        case profileAboutPage: return {L"Shared profile fields",muted};
+        case profilePrivacyPage: return {L"Per-profile preferences",muted};
+        case profileUsersPage: return {counted(settings.onlineProfiles.size(),L"profile",L"profiles"),orange};
+        case playerPage: return directory && directory->player(viewedPlayer) ?
+            std::make_pair(std::wstring(L"Online player"),green) : std::make_pair(std::wstring(L"Offline"),muted);
+        case finderPage: return {counted(actionRows.size(),L"result",L"results"),orange};
+        case notificationsPage: return {counted(noticeCount(),L"pending request",L"pending requests"),orange};
+        case helpPage: return {L"F1 · Help",muted};
+        case achievementsPage: return {counted(achievementProgress.unlocked.size(),L"trophy earned",L"trophies earned"),gold};
+        case launcherSettingsPage: return {L"Preview changes live",muted};
+        case settingsPage: return {L"Changes save automatically",muted};
+        default: return {L"Applies at next launch",muted};
+        }
+    }
     void paintHeader(HDC dc,int w,int content) {
-        const auto titles=pageTitles;
         const wchar_t* subtitles[]={
-            L"Start the game, manage your saves, or find an online match.",
-            L"Find a room, invite friends, or host a versus match.",
+            L"Launch Budokai 2 from your verified disc, or continue a saved session.",
+            L"Check room compatibility, connection type and password requirements.",
             L"Categories, split records and automatic timing for Dragon World and World Tournament.",
-            L"Manage what your mods add. Your original disc stays unchanged.",
+            L"Enable packages, change load order and inspect installed content.",
             L"Import saves, keep recovery copies and manage your memory card.",
-            L"Saved automatically. Game settings apply at the next launch.",
-            L"Choose your update channel and manage new releases.",
+            L"Choose a category or search all settings.",
+            L"Check for a new build, manage your channel and review installation status.",
             L"Keyboard and controller bindings. Changes apply when the game starts.",
             L"Choose content from another PS2 disc, then add it to a mod.",
             L"Customize split names, images and layout. PS2 time and verification stay protected.",
             L"Reorder the dock or hide tabs you do not use.",
             L"Personalize your theme. Unchanged colors follow the selected palette.",
-            L"Your player card: picture, name color, main fighter and tagline. Choose what players online see.",
+            L"Customize how your player card appears to other players.",
             L"Search pages, tools and players. Use the arrow keys and Enter to open a result.",
             L"Review friend requests and match invitations.",
             L"Quick controls, setup guidance and tools for reporting a problem.",
-            L"Their player card, status and what you can do together.",
+            L"View shared details, check availability and manage this contact.",
             L"",
-            L"Built-in trophies and RetroAchievements. Unlock all pauses both so it cannot earn them for you.",
+            L"Track built-in trophies and link your RetroAchievements account.",
             L"Browse online players and recent opponents.", L"Host a room or join directly by address.",
             L"Browse saved friends and their shared profiles.",
             L"Window mode, resolution, frame rate and sound.",L"Rendering, filtering and post-processing.",
@@ -5957,14 +6087,17 @@ struct Window {
         }
         const int side=transitionDirection>0 ? -1 : 1;
         const int slide=int(std::lround(28.0*(1.0-enter)))*side,slideLater=int(std::lround(36.0*(1.0-later)))*side;
-        text(dc,titles[page],contentLeft+56+slide,27,content-264,42,fonts.title,mix(background,ink,int(255*enter)),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        text(dc,subtitles[page],contentLeft+56+slideLater,74,content-56,32,fonts.caption,mix(background,muted,int(255*later)),DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
-        if(page<pageCount && page!=controlsPage && page!=savesPage) {
-            const auto label=stateLabel();const int width=measure(dc,label,fonts.caption);
-            const int left=w-margin-width-16;
-            box(dc,{p(left-22),p(34),p(w-margin),p(62)},mix(background,stateColor(),18),mix(border,stateColor(),60),9);
-            ellipse(dc,p(left-10),p(48),p(3),stateColor());
-            text(dc,label,left,39,width+6,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
+        text(dc,pageTitle(page),contentLeft+56+slide,27,content-264,42,fonts.title,mix(background,ink,int(255*enter)),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const auto [label,tone]=pageSummary();
+        const int labelWidth=std::min(190,measure(dc,label,fonts.caption));
+        const bool showSummary=content>=600;
+        text(dc,subtitles[page],contentLeft+56+slideLater,74,content-56-(showSummary ? labelWidth+60 : 0),32,
+             fonts.caption,mix(background,muted,int(255*later)),DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
+        if (showSummary) {
+            const int left=w-margin-labelWidth-16;
+            box(dc,{p(left-22),p(73),p(w-margin),p(101)},mix(panel,tone,25),mix(border,tone,75),8);
+            ellipse(dc,p(left-10),p(87),p(3),tone);
+            text(dc,label,left,79,labelWidth+2,20,fonts.caption,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
     }
     void paintHelp(HDC dc,int h,int content) {
@@ -5976,19 +6109,26 @@ struct Window {
             {L"Ctrl + 1–6",L"Open a dock tab"},{L"Alt + Left",L"Go back"},{L"Ctrl + Home / End",L"Top / bottom of the page"},
             {L"Ctrl + S",L"Save profile or split name"},{L"Ctrl + Z",L"Undo the last settings change"},{L"Ctrl + F",L"Search the current page"},
             {L"Ctrl + K",L"Find a tool or setting"},{L"Ctrl + Shift + N",L"Open notifications"},{L"Ctrl + P",L"Customize your profile"},{L"F11",L"Fullscreen / back to a window"}};
-        const int keyWidth=std::clamp(content/3,230,360);
-        for(size_t i=0;i<std::size(shortcuts);++i) {
-            const int y=188+int(i)*32;
-            text(dc,shortcuts[i].first,contentLeft+24,y,keyWidth,28,fonts.strong,orange);
-            text(dc,shortcuts[i].second,contentLeft+40+keyWidth,y,content-keyWidth-64,28,fonts.body,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const int columns=content>=880 ? 2 : 1;
+        const int rows=(int(std::size(shortcuts))+columns-1)/columns;
+        const int rowHeight=columns>1 ? 52 : 30;
+        for (size_t i=0;i<std::size(shortcuts);++i) {
+            const auto cell=ui::actionCell(contentLeft+24,content-48,185+(int(i)%rows)*rowHeight,int(i)/rows,columns,rowHeight-5,16);
+            const int keyWidth=std::clamp(cell.width*48/100,150,275);
+            box(dc,pixels(cell),mix(panel,raised,columns>1 ? 130 : 66),mix(border,panel,92),7);
+            text(dc,shortcuts[i].first,cell.x+10,cell.y+3,keyWidth-14,cell.height-5,fonts.strong,orange,
+                 DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            text(dc,shortcuts[i].second,cell.x+keyWidth,cell.y+3,cell.width-keyWidth-8,cell.height-5,fonts.body,ink,
+                 DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
         panelBox(dc,contentLeft,630,right,750);
         heading(dc,L"Ready to play",contentLeft+24,646,content-48);
         text(dc,L"Choose your original USA ISO on Play, verify it, then choose Play game. Controls and Saves & backups are below the game panel. Your ISO selection is remembered.",
              contentLeft+24,684,content-48,52,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
         panelBox(dc,contentLeft,770,right,h-32);
+        heading(dc,L"Diagnostics",contentLeft+24,786,content-48);
         text(dc,L"Copy version and launcher settings for a support report, or open the relevant files. Profile names, keys and file paths are excluded from the summary.",
-             contentLeft+24,858,content-48,48,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
+             contentLeft+24,824,content-48,38,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
     }
     bool copyText(const std::wstring& value) {
         if(!OpenClipboard(hwnd))return false;
@@ -8465,13 +8605,17 @@ struct Window {
                     ellipse(dc,cx,cy,radius+std::max(1,p(1)),surface(id,r));
                     ellipse(dc,cx,cy,radius,sky);
                 }
-            } else if (id == FindAction) {
-                navigationIcon(dc,FindAction,{r.left-p(3),r.top,r.right,r.bottom},muted);
-                textRect.left += p(44); textRect.right -= p(64);
+            } else if (id==FindAction) {
+                const RECT glyph{r.left+p(7),r.top,r.left+p(23),r.bottom};
+                navigationIcon(dc,FindAction,glyph,label,p(15));
+                textRect.left+=p(29);
                 DrawTextW(dc,text,-1,&textRect,DT_SINGLELINE|DT_VCENTER|DT_LEFT|DT_NOPREFIX);
-                RECT key{r.right-p(56),r.top+p(7),r.right-p(8),r.bottom-p(7)};
-                box(dc,key,field,border,4); SelectObject(dc,fonts.label);SetTextColor(dc,muted);
-                DrawTextW(dc,L"Ctrl+K",-1,&key,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX);
+            } else if (id==PageTools) {
+                textRect.right-=p(14);
+                DrawTextW(dc,text,-1,&textRect,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX);
+                const int x=r.right-p(15),y=(r.top+r.bottom)/2;
+                smoothLines(dc,{{float(x-p(4)),float(y-p(2))},{float(x),float(y+p(2))},
+                                {float(x+p(4)),float(y-p(2))}},label,float(std::max(1,p(1))));
             } else {
                 if (primary && enabled) {
                     SIZE size{}; GetTextExtentPoint32W(dc,text,int(wcslen(text)),&size);
@@ -10791,14 +10935,14 @@ struct Window {
     }
     void openOnlineSection(int section,int focus=0) {
         if (section<0 || size_t(section)>=onlineDestinations.size()) return;
-        if (peoplePage()) peopleQueries[page==friendsPage]=textOf(OnlinePeopleSearch);
         const int destination=onlineDestinations[size_t(section)];
         if (page!=destination) {
             closePlayerCard(false);
             page=destination;
             if (peoplePage()) {
                 lastPeoplePage=page;
-                SetWindowTextW(controls[OnlinePeopleSearch],peopleQueries[page==friendsPage].c_str());
+                const auto query=peopleQueries[page==friendsPage];
+                SetWindowTextW(controls[OnlinePeopleSearch],query.c_str());
             }
             refreshOnlineLists();
         }
@@ -11465,6 +11609,7 @@ struct Window {
             SendMessageW(list,WM_SETREDRAW,TRUE,0);
             InvalidateRect(list,nullptr,TRUE);
         }
+        EnableWindow(GetDlgItem(friendsWindow,FriendsClear),GetWindowTextLengthW(GetDlgItem(friendsWindow,FriendsQuery))>0);
         EnableWindow(GetDlgItem(friendsWindow,FriendsCard),!friendsWindowRows.empty());
         EnableWindow(GetDlgItem(friendsWindow,FriendsSend),query.size()==64 && online::valid_id(utf8(searchText(wide(query)))));
         InvalidateRect(friendsWindow,nullptr,FALSE);
@@ -11874,12 +12019,99 @@ struct Window {
         }
         return false;
     }
+    void goBackFromPage() {
+        while (!pageHistory.empty() && pageHistory.back()==page) pageHistory.pop_back();
+        if (pageHistory.empty()) {
+            if (!navigateBack() && waveStyle()) openWaveHome();
+            return;
+        }
+        if (dropdownOpen()) suspendUi();
+        const int previous=pageHistory.back();
+        pageHistory.pop_back();
+        usingPageHistory=true;
+        navigatingBack=true;
+        page=previous==0 && waveStyle() ? wavePage : previous;
+        if (page==wavePage && !waveStyle()) page=0;
+        if (peoplePage()) {
+            lastPeoplePage=page;
+            const auto query=peopleQueries[page==friendsPage];
+            SetWindowTextW(controls[OnlinePeopleSearch],query.c_str());
+            refreshOnlineLists();
+        } else if (page==onlinePage && !waveStyle()) refreshOnlineLists();
+        layout();
+        usingPageHistory=false;
+        if (page==wavePage) {waveEnter=0.0;waveHits.clear();startWave(true);}
+        SetFocus(hwnd);
+    }
+    struct PageAction {int command; const wchar_t* label;};
+    void showPageActions() {
+        menuEntries.clear();
+        menuPlayer.clear();
+        const auto add=[&](std::initializer_list<PageAction> items) {
+            for (const auto& item : items) {
+                const auto control=controls.find(item.command);
+                bool enabled=control==controls.end() || IsWindowEnabled(control->second);
+                if (item.command==VerifySelectedIso) enabled=enabled && !candidateIso.empty() && !busy() && !running();
+                if (item.command==UndoSettings) enabled=previousSettings.has_value();
+                if (item.command==OpenSelectedCard) enabled=!selectedPlayerId().empty();
+                if (item.command==ProfilePreview || item.command==SaveCurrent) enabled=activeProfile().has_value();
+                if (item.command==PageTop || item.command==PageBottom) enabled=pageCanvasHeight()>pageVisibleHeight();
+                menuEntries.push_back({UINT(item.command),item.label,{},menuAction,false,!enabled});
+            }
+        };
+        switch (page) {
+        case 0: add({{ChooseIso,L"Choose game ISO…"},{VerifySelectedIso,L"Verify selected ISO"},
+                     {HomeSaves,L"Saves & backups"},{HomeControls,L"Controls"},{OpenAchievements,L"Achievements"}});break;
+        case onlinePage: add({{RefreshRooms,L"Refresh rooms"},{OpenOnlinePeople,L"Online Players"},
+                              {OpenOnlineFriends,L"Friends"},{OpenOnlineHost,L"Host & Direct Join"}});break;
+        case playersPage: add({{FocusOnlineSearch,L"Search the player directory"},{OpenSelectedCard,L"Open player card"},
+                               {AddFriend,L"Add or remove selected friend"},{FriendsPopout,L"Pop-out friends"}});break;
+        case friendsPage: add({{FocusOnlineSearch,L"Search saved friends"},{FriendsPopout,L"Pop-out friends"},
+                               {OpenOnlinePeople,L"Find players"},{OpenNotifications,L"Friend requests"}});break;
+        case hostPage: add({{OnlineRooms,L"Browse public rooms"},{FriendsPopout,L"Pop-out friends"},
+                            {HomeProfile,L"Customize profile"}});break;
+        case speedrunPage: add({{OpenOverlay,L"Customize speedrun overlay"},{OpenHelp,L"Keyboard shortcuts"}});break;
+        case modsPage: add({{ModInstall,L"Install a mod package…"},{ModFolder,L"Open mods folder"},
+                            {ModRefresh,L"Refresh installed mods"},{OpenImporter,L"Import from a disc"}});break;
+        case savesPage: add({{FocusOnlineSearch,L"Search saves and backups"},{Backup,L"Create a backup"},
+                             {OpenBackups,L"Open backups folder"}});break;
+        case updatesPage: add({{CheckUpdates,L"Check for updates"},{ReleasePage,L"Open release page"},{OpenLogs,L"Open logs folder"}});break;
+        case controlsPage: add({{SettingsGame,L"Gameplay settings"},{OpenHelp,L"Keyboard shortcuts"}});break;
+        case importPage: add({{SourceIso,L"Choose a source disc…"},{SaveReport,L"Save import report"},{ModsTab,L"Back to mods"}});break;
+        case overlayPage: add({{SplitImageChoose,L"Choose a split image…"},{SpeedrunTab,L"Run and splits"}});break;
+        case tabsPage: add({{SettingsLauncher,L"Launcher appearance"},{OpenWaveTemplates,L"Choose a launcher layout"}});break;
+        case colorsPage: add({{ColorCopy,L"Copy color preset"},{ColorPaste,L"Paste color preset"},{SettingsLauncher,L"Launcher appearance"}});break;
+        case profilePage: case profilePicturePage: case profileAboutPage: case profilePrivacyPage: case profileUsersPage:
+            add({{ProfileCopyId,L"Copy profile ID"},{ProfilePreview,L"Preview player card"},{SaveCurrent,L"Save profile"}});break;
+        case playerPage: add({{PlayerCopyId,L"Copy player ID"},{OpenOnlineFriends,L"Friends"}});break;
+        case finderPage: add({{FocusOnlineSearch,L"Focus search"},{ActionOpen,L"Open selected result"}});break;
+        case notificationsPage: add({{OpenOnlineFriends,L"Friends"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
+        case helpPage: add({{CopySetup,L"Copy setup summary"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
+        case achievementsPage: add({{RaRefresh,L"Refresh RetroAchievements"},{RaOpenSet,L"Open achievement set"},
+                                    {RaCopyHash,L"Copy verified disc hash"}});break;
+        default: add({{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"},
+                       {OpenWaveTemplates,L"Launcher layouts"},{ArrangeTabs,L"Arrange tabs"}});break;
+        }
+        menuEntries.push_back({0,{},{},menuSeparator});
+        add({{PageTop,L"Scroll to top"},{PageBottom,L"Scroll to bottom"}});
+        if (page!=finderPage && !IsWindowVisible(controls[FindAction])) add({{FindAction,L"Find pages and tools"}});
+        RECT bounds{};
+        GetWindowRect(controls[PageTools],&bounds);
+        const int choice=trackLauncherMenu({bounds.right,bounds.bottom},TPM_RIGHTALIGN);
+        if (choice==PageTop || choice==PageBottom) scrollPage(choice==PageTop ? 0 : pageCanvasHeight());
+        else if (choice==ProfileSectionPrivacy) {
+            openProfile(waveStyle() ? profilePrivacyPage : profilePage);
+            if (!waveStyle()) focusControl(ProfileNotifications);
+        } else if (choice) command(choice,BN_CLICKED);
+    }
     void command(int id, int notification) {
         lastInput = std::chrono::steady_clock::now();
         if (const auto focus=GetFocus(); focus && IsChild(hwnd,focus)) lastFocusedControl=focus;
         if (closingDropdowns && (notification==CBN_SELCHANGE || notification==CBN_SELENDOK)) return;
         if ((id == IDOK || id == IDCANCEL) && keyboardShortcut(id))
             return;
+        if(id==PageBackAction && notification==BN_CLICKED) {goBackFromPage();return;}
+        if(id==PageTools && notification==BN_CLICKED) {showPageActions();return;}
         if(id==OpenHelp && notification==BN_CLICKED) {openHelp();return;}
         if (id==WaveActivate && notification==BN_CLICKED && page==wavePage) {waveActivate();return;}
         if ((id==OpenWaveHome || id==PreviewWaveTemplate) && notification==BN_CLICKED) {openWaveHome();return;}
@@ -11963,6 +12195,7 @@ struct Window {
         }
         if (id == ClearSaveSearch && notification == BN_CLICKED) { SetWindowTextW(controls[SaveSearch], L""); SetFocus(controls[SaveSearch]); return; }
         if (id == SettingsSearch && notification == EN_CHANGE) {
+            if (restoringSettingsQuery) return;
             if (isSettingsPage(page)) scrollPage(0);
             layout(); (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             for (int chip = SettingsAll; chip <= SettingsLauncher; ++chip)
@@ -11978,7 +12211,6 @@ struct Window {
         }
         if (id>=SettingsAll && id<=SettingsLauncher && notification==BN_CLICKED) {
             page=settingsDestinations[size_t(id-SettingsAll)];
-            if (!textOf(SettingsSearch).empty()) SetWindowTextW(controls[SettingsSearch],L"");
             layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;
         }
         if (id == UndoSettings && notification == BN_CLICKED && previousSettings) {
@@ -12341,7 +12573,11 @@ struct Window {
         if (id==FriendsPopout && notification==BN_CLICKED) {showFriendsWindow();return;}
         if (id==OnlineInbox && notification==BN_CLICKED) {command(OpenNotifications,BN_CLICKED);return;}
         if(id==HomeInvite && notification==BN_CLICKED) {invitePlayer();return;}
-        if ((id==OnlineSearch || id==OnlinePeopleSearch) && notification==EN_CHANGE) {refreshOnlineLists();return;}
+        if ((id==OnlineSearch || id==OnlinePeopleSearch) && notification==EN_CHANGE) {
+            if (id==OnlinePeopleSearch && peoplePage()) peopleQueries[page==friendsPage]=textOf(OnlinePeopleSearch);
+            refreshOnlineLists();
+            return;
+        }
         if ((id==OnlineFriendScope || id==OnlinePlayerScope) && notification==CBN_SELCHANGE) {
             refreshOnlineLists();return;
         }
@@ -12977,6 +13213,11 @@ struct Window {
             status = message;
             error = !changed;
             refreshSplits();
+            layout();
+            if (changed && id==SplitAdd && page==speedrunPage && !splitBook.best().empty()) {
+                SendMessageW(controls[SplitList],LB_SETCURSEL,splitBook.best().size()-1,0);
+                focusControl(SplitList);
+            }
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
@@ -13358,6 +13599,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         add(FriendsCard,L"BUTTON",L"Player card",BS_OWNERDRAW);
         add(FriendsBrowse,L"BUTTON",L"Find players",BS_OWNERDRAW);
         add(FriendsSend,L"BUTTON",L"Add by ID",BS_OWNERDRAW);
+        add(FriendsClear,L"BUTTON",L"Clear",BS_OWNERDRAW);
         return 0;
     }
     case WM_GETMINMAXINFO: {
@@ -13368,7 +13610,9 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
     case WM_SIZE: {
         RECT client{};GetClientRect(hwnd,&client);
         const int width=int(client.right),height=int(client.bottom),margin=scale(16),inner=std::max(0,width-2*margin);
-        MoveWindow(GetDlgItem(hwnd,FriendsQuery),margin,scale(59),inner,scale(32),TRUE);
+        const int clearWidth=scale(66),gap=scale(8);
+        MoveWindow(GetDlgItem(hwnd,FriendsQuery),margin,scale(59),std::max(0,inner-clearWidth-gap),scale(32),TRUE);
+        MoveWindow(GetDlgItem(hwnd,FriendsClear),margin+inner-clearWidth,scale(59),clearWidth,scale(32),TRUE);
         MoveWindow(GetDlgItem(hwnd,FriendsRows),margin,scale(101),inner,std::max(0,height-scale(188)),TRUE);
         for (int i=0;i<3;++i) {
             const auto cell=ui::actionCell(margin,inner,height-scale(49),i,3,scale(32),scale(8));
@@ -13380,6 +13624,10 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         if (LOWORD(wp)==FriendsQuery && HIWORD(wp)==EN_CHANGE) {
             window->friendsWindowStatus.clear();
             window->refreshFriendsWindow();
+        } else if (LOWORD(wp)==FriendsClear && HIWORD(wp)==BN_CLICKED) {
+            const auto query=GetDlgItem(hwnd,FriendsQuery);
+            SetFocus(query);
+            SetWindowTextW(query,L"");
         } else if (LOWORD(wp)==FriendsRows && HIWORD(wp)==LBN_DBLCLK) {
             window->friendsWindowAction(FriendsCard);
         } else if (LOWORD(wp)>=FriendsCard && LOWORD(wp)<=FriendsSend && HIWORD(wp)==BN_CLICKED) {
@@ -13403,12 +13651,19 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             fill(item.hDC,rect,selected ? mix(field,accent,53) : field);
             if (item.itemID<window->friendsWindowRows.size()) {
                 const auto& row=window->friendsWindowRows[item.itemID];
-                ellipse(item.hDC,rect.left+scale(14),(rect.top+rect.bottom)/2,scale(3),row.presence=="offline" ? faint : green);
-                InflateRect(&rect,-scale(26),0);
-                const auto font=SelectObject(item.hDC,window->fonts.body);
+                const auto tone=row.presence=="offline" ? muted : row.presence=="playing" ? gold : green;
+                ellipse(item.hDC,rect.left+scale(14),(rect.top+rect.bottom)/2,scale(3),tone);
+                line(item.hDC,rect.left+scale(24),rect.bottom-1,int(rect.right-rect.left)-scale(38),border);
+                RECT name=rect;
+                name.left+=scale(27);name.right-=scale(12);name.bottom=name.top+scale(25);
+                const auto font=SelectObject(item.hDC,window->fonts.strong);
                 SetTextColor(item.hDC,ink);SetBkMode(item.hDC,TRANSPARENT);
-                const auto label=wide(row.name)+L"  ·  "+window->statusLabel(row.presence);
-                DrawTextW(item.hDC,label.c_str(),-1,&rect,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+                const auto label=wide(row.name);
+                DrawTextW(item.hDC,label.c_str(),-1,&name,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+                RECT status=name;status.top=name.bottom-scale(4);status.bottom=rect.bottom-scale(2);
+                SelectObject(item.hDC,window->fonts.caption);
+                SetTextColor(item.hDC,tone);
+                DrawTextW(item.hDC,window->statusLabel(row.presence).c_str(),-1,&status,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
                 SelectObject(item.hDC,font);
             }
         } else {
@@ -13834,7 +14089,21 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
         case toastClickMessage:
             self->clickToast(wp,lp!=0);
             return 0;
+        case WM_MOUSEMOVE:
+            if (self->draggingScrollRail) {self->dragScrollRail(GET_Y_LPARAM(lp));return 0;}
+            break;
+        case WM_LBUTTONUP:
+            if (self->draggingScrollRail) {
+                self->finishScrollRailDrag();
+                if (GetCapture()==hwnd) ReleaseCapture();
+                return 0;
+            }
+            break;
+        case WM_CAPTURECHANGED:
+            self->finishScrollRailDrag();
+            break;
         case WM_LBUTTONDOWN:
+            if (self->beginScrollRailDrag({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)})) return 0;
             if (self->page == wavePage) { self->waveClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0; }
             if (self->waveStyle() && GET_Y_LPARAM(lp) < self->p(std::min(62,self->shellHeader)) &&
                 GET_X_LPARAM(lp) < self->p(self->launcherLayout() ? self->contentLeft+180 : 260)) { self->openWaveHome(); return 0; }
@@ -14116,7 +14385,7 @@ int run_window(const std::filesystem::path &initialIso) {
                          {FCONTROL | FVIRTKEY, 'O', ChooseIso},
                          {FCONTROL | FVIRTKEY, 'L', OpenLogs},
                          {FCONTROL | FVIRTKEY, 'P', HomeProfile},
-                         {FALT | FVIRTKEY, VK_LEFT, NavigateBack},
+                         {FALT | FVIRTKEY, VK_LEFT, PageBackAction},
                          {FVIRTKEY, VK_F1, OpenHelp},
                          {FVIRTKEY, VK_F11, ToggleLauncher},
                          {FCONTROL | FVIRTKEY, VK_NEXT, NextDockTab},

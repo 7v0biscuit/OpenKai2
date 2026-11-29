@@ -290,6 +290,11 @@ int main() {
                 right=cell.x+cell.width;
             }
         }
+        const ui::ScrollRail atTop(76,480,1250,0),atEnd(76,480,1250,770),shortPage(76,480,300,10);
+        require(atTop.usable() && atTop.thumbTop==atTop.top &&
+                atEnd.thumbTop+atEnd.thumbLength==atEnd.top+atEnd.length &&
+                atTop.positionFor(-20,12)==0 && atTop.positionFor(10000,12)==770 &&
+                !shortPage.usable(),"The page scroll rail did not map the viewport endpoints correctly");
         const ui::Cell wideCard{824,88,440,302},compactCard{184,88,440,302};
         const ui::ToastLayout sideToasts(1280,88,610,wideCard),belowToasts(640,88,610,compactCard);
         require(sideToasts.right<wideCard.x && sideToasts.visible==3 &&
