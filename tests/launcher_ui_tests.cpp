@@ -1182,7 +1182,9 @@ int main(int argc,char** argv) {
                 require(!GetDlgItem(w,1226),"Launcher settings still include Reduced motion");
                 keyboard_choice(GetDlgItem(w,1227),1);
                 require(!read_settings(settings_path()).helpHints,"Help hints were not saved");
-                reveal_control(GetDlgItem(w,1114));click(w,1114);
+                const auto undoHints=GetDlgItem(w,1114);
+                require(IsWindowEnabled(undoHints),"Undo did not enable after changing help hints");
+                reveal_control(undoHints);click(w,1114);
                 require(read_settings(settings_path()).helpHints,"Undo did not restore help hints");
                 click(w,1200);
 
