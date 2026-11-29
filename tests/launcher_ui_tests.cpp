@@ -456,10 +456,17 @@ int main(int argc,char** argv) {
             const auto friendProfile=online::make_profile(online::new_seed(),"Saved Friend");
             const auto otherFriend=online::make_profile(online::new_seed(),"Second Friend");
             const auto host=online::make_profile(online::new_seed(),"Room Host");
-            online::Directory hostDirectory;
+            const auto recipient=online::make_profile(online::new_seed(),"Request Recipient");
+            std::atomic<bool> receivedRequest{false};
+            online::Directory hostDirectory,recipientDirectory;
             online::Listing privateRoom,publicRoom;
+            recipientDirectory.on_friend([&](const online::FriendMessage& message) {
+                if (message.from_id==owner.id && message.kind==online::FriendKind::request)
+                    receivedRequest=true;
+            });
             std::string issue;
             require(hostDirectory.open(service,host,application_version,issue),"Test host could not connect");
+            require(recipientDirectory.open(service,recipient,application_version,issue),"Friend request recipient could not connect");
             require(privateRoom.open(service,{online::new_id(),"Locked Arena",host.name,"127.0.0.1",application_version,9,true,false},issue),
                     "Locked room could not register");
             require(publicRoom.open(service,{online::new_id(),"Open Arena",host.name,"127.0.0.1",application_version,9,false,false},issue),
@@ -477,8 +484,8 @@ int main(int argc,char** argv) {
                 HWND window{};
                 try {
                     window=wait_launcher();
-                    constexpr int roomList=254,joinPassword=255,players=257,playerFilter=1044;
-                    constexpr int rooms=1400,people=1401,hostView=1402,peopleSearch=1403,directPassword=1405;
+                    constexpr int roomList=254,joinPassword=255,players=257;
+                    constexpr int rooms=1400,people=1401,hostView=1402,peopleSearch=1403,directPassword=1405,friends=1407,friendScope=1409,popout=1463;
                     constexpr int fullProfile=1451,cardMatch=1453,cardAbout=1458,cardNext=1460,noticePlayer=1461;
                     const auto ctl=[&](int id){return GetDlgItem(window,id);};
                     const auto waitForUi=[&] {
@@ -521,13 +528,33 @@ int main(int argc,char** argv) {
                     require(GetWindowTextLengthW(ctl(joinPassword))==0 && !IsWindowVisible(ctl(joinPassword)),
                             "Changing rooms retained the first room's password");
                     command(hostView);
-                    scrollToActions();
-                    require(IsWindowVisible(ctl(directPassword)) &&
+                    wait_until([&] {scrollToActions();return IsWindowVisible(ctl(directPassword));},
+                               "Scrolling Host & Direct Join never revealed its address and password fields");
+                    require(
                             SendMessageW(ctl(directPassword),EM_GETPASSWORDCHAR,0,0)!=0 &&
                             GetWindowTextLengthW(ctl(directPassword))==0,"Direct join did not get a separate masked password");
+                    command(popout);
+                    HWND popup{};
+                    wait_until([&]{popup=FindWindowW(L"OpenKai2.FriendsWindow",nullptr);return IsWindowVisible(popup);},
+                               "Friends window did not open from the Host page");
+                    require(IsWindowVisible(ctl(directPassword)) && GetWindow(popup,GW_OWNER)==window,
+                            "The Friends window changed its owner's destination");
+                    const auto popupRows=GetDlgItem(popup,2);
+                    require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==2,"The pop-out lost saved offline friends");
+                    SetWindowTextW(GetDlgItem(popup,1),L"saved friend");
+                    require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==1,"Pop-out search did not filter independently");
+                    const std::wstring recipientId(recipient.id.begin(),recipient.id.end());
+                    SetWindowTextW(GetDlgItem(popup,1),recipientId.c_str());
+                    const auto addById=GetDlgItem(popup,5);
+                    require(IsWindowEnabled(addById),"The pop-out did not recognize a full profile ID");
+                    SendMessageW(addById,BM_CLICK,0,0);
+                    wait_until([&]{return receivedRequest.load();},"The pop-out did not send a friend request by ID");
+                    PostMessageW(popup,WM_CLOSE,0,0);
+                    wait_until([&]{return !IsWindow(popup);},"Closing the Friends window did not dismiss it");
                     command(people);
-                    SendMessageW(ctl(playerFilter),CB_SETCURSEL,2,0);
-                    command(playerFilter,CBN_SELCHANGE);
+                    require(!IsWindowVisible(ctl(directPassword)) && !IsWindowVisible(ctl(friendScope)),
+                            "Online Players showed the Host or Friends interface");
+                    command(friends);
                     wait_until([&]{return IsWindowVisible(ctl(players)) && SendMessageW(ctl(players),LB_GETCOUNT,0,0)==2;},
                                "All friends did not include the saved offline friend");
                     SetWindowTextW(ctl(peopleSearch),L"friend saved");
@@ -545,7 +572,7 @@ int main(int argc,char** argv) {
                     SendMessageW(GetDlgItem(card(),fullProfile),BM_CLICK,0,0);
                     wait_until([&]{return !IsWindowVisible(ctl(peopleSearch));},"Full profile did not leave the hub");
                     PostMessageW(window,WM_KEYDOWN,VK_ESCAPE,1);
-                    wait_until([&]{return IsWindowVisible(ctl(peopleSearch));},"Back did not return to Players & friends");
+                    wait_until([&]{return IsWindowVisible(ctl(peopleSearch));},"Back did not return to the Friends destination");
                     require(SendMessageW(ctl(players),LB_GETCURSEL,0,0)==0,"Returning from the profile lost the selected friend");
                     SetWindowTextW(ctl(peopleSearch),L"");
                     wait_until([&]{return SendMessageW(ctl(players),LB_GETCOUNT,0,0)==2;},"Clearing People search lost a friend");
@@ -579,7 +606,7 @@ int main(int argc,char** argv) {
             try {run_window();} catch (...) {driver.join();throw;}
             driver.join();
             if (failure) std::rethrow_exception(failure);
-            std::cout<<"Online hub, live room refresh, separate passwords and offline friend cards passed.\n";
+            std::cout<<"Separate network pages, live rooms, passwords, friend cards and the Friends window passed.\n";
             return 0;
         }
         if (argc==2 && std::string(argv[1])=="--wave-templates") {
@@ -619,9 +646,19 @@ int main(int argc,char** argv) {
                     wait_until([&]{return IsWindowVisible(GetDlgItem(w,finderList));},"Finder results stayed hidden after clearing a failed search");
                     PostMessageW(GetDlgItem(w,finderSearch),WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderSearch));},"Escape did not close the Wave finder");
+                    const std::array<int,4> settingFields{143,140,151,302};
+                    for (size_t section=0;section<settingFields.size();++section) {
+                        command(1201+int(section));
+                        wait_until([&]{return IsWindowVisible(GetDlgItem(w,settingFields[section]));},
+                                   "A Settings tab did not open its own controls");
+                        for (size_t other=0;other<settingFields.size();++other)
+                            if (other!=section) require(!IsWindowVisible(GetDlgItem(w,settingFields[other])),
+                                                       "Settings destinations shared another section's controls");
+                    }
                     for (unsigned choice=0;choice<ui::waveTemplates.size();++choice) {
                         command(openPicker);
-                        wait_until([&]{return focused(templatePicker);},"Wave layout picker did not focus the template control");
+                        const auto pickerFailure="Wave layout picker did not receive focus at choice "+std::to_string(choice);
+                        wait_until([&]{return focused(templatePicker);},pickerFailure.c_str());
                         const auto picker=GetDlgItem(w,templatePicker);
                         require(SendMessageW(picker,CB_GETCOUNT,0,0)==LRESULT(ui::waveTemplates.size()),"Template picker is missing a layout");
                         SendMessageW(picker,CB_SETCURSEL,choice,0);
@@ -637,16 +674,37 @@ int main(int argc,char** argv) {
                         RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
                         RECT client{};
                         GetClientRect(w,&client);
-                        const auto& look=ui::waveTemplates[choice];
+                        const auto& look=ui::originalWave;
                         const UINT dpi=getDpi ? getDpi(w) : 96;
                         const auto scale=[&](int x){return MulDiv(x,int(dpi),96);};
                         const double rail=std::max(double(scale(122)),client.bottom*look.row);
-                        const int x=int(client.right*look.anchor);
-                        const int y=int(std::min(rail+scale(look.itemOffset),double(client.bottom-scale(94))))+scale(6);
+                        int x=int(client.right*look.anchor);
+                        int y=int(std::min(rail+scale(look.itemOffset),double(client.bottom-scale(94))))+scale(6);
+                        if (choice) {
+                            const auto& design=ui::launcherLayouts[choice-1];
+                            const int width=MulDiv(client.right,96,int(dpi)),height=MulDiv(client.bottom,96,int(dpi));
+                            const ui::LayoutViewport view(width,design);
+                            const ui::HomeLayout home(design,view,width,height,3);
+                            const auto cell=home.action(3-home.start);
+                            x=scale(cell.x+cell.width/2);y=scale(cell.y+cell.height/2);
+                        }
                         SendMessageW(w,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
-                        wait_until([&]{return IsWindowVisible(GetDlgItem(w,firstBinding));},"Clicking the visible Wave tile did not open Controls");
+                        const auto clickFailure="Clicking the home tile did not open Controls for layout "+std::to_string(choice);
+                        wait_until([&] {
+                            SendMessageW(w,WM_VSCROLL,SB_TOP,0);
+                            return IsWindowVisible(GetDlgItem(w,firstBinding));
+                        },clickFailure.c_str());
+                        if (choice) {
+                            const auto dock=GetDlgItem(w,101);
+                            RECT before{},after{};GetWindowRect(dock,&before);
+                            require(IsWindowVisible(dock),"The selected design has no persistent navigation");
+                            SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
+                            GetWindowRect(dock,&after);
+                            require(EqualRect(&before,&after),"Page scrolling moved the navigation rail");
+                        }
                         PostMessageW(w,WM_KEYDOWN,VK_ESCAPE,1);
-                        wait_until([&]{return !IsWindowVisible(GetDlgItem(w,firstBinding));},"Escape did not return to Wave home");
+                        wait_until([&]{return !IsWindowVisible(GetDlgItem(w,firstBinding)) &&
+                            (!choice || !IsWindowVisible(GetDlgItem(w,101)));},"Escape did not return to Wave home");
                     }
                 } catch (...) {failure=std::current_exception();}
                 if (w) PostMessageW(w,WM_CLOSE,0,0);

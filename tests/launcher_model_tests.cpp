@@ -283,8 +283,8 @@ int main() {
         for (int width : {450,720,1280}) {
             const ui::OnlineLayout hub(width);
             int right=hub.left+20;
-            for (int slot=0;slot<3;++slot) {
-                const auto cell=hub.action(hub.sectionNav,slot,3);
+            for (int slot=0;slot<4;++slot) {
+                const auto cell=hub.action(72,slot,4);
                 require(cell.x>=right && cell.width>0 && cell.x+cell.width<=hub.right-20,
                         "Online navigation leaves the panel or overlaps");
                 right=cell.x+cell.width;

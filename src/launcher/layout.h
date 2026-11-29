@@ -8,6 +8,8 @@
 
 namespace openkai2::launcher::ui {
 
+inline constexpr unsigned animationFrameRate=240;
+
 struct Cell { int x, y, width, height; };
 
 inline Cell actionCell(int left,int width,int row,int index,int count,int height=36,int gap=10) {
@@ -17,18 +19,18 @@ inline Cell actionCell(int left,int width,int row,int index,int count,int height
 }
 
 struct OnlineLayout {
-    static constexpr int profileBottom=228, sectionNav=244, top=296;
-    static constexpr int search=top+58, list=top+102, listBottom=list+208, detail=listBottom+16;
-    static constexpr int roomActions=detail+58, peopleActions=listBottom+12;
+    static constexpr int profileBottom=236, top=252, search=top+58, list=top+102;
     static constexpr int hostRows=top+62, directTop=hostRows+4*56+20;
-    int left, right, inner;
+    int left, right, inner, listBottom, detail, roomActions, peopleActions;
 
-    explicit OnlineLayout(int width,int x=36) : left(x),right(x+width),inner(width-40) {}
+    explicit OnlineLayout(int width,int x=36,int listHeight=208)
+        : left(x),right(x+width),inner(width-40),listBottom(list+listHeight),detail(listBottom+16),
+          roomActions(detail+58),peopleActions(listBottom+12) {}
     Cell action(int row,int index,int count,int height=36) const {
         return actionCell(left+20,inner,row,index,count,height);
     }
-    static constexpr int height(int section) {
-        return section==0 ? roomActions+70 : section==1 ? peopleActions+70 : directTop+126;
+    int height(int section) const {
+        return section==0 ? roomActions+70 : section==2 ? directTop+126 : peopleActions+70;
     }
 };
 
@@ -50,25 +52,86 @@ struct ToastLayout {
     }
 };
 
-enum class WaveLayout { original, glassDeck, orbit, prism, strata, midnightConsole };
-struct WaveTemplate {
-    const wchar_t* name;
-    double anchor, row;
-    int categorySpacing, itemSpacing, itemOffset;
-    uint32_t accent;
+struct OriginalWaveLayout {
+    double anchor=0.27, row=0.29;
+    int categorySpacing=156, itemSpacing=70, itemOffset=96;
+    uint32_t accent=0xffe2aa;
 };
-inline constexpr std::array<WaveTemplate,6> waveTemplates{{
-    {L"Original Wave",    0.27, 0.29, 156, 70,  96, 0xffe2aa},
-    {L"Glass Deck",       0.22, 0.26, 134, 69, 108, 0xa4ebff},
-    {L"Orbit",            0.48, 0.24, 106, 73, 112, 0xffce9a},
-    {L"Prism",            0.31, 0.31, 142, 77, 110, 0xe5b4ff},
-    {L"Strata",           0.19, 0.23, 118, 60,  87, 0xbdf9c6},
-    {L"Midnight Console", 0.37, 0.36, 120, 69,  92, 0x9cbcff},
+
+inline constexpr OriginalWaveLayout originalWave{};
+inline constexpr std::array<const wchar_t*,6> waveTemplates{{
+    L"Original Wave",L"Glass Deck",L"Orbit",L"Prism",L"Strata",L"Midnight Console"
 }};
 
 inline constexpr size_t waveTemplateIndex(unsigned value) {
     return value < waveTemplates.size() ? value : 0;
 }
+
+enum class LayoutNavigation { left, bottom, top, right, commandRail };
+struct LauncherLayout {
+    LayoutNavigation navigation;
+    uint32_t background, surface, accent;
+    int rail, gutter, header, footer, homeColumns, settingsColumns;
+};
+
+inline constexpr std::array<LauncherLayout,5> launcherLayouts{{
+    {LayoutNavigation::left,        0x081827, 0x142e43, 0xa4ebff, 168, 24, 76, 44, 2, 2},
+    {LayoutNavigation::bottom,      0x191426, 0x38263b, 0xffcd9a,   0, 48, 68, 94, 3, 1},
+    {LayoutNavigation::top,         0x1e102e, 0x402650, 0xe8afff,   0, 28, 118, 44, 3, 3},
+    {LayoutNavigation::right,       0x101f1a, 0x22382e, 0xc1f2be, 154, 26, 70, 42, 1, 1},
+    {LayoutNavigation::commandRail, 0x0b101c, 0x19253c, 0xa5bbff,  70, 32, 88, 48, 2, 3},
+}};
+
+static_assert(launcherLayouts.size()+1==waveTemplates.size());
+
+struct LayoutViewport {
+    int left, right, header, footer, rail;
+    LayoutViewport(int width, const LauncherLayout& design)
+        : left(design.gutter),right(design.gutter),header(design.header),footer(design.footer),
+          rail(std::min(design.rail,std::max(48,width-730))) {
+        if (design.navigation==LayoutNavigation::left || design.navigation==LayoutNavigation::commandRail)
+            left+=rail;
+        if (design.navigation==LayoutNavigation::right)
+            right+=rail;
+    }
+};
+
+inline Cell layoutNavigationCell(const LauncherLayout& design, const LayoutViewport& view,
+                                 int width,int height,int index,int count,bool home) {
+    const int top=home ? 108 : view.header+14;
+    switch(design.navigation) {
+    case LayoutNavigation::left: return {12,top+index*43,view.rail-18,37};
+    case LayoutNavigation::right: return {width-view.rail+5,top+index*43,view.rail-17,37};
+    case LayoutNavigation::commandRail: return {8,top+index*43,view.rail-16,37};
+    case LayoutNavigation::bottom:
+        return actionCell(view.left,width-view.left-view.right,height-79,index,count,43,8);
+    case LayoutNavigation::top:
+        return actionCell(view.left,width-view.left-view.right,home ? 82 : 67,index,count,40,6);
+    }
+    return {};
+}
+
+struct HomeLayout {
+    int left,width,top,bottom,columns,tileHeight,gap,capacity,start;
+    HomeLayout(const LauncherLayout& design,const LayoutViewport& view,int clientWidth,int height,int selected)
+        : left(view.left),width(clientWidth-view.left-view.right),
+          top(design.navigation==LayoutNavigation::top ? 212 : 178),
+          bottom(height-view.footer-20),columns(design.homeColumns),
+          tileHeight(design.navigation==LayoutNavigation::bottom ? 92 :
+              design.navigation==LayoutNavigation::right ? 43 : 63),
+          gap(design.navigation==LayoutNavigation::right ? 4 : 10),
+          capacity(columns*std::max(1,(bottom-top+gap)/(tileHeight+gap))),
+          start(selected/capacity*capacity) {
+        if (design.navigation==LayoutNavigation::commandRail && width>=650) {
+            const int preview=width/3;
+            left+=preview+16;
+            width-=preview+16;
+        }
+    }
+    Cell action(int index) const {
+        return actionCell(left,width,top+index/columns*(tileHeight+gap),index%columns,columns,tileHeight,gap);
+    }
+};
 
 // Restrict a canvas scroll copy to both the bitmap and the visible client.
 // Tiny/minimized windows and DPI rounding must never produce a negative byte count.
@@ -98,8 +161,9 @@ struct SettingsLayout {
     std::array<int,4> sections{};
     static constexpr std::array<int,4> fields{6,8,7,13};
 
-    explicit SettingsLayout(int contentWidth,int contentLeft=36,bool listMode=false,int startTop=top) : left(contentLeft),width(contentWidth),
-        columns(listMode ? 1 : contentWidth<1040 ? 2 : 3),column((contentWidth-2*padding-(columns-1)*gap)/columns),list(listMode),start(startTop) {
+    explicit SettingsLayout(int contentWidth,int contentLeft=36,bool listMode=false,int startTop=top,int preferredColumns=0) : left(contentLeft),width(contentWidth),
+        columns(listMode ? 1 : preferredColumns ? std::min(preferredColumns,std::max(1,(contentWidth-2*padding+gap)/235)) : contentWidth<1040 ? 2 : 3),
+        column((contentWidth-2*padding-(columns-1)*gap)/columns),list(listMode),start(startTop) {
         filter(L"");
     }
     int rowHeight() const {return list ? listRow : row;}
@@ -114,7 +178,7 @@ struct SettingsLayout {
         if(list) return {left+padding,y+header+index*listRow+20,labelWidth()-16,16};
         auto c=field(y,index);c.y-=20;c.height=16;return c;
     }
-    void filter(const std::wstring& query) {
+    void filter(const std::wstring& query,int section=-1) {
         static const wchar_t* words[]={
             L"display window mode resolution aspect ratio frame rate cap fps vsync audio volume",
             L"graphics renderer anti aliasing texture filtering upscaling presets fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow brightness gamma",
@@ -122,7 +186,7 @@ struct SettingsLayout {
             L"launcher theme accent colors tabs start page appearance discord activity privacy animation reduced motion help hints tooltips interface style wave home layout templates glass deck orbit prism strata midnight console ps3 menu sky namek sunset night emblem dragon ball clock time 12 24 hour background galaxy nebula milky way stars space game cover picture box art"};
         int next=start;
         for(size_t i=0;i<sections.size();++i) {
-            const bool match=matchesTerms(words[i],query);
+            const bool match=(section<0 || size_t(section)==i) && matchesTerms(words[i],query);
             sections[i]=match ? next : -1;
             if(match)next=bottom(next,fields[i])+20;
         }

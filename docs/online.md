@@ -45,10 +45,12 @@ longer work in new builds; ask the developer for the new file.
 The launcher connects to the online service on its own. The **Rooms** list and
 the **Players** list update live. **Refresh** also rechecks room latency.
 
-Wave home groups Online into **Rooms**, **Players & friends**, and **Host &
-direct join**. Rooms and people have separate searches. Selected rooms show
-the host, connection status, version and password requirement. The room
-password follows the selected listing. Direct join has its own password field.
+Wave has four separate destinations under Network. **Rooms** lists matches.
+**Online Players** shows the public directory and recent opponents. **Friends**
+includes saved profiles even when they are offline. **Host & Direct Join** holds
+the room settings and direct connection form. Rooms, Players, and Friends
+search independently. The room password follows its selected listing, and
+direct join uses its own password field.
 
 - **Join a room:** pick it and press **Join room**, or double-click it. When the
   room has a password, a password box appears below the list. Each room shows
@@ -96,9 +98,13 @@ freezes the match for a moment.
 
 ## Friends and invites
 
+- **Pop-out friends:** open a separate window from the header of an Online
+  page. Search saved friends, double-click a row to open its player card, or
+  choose **Find players** to browse the directory. Paste a full profile ID and
+  choose **Add by ID** to send a request directly.
 - **Add friend:** pick a player and press **Add friend**. They get a notification
   and can accept. A request sent while they are offline waits until they come
-  online. Friends are listed in quick access on Play, online ones first, and remain available in Online’s Players list.
+  online. Saved profiles are available from **Friends** and quick access on Play.
   A green dot means online, yellow means in a match or hosting, and grey means
   offline. A friend who is hosting shows the room's name. **All friends**
   includes offline friends and their last-seen times. **Recent players**
