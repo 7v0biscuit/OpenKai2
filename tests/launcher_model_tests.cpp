@@ -153,13 +153,13 @@ int main() {
         s.onlineVisibility = 1;
         s.onlineFriends = {{std::string(64, 'a'), std::string(64, 'c'), "Krillin \"K\""}};
         s.profileStyles={{std::string(64,'a'),"SG","Local only",3},{std::string(64,'b'),"V","Second profile",7}};
-        s.reducedMotion=true;s.helpHints=false;
+        s.helpHints=false;
         s.profileStyles[0].pictureFit=1;s.profileStyles[0].notifications=false;s.profileStyles[0].availability=2;
         s.profileStyles[0].image=std::string(64,'d')+".gif";
         s.profileStyles[0].imageName="My \"portrait\".gif";
         s.profileStyles[0].nameColor=0x1ffcc33u;s.profileStyles[0].fighter=29;s.profileStyles[1].sharing=2;
         s.profileStyles[1].friendAlerts=false;s.onlineFriends[0].seen=1763350000;
-        s.launcherInterface=1;s.waveSky=10;s.launcherClock=2;s.waveRibbons=1;s.gameCover="cover \"one\".png";s.raUser="Goku Son";s.raToken="tok\"en";s.raHardcore=true;s.achievementsPaused=true;s.playSeconds=98765;s.lastPlayed=1790000000;s.sessions=42;s.homeCategory=3;s.homeItems={1,0,2,0,1,4};s.profileStyles[0].nameEffect=29;s.profileStyles[0].link="https://www.twitch.tv/example";s.profileStyles[1].pictureFit=2;s.profileStyles[0].frame=15;s.profileStyles[0].backdrop=14;s.profileStyles[0].title=31;s.profileStyles[0].frameColor=11;s.profileStyles[0].featured=29;
+        s.launcherInterface=1;s.waveSky=10;s.launcherClock=2;s.waveRibbons=1;s.gameCover="cover \"one\".png";s.raUser="Goku Son";s.raToken="tok\"en";s.raHardcore=true;s.achievementsPaused=true;s.playSeconds=98765;s.lastPlayed=1790000000;s.sessions=42;s.homeCategory=3;s.homeItems={1,0,2,0,1,4};s.profileStyles[0].nameEffect=34;s.profileStyles[0].link="https://www.twitch.tv/example";s.profileStyles[1].pictureFit=2;s.profileStyles[0].frame=15;s.profileStyles[0].backdrop=14;s.profileStyles[0].title=31;s.profileStyles[0].frameColor=11;s.profileStyles[0].featured=29;
         s.profileStyles[0].about="Main \"Kid\" Buu, loves rematches";s.profileStyles[0].region=4;s.profileStyles[0].playstyle=2;
         s.profileStyles[0].matches=77;s.profileStyles[0].since=1763337600;
         s.blockedPlayers={{std::string(64,'a'),std::string(64,'e'),"Spammer"}};
@@ -167,6 +167,16 @@ int main() {
         s.onlineRoomFilter=2;s.onlinePlayerFilter=1;
         s.splitStyles={{"any.txt",0,"Raditz",std::string(64,'c')+".gif","My image.gif"},{"tournament-novice.txt",0,"First round",{},{} }};
         write_settings(root / "settings.ini", s);
+        {
+            const auto legacyPath=root / "settings.ini";
+            std::ifstream input(legacyPath);
+            std::string legacy((std::istreambuf_iterator<char>(input)),{});
+            input.close();
+            const auto legacyMotion=legacy.find("launcher_motion 0 0");
+            require(legacyMotion!=std::string::npos,"Expected a legacy-compatible motion record");
+            legacy.replace(legacyMotion,std::string("launcher_motion 0 0").size(),"launcher_motion 1 0");
+            std::ofstream(legacyPath,std::ios::trunc)<<legacy;
+        }
         auto read = read_settings(root / "settings.ini");
         require(read.profileStyles.size()==2 && read.profileStyles[0].id==std::string(64,'a') &&
                     read.profileStyles[0].initials=="SG" && read.profileStyles[0].tagline=="Local only" &&
@@ -174,14 +184,14 @@ int main() {
         require(read.profileStyles[0].image==s.profileStyles[0].image && read.profileStyles[0].imageName==s.profileStyles[0].imageName &&
                 read.profileStyles[1].image.empty() && read.onlineRoomFilter==2 && read.onlinePlayerFilter==1,
                 "Profile pictures or online filters did not round-trip independently");
-        require(read.reducedMotion && !read.helpHints && read.profileStyles[0].pictureFit==1 && !read.profileStyles[0].notifications && read.profileStyles[0].availability==2 && read.profileStyles[1].notifications,
+        require(!read.helpHints && read.profileStyles[0].pictureFit==1 && !read.profileStyles[0].notifications && read.profileStyles[0].availability==2 && read.profileStyles[1].notifications,
                 "Per-profile framing and quiet mode did not round-trip");
         require(read.profileStyles[0].nameColor==0x1ffcc33u && read.profileStyles[0].fighter==29 && read.profileStyles[0].sharing==0 &&
                 read.profileStyles[1].nameColor==0 && read.profileStyles[1].fighter==0 && read.profileStyles[1].sharing==2,
                 "Name colors, main fighters or card sharing did not round-trip");
         require(read.profileStyles[0].friendAlerts && !read.profileStyles[1].friendAlerts && read.onlineFriends.size()==1 &&
                 read.onlineFriends[0].seen==1763350000,"Friend alerts or last-seen times did not round-trip");
-        require(read.profileStyles[0].nameEffect==29 && read.profileStyles[1].nameEffect==0,"Name effects did not round-trip");
+        require(read.profileStyles[0].nameEffect==34 && read.profileStyles[1].nameEffect==0,"Name effects did not round-trip");
         require(read.launcherInterface==1,"The wave home setting did not round-trip");
         require(read.waveSky==10 && read.launcherClock==2 && read.waveRibbons==1,"Wave sky, clock or ribbons did not round-trip");
         require(read.gameCover=="cover \"one\".png","Game cover did not round-trip");
@@ -215,7 +225,7 @@ int main() {
         auto badToken=s;badToken.raToken="a\nb";rejects([&]{validate_settings(badToken);});
         require(read.profileStyles[0].link=="https://www.twitch.tv/example" && read.profileStyles[1].link.empty() && read.profileStyles[1].pictureFit==2,
                 "Channel links or picture framing did not round-trip");
-        auto badEffect=s;badEffect.profileStyles[0].nameEffect=31;rejects([&]{validate_settings(badEffect);});
+        auto badEffect=s;badEffect.profileStyles[0].nameEffect=openkai2::online::name_effect_count+1;rejects([&]{validate_settings(badEffect);});
         auto badInterface=s;badInterface.launcherInterface=2;rejects([&]{validate_settings(badInterface);});
         {
             auto classic=s;classic.launcherInterface=0;write_settings(root/"classic.ini",classic);
@@ -308,7 +318,8 @@ int main() {
                 profile_status(1,false,true,true)=="hosting" && profile_status(2,false,true,false)=="joining",
                 "Profile availability overrides an active match or room");
         require(browse_players(browserPlayers,false,"",friendly).size()==2 && browse_players(browserPlayers,true,"",friendly).size()==1 &&
-                browse_players(browserPlayers,true,"goku",friendly).empty() && browse_players(browserPlayers,false,"GOku",friendly).size()==1,
+                browse_players(browserPlayers,true,"goku",friendly).empty() && browse_players(browserPlayers,false,"GOku",friendly).size()==1 &&
+                browse_players(browserPlayers,false,browserPlayers.front().id,friendly).size()==1,
                 "Player browsing hides friends or ignores search and friend filters");
         require(read.splitStyles.size()==2 && read.splitStyles[0].run=="any.txt" && read.splitStyles[0].name=="Raditz" &&
                 read.splitStyles[0].image==std::string(64,'c')+".gif" && read.splitStyles[1].name=="First round","Split appearances did not round-trip by category");

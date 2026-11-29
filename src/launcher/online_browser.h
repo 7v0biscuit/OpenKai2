@@ -27,6 +27,9 @@ inline bool matches_online_search(const std::string& text,const std::string& que
         if (folded.find(term)==std::string::npos) return false;
     return true;
 }
+inline bool matches_player_search(const online::Player& player,const std::string& query) {
+    return matches_online_search(player.name,query) || player.id==search_text(query);
+}
 inline std::vector<online::Room> browse_rooms(const std::vector<online::Room>& rooms,
                                             const std::string& version,unsigned filter,const std::string& query) {
     std::vector<online::Room> result;
@@ -40,7 +43,7 @@ std::vector<online::Player> browse_players(const std::vector<online::Player>& pl
                                          bool friendsOnly,const std::string& query,IsFriend isFriend) {
     std::vector<online::Player> result;
     for(const auto& player:players)
-        if((!friendsOnly || isFriend(player.id)) && matches_online_search(player.name,query))result.push_back(player);
+        if((!friendsOnly || isFriend(player.id)) && matches_player_search(player,query))result.push_back(player);
     return result;
 }
 

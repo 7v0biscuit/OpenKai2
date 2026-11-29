@@ -104,6 +104,33 @@ RECT visible_bounds(HWND window, HWND control) {
     } else DeleteObject(region);
     return bounds;
 }
+std::vector<uint32_t> window_pixels(HWND window,const RECT& area) {
+    const int width=area.right-area.left,height=area.bottom-area.top;
+    const auto target=GetDC(window);
+    const auto copy=CreateCompatibleDC(target);
+    BITMAPINFO info{};
+    info.bmiHeader.biSize=sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth=width;
+    info.bmiHeader.biHeight=-height;
+    info.bmiHeader.biPlanes=1;
+    info.bmiHeader.biBitCount=32;
+    void* bits=nullptr;
+    const auto bitmap=CreateDIBSection(target,&info,DIB_RGB_COLORS,&bits,nullptr,0);
+    std::vector<uint32_t> result;
+    if (bitmap && copy) {
+        const auto previous=SelectObject(copy,bitmap);
+        if (BitBlt(copy,0,0,width,height,target,area.left,area.top,SRCCOPY)) {
+            GdiFlush();
+            const auto first=static_cast<const uint32_t*>(bits);
+            result.assign(first,first+size_t(width)*height);
+        }
+        SelectObject(copy,previous);
+    }
+    if (bitmap) DeleteObject(bitmap);
+    if (copy) DeleteDC(copy);
+    ReleaseDC(window,target);
+    return result;
+}
 HWND wait_launcher() {
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(20);
     while(std::chrono::steady_clock::now()<deadline) {
@@ -608,6 +635,19 @@ int main(int argc,char** argv) {
                     GetWindowRect(card(),&cardBounds);
                     GetWindowRect(toast(),&toastBounds);
                     require(!IntersectRect(&overlap,&cardBounds,&toastBounds),"A notification overlapped the open friend card");
+                    const auto toastAccentRow=[&] {
+                        const auto popup=toast();
+                        RECT bounds{};GetClientRect(popup,&bounds);
+                        const auto dc=GetDC(popup);
+                        std::vector<COLORREF> colors;
+                        for (int x=20;x<bounds.right-20;x+=8) colors.push_back(GetPixel(dc,x,bounds.bottom-3));
+                        ReleaseDC(popup,dc);
+                        return colors;
+                    };
+                    std::this_thread::sleep_for(std::chrono::milliseconds(310));
+                    const auto firstAccent=toastAccentRow();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(275));
+                    require(!firstAccent.empty() && firstAccent==toastAccentRow(),"A settled notification continued to change its pixels");
                     SendMessageW(toast(),WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(20,45));
                     wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},"Clicking the request did not open the inbox");
                     require(!IsWindowVisible(toast()),"The notification was still open inside the inbox");
@@ -618,6 +658,16 @@ int main(int argc,char** argv) {
                     command(rooms);
                     wait_until([&]{return IsWindowVisible(ctl(roomList)) && SendMessageW(ctl(roomList),LB_GETCOUNT,0,0)==2;},
                                "People search affected the room results");
+                    command(friends);
+                    wait_until([&]{return IsWindowVisible(ctl(players)) && SendMessageW(ctl(players),LB_GETCOUNT,0,0)==2;},
+                               "The saved friends list did not reopen");
+                    SendMessageW(ctl(players),LB_SETCURSEL,0,0);
+                    command(players,LBN_DBLCLK);
+                    wait_until([&]{return IsWindowVisible(card());},"The saved friend's card did not open");
+                    const auto removeFriend=GetDlgItem(card(),1472);
+                    require(IsWindowEnabled(removeFriend),"The offline friend could not be removed from their card");
+                    SendMessageW(removeFriend,BM_CLICK,0,0);
+                    wait_until([&]{return SendMessageW(ctl(players),LB_GETCOUNT,0,0)==1;},"Removing a friend did not refresh the list");
                 } catch (...) {failure=std::current_exception();}
                 if (window) PostMessageW(window,WM_CLOSE,0,0);
             });
@@ -628,7 +678,7 @@ int main(int argc,char** argv) {
             return 0;
         }
         if (argc==2 && std::string(argv[1])=="--wave-templates") {
-            constexpr int templatePicker=1335, preview=1336, openPicker=1337;
+            constexpr int templatePicker=1335, preview=1336, launcher=1204;
             constexpr int finder=1100, finderSearch=1101, finderList=1102, settingsSearch=1110;
             constexpr int focusSearch=1046, firstBinding=410;
             Settings wave;
@@ -662,6 +712,7 @@ int main(int argc,char** argv) {
                     wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderList));},"Finder showed an empty result list");
                     SetWindowTextW(GetDlgItem(w,finderSearch),L"home layout templates");
                     wait_until([&]{return IsWindowVisible(GetDlgItem(w,finderList));},"Finder results stayed hidden after clearing a failed search");
+                    require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==1,"Home layouts and Launcher settings still appear as separate destinations");
                     PostMessageW(GetDlgItem(w,finderSearch),WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderSearch));},"Escape did not close the Wave finder");
                     const std::array<int,4> settingFields{143,140,151,302};
@@ -674,10 +725,13 @@ int main(int argc,char** argv) {
                                                        "Settings destinations shared another section's controls");
                     }
                     for (unsigned choice=0;choice<ui::waveTemplates.size();++choice) {
-                        command(openPicker);
-                        const auto pickerFailure="Wave layout picker did not receive focus at choice "+std::to_string(choice);
-                        wait_until([&]{return focused(templatePicker);},pickerFailure.c_str());
+                        command(launcher);
                         const auto picker=GetDlgItem(w,templatePicker);
+                        const auto pickerFailure="Launcher settings did not show the picker at choice "+std::to_string(choice);
+                        wait_until([&]{
+                            SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
+                            return IsWindowVisible(picker);
+                        },pickerFailure.c_str());
                         require(SendMessageW(picker,CB_GETCOUNT,0,0)==LRESULT(ui::waveTemplates.size()),"Template picker is missing a layout");
                         SendMessageW(picker,CB_SETCURSEL,choice,0);
                         command(templatePicker,CBN_SELCHANGE);
@@ -695,6 +749,11 @@ int main(int argc,char** argv) {
                         const auto& look=ui::originalWave;
                         const UINT dpi=getDpi ? getDpi(w) : 96;
                         const auto scale=[&](int x){return MulDiv(x,int(dpi),96);};
+                        const RECT sky{client.right/3,scale(8),client.right*2/3,scale(64)};
+                        const auto firstSky=window_pixels(w,sky);
+                        require(!firstSky.empty(),"Could not sample the launcher background");
+                        wait_until([&]{return window_pixels(w,sky)!=firstSky;},
+                                   "The selected home layout background stopped animating");
                         const double rail=std::max(double(scale(122)),client.bottom*look.row);
                         int x=int(client.right*look.anchor);
                         int y=int(std::min(rail+scale(look.itemOffset),double(client.bottom-scale(94))))+scale(6);
@@ -1120,13 +1179,11 @@ int main(int argc,char** argv) {
                 click(w,106);
                 require(GetDlgItem(w,174)!=nullptr,"The saved Discord preference has no launcher control");
                 require(!read_settings(settings_path()).discordPresence,"Startup ignored the saved Discord preference");
-                keyboard_choice(GetDlgItem(w,1226),1);keyboard_choice(GetDlgItem(w,1227),1);
-                require(read_settings(settings_path()).reducedMotion && !read_settings(settings_path()).helpHints,
-                        "Interface motion or hint preferences were not saved");
+                require(!GetDlgItem(w,1226),"Launcher settings still include Reduced motion");
+                keyboard_choice(GetDlgItem(w,1227),1);
+                require(!read_settings(settings_path()).helpHints,"Help hints were not saved");
                 reveal_control(GetDlgItem(w,1114));click(w,1114);
-                require(read_settings(settings_path()).helpHints && read_settings(settings_path()).reducedMotion,
-                        "Undo did not restore help hints independently");
-                keyboard_choice(GetDlgItem(w,1226),0);
+                require(read_settings(settings_path()).helpHints,"Undo did not restore help hints");
                 click(w,1200);
 
                 SetWindowTextW(GetDlgItem(w,1110),L"graphics");

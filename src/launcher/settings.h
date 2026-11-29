@@ -27,7 +27,7 @@ struct Settings {
     unsigned cpuDifficulty = 0;
     bool autoUpdates = true;
     bool discordPresence = true;
-    bool reducedMotion = false, helpHints = true;
+    bool helpHints = true;
     unsigned updateChannel = 1;
     std::string renderer = "auto";
     int windowLeft = 0, windowTop = 0, windowWidth = 0, windowHeight = 0;
