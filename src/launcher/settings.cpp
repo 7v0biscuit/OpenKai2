@@ -270,6 +270,8 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> s.fpsCounter;
         else if (key == "randomizer")
             row >> s.randomizer;
+        else if (key == "gameplay")
+            row >> s.gameplay;
         else if (key == "ps2_load_times")
             row >> s.ps2LoadTimes;
         else if (key == "run_ahead")
@@ -510,7 +512,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
     for (int32_t value : s.launcherColors)
         out << ' ' << value;
     out << "\nspeedrun " << s.speedrun << ' ' << s.permadeath
-        << "\nrandomizer " << s.randomizer << "\nps2_load_times " << s.ps2LoadTimes << "\nrun_ahead " << s.runAhead << "\nimage_effect " << s.imageEffect << "\nbrightness " << s.brightness;
+        << "\nrandomizer " << s.randomizer << "\ngameplay " << s.gameplay << "\nps2_load_times " << s.ps2LoadTimes << "\nrun_ahead " << s.runAhead << "\nimage_effect " << s.imageEffect << "\nbrightness " << s.brightness;
     for (const auto &[name, values] : {std::pair{"controls_keys", &s.controls.keys}, {"controls_alternate", &s.controls.alternate},
                                        {"controls_pad", &s.controls.pad}}) {
         out << '\n' << name;

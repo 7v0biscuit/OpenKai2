@@ -1,0 +1,98 @@
+--- a/Kernel/Stubs/MPEG.cpp
++++ b/Kernel/Stubs/MPEG.cpp
+@@ -557,6 +557,7 @@
+         };
+ 
+         std::mutex g_mpeg_stub_mutex;
++        Ps2MpegSdkLayout g_mpeg_sdk;
+         constexpr uint32_t kMpegPictureWaitType = 1u;
+         MpegStubState g_mpeg_stub_state;
+ 
+@@ -2404,8 +2405,8 @@
+             if (mpegAddr != 0u && handleOffset <= PS2_RAM_SIZE-0x48u) {
+                 const uint32_t candidate=runtime->memory().read32(mpegAddr+0x40u);
+                 const uint32_t offset=runtime->memory().translateAddress(candidate);
+-                if (candidate != 0u && offset <= PS2_RAM_SIZE-0x874u
+-                    && runtime->memory().read32(candidate+0x870u) == mpegAddr)
++                if (candidate != 0u && offset <= PS2_RAM_SIZE-(g_mpeg_sdk.backPointer+4u)
++                    && runtime->memory().read32(candidate+g_mpeg_sdk.backPointer) == mpegAddr)
+                     nativeWork=candidate;
+             }
+         } catch (const std::exception&) { }
+@@ -2446,8 +2447,8 @@
+                 }
+                 if (playback.decodedFrames.empty() && !playback.streamEnded
+                     && !playback.decoderFailed && playback.nativeInputRequests < 256u) {
+-                    const uint32_t callback=runtime->memory().read32(nativeWork+0x18u);
+-                    if (callback != 0u && runtime->hasFunction(callback) && runtime->hasFunction(0x00107e80u)) {
++                    const uint32_t callback=runtime->memory().read32(nativeWork+g_mpeg_sdk.callback);
++                    if (callback != 0u && runtime->hasFunction(callback) && runtime->hasFunction(g_mpeg_sdk.refillDispatcher)) {
+                         ++playback.nativeInputRequests;
+                         GuestInvocation invocation{};
+                         invocation.kind=GuestInvocationKind::HleCall;
+@@ -2455,7 +2456,7 @@
+                         // Execute this SDK's original refill dispatcher: it
+                         // creates the type-one event on the invocation stack
+                         // and restores the registered callback data and GP.
+-                        invocation.context.pc=0x00107e80u;
++                        invocation.context.pc=g_mpeg_sdk.refillDispatcher;
+                         SET_GPR_U32(&invocation.context,4,mpegAddr);
+                         SET_GPR_U32(&invocation.context,29,0u);
+                         SET_GPR_U32(&invocation.context,31,0u);
+@@ -2585,11 +2586,11 @@
+             if (uint8_t *inner = getMemPtr(rdram, iVar1))
+             {
+                 if (nativeWork != 0u) {
+-                    mpegGuestWrite32(rdram,nativeWork+0xc8u,1u);
+-                    mpegGuestWrite32(rdram,nativeWork+0xf0u,(imageAddr & 0x0fffffffu) | 0x20000000u);
+-                    mpegGuestWrite32(rdram,nativeWork+0xfcu,getRegU32(ctx,6));
+-                    mpegGuestWrite32(rdram,nativeWork+0xf4u,0u);
+-                    mpegGuestWrite32(rdram,nativeWork+0xf8u,0u);
++                    mpegGuestWrite32(rdram,nativeWork+g_mpeg_sdk.decodeFlag,1u);
++                    mpegGuestWrite32(rdram,nativeWork+g_mpeg_sdk.image,(imageAddr & 0x0fffffffu) | 0x20000000u);
++                    mpegGuestWrite32(rdram,nativeWork+g_mpeg_sdk.imageSize,getRegU32(ctx,6));
++                    mpegGuestWrite32(rdram,nativeWork+g_mpeg_sdk.imageX,0u);
++                    mpegGuestWrite32(rdram,nativeWork+g_mpeg_sdk.imageY,0u);
+                     std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
+                     const auto& playback=getPlaybackState(mpegAddr);
+                     const bool ended=!haveFrame && playback.streamEnded;
+@@ -2598,7 +2599,7 @@
+                                   << " pictures=" << playback.picturesServed << std::endl;
+                     mpegGuestWrite32(rdram,nativeWork,ended ? 1u : 0u);
+                     mpegGuestWrite32(rdram,nativeWork+4u,uint32_t(playback.decodedFrames.size()));
+-                    mpegGuestWrite32(rdram,nativeWork+0x130u,playback.picturesServed);
++                    mpegGuestWrite32(rdram,nativeWork+g_mpeg_sdk.picturesServed,playback.picturesServed);
+                 } else {
+                 *reinterpret_cast<uint32_t *>(inner + 0xb0) = 1;
+                 *reinterpret_cast<uint32_t *>(inner + 0xd8) = (getRegU32(ctx, 5) & 0x0FFFFFFFu) | 0x20000000u;
+@@ -2790,3 +2791,9 @@
+         setReturnS32(ctx, 0);
+     }
+ }
++
++void ps2SetMpegSdkLayout(const Ps2MpegSdkLayout &layout)
++{
++    std::lock_guard<std::mutex> lock(ps2_stubs::g_mpeg_stub_mutex);
++    ps2_stubs::g_mpeg_sdk = layout;
++}
+--- a/include/ps2_runtime.h
++++ b/include/ps2_runtime.h
+@@ -558,5 +558,18 @@
+ extern const uint32_t g_ps2RecompiledFunctionTableEnd;
+ extern const uint32_t g_ps2RecompiledFunctionTableSlotCount;
+ extern PS2Runtime::RecompiledFunction g_ps2RecompiledFunctionTable[];
++struct Ps2MpegSdkLayout
++{
++    uint32_t refillDispatcher = 0x00107e80u;
++    uint32_t callback = 0x18u;
++    uint32_t backPointer = 0x870u;
++    uint32_t decodeFlag = 0xc8u;
++    uint32_t image = 0xf0u;
++    uint32_t imageX = 0xf4u;
++    uint32_t imageY = 0xf8u;
++    uint32_t imageSize = 0xfcu;
++    uint32_t picturesServed = 0x130u;
++};
++void ps2SetMpegSdkLayout(const Ps2MpegSdkLayout &layout);
+ 
+ #endif // PS2_RUNTIME_H

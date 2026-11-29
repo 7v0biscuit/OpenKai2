@@ -442,12 +442,12 @@ DiscMount prepare_disc(const std::filesystem::path& image, const std::filesystem
     bool module=false, usr=false;
     for (const auto& entry : iso.files()) {
         const auto key=upper(entry.path.generic_string());
-        if (key=="SLUS_207.79") executable=&entry;
+        if (key==upper(options.executable_name)) executable=&entry;
         if (key=="MODULES/CRI_ADXI.IRX" && entry.size>=52) module=true;
         if (key.rfind("USR/",0)==0) usr=true;
     }
     if (!executable || iso.hash(*executable)!=options.expected_executable_sha256)
-        fail("ISO does not contain the supported Budokai 2 USA executable");
+        fail("ISO does not contain the supported "+options.game_name+" USA executable");
     if (!module || !usr) fail("Game ISO is incomplete: original MODULES/CRI_ADXI.IRX and USR files are required");
     const auto cacheRoot=std::filesystem::absolute(cache).lexically_normal();
     const auto stampPath=cacheRoot/"verified.stamp";

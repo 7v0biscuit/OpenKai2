@@ -6,18 +6,25 @@ function(openkai2_attach_generated_sources)
     if(NOT TARGET ps2EntryRunner)
         message(FATAL_ERROR "PS2Recomp runtime runner target is unavailable")
     endif()
+    set(openkai2_game "$ENV{OPENKAI2_GAME}")
+    if(NOT openkai2_game)
+        set(openkai2_game "budokai2")
+    endif()
+    if(NOT openkai2_game MATCHES "^budokai[23]$")
+        message(FATAL_ERROR "OPENKAI2_GAME must be budokai2 or budokai3, not ${openkai2_game}")
+    endif()
+    set(generated_dir "$ENV{OPENKAI2_WORK_DIR}/${openkai2_game}-native/output")
     get_target_property(runner_sources ps2EntryRunner SOURCES)
     if(NOT OPENKAI2_RUNTIME_TESTS_ONLY)
         list(FILTER runner_sources EXCLUDE REGEX "src/runner/register_functions\\.cpp$")
     endif()
     list(FILTER runner_sources EXCLUDE REGEX "/(runner/)?main\\.cpp$")
     set_property(TARGET ps2EntryRunner PROPERTY SOURCES "${runner_sources}")
-    file(GLOB generated_sources CONFIGURE_DEPENDS
-        "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output/*.cpp")
+    file(GLOB generated_sources CONFIGURE_DEPENDS "${generated_dir}/*.cpp")
     if(OPENKAI2_RUNTIME_TESTS_ONLY)
         set(generated_sources "")
     elseif(NOT generated_sources)
-        message(FATAL_ERROR "No generated Budokai 2 sources; run ps2_recomp first")
+        message(FATAL_ERROR "No generated ${openkai2_game} sources in ${generated_dir}; run ps2_recomp first")
     endif()
     get_filename_component(project_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../.." ABSOLUTE)
     include("${project_root}/tools/native/discord.cmake")
@@ -103,42 +110,21 @@ function(openkai2_attach_generated_sources)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${project_root}/tools/native/translation-entries.py")
     if(NOT OPENKAI2_RUNTIME_TESTS_ONLY)
-        execute_process(COMMAND "${Python3_EXECUTABLE}"
-            "${project_root}/tools/native/translation-entries.py"
-            --verify-generated "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output"
-            COMMAND_ERROR_IS_FATAL ANY)
-        execute_process(COMMAND "${Python3_EXECUTABLE}"
-            "${project_root}/tools/native/patch-projection.py"
-            --directory "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output"
-            COMMAND_ERROR_IS_FATAL ANY)
-        execute_process(COMMAND "${Python3_EXECUTABLE}"
-            "${project_root}/tools/native/patch-vector-macros.py"
-            --directory "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output"
-            COMMAND_ERROR_IS_FATAL ANY)
-        execute_process(COMMAND "${Python3_EXECUTABLE}"
-            "${project_root}/tools/native/patch-select-screen.py"
-            --directory "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output"
-            COMMAND_ERROR_IS_FATAL ANY)
-        execute_process(COMMAND "${Python3_EXECUTABLE}"
-            "${project_root}/tools/native/patch-capsules.py"
-            --directory "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output"
-            COMMAND_ERROR_IS_FATAL ANY)
-        execute_process(COMMAND "${Python3_EXECUTABLE}"
-            "${project_root}/tools/native/patch-ee-branches.py"
-            --directory "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output"
-            COMMAND_ERROR_IS_FATAL ANY)
-        execute_process(COMMAND "${Python3_EXECUTABLE}"
-            "${project_root}/tools/native/patch-tail-jumps.py"
-            --directory "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output"
-            COMMAND_ERROR_IS_FATAL ANY)
-        execute_process(COMMAND "${Python3_EXECUTABLE}"
-            "${project_root}/tools/native/patch-fpu-sqrt.py"
-            --directory "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output"
-            COMMAND_ERROR_IS_FATAL ANY)
-        execute_process(COMMAND "${Python3_EXECUTABLE}"
-            "${project_root}/tools/native/patch-field-reads.py"
-            --directory "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output"
-            COMMAND_ERROR_IS_FATAL ANY)
+        if(openkai2_game STREQUAL "budokai2")
+            execute_process(COMMAND "${Python3_EXECUTABLE}"
+                "${project_root}/tools/native/translation-entries.py"
+                --verify-generated "${generated_dir}"
+                COMMAND_ERROR_IS_FATAL ANY)
+            set(generated_patchers projection vector-macros select-screen capsules ee-branches tail-jumps fpu-sqrt field-reads)
+        else()
+            set(generated_patchers vector-macros ee-branches fpu-sqrt)
+        endif()
+        foreach(patcher IN LISTS generated_patchers)
+            execute_process(COMMAND "${Python3_EXECUTABLE}"
+                "${project_root}/tools/native/patch-${patcher}.py"
+                --directory "${generated_dir}"
+                COMMAND_ERROR_IS_FATAL ANY)
+        endforeach()
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${project_root}/tools/native/translation-entries.py")
     endif()
@@ -244,6 +230,7 @@ function(openkai2_attach_generated_sources)
         "${project_root}/tools/native/patches/draw-clut-sampling.patch"
         "${project_root}/tools/native/patches/gs-queue-overlap.patch"
         "${project_root}/tools/native/patches/frame-reuse.patch"
+        "${project_root}/tools/native/patches/mpeg-sdk-layout.patch"
         "${project_root}/tools/native/prepare-overlays.py")
     get_target_property(iop_sources ps2_iop SOURCES)
     set(overlay_iop_sources "")
@@ -618,44 +605,60 @@ function(openkai2_attach_generated_sources)
         endif()
     endif()
     target_link_libraries(ps2EntryRunner PRIVATE openkai2_vector_checks openkai2_gpu_checks)
-    target_sources(ps2EntryRunner PRIVATE ${generated_sources} "${project_root}/src/main.cpp" "${project_root}/src/speedrun_overlay.cpp" "${project_root}/src/machine_state.cpp" "${project_root}/src/netplay_game.cpp"
-        "${project_root}/src/runtime_checks.cpp" "${project_root}/src/content_unlock_checks.cpp" "${project_root}/src/ee_branch_checks.cpp" "${project_root}/src/stream_checks.cpp"
-        "${project_root}/src/sound_transfer_checks.cpp" "${project_root}/src/asset_checks.cpp"
-        "${project_root}/src/draw_setup_checks.cpp" "${project_root}/src/battle_command_checks.cpp" "${project_root}/src/battle_update_checks.cpp" "${project_root}/src/fight_state_checks.cpp" "${project_root}/src/attack_effect_checks.cpp" "${project_root}/src/impact_effect_checks.cpp" "${project_root}/src/actor_command_checks.cpp" "${project_root}/src/pause_menu_checks.cpp" "${project_root}/src/select_screen_checks.cpp" "${project_root}/src/story_checks.cpp" "${project_root}/src/animation_checks.cpp" "${project_root}/src/aura_checks.cpp" "${project_root}/src/fade_checks.cpp" "${project_root}/src/movie_checks.cpp" "${project_root}/src/mpeg_checks.cpp"
-        "${project_root}/src/mpeg_decode_checks.cpp")
-    # Keep the newly exposed IPU sync routine separate so adding its source
-    # preserves the existing translation batches during incremental builds.
-    set_source_files_properties("$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output/entry_109390_0x1093f8.cpp"
-        TARGET_DIRECTORY ps2EntryRunner PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
-    set_source_files_properties("${project_root}/src/main.cpp" "${project_root}/src/speedrun_overlay.cpp" "${project_root}/src/machine_state.cpp" "${project_root}/src/netplay_game.cpp" "${project_root}/src/runtime_checks.cpp" "${project_root}/src/content_unlock_checks.cpp" "${project_root}/src/ee_branch_checks.cpp"
-        "${project_root}/src/stream_checks.cpp" "${project_root}/src/sound_transfer_checks.cpp" "${project_root}/src/asset_checks.cpp"
-        "${project_root}/src/draw_setup_checks.cpp" "${project_root}/src/battle_command_checks.cpp" "${project_root}/src/battle_update_checks.cpp" "${project_root}/src/fight_state_checks.cpp" "${project_root}/src/attack_effect_checks.cpp" "${project_root}/src/impact_effect_checks.cpp" "${project_root}/src/actor_command_checks.cpp" "${project_root}/src/pause_menu_checks.cpp" "${project_root}/src/select_screen_checks.cpp" "${project_root}/src/story_checks.cpp" "${project_root}/src/animation_checks.cpp" "${project_root}/src/aura_checks.cpp" "${project_root}/src/fade_checks.cpp" "${project_root}/src/movie_checks.cpp" "${project_root}/src/mpeg_checks.cpp"
-        "${project_root}/src/mpeg_decode_checks.cpp"
-        TARGET_DIRECTORY ps2EntryRunner PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
-    set_property(SOURCE "${project_root}/src/runtime_checks.cpp" "${project_root}/src/content_unlock_checks.cpp" "${project_root}/src/ee_branch_checks.cpp" "${project_root}/src/stream_checks.cpp" "${project_root}/src/asset_checks.cpp"
-        "${project_root}/src/draw_setup_checks.cpp" "${project_root}/src/battle_command_checks.cpp" "${project_root}/src/battle_update_checks.cpp" "${project_root}/src/fight_state_checks.cpp" "${project_root}/src/attack_effect_checks.cpp" "${project_root}/src/impact_effect_checks.cpp" "${project_root}/src/actor_command_checks.cpp" "${project_root}/src/pause_menu_checks.cpp" "${project_root}/src/select_screen_checks.cpp" "${project_root}/src/story_checks.cpp" "${project_root}/src/animation_checks.cpp" "${project_root}/src/aura_checks.cpp" "${project_root}/src/fade_checks.cpp" "${project_root}/src/movie_checks.cpp"
-        TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY
-        INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}")
+    if(openkai2_game STREQUAL "budokai2")
+        target_sources(ps2EntryRunner PRIVATE ${generated_sources} "${project_root}/src/main.cpp" "${project_root}/src/speedrun_overlay.cpp" "${project_root}/src/machine_state.cpp" "${project_root}/src/netplay_game.cpp"
+            "${project_root}/src/runtime_checks.cpp" "${project_root}/src/content_unlock_checks.cpp" "${project_root}/src/ee_branch_checks.cpp" "${project_root}/src/stream_checks.cpp"
+            "${project_root}/src/sound_transfer_checks.cpp" "${project_root}/src/asset_checks.cpp"
+            "${project_root}/src/draw_setup_checks.cpp" "${project_root}/src/battle_command_checks.cpp" "${project_root}/src/battle_update_checks.cpp" "${project_root}/src/fight_state_checks.cpp" "${project_root}/src/attack_effect_checks.cpp" "${project_root}/src/impact_effect_checks.cpp" "${project_root}/src/actor_command_checks.cpp" "${project_root}/src/pause_menu_checks.cpp" "${project_root}/src/select_screen_checks.cpp" "${project_root}/src/story_checks.cpp" "${project_root}/src/animation_checks.cpp" "${project_root}/src/aura_checks.cpp" "${project_root}/src/fade_checks.cpp" "${project_root}/src/movie_checks.cpp" "${project_root}/src/mpeg_checks.cpp"
+            "${project_root}/src/mpeg_decode_checks.cpp")
+        # Keep the newly exposed IPU sync routine separate so adding its source
+        # preserves the existing translation batches during incremental builds.
+        set_source_files_properties("${generated_dir}/entry_109390_0x1093f8.cpp"
+            TARGET_DIRECTORY ps2EntryRunner PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+        set_source_files_properties("${project_root}/src/main.cpp" "${project_root}/src/speedrun_overlay.cpp" "${project_root}/src/machine_state.cpp" "${project_root}/src/netplay_game.cpp" "${project_root}/src/runtime_checks.cpp" "${project_root}/src/content_unlock_checks.cpp" "${project_root}/src/ee_branch_checks.cpp"
+            "${project_root}/src/stream_checks.cpp" "${project_root}/src/sound_transfer_checks.cpp" "${project_root}/src/asset_checks.cpp"
+            "${project_root}/src/draw_setup_checks.cpp" "${project_root}/src/battle_command_checks.cpp" "${project_root}/src/battle_update_checks.cpp" "${project_root}/src/fight_state_checks.cpp" "${project_root}/src/attack_effect_checks.cpp" "${project_root}/src/impact_effect_checks.cpp" "${project_root}/src/actor_command_checks.cpp" "${project_root}/src/pause_menu_checks.cpp" "${project_root}/src/select_screen_checks.cpp" "${project_root}/src/story_checks.cpp" "${project_root}/src/animation_checks.cpp" "${project_root}/src/aura_checks.cpp" "${project_root}/src/fade_checks.cpp" "${project_root}/src/movie_checks.cpp" "${project_root}/src/mpeg_checks.cpp"
+            "${project_root}/src/mpeg_decode_checks.cpp"
+            TARGET_DIRECTORY ps2EntryRunner PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+        set_property(SOURCE "${project_root}/src/runtime_checks.cpp" "${project_root}/src/content_unlock_checks.cpp" "${project_root}/src/ee_branch_checks.cpp" "${project_root}/src/stream_checks.cpp" "${project_root}/src/asset_checks.cpp"
+            "${project_root}/src/draw_setup_checks.cpp" "${project_root}/src/battle_command_checks.cpp" "${project_root}/src/battle_update_checks.cpp" "${project_root}/src/fight_state_checks.cpp" "${project_root}/src/attack_effect_checks.cpp" "${project_root}/src/impact_effect_checks.cpp" "${project_root}/src/actor_command_checks.cpp" "${project_root}/src/pause_menu_checks.cpp" "${project_root}/src/select_screen_checks.cpp" "${project_root}/src/story_checks.cpp" "${project_root}/src/animation_checks.cpp" "${project_root}/src/aura_checks.cpp" "${project_root}/src/fade_checks.cpp" "${project_root}/src/movie_checks.cpp"
+            TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY
+            INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}")
+    else()
+        target_sources(ps2EntryRunner PRIVATE ${generated_sources} "${project_root}/src/budokai3_main.cpp")
+        set_source_files_properties("${project_root}/src/budokai3_main.cpp" TARGET_DIRECTORY ps2EntryRunner
+            PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+    endif()
+    target_sources(ps2EntryRunner PRIVATE "${project_root}/src/host_session.cpp")
+    set_source_files_properties("${project_root}/src/host_session.cpp" TARGET_DIRECTORY ps2EntryRunner
+        PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
     target_include_directories(ps2EntryRunner BEFORE PRIVATE
         "${overlay_dir}/include"
-        "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output")
+        "${generated_dir}")
     # Optimize translated game code in development packages as well as release
     # builds. Keep the oversized translation separate to bound compiler
     # memory use; ordinary game and SDK routines retain full optimization.
-    set(large_translation "$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output/sub_002C2824_0x2c2824.cpp")
+    if(openkai2_game STREQUAL "budokai2")
+        set(large_translation "${generated_dir}/sub_002C2824_0x2c2824.cpp")
+        set(large_translation_level "-O0")
+    else()
+        set(large_translation "${generated_dir}/sub_00310900_0x310900.cpp" "${generated_dir}/sub_00383038_0x383038.cpp"
+            "${generated_dir}/sub_00400480_0x400480.cpp")
+        set(large_translation_level "-O1")
+    endif()
     if(MSVC)
         target_compile_options(ps2EntryRunner PRIVATE /O2 /bigobj)
-        set_source_files_properties("${large_translation}" TARGET_DIRECTORY ps2EntryRunner
+        set_source_files_properties(${large_translation} TARGET_DIRECTORY ps2EntryRunner
             PROPERTIES COMPILE_OPTIONS /Od SKIP_UNITY_BUILD_INCLUSION TRUE)
     else()
         target_compile_options(ps2EntryRunner PRIVATE -O2 -g0 -fno-strict-aliasing -fwrapv)
         set(portability_header "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/gcc-portability.h")
-        set_source_files_properties("${large_translation}" TARGET_DIRECTORY ps2EntryRunner
-            PROPERTIES COMPILE_OPTIONS "-O0;-include;${portability_header}"
+        set_source_files_properties(${large_translation} TARGET_DIRECTORY ps2EntryRunner
+            PROPERTIES COMPILE_OPTIONS "${large_translation_level};-include;${portability_header}"
             SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)
-        if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND openkai2_game STREQUAL "budokai2")
             # This generated dispatch also takes substantially longer with Clang's optimized Windows build.
-            set_source_files_properties("$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output/sub_0033E030_0x33e030.cpp"
+            set_source_files_properties("${generated_dir}/sub_0033E030_0x33e030.cpp"
                 TARGET_DIRECTORY ps2EntryRunner
                 PROPERTIES COMPILE_OPTIONS "-O1;-include;${portability_header}"
                 SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)
@@ -675,7 +678,7 @@ function(openkai2_attach_generated_sources)
     set_property(TARGET ps2EntryRunner PROPERTY PRECOMPILE_HEADERS
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/gcc-portability.h;${runner_pch}")
     list(LENGTH generated_sources generated_count)
-    message(STATUS "Attached ${generated_count} generated Budokai 2 sources")
+    message(STATUS "Attached ${generated_count} generated ${openkai2_game} sources")
     add_executable(openkai2_cdvd_tests "${project_root}/tests/cdvd_iso_tests.cpp"
         "${CMAKE_SOURCE_DIR}/ps2xRuntime/src/runner/register_functions.cpp")
     target_include_directories(openkai2_cdvd_tests PRIVATE "${overlay_dir}" "${CMAKE_SOURCE_DIR}/ps2xIOP/src")

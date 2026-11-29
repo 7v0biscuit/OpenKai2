@@ -36,6 +36,7 @@ struct Settings {
     bool permadeath = false;
     bool fpsCounter = false;
     bool randomizer = false;
+    unsigned gameplay = 0;
     bool ps2LoadTimes = true;
     unsigned runAhead = 0;
     unsigned imageEffect = 0;
