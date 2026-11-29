@@ -59,6 +59,12 @@ def main():
     if head != PIN:
         parser.error(f'PS2Recomp must be checked out at {PIN}')
     run('git', '-C', upstream, 'diff', '--exit-code')
+    compiler = args.toolchain.resolve() / 'bin/x86_64-w64-mingw32-clang++'
+    version = subprocess.check_output([str(compiler), '--version'], text=True)
+    major = int(version.split('clang version ', 1)[1].split('.', 1)[0])
+    if major < 21:
+        parser.error('Use llvm-mingw with LLVM 21 or newer: older libc++ file streams wrap seeks at 4 GB on Windows, '
+                     'which breaks reading the 4.6 GB Budokai 3 ISO')
     work = args.work_dir.resolve()
     work.mkdir(parents=True, exist_ok=True)
     tools = work / 'build-recomp'
