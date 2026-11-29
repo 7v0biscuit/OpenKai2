@@ -643,7 +643,8 @@ function(openkai2_attach_generated_sources)
         set(large_translation_level "-O0")
     else()
         set(large_translation "${generated_dir}/sub_00310900_0x310900.cpp" "${generated_dir}/sub_00383038_0x383038.cpp"
-            "${generated_dir}/sub_00400480_0x400480.cpp")
+            "${generated_dir}/sub_00400480_0x400480.cpp" "${generated_dir}/sub_003ED520_0x3ed520.cpp"
+            "${generated_dir}/sub_0044009C_0x44009c.cpp")
         set(large_translation_level "-O1")
         if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
             set(large_translation_level "-O0")
