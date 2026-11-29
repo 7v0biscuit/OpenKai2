@@ -7343,6 +7343,7 @@ struct Window {
     void saveLauncherLook(const std::wstring &message) {
         try {
             write_settings(settings_path(), settings);
+            EnableWindow(controls.at(UndoSettings),previousSettings.has_value());
             status = message;
             error = false;
         } catch (const std::exception &failure) {
