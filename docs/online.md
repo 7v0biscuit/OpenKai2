@@ -45,6 +45,13 @@ longer work in new builds; ask the developer for the new file.
 The launcher connects to the online service on its own. The **Rooms** list and
 the **Players** list update live. **Refresh** also rechecks room latency.
 
+Wave has four separate destinations under Network. **Rooms** lists matches.
+**Online Players** shows the public directory and recent opponents. **Friends**
+includes saved profiles even when they are offline. **Host & Direct Join** holds
+the room settings and direct connection form. Rooms, Players, and Friends
+search independently. The room password follows its selected listing, and
+direct join uses its own password field.
+
 - **Join a room:** pick it and press **Join room**, or double-click it. When the
   room has a password, a password box appears below the list. Each room shows
   its ping in green, yellow or red; **RELAY** means the host can't be reached
@@ -91,14 +98,23 @@ freezes the match for a moment.
 
 ## Friends and invites
 
+- **Pop-out friends:** open a separate window from the header of an Online
+  page. Search saved friends, double-click a row to open its player card, or
+  choose **Find players** to browse the directory. Paste a full profile ID and
+  choose **Add by ID** to send a request directly.
 - **Add friend:** pick a player and press **Add friend**. They get a notification
   and can accept. A request sent while they are offline waits until they come
-  online. Friends are listed in quick access on Play, online ones first, and remain available in Online’s Players list.
+  online. Saved profiles are available from **Friends** and quick access on Play.
   A green dot means online, yellow means in a match or hosting, and grey means
-  offline. A friend who is hosting shows the room's name; double-click them to
-  join it. Double-click any other friend to invite them, or pick a friend to
-  remove them. Offline friends show when they were last seen, for example
-  "Last seen 2 h ago". Friends are listed first in Online's Players list.
+  offline. A friend who is hosting shows the room's name. **All friends**
+  includes offline friends and their last-seen times. **Recent players**
+  keeps previous opponents within reach.
+- **Player card:** press Enter or double-click a friend or player to open a card
+  beside the list. **Overview** shows presence and match details, and **About**
+  shows the shared bio and main fighter. Use the arrow buttons or Left and
+  Right to browse the list. **Join room** and **Invite** are available when
+  the player can play. **Full profile** opens the larger card, and **Copy ID**
+  copies the profile ID. Press Esc to return to the selected row.
 - **Friend alerts:** when a friend comes online, a Windows notification shows
   their name and card. Turn it off per profile with **Friends coming online** on
   the Profile page (Ctrl+P). Quiet mode, Do not disturb and a running game
@@ -113,12 +129,12 @@ freezes the match for a moment.
   waiting. Below the card, **Recent** lists this session's alerts, newest
   first, with how long ago each arrived; **Clear all** empties it. A blue dot
   on the bell means alerts arrived since you last opened it.
-- **Pop-up alerts:** alerts also slide in at the top right of the launcher,
-  up to three at a time with the rest queued. Each shows a bar counting down
-  its time. Pointing at an alert pauses it, clicking it opens Notifications,
-  and its × closes it. While the launcher is minimized, for example during a
-  game, alerts wait and show when you return. Alerts don't pop up while
-  Notifications is open; they go straight into **Recent**.
+- **Pop-up alerts:** up to three alerts slide in along the edge of the
+  launcher. They move beside or below an open player card. Point at an alert
+  to pause it. Click its action to open the inbox or the relevant page, or
+  click × to dismiss it. Alerts wait while the launcher is inactive and go
+  straight to **Recent** while the inbox is open. **Quiet** and **Do not
+  disturb** keep social alerts in the inbox.
 
 ## In the match
 
@@ -183,8 +199,8 @@ The effects appear only when that tag's key is installed and a profile with the
 tag is active. The tag label is drawn in the tag's color and the avatar gets an
 animated ring that blends smoothly through the effect's colors. Each effect is
 signed with the tag's key and checked by every launcher before it is shown, so
-other profiles cannot use or fake them. They always animate; with **Reduced
-motion** on they move slowly instead. A player with a verified effect also gets
+other profiles cannot use or fake them. **Reduced motion** holds the effects
+still in the launcher. A player with a verified effect also gets
 a **Verified** badge in their tag's color on their profile. Older launchers show
 effects they do not know as a plain name.
 

@@ -611,6 +611,11 @@ function(openkai2_attach_generated_sources)
     target_link_libraries(ps2EntryRunner PRIVATE openkai2_callback_checks openkai2_thread_checks)
     if(WIN32)
         target_link_libraries(ps2EntryRunner PRIVATE comdlg32)
+        if(MSVC)
+            target_link_options(ps2EntryRunner PRIVATE /STACK:8388608)
+        else()
+            target_link_options(ps2EntryRunner PRIVATE "-Wl,--stack,8388608")
+        endif()
     endif()
     target_link_libraries(ps2EntryRunner PRIVATE openkai2_vector_checks openkai2_gpu_checks)
     target_sources(ps2EntryRunner PRIVATE ${generated_sources} "${project_root}/src/main.cpp" "${project_root}/src/speedrun_overlay.cpp" "${project_root}/src/machine_state.cpp" "${project_root}/src/netplay_game.cpp"
@@ -644,8 +649,17 @@ function(openkai2_attach_generated_sources)
             PROPERTIES COMPILE_OPTIONS /Od SKIP_UNITY_BUILD_INCLUSION TRUE)
     else()
         target_compile_options(ps2EntryRunner PRIVATE -O2 -g0 -fno-strict-aliasing -fwrapv)
+        set(portability_header "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/gcc-portability.h")
         set_source_files_properties("${large_translation}" TARGET_DIRECTORY ps2EntryRunner
-            PROPERTIES COMPILE_OPTIONS -O0 SKIP_UNITY_BUILD_INCLUSION TRUE)
+            PROPERTIES COMPILE_OPTIONS "-O0;-include;${portability_header}"
+            SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)
+        if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+            # This generated dispatch also takes substantially longer with Clang's optimized Windows build.
+            set_source_files_properties("$ENV{OPENKAI2_WORK_DIR}/budokai2-native/output/sub_0033E030_0x33e030.cpp"
+                TARGET_DIRECTORY ps2EntryRunner
+                PROPERTIES COMPILE_OPTIONS "-O1;-include;${portability_header}"
+                SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)
+        endif()
     endif()
     file(GLOB_RECURSE runtime_public_headers CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/ps2xRuntime/include/*")
