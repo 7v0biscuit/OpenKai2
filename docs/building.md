@@ -59,6 +59,32 @@ This writes `reports/probe-diagnostics.zip`. Review logs before sharing them.
 See [Windows build and startup](windows.md). The native application requires
 the original USA ISO at every boot and verifies the disc files before starting.
 
+### Cross-compiling from Linux
+
+`tools/native/cross-windows.py` builds a Windows executable on Linux with
+[llvm-mingw](https://github.com/mstorsjo/llvm-mingw) (LLVM 21 or newer;
+older libc++ file streams wrap seeks at 4 GB on Windows). It translates the
+game executable from your own disc, then compiles the runtime:
+
+```
+python tools/native/cross-windows.py --game budokai2 --elf SLUS_207.79 \
+    --upstream PS2Recomp --toolchain llvm-mingw-20251104-ucrt-ubuntu-22.04-x86_64 \
+    --work-dir work
+python tools/native/cross-windows.py --game budokai3 --elf SLUS_209.98 \
+    --upstream PS2Recomp --toolchain llvm-mingw-20251104-ucrt-ubuntu-22.04-x86_64 \
+    --work-dir work
+python tools/native/package-windows.py \
+    --binary work/windows-budokai2/ps2xRuntime/ps2EntryRunner.exe \
+    --budokai3-binary work/windows-budokai3/ps2xRuntime/ps2EntryRunner.exe \
+    --runtime-dir llvm-mingw-20251104-ucrt-ubuntu-22.04-x86_64/x86_64-w64-mingw32/bin \
+    --strip-tool llvm-mingw-20251104-ucrt-ubuntu-22.04-x86_64/bin/x86_64-w64-mingw32-strip \
+    --output dist/OpenKai2-windows-x64.zip
+```
+
+`--upstream` is a clean PS2Recomp checkout at the pinned revision. Both
+executables must come from the same OpenKai2 commit; the packager checks the
+revision stamped into each one. See [Budokai 2.5 gameplay](budokai-2.5.md).
+
 ## Linux development runtime
 
 The current headless development recipe targets **Debian 13, x86-64**. It needs
