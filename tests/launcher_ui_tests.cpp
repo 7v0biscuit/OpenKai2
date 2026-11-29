@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "launcher/settings.h"
+#include "launcher/layout.h"
+#include "launcher/version.h"
 #include "launcher/window.h"
 #include "launcher/update.h"
 #include "mods/mod_library.h"
 #include "speedrun_images.h"
 #include "speedrun_items.h"
+#include "online.h"
 #include "split_image_test_data.h"
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -397,6 +400,8 @@ struct FocusTarget {
         SendMessageW(window,WM_APP+1,GetCurrentProcessId(),0);
         SetForegroundWindow(launcher);
         wait_until([&]{return GetForegroundWindow()==launcher;},"Cannot return to the launcher");
+        // Focus can change before the test window is restacked on a headless desktop.
+        SetWindowPos(launcher,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         SendMessageW(launcher,WM_NULL,0,0);
     }
     ~FocusTarget() {
@@ -436,6 +441,298 @@ int main(int argc,char** argv) {
         std::filesystem::create_directories(root);
         struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove_all(path,ec);}} cleanup{root};
         require(SetEnvironmentVariableW(L"LOCALAPPDATA",root.c_str())!=FALSE,"Cannot isolate settings");
+        if (argc==2 && std::string(argv[1])=="--online-hub") {
+            namespace online=openkai2::online;
+            struct LocalService {
+                std::atomic<bool> stop{false};
+                std::atomic<uint16_t> port{0};
+                std::thread thread;
+                LocalService() : thread([this] {
+                    openkai2::mqtt::serve(0,stop,[this](uint16_t value){port=value;},&online::allow_service_publish);
+                }) {}
+                ~LocalService() {stop=true;thread.join();}
+            } broker;
+            wait_until([&]{return broker.port.load()!=0;},"Test lobby service did not start");
+            const auto service="127.0.0.1:"+std::to_string(broker.port.load());
+            const auto owner=online::make_profile(online::new_seed(),"Launcher Tester");
+            const auto friendProfile=online::make_profile(online::new_seed(),"Saved Friend");
+            const auto otherFriend=online::make_profile(online::new_seed(),"Second Friend");
+            const auto host=online::make_profile(online::new_seed(),"Room Host");
+            const auto recipient=online::make_profile(online::new_seed(),"Request Recipient");
+            std::atomic<bool> receivedRequest{false};
+            online::Directory hostDirectory,recipientDirectory;
+            online::Listing privateRoom,publicRoom;
+            recipientDirectory.on_friend([&](const online::FriendMessage& message) {
+                if (message.from_id==owner.id && message.kind==online::FriendKind::request)
+                    receivedRequest=true;
+            });
+            std::string issue;
+            require(hostDirectory.open(service,host,application_version,issue),"Test host could not connect");
+            require(recipientDirectory.open(service,recipient,application_version,issue),"Friend request recipient could not connect");
+            require(privateRoom.open(service,{online::new_id(),"Locked Arena",host.name,"127.0.0.1",application_version,9,true,false},issue),
+                    "Locked room could not register");
+            require(publicRoom.open(service,{online::new_id(),"Open Arena",host.name,"127.0.0.1",application_version,9,false,false},issue),
+                    "Open room could not register");
+            Settings wave;
+            wave.autoUpdates=false;wave.discordPresence=false;wave.onlineLobby=service;
+            wave.windowWidth=1060;wave.windowHeight=680;
+            wave.onlineName=owner.name;wave.onlineProfiles={owner.name};
+            wave.onlineKeys={openkai2::crypto::to_hex(owner.seed.data(),owner.seed.size())};
+            wave.onlineFriends.push_back({owner.id,friendProfile.id,friendProfile.name});
+            wave.onlineFriends.push_back({owner.id,otherFriend.id,otherFriend.name});
+            write_settings(settings_path(),wave);
+            std::exception_ptr failure;
+            std::thread driver([&] {
+                HWND window{};
+                try {
+                    window=wait_launcher();
+                    constexpr int roomList=254,joinPassword=255,players=257;
+                    constexpr int rooms=1400,people=1401,hostView=1402,peopleSearch=1403,directPassword=1405,friends=1407,friendScope=1409,popout=1463;
+                    constexpr int fullProfile=1451,cardMatch=1453,cardAbout=1458,cardNext=1460,noticePlayer=1461;
+                    const auto ctl=[&](int id){return GetDlgItem(window,id);};
+                    const auto waitForUi=[&] {
+                        wait_until([&]{return !GetPropW(window,L"OpenKai2.PendingUi");},"Online action stayed queued after painting");
+                    };
+                    const auto command=[&](int id,int note=BN_CLICKED) {
+                        SendMessageW(window,WM_COMMAND,MAKEWPARAM(id,note),LPARAM(ctl(id)));
+                        waitForUi();
+                    };
+                    const auto scrollToActions=[&] {
+                        SendMessageW(window,WM_VSCROLL,SB_BOTTOM,0);
+                        waitForUi();
+                    };
+                    const auto selectRoom=[&](const wchar_t* name) {
+                        const auto row=SendMessageW(ctl(roomList),LB_FINDSTRING,WPARAM(-1),LPARAM(name));
+                        require(row>=0,"Online room is missing its name");
+                        SendMessageW(ctl(roomList),LB_SETCURSEL,WPARAM(row),0);
+                        command(roomList,LBN_SELCHANGE);
+                    };
+                    const auto card=[&]{return FindWindowExW(window,nullptr,L"OpenKai2.PlayerCard",nullptr);};
+                    command(102);
+                    wait_until([&] {
+                        const auto list=ctl(roomList);
+                        if (!IsWindowVisible(list) || SendMessageW(list,LB_GETCOUNT,0,0)!=2) return false;
+                        // The first latency results can reorder the visible rooms.
+                        for (int row=0;row<2;++row) {
+                            wchar_t label[256]{};
+                            if (SendMessageW(list,LB_GETTEXT,row,LPARAM(label))==LB_ERR ||
+                                std::wcsstr(label,L"Checking...")) return false;
+                        }
+                        return true;
+                    },"Online rooms and latency results did not populate");
+                    selectRoom(L"Locked Arena");
+                    scrollToActions();
+                    wait_until([&]{return IsWindowVisible(ctl(joinPassword));},"Selecting a locked room did not reveal its password field");
+                    SetWindowTextW(ctl(joinPassword),L"room secret");
+                    command(253); // Refresh preserves the current room and its password.
+                    require(GetWindowTextLengthW(ctl(joinPassword))==11,"Refreshing the current room cleared its password");
+                    selectRoom(L"Open Arena");
+                    require(GetWindowTextLengthW(ctl(joinPassword))==0 && !IsWindowVisible(ctl(joinPassword)),
+                            "Changing rooms retained the first room's password");
+                    command(hostView);
+                    wait_until([&] {scrollToActions();return IsWindowVisible(ctl(directPassword));},
+                               "Scrolling Host & Direct Join never revealed its address and password fields");
+                    require(
+                            SendMessageW(ctl(directPassword),EM_GETPASSWORDCHAR,0,0)!=0 &&
+                            GetWindowTextLengthW(ctl(directPassword))==0,"Direct join did not get a separate masked password");
+                    command(popout);
+                    HWND popup{};
+                    wait_until([&]{popup=FindWindowW(L"OpenKai2.FriendsWindow",nullptr);return IsWindowVisible(popup);},
+                               "Friends window did not open from the Host page");
+                    require(IsWindowVisible(ctl(directPassword)) && GetWindow(popup,GW_OWNER)==window,
+                            "The Friends window changed its owner's destination");
+                    const auto popupRows=GetDlgItem(popup,2);
+                    require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==2,"The pop-out lost saved offline friends");
+                    SetWindowTextW(GetDlgItem(popup,1),L"saved friend");
+                    require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==1,"Pop-out search did not filter independently");
+                    const auto clearPopupSearch=GetDlgItem(popup,6);
+                    SendMessageW(clearPopupSearch,BM_CLICK,0,0);
+                    require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==2 && !IsWindowEnabled(clearPopupSearch),
+                            "Clearing the Friends filter did not restore both rows");
+                    const std::wstring recipientId(recipient.id.begin(),recipient.id.end());
+                    SetWindowTextW(GetDlgItem(popup,1),recipientId.c_str());
+                    const auto addById=GetDlgItem(popup,5);
+                    require(IsWindowEnabled(addById),"The pop-out did not recognize a full profile ID");
+                    SendMessageW(addById,BM_CLICK,0,0);
+                    wait_until([&]{return receivedRequest.load();},"The pop-out did not send a friend request by ID");
+                    PostMessageW(popup,WM_CLOSE,0,0);
+                    wait_until([&]{return !IsWindow(popup);},"Closing the Friends window did not dismiss it");
+                    command(people);
+                    require(!IsWindowVisible(ctl(directPassword)) && !IsWindowVisible(ctl(friendScope)),
+                            "Online Players showed the Host or Friends interface");
+                    SetWindowTextW(ctl(peopleSearch),L"unmatched directory query");
+                    command(friends);
+                    command(1470); // Back restores the directory's search and page, independently of Friends.
+                    wait_until([&] {
+                        wchar_t title[128]{},query[128]{};
+                        GetWindowTextW(window,title,128);
+                        GetWindowTextW(ctl(peopleSearch),query,128);
+                        return std::wcsstr(title,L"Online Players") && std::wstring(query)==L"unmatched directory query";
+                    },"Back did not restore the Online Players page and query");
+                    command(friends);
+                    wait_until([&]{return IsWindowVisible(ctl(players)) && SendMessageW(ctl(players),LB_GETCOUNT,0,0)==2;},
+                               "All friends did not include the saved offline friend");
+                    SetWindowTextW(ctl(peopleSearch),L"friend saved");
+                    command(1240); // Help leaves Friends without using the network subnav.
+                    command(1470);
+                    wait_until([&]{return IsWindowVisible(ctl(players)) && SendMessageW(ctl(players),LB_GETCOUNT,0,0)==1;},
+                               "Back from Help lost the Friends filter or the saved offline friend");
+                    SendMessageW(ctl(players),LB_SETCURSEL,0,0);
+                    command(players,LBN_SELCHANGE);
+                    PostMessageW(ctl(players),WM_KEYDOWN,VK_RETURN,1);
+                    wait_until([&]{return card() && IsWindowVisible(card());},"Enter did not open the selected friend card");
+                    require(IsWindowVisible(ctl(players)) && !IsWindowEnabled(GetDlgItem(card(),cardMatch)),
+                            "The card replaced the list or allowed an invite to an offline friend");
+                    PostMessageW(GetDlgItem(card(),fullProfile),WM_KEYDOWN,VK_ESCAPE,1);
+                    wait_until([&]{return !IsWindowVisible(card());},"Escape did not close the friend card");
+                    command(players,LBN_DBLCLK);
+                    wait_until([&]{return IsWindowVisible(card());},"Double-click did not open the friend card");
+                    SendMessageW(GetDlgItem(card(),fullProfile),BM_CLICK,0,0);
+                    wait_until([&]{return !IsWindowVisible(ctl(peopleSearch));},"Full profile did not leave the hub");
+                    PostMessageW(window,WM_KEYDOWN,VK_ESCAPE,1);
+                    wait_until([&]{return IsWindowVisible(ctl(peopleSearch));},"Back did not return to the Friends destination");
+                    require(SendMessageW(ctl(players),LB_GETCURSEL,0,0)==0,"Returning from the profile lost the selected friend");
+                    SetWindowTextW(ctl(peopleSearch),L"");
+                    wait_until([&]{return SendMessageW(ctl(players),LB_GETCOUNT,0,0)==2;},"Clearing People search lost a friend");
+                    command(players,LBN_DBLCLK);
+                    wait_until([&]{return IsWindowVisible(card());},"Friend card did not reopen");
+                    require(IsWindowEnabled(GetDlgItem(card(),cardNext)),"The next saved friend could not be browsed");
+                    SendMessageW(GetDlgItem(card(),cardNext),BM_CLICK,0,0);
+                    require(SendMessageW(ctl(players),LB_GETCURSEL,0,0)==1,"Browsing the next card did not select the next friend");
+                    SendMessageW(GetDlgItem(card(),cardAbout),BM_CLICK,0,0);
+                    require(IsWindowVisible(GetDlgItem(card(),cardAbout)),"The About tab was unavailable");
+                    require(hostDirectory.send_friend(owner.id,online::FriendKind::request),"The test friend request could not be sent");
+                    const auto toast=[&]{return FindWindowExW(window,nullptr,L"OpenKai2.Notification",nullptr);};
+                    wait_until([&]{return IsWindowVisible(toast());},"The friend request did not pop out");
+                    RECT cardBounds{},toastBounds{},overlap{};
+                    GetWindowRect(card(),&cardBounds);
+                    GetWindowRect(toast(),&toastBounds);
+                    require(!IntersectRect(&overlap,&cardBounds,&toastBounds),"A notification overlapped the open friend card");
+                    SendMessageW(toast(),WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(20,45));
+                    wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},"Clicking the request did not open the inbox");
+                    require(!IsWindowVisible(toast()),"The notification was still open inside the inbox");
+                    command(noticePlayer);
+                    wait_until([&]{return IsWindowVisible(card());},"The inbox could not show the sender's card");
+                    PostMessageW(GetDlgItem(card(),cardAbout),WM_KEYDOWN,VK_ESCAPE,1);
+                    wait_until([&]{return !IsWindowVisible(card());},"Escape did not close the sender's card");
+                    command(rooms);
+                    wait_until([&]{return IsWindowVisible(ctl(roomList)) && SendMessageW(ctl(roomList),LB_GETCOUNT,0,0)==2;},
+                               "People search affected the room results");
+                } catch (...) {failure=std::current_exception();}
+                if (window) PostMessageW(window,WM_CLOSE,0,0);
+            });
+            try {run_window();} catch (...) {driver.join();throw;}
+            driver.join();
+            if (failure) std::rethrow_exception(failure);
+            std::cout<<"Separate network pages, live rooms, passwords, friend cards and the Friends window passed.\n";
+            return 0;
+        }
+        if (argc==2 && std::string(argv[1])=="--wave-templates") {
+            constexpr int templatePicker=1335, preview=1336, openPicker=1337;
+            constexpr int finder=1100, finderSearch=1101, finderList=1102, settingsSearch=1110;
+            constexpr int focusSearch=1046, firstBinding=410;
+            Settings wave;
+            wave.autoUpdates=false;
+            wave.discordPresence=false;
+            wave.waveRibbons=2;
+            wave.homeItems[0]=3; // Controls is the fourth Game item.
+            write_settings(settings_path(),wave);
+            std::exception_ptr failure;
+            std::thread driver([&] {
+                HWND w{};
+                try {
+                    w=wait_launcher();
+                    const auto command=[&](int id, int notification=BN_CLICKED) {
+                        SendMessageW(w,WM_COMMAND,MAKEWPARAM(id,notification),LPARAM(GetDlgItem(w,id)));
+                    };
+                    const auto getDpi=reinterpret_cast<UINT(WINAPI*)(HWND)>(
+                        GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow"));
+                    const auto focused=[&](int id) {
+                        GUITHREADINFO info{sizeof(info)};
+                        return GetGUIThreadInfo(GetWindowThreadProcessId(w,nullptr),&info) &&
+                               info.hwndFocus==GetDlgItem(w,id);
+                    };
+                    command(1000); // An empty Profile should open directly to the name field.
+                    wait_until([&]{return focused(240);},"A new user could not reach the name field on the Wave profile page");
+                    PostMessageW(GetDlgItem(w,240),WM_KEYDOWN,VK_ESCAPE,1);
+                    wait_until([&]{return !IsWindowVisible(GetDlgItem(w,240));},"Escape did not return from the empty profile");
+                    command(finder);
+                    wait_until([&]{return focused(finderSearch);},"Wave finder did not receive focus after its transition");
+                    SetWindowTextW(GetDlgItem(w,finderSearch),L"no matching entry at all");
+                    wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderList));},"Finder showed an empty result list");
+                    SetWindowTextW(GetDlgItem(w,finderSearch),L"home layout templates");
+                    wait_until([&]{return IsWindowVisible(GetDlgItem(w,finderList));},"Finder results stayed hidden after clearing a failed search");
+                    PostMessageW(GetDlgItem(w,finderSearch),WM_KEYDOWN,VK_ESCAPE,1);
+                    wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderSearch));},"Escape did not close the Wave finder");
+                    const std::array<int,4> settingFields{143,140,151,302};
+                    for (size_t section=0;section<settingFields.size();++section) {
+                        command(1201+int(section));
+                        wait_until([&]{return IsWindowVisible(GetDlgItem(w,settingFields[section]));},
+                                   "A Settings tab did not open its own controls");
+                        for (size_t other=0;other<settingFields.size();++other)
+                            if (other!=section) require(!IsWindowVisible(GetDlgItem(w,settingFields[other])),
+                                                       "Settings destinations shared another section's controls");
+                    }
+                    for (unsigned choice=0;choice<ui::waveTemplates.size();++choice) {
+                        command(openPicker);
+                        const auto pickerFailure="Wave layout picker did not receive focus at choice "+std::to_string(choice);
+                        wait_until([&]{return focused(templatePicker);},pickerFailure.c_str());
+                        const auto picker=GetDlgItem(w,templatePicker);
+                        require(SendMessageW(picker,CB_GETCOUNT,0,0)==LRESULT(ui::waveTemplates.size()),"Template picker is missing a layout");
+                        SendMessageW(picker,CB_SETCURSEL,choice,0);
+                        command(templatePicker,CBN_SELCHANGE);
+                        require(read_settings(settings_path()).waveTemplate==choice,"Choosing a layout did not save it");
+                        if (choice==1) {
+                            command(focusSearch);
+                            wait_until([&]{return focused(settingsSearch);},"Wave Settings search did not receive focus");
+                        }
+                        command(preview);
+                        wait_until([&]{return !IsWindowVisible(picker);},"Preview did not return to Wave home");
+                        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+                        RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+                        RECT client{};
+                        GetClientRect(w,&client);
+                        const auto& look=ui::originalWave;
+                        const UINT dpi=getDpi ? getDpi(w) : 96;
+                        const auto scale=[&](int x){return MulDiv(x,int(dpi),96);};
+                        const double rail=std::max(double(scale(122)),client.bottom*look.row);
+                        int x=int(client.right*look.anchor);
+                        int y=int(std::min(rail+scale(look.itemOffset),double(client.bottom-scale(94))))+scale(6);
+                        if (choice) {
+                            const auto& design=ui::launcherLayouts[choice-1];
+                            const int width=MulDiv(client.right,96,int(dpi)),height=MulDiv(client.bottom,96,int(dpi));
+                            const ui::LayoutViewport view(width,design);
+                            const ui::HomeLayout home(design,view,width,height,3);
+                            const auto cell=home.action(3-home.start);
+                            x=scale(cell.x+cell.width/2);y=scale(cell.y+cell.height/2);
+                        }
+                        SendMessageW(w,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
+                        const auto clickFailure="Clicking the home tile did not open Controls for layout "+std::to_string(choice);
+                        wait_until([&] {
+                            SendMessageW(w,WM_VSCROLL,SB_TOP,0);
+                            return IsWindowVisible(GetDlgItem(w,firstBinding));
+                        },clickFailure.c_str());
+                        if (choice) {
+                            const auto dock=GetDlgItem(w,101);
+                            RECT before{},after{};GetWindowRect(dock,&before);
+                            require(IsWindowVisible(dock),"The selected design has no persistent navigation");
+                            SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
+                            GetWindowRect(dock,&after);
+                            require(EqualRect(&before,&after),"Page scrolling moved the navigation rail");
+                        }
+                        PostMessageW(w,WM_KEYDOWN,VK_ESCAPE,1);
+                        wait_until([&]{return !IsWindowVisible(GetDlgItem(w,firstBinding)) &&
+                            (!choice || !IsWindowVisible(GetDlgItem(w,101)));},"Escape did not return to Wave home");
+                    }
+                } catch (...) {failure=std::current_exception();}
+                if (w) PostMessageW(w,WM_CLOSE,0,0);
+            });
+            try {run_window();} catch (...) {driver.join();throw;}
+            driver.join();
+            if (failure) std::rethrow_exception(failure);
+            std::cout<<"Wave template selection, preview, mouse navigation and keyboard focus passed.\n";
+            return 0;
+        }
         Settings initial;initial.autoUpdates=true;initial.discordPresence=false;initial.launcherInterface=0;
         initial.onlineName="UI test";initial.onlineProfiles={"UI test"};initial.onlineKeys={std::string(64,'a')};
         initial.onlineLobby="127.0.0.1:9";
@@ -449,11 +746,32 @@ int main(int argc,char** argv) {
                 wait_until([] { return updateStarted.load(); }, "Background update did not start");
                 require(IsWindowEnabled(GetDlgItem(w,110)) != FALSE,
                         "Background update check blocked choosing an ISO");
-                require(!IsWindowVisible(GetDlgItem(w,1100)),"The header action search bar is still shown");
+                const auto findButton=GetDlgItem(w,1100);
+                wchar_t findClass[16]{};
+                GetClassNameW(findButton,findClass,16);
+                require(IsWindowVisible(findButton) && _wcsicmp(findClass,L"Button")==0,
+                        "The header should show a Find button");
                 {
                     click(w,106);SCROLLINFO page{sizeof(page),SIF_ALL};page_scroll(w,page);
                     require((GetWindowLongPtrW(w,GWL_STYLE)&WS_VSCROLL)==0,"The launcher shows a page scroll bar");
                     require(page.nMax+1>int(page.nPage),"The settings page is not taller than the window");
+                    SendMessageW(w,WM_VSCROLL,SB_TOP,0);
+                    RECT railBounds{};GetClientRect(w,&railBounds);
+                    const auto dpiForRail=reinterpret_cast<UINT(WINAPI*)(HWND)>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow"));
+                    const auto railDpi=dpiForRail ? dpiForRail(w) : 96;
+                    const auto railPosition=MAKELPARAM(railBounds.right-MulDiv(7,railDpi,96),MulDiv(76+int(page.nPage)-14,railDpi,96));
+                    SendMessageW(w,WM_LBUTTONDOWN,MK_LBUTTON,railPosition);
+                    SendMessageW(w,WM_LBUTTONUP,0,railPosition);
+                    const auto scrolled=reinterpret_cast<intptr_t>(GetPropW(w,L"OpenKai2.ScrollPos"));
+                    require(scrolled>0,"Clicking the page scroll rail did not move the content");
+                    RECT findBefore{},findAfter{};
+                    GetWindowRect(findButton,&findBefore);
+                    click(w,101);
+                    click(w,1470);
+                    require(reinterpret_cast<intptr_t>(GetPropW(w,L"OpenKai2.ScrollPos"))==scrolled,
+                            "Back did not restore the Settings scroll position");
+                    GetWindowRect(findButton,&findAfter);
+                    require(EqualRect(&findBefore,&findAfter),"The header moved with the scrolling page");
                     SendMessageW(w,WM_VSCROLL,SB_TOP,0);
                     const auto top=reinterpret_cast<intptr_t>(GetPropW(w,L"OpenKai2.ScrollPos"));
                     RECT client{};GetClientRect(w,&client);
@@ -504,7 +822,11 @@ int main(int argc,char** argv) {
                 }
                 key_press(VK_NEXT,VK_CONTROL);wait_until([&]{return IsWindowVisible(GetDlgItem(w,1042));},"Next-tab shortcut did not open Online");
                 key_press(VK_PRIOR,VK_CONTROL);wait_until([&]{return IsWindowVisible(GetDlgItem(w,112));},"Previous-tab shortcut did not return to Play");
-                key_press(VK_F1);wait_until([&]{return IsWindowVisible(GetDlgItem(w,1013));},"F1 did not open Help");
+                key_press(VK_F1);wait_until([&]{
+                    wchar_t title[100]{};
+                    GetWindowTextW(w,title,100);
+                    return std::wstring(title).find(L"Help")!=std::wstring::npos && IsWindowVisible(GetDlgItem(w,1470));
+                },"F1 did not open Help with a Back action");
                 key_press(VK_END,VK_CONTROL);reveal_control(GetDlgItem(w,1248));click(w,1248);
                 std::wstring summary;
                 wait_until([&] {
@@ -633,7 +955,8 @@ int main(int argc,char** argv) {
                 SetWindowTextW(GetDlgItem(w,1101),L"controls");
                 require(SendMessageW(GetDlgItem(w,1102),LB_GETCOUNT,0,0)==1,"Action search did not narrow the results");
                 key_press(VK_RETURN);
-                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1105));},"The action finder did not open Controls");
+                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1470)) && IsWindowVisible(GetDlgItem(w,410));},
+                           "The action finder did not open Controls");
                 const auto beforeCancel=read_settings(settings_path()).controls;
                 click(w,410);key_press(VK_ESCAPE);
                 wait_until([&]{wchar_t label[100]{};GetWindowTextW(GetDlgItem(w,410),label,100);return std::wstring(label).find(L"Press a key")==std::wstring::npos;},"Escape did not cancel binding capture");
@@ -645,7 +968,7 @@ int main(int argc,char** argv) {
                     SIZE extent{};GetTextExtentPoint32W(dc,label,int(wcslen(label)),&extent);SelectObject(dc,old);ReleaseDC(control,dc);
                     require(extent.cx+40<=bounds.right,"A controller binding label is clipped");
                 }
-                click(w,1105);
+                click(w,1470);
                 require(IsWindowVisible(GetDlgItem(w,1004)) && !IsWindowVisible(GetDlgItem(w,108)),
                         "Back to Play restored a removed dock tab");
                 keyboard_choice(GetDlgItem(w,1060),1);keyboard_choice(GetDlgItem(w,1060),0);
@@ -659,7 +982,7 @@ int main(int argc,char** argv) {
                     if (GetWindow(hints,GW_OWNER)==w)break;
                 require(hints!=nullptr,"Launcher hover hints are missing");
                 wchar_t hint[512]{};
-                TOOLINFOW tool{TTTOOLINFOW_V2_SIZE};tool.uFlags=TTF_IDISHWND;tool.hwnd=w;
+                TOOLINFOW tool{UINT(TTTOOLINFOW_V2_SIZE)};tool.uFlags=TTF_IDISHWND;tool.hwnd=w;
                 tool.uId=reinterpret_cast<UINT_PTR>(GetDlgItem(w,101));tool.lpszText=hint;
                 SendMessageW(hints,TTM_GETTEXTW,512,reinterpret_cast<LPARAM>(&tool));
                 require(std::wstring(hint).find(L"Ctrl+1")!=std::wstring::npos,"Dock hints do not show the matching keyboard shortcut");
@@ -722,8 +1045,9 @@ int main(int argc,char** argv) {
                         "Copying appearance lost its picture or overwrote notification preferences");
                 keyboard_choice(GetDlgItem(w,246),0);
                 require(read_settings(settings_path()).onlineName==initial.onlineName,"The profile page cannot switch identities");
-                click(w,1210);require(IsWindowVisible(GetDlgItem(w,1013)),"Notification inbox has no return action");
-                click(w,1013);click(w,101);click(w,1000);
+                click(w,1210);require(IsWindowVisible(GetDlgItem(w,1470)),"Notification inbox has no return action");
+                require(!IsWindowVisible(GetDlgItem(w,1110)),"Settings search appeared in the notification inbox");
+                click(w,1470);click(w,101);click(w,1000);
                 key_press(VK_LEFT,VK_MENU);
                 wait_until([&]{return IsWindowVisible(GetDlgItem(w,112)) && !IsWindowVisible(GetDlgItem(w,1007));},
                            "Alt+Left did not return from profile customization");
@@ -785,7 +1109,11 @@ int main(int argc,char** argv) {
                 click(w,1000);
                 require(IsWindowVisible(GetDlgItem(w,1040)),"Online has no direct route to profile pictures");
                 mouse_click(GetDlgItem(w,106),16,16);
-                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1110));},"Settings did not open before the search shortcut");
+                wait_until([&]{
+                    wchar_t title[80]{};
+                    GetWindowTextW(w,title,80);
+                    return std::wstring(title).find(L"Settings")!=std::wstring::npos;
+                },"Settings did not open before the search shortcut");
                 key_press('F',VK_CONTROL);
                 wait_until([&]{GUITHREADINFO info{sizeof info};GetGUIThreadInfo(GetWindowThreadProcessId(w,nullptr),&info);return info.hwndFocus==GetDlgItem(w,1110);},"Ctrl+F did not focus settings search");
                 SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
@@ -795,7 +1123,8 @@ int main(int argc,char** argv) {
                 keyboard_choice(GetDlgItem(w,1226),1);keyboard_choice(GetDlgItem(w,1227),1);
                 require(read_settings(settings_path()).reducedMotion && !read_settings(settings_path()).helpHints,
                         "Interface motion or hint preferences were not saved");
-                click(w,1114);require(read_settings(settings_path()).helpHints && read_settings(settings_path()).reducedMotion,
+                reveal_control(GetDlgItem(w,1114));click(w,1114);
+                require(read_settings(settings_path()).helpHints && read_settings(settings_path()).reducedMotion,
                         "Undo did not restore help hints independently");
                 keyboard_choice(GetDlgItem(w,1226),0);
                 click(w,1200);
@@ -1060,7 +1389,8 @@ int main(int argc,char** argv) {
                 require(appearance.splitStyles.size()==1 && appearance.splitStyles[0].index==12 &&
                             appearance.splitStyles[0].name=="Bonus split" && !appearance.splitStyles[0].image.empty(),
                         "A newly added split cannot save its name and image");
-                click(w,223);click(w,222);
+                click(w,1470);
+                reveal_control(GetDlgItem(w,222));click(w,222);
                 require(SendMessageW(list,LB_GETCOUNT,0,0)==13,"Reopening the editor lost an added split");
                 keyboard_choice(GetDlgItem(w,177),0);
                 require(!IsWindowEnabled(GetDlgItem(w,1021)) && !IsWindowEnabled(GetDlgItem(w,1022)),
@@ -1070,7 +1400,8 @@ int main(int argc,char** argv) {
                 SendMessageW(w,WM_COMMAND,MAKEWPARAM(1020,LBN_SELCHANGE),reinterpret_cast<LPARAM>(list));
                 click(w,1024);
                 require(SendMessageW(GetDlgItem(w,1020),LB_GETCOUNT,0,0)==12,"Resetting an added row left it behind");
-                click(w,223);
+                click(w,1470);
+                reveal_control(GetDlgItem(w,266));
                 SetWindowTextW(GetDlgItem(w,264),L"1:00:00.123");
                 click(w,266);
                 require(SendMessageW(GetDlgItem(w,263),LB_GETCOUNT,0,0)==1 &&
@@ -1157,7 +1488,7 @@ int main(int argc,char** argv) {
                         "Renaming a mod was not saved");
                 SendMessageW(w,WM_VSCROLL,SB_TOP,0);
                 click(w,188);
-                for(int id : {200,201,213,214,215,216,219,220})
+                for(int id : {200,201,214,215,216,219,220})
                     inside(id,"An import tool control is clipped at the minimum window size");
                 require(!IsWindowVisible(GetDlgItem(w,202)) && !IsWindowVisible(GetDlgItem(w,210)),
                         "Character lists were shown without a verified disc");
@@ -1166,7 +1497,8 @@ int main(int argc,char** argv) {
                 click(w,215);
                 require(!IsWindowVisible(GetDlgItem(w,202)),"Stages showed the character list");
                 click(w,214);
-                click(w,213);
+                require(IsWindowVisible(GetDlgItem(w,1470)),"The import tool has no Back action");
+                click(w,1470);
                 require(IsWindowVisible(GetDlgItem(w,180))!=FALSE,"Back to mods did not return to the mods page");
                 std::cout<<"[ui:stage] display scale and work-area bounds"<<std::endl;
                 MONITORINFO screen{sizeof screen};require(GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST),&screen)!=FALSE,"Cannot read the display work area");

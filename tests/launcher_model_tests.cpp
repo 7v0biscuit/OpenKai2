@@ -188,6 +188,23 @@ int main() {
         require(read.playSeconds==98765 && read.lastPlayed==1790000000 && read.sessions==42,"Play time did not round-trip");
         require(read.homeCategory==3 && read.homeItems==std::array<unsigned,6>{1,0,2,0,1,4},"Home cursor did not round-trip");
         auto badClock=s;badClock.launcherClock=4;rejects([&]{validate_settings(badClock);});
+        {
+            Settings appearance;
+            const auto file=root/"wave-template.ini";
+            for (unsigned choice=0;choice<ui::waveTemplates.size();++choice) {
+                appearance.waveTemplate=choice;
+                write_settings(file,appearance);
+                require(read_settings(file).waveTemplate==choice,"Wave template did not round-trip");
+            }
+            appearance.waveTemplate=unsigned(ui::waveTemplates.size());
+            rejects([&]{validate_settings(appearance);});
+            const auto legacy=root/"legacy-wave.ini";
+            std::ofstream(legacy)<<"version 1\nlauncher_wave 5 1 2 0\n";
+            const auto older=read_settings(legacy);
+            require(older.waveTemplate==0 && older.waveSky==5,"Older settings did not keep the original Wave layout");
+            std::ofstream(legacy,std::ios::app)<<"wave_template 99\n";
+            require(read_settings(legacy).waveTemplate==0,"An unknown Wave template did not fall back to Original Wave");
+        }
         require(read.profileStyles[0].frame==15 && read.profileStyles[0].backdrop==14 && read.profileStyles[0].title==31 &&
                 read.profileStyles[0].frameColor==11 && read.profileStyles[0].featured==29 &&
                 read.profileStyles[1].frame==0 && read.profileStyles[1].title==0 && read.profileStyles[1].frameColor==0,"Profile frames, card designs or titles did not round-trip");
@@ -260,8 +277,30 @@ int main() {
         require(browse_rooms(browserRooms,"current",0,"").size()==2 && browse_rooms(browserRooms,"current",1,"").size()==3 &&
                 browse_rooms(browserRooms,"current",2,"").size()==1,"Room compatibility or password filtering is wrong");
         require(browse_rooms(browserRooms,"current",0,"vEgEtA").size()==1 && browse_rooms(browserRooms,"current",0,"SNOW").size()==1 &&
+                browse_rooms(browserRooms,"current",0,"vegeta snow").size()==1 &&
                 browse_rooms(browserRooms,"current",0,"missing").empty() && browserRooms.size()==3,
                 "Room search failed or changed the directory's room list");
+        for (int width : {450,720,1280}) {
+            const ui::OnlineLayout hub(width);
+            int right=hub.left+20;
+            for (int slot=0;slot<4;++slot) {
+                const auto cell=hub.action(72,slot,4);
+                require(cell.x>=right && cell.width>0 && cell.x+cell.width<=hub.right-20,
+                        "Online navigation leaves the panel or overlaps");
+                right=cell.x+cell.width;
+            }
+        }
+        const ui::ScrollRail atTop(76,480,1250,0),atEnd(76,480,1250,770),shortPage(76,480,300,10);
+        require(atTop.usable() && atTop.thumbTop==atTop.top &&
+                atEnd.thumbTop+atEnd.thumbLength==atEnd.top+atEnd.length &&
+                atTop.positionFor(-20,12)==0 && atTop.positionFor(10000,12)==770 &&
+                !shortPage.usable(),"The page scroll rail did not map the viewport endpoints correctly");
+        const ui::Cell wideCard{824,88,440,302},compactCard{184,88,440,302};
+        const ui::ToastLayout sideToasts(1280,88,610,wideCard),belowToasts(640,88,610,compactCard);
+        require(sideToasts.right<wideCard.x && sideToasts.visible==3 &&
+                belowToasts.top>=compactCard.y+compactCard.height && belowToasts.visible==2,
+                "Notification layout covers the profile card or exceeds the available space");
+        require(ui::ToastLayout(640,88,420,compactCard).visible==0,"A short window did not queue notifications");
         const std::vector<openkai2::online::Player> browserPlayers={{"1","Goku","online","current",false},{"2","Vegeta","hosting","current",false}};
         const auto friendly=[](const std::string& id){return id=="2";};
         require(profile_status(0,false,false,false)=="online" && profile_status(1,false,false,false)=="away" &&

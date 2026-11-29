@@ -17,14 +17,14 @@
  #include <cmath>
  #include <cstdio>
  #include <cstdlib>
-@@ -16,6 +21,29 @@
+@@ -16,6 +21,32 @@
  
  namespace
  {
-+    // SSE4.1 is required by this runtime. MinGW's fesetround probes CPUID on
-+    // every call; update the same x87/SSE rounding bits directly on x86.
++    // Update rounding without clearing the incoming SSE exception flags.
++    // The CRT can encode the rounding modes differently from the x87 bits.
 +    int vectorRoundingMode() noexcept {
-+#if defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__))
++#if defined(__GNUC__) && !defined(_WIN32) && (defined(__i386__) || defined(__x86_64__))
 +        static_assert(FE_TOWARDZERO==0xc00 && FE_DOWNWARD==0x400 && FE_UPWARD==0x800);
 +        unsigned short control;__asm__ __volatile__("fnstcw %0" : "=m"(control));
 +        return control&0xc00u;
@@ -34,11 +34,14 @@
 +    }
 +    bool setVectorRoundingMode(int mode) noexcept {
 +#if defined(__GNUC__) && (defined(__i386__) || defined(__x86_64__))
-+        if((mode&~0xc00)!=0)return false;
++        constexpr std::array modes{FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO};
++        const auto selected = std::find(modes.begin(), modes.end(), mode);
++        if (selected == modes.end()) return false;
++        const unsigned bits = unsigned(selected - modes.begin()) << 10u;
 +        unsigned short control;__asm__ __volatile__("fnstcw %0" : "=m"(control));
-+        control=static_cast<unsigned short>((control&~0xc00u)|unsigned(mode));
++        control=static_cast<unsigned short>((control&~0xc00u)|bits);
 +        __asm__ __volatile__("fldcw %0" : : "m"(control) : "memory");
-+        _mm_setcsr((_mm_getcsr()&~0x6000u)|(unsigned(mode)<<3u));
++        _mm_setcsr((_mm_getcsr()&~0x6000u)|(bits<<3u));
 +        return true;
 +#else
 +        return std::fesetround(mode)==0;
@@ -47,7 +50,7 @@
      constexpr uint8_t laneForComponent(uint32_t component)
      {
          return static_cast<uint8_t>(1u << (3u - component));
-@@ -73,7 +101,10 @@
+@@ -73,7 +104,10 @@
      m_vfWritePipeline = {};
      m_viWritePipeline = {};
      m_accWritePipeline = {};
@@ -59,7 +62,7 @@
      m_vfReady = {};
      m_viReady = {};
      m_accReady = {};
-@@ -857,11 +888,13 @@
+@@ -857,11 +891,13 @@
          }
  
          const uint32_t qwordOffset = m_xgkick.copiedBytes;
@@ -78,7 +81,7 @@
          m_xgkick.copiedBytes += 16u;
  
          if (m_xgkick.currentTagEnd == 0u)
-@@ -932,7 +965,10 @@
+@@ -932,7 +968,10 @@
          return;
  
      const uint32_t sourceAddress = (qwordAddress * 16u) % m_activeVuDataSize;
@@ -90,7 +93,7 @@
      m_xgkick.active = true;
      m_xgkick.sourceAddress = sourceAddress;
      m_xgkick.cycleCredit = 1u; // XGKICK's issue cycle counts toward PATH1.
-@@ -1005,11 +1041,8 @@
+@@ -1005,11 +1044,8 @@
                      ready = std::max(ready, m_vfReady[access.reg][component]);
              }
          }
@@ -104,7 +107,7 @@
          for (uint32_t component = 0; component < 4u; ++component)
          {
              if ((usage->accRead & laneForComponent(component)) != 0u)
-@@ -1063,11 +1096,8 @@
+@@ -1063,11 +1099,8 @@
          }
      }
  
@@ -118,7 +121,7 @@
      for (uint32_t component = 0; component < 4u; ++component)
      {
          if ((decoded.upperUsage.accWrite & laneForComponent(component)) != 0u)
-@@ -1535,8 +1565,15 @@
+@@ -1535,8 +1568,15 @@
                                               const PS2Memory *memory, uint64_t generation)
  {
      const uint32_t pairCount = std::min<uint32_t>(codeSize / 8u, kMaxDecodedPairs);
@@ -135,7 +138,7 @@
  
      m_cachedVuCode = vuCode;
      m_cachedMemory = memory;
-@@ -1624,13 +1661,26 @@
+@@ -1624,13 +1664,26 @@
                           uint8_t *vuData, uint32_t dataSize,
                           GS &gs, PS2Memory *memory, uint32_t maxCycles)
  {
@@ -164,7 +167,7 @@
      const uint64_t budgetEnd = m_cycle + maxCycles;
      bool programEnded = false;
      while (m_cycle < budgetEnd && !m_stopRequested)
-@@ -1639,7 +1689,13 @@
+@@ -1639,7 +1692,13 @@
          if (m_state.pc + 8u > codeSize)
              break;
  
@@ -179,7 +182,7 @@
          if (decoded.upperUsage.reserved || decoded.lowerUsage.reserved)
          {
              reportReservedInstruction(decoded.upperUsage.reserved, decoded.upperUsage.reserved ? decoded.upper : decoded.lower);
-@@ -1662,14 +1718,8 @@
+@@ -1662,14 +1721,8 @@
  
          uint8_t writtenVi = 0u;
          int32_t oldVi = 0;
@@ -196,7 +199,7 @@
          }
  
          const VfAccess upperWrite = decoded.upperUsage.vfWrite;
-@@ -1834,5 +1884,5 @@
+@@ -1834,5 +1887,5 @@
      }
      m_state.cycles = m_cycle;
      if (useVuRounding && previousRoundingMode != -1)

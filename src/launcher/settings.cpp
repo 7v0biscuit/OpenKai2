@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "launcher/settings.h"
+#include "launcher/layout.h"
 #include "speedrun.h"
 #include "speedrun_images.h"
 #include "disc_image.h"
@@ -62,9 +63,9 @@ void validate_settings(const Settings &s) {
         throw std::runtime_error("Invalid RetroAchievements sign-in");
     if (s.onlinePort < 1 || s.onlinePort > 65535 || s.onlineDelay > 8 || s.runAhead > 2 || s.imageEffect > 5 || s.brightness > 3 || s.onlineVisibility > 2 || s.onlineKeys.size() > 32 || s.onlineName.size() > 64 ||
         s.onlineAddress.size() > 255 || s.onlineRoom.size() > 64 || s.onlinePassword.size() > 64 ||
-        s.onlineLobby.size() > 255 || s.onlineProfiles.size() > 32 || s.onlineRoomFilter > 2 || s.onlinePlayerFilter > 1 || s.homeFriendScope > 3)
+        s.onlineLobby.size() > 255 || s.onlineProfiles.size() > 32 || s.onlineRoomFilter > 2 || s.onlinePlayerFilter > 3 || s.homeFriendScope > 3)
         throw std::runtime_error("Invalid online settings");
-    if (s.launcherTheme >= theme_count || s.launcherAccent >= accent_count || s.startPage > 1 || s.lastPage >= tab_count || s.launcherInterface > 1 || s.waveSky > 11 || s.launcherClock > 3 || s.waveRibbons > 4 ||
+    if (s.launcherTheme >= theme_count || s.launcherAccent >= accent_count || s.startPage > 1 || s.lastPage >= tab_count || s.launcherInterface > 1 || s.waveSky > 11 || s.launcherClock > 3 || s.waveRibbons > 4 || s.waveTemplate >= ui::waveTemplates.size() ||
         !valid_tab_order(s.tabOrder, s.hiddenTabs) || !valid_custom_colors(s.launcherColors))
         throw std::runtime_error("Invalid launcher appearance settings");
     std::set<std::string> profileIds;
@@ -151,6 +152,10 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> s.waveSky >> s.waveEmblem;
             if (!row.fail() && (row >> std::ws, !row.eof()))
                 row >> s.launcherClock >> s.waveRibbons;
+        }
+        else if (key == "wave_template") {
+            unsigned choice = 0;
+            if (row >> choice) s.waveTemplate = unsigned(ui::waveTemplateIndex(choice));
         }
         else if (key == "game_cover")
             row >> std::quoted(s.gameCover);
@@ -490,6 +495,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         << "\nlauncher_window " << s.windowLeft << ' ' << s.windowTop << ' ' << s.windowWidth << ' '
         << s.windowHeight << ' ' << s.windowMaximized << "\nlauncher_skin " << s.launcherTheme << ' ' << s.launcherAccent << ' ' << s.startPage << ' ' << s.lastPage
         << "\nlauncher_motion " << s.reducedMotion << ' ' << s.helpHints << "\nlauncher_interface " << s.launcherInterface << "\nlauncher_wave_default 1\nlauncher_wave " << s.waveSky << ' ' << s.waveEmblem << ' ' << s.launcherClock << ' ' << s.waveRibbons
+        << "\nwave_template " << s.waveTemplate
         << "\ngame_cover " << std::quoted(s.gameCover)
         << "\nretroachievements " << std::quoted(s.raUser) << ' ' << std::quoted(s.raToken) << ' ' << s.raHardcore
         << "\nachievements_paused " << s.achievementsPaused << ' ' << s.achievementsPausedAt
