@@ -156,6 +156,15 @@ What is known about converting Budokai 3 movesets:
   2's ki blast hit group into it, or filling every number it lacks with Budokai
   2's entry each still fire nothing. The projectile needs something else from
   Budokai 2's script together with its effects.
+- Narrowing it down: Budokai 2 Goku's script with Budokai 3's ki blast entry
+  fires, and still fires with Budokai 3's entries swapped in for all numbers
+  from 1024 up, from 512 to 1023, from 32 to 511, or for entry 13 alone. It
+  stops firing when Budokai 3's entries 12 to 16 are swapped in: Goku spends
+  ki and holds a crouched pose. So one of entries 12, 14, 15 or 16 breaks the
+  ki blast. Budokai 3's 16 is a copy of its 12, a short pose, where Budokai
+  2's 16 is a longer move with movement, flags and a voice line. Converted
+  entries without a type 5 command now take the wearer's Budokai 2 ending, but
+  that alone does not make the ki blast fire.
 
 - Entry numbers: Budokai 2's code asks for a move by its entry number, and
   Budokai 3 renumbered many entries. For one character, the importer reads its
