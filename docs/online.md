@@ -102,8 +102,8 @@ freezes the match for a moment.
   page. Search saved friends, double-click a row to open its player card, or
   choose **Find players** to browse the directory. Paste a full profile ID and
   choose **Add by ID** to send a request directly.
-- **Add friend:** pick a player and press **Add friend**. They get a notification
-  and can accept. A request sent while they are offline waits until they come
+- **Add friend:** look up a player by name or full profile ID. Open their
+  card and choose **Add friend** to send a request. A request sent while they are offline waits until they come
   online. Saved profiles are available from **Friends** and quick access on Play.
   A green dot means online, yellow means in a match or hosting, and grey means
   offline. A friend who is hosting shows the room's name. **All friends**
@@ -183,7 +183,8 @@ Each tag has its own set, and a profile can only use its own tag's effects. The
 [DEV] key can use every effect, including the other tags' sets:
 
 - **[DEV]:** Shenron wish, Fusion dance, Super Saiyan, Ki blast, Frost demon,
-  Super Saiyan 2, Dragon Balls, Spirit Bomb, Powering up.
+  Super Saiyan 2, Dragon Balls, Spirit Bomb, Powering up, Aurora drift,
+  Solar ember, Lunar silk, Jade shimmer.
 - **[TTV]:** Galick Gun, Majin Buu, Death Ball, Majin magic, Candy beam,
   Instant Transmission, Ginyu Force.
 - **[YT]:** Kaio-ken, Kaio-ken x20, Red Ribbon, Champion belt, Cell Games,
@@ -199,15 +200,14 @@ The effects appear only when that tag's key is installed and a profile with the
 tag is active. The tag label is drawn in the tag's color and the avatar gets an
 animated ring that blends smoothly through the effect's colors. Each effect is
 signed with the tag's key and checked by every launcher before it is shown, so
-other profiles cannot use or fake them. **Reduced motion** holds the effects
-still in the launcher. A player with a verified effect also gets
+other profiles cannot use or fake them. A player with a verified effect also gets
 a **Verified** badge in their tag's color on their profile. Older launchers show
 effects they do not know as a plain name.
 
 Each tag has a profile theme: verified **[DEV]**, **[TTV]**, **[YT]** and
 **[ToB]** players get a tinted card with a glowing edge and the theme name on
-their player card. The **[TTV]**, **[YT]** and **[ToB]** labels shimmer in their
-tag colors. A verified tag holder is recognized by other players even without
+their player card. Verified tag labels shimmer in their tag colors. With
+**Theme default**, a verified developer name uses the same golden sweep. A verified tag holder is recognized by other players even without
 a name effect. In online matches the opponent's name on the in-game banner is
 drawn with their name color, tag colors and name effect.
 

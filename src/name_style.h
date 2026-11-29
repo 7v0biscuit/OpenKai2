@@ -126,6 +126,10 @@ inline Rgb effect_color(unsigned effect, size_t index, size_t count, double ms, 
     case 28: return blend(hue(268.0 + 26.0 * std::sin(t * 4.0 - i * 0.7), 0.62), rgb(236, 220, 255), 0.2 * wave(t * 4.0 - i * 0.7));
     case 29: return blend(rgb(236, 36, 40), rgb(255, 244, 240), std::fabs(std::sin(t * 3.4 - i * 0.45)) * 0.7);
     case 30: return blend3(rgb(186, 96, 52), rgb(255, 150, 196), rgb(255, 222, 170), smooth(wave(t * 4.6 + i * 1.9)));
+    case 31: return blend3(rgb(90, 174, 255), rgb(140, 244, 224), rgb(220, 200, 255), smooth(wave(t * 1.25 - i * 0.36)));
+    case 32: return blend3(rgb(220, 106, 78), rgb(255, 174, 103), rgb(255, 231, 184), sweep(t, index, count, 0.35, 2.4));
+    case 33: return blend3(rgb(130, 142, 220), rgb(185, 202, 255), rgb(239, 232, 255), smooth(wave(t * 1.15 - i * 0.48)));
+    case 34: return blend3(rgb(88, 201, 169), rgb(142, 234, 197), rgb(243, 255, 214), sweep(t, index, count, 0.33, 2.8));
     default: return fallback;
     }
 }
@@ -162,12 +166,11 @@ inline TagTheme tag_theme(identity::Tag tag) {
     return {rgb(64, 30, 8), rgb(26, 12, 6), rgb(255, 150, 40), rgb(255, 196, 64), rgb(255, 140, 40), L""};
 }
 
-inline bool tag_animates(identity::Tag tag) { return tag != identity::Tag::developer; }
-
 inline Rgb tag_color(identity::Tag tag, size_t index, size_t count, double ms) {
     const double t = ms / 1000.0, i = double(index);
     switch (tag) {
-    case identity::Tag::developer: return rgb(255, 140, 40);
+    case identity::Tag::developer: return blend3(rgb(255, 144, 52), rgb(255, 194, 88), rgb(255, 236, 176),
+                                               0.65 * sweep(t, index, count, 0.35, 1.65) + 0.35 * wave(t * 1.4 - i * 0.3));
     case identity::Tag::twitch: return blend3(rgb(145, 70, 255), rgb(190, 140, 255), rgb(236, 222, 255), sweep(t, index, count, 0.4, 1.4) * 0.8 + 0.2 * wave(t * 2.0 - i * 0.6));
     case identity::Tag::youtube: return blend3(rgb(240, 32, 44), rgb(255, 92, 92), rgb(255, 226, 222), sweep(t, index, count, 0.4, 1.4) * 0.8 + 0.2 * wave(t * 2.0 - i * 0.6));
     case identity::Tag::tob: return blend3(rgb(28, 190, 166), rgb(96, 236, 204), rgb(224, 255, 244), sweep(t, index, count, 0.4, 1.4) * 0.8 + 0.2 * wave(t * 2.0 - i * 0.6));
@@ -215,6 +218,14 @@ inline constexpr NameColor name_colors[] = {
     {L"Spirit Bomb aqua", {100, 220, 230}, {200, 250, 255}},
     {L"Dragon Radar lime", {190, 240, 60}, {236, 255, 180}},
     {L"Shenron jade", {60, 200, 120}, {180, 245, 200}},
+    {L"Aurora mint", {106, 230, 184}, {202, 255, 225}},
+    {L"Coral sunset", {244, 121, 114}, {255, 212, 174}},
+    {L"Moonstone", {152, 173, 207}, {230, 242, 255}},
+    {L"Orchid", {210, 153, 236}, {255, 222, 248}},
+    {L"Electric indigo", {120, 144, 245}, {204, 216, 255}},
+    {L"Sea glass", {76, 190, 173}, {182, 244, 226}},
+    {L"Honey amber", {230, 159, 81}, {255, 224, 170}},
+    {L"Blush quartz", {239, 162, 177}, {255, 228, 215}},
 };
 inline constexpr size_t name_color_count = sizeof(name_colors) / sizeof(name_colors[0]);
 

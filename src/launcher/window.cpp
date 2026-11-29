@@ -330,8 +330,8 @@ enum Id {
     ControlsReset = 400,
     ControlKey = 410,
     ControlAlternate = 430,
-    HomeProfile = 1000, HomeControls = 1003, HomeSaves, HomeSettings, HomeArrange,
-    ProfileInitials, ProfileTagline, ProfileAccent, ProfileSave, ProfileReset, ProfileCopyId, NavigateBack,
+    HomeProfile = 1000, HomeControls = 1003, HomeSaves,
+    ProfileInitials=1007, ProfileTagline, ProfileAccent, ProfileSave, ProfileReset, ProfileCopyId, NavigateBack,
     SplitStyleList = 1020, SplitStyleAdd, SplitImageChoose, SplitImageRemove, SplitStyleReset, SplitNameSave,
     ProfileImageChoose = 1040, ProfileImageRemove, OnlineSearch, RoomFilter, PlayerFilter, ClearOnlineSearch, FocusOnlineSearch,
     HomeFriendScope = 1060, HomeFindPlayers, HomeInvite, HomeCreateRoom,
@@ -341,18 +341,18 @@ enum Id {
     SettingsSearch, ClearSettingsSearch, ResetDisplay, ResetGame, UndoSettings,
     SettingsAll=1200, SettingsDisplay, SettingsGraphics, SettingsGame, SettingsLauncher,
     OpenNotifications=1210,
-    ProfileFit=1220, ProfileNotifications, ProfileCopyFrom, ProfileCopyStyle, ProfileRecover, ProfileManage, LauncherMotion, LauncherHints, ProfileAvailability, ProfileNameColor, ProfileFighter, ProfileSharing, ProfileFriendAlerts,
+    ProfileFit=1220, ProfileNotifications, ProfileCopyFrom, ProfileCopyStyle, ProfileRecover, ProfileManage, LauncherHints=1227, ProfileAvailability, ProfileNameColor, ProfileFighter, ProfileSharing, ProfileFriendAlerts,
     OpenHelp=1240,NextDockTab,PreviousDockTab,PageTop,PageBottom,SaveCurrent,UndoCurrent,ToggleLauncher,CopySetup,OpenIsoFolder,
     ProfileAbout=1300, ProfileRegion, ProfilePlaystyle, ProfilePreview, PlayerAction, PlayerFriend, PlayerBlock, PlayerCopyId, PlayerProfile, ProfileRename, ProfileLink, PlayerChannel, LauncherInterface, OpenWaveHome, WaveSky, WaveEmblem, LauncherClock, WaveRibbons,
     OpenAchievements, RaUser, RaPassword, RaSignIn, RaSignOut, RaHardcore, RaCopyHash, RaOpenSet, RaRefresh, RaOpenSite,
     ProfileFrame, ProfileBackdrop, ProfileTitle, ProfileFrameColor, ProfileFeatured, CoverChoose, CoverRemove,
-    WaveTemplateChoice, PreviewWaveTemplate, OpenWaveTemplates, WaveActivate,
+    WaveTemplateChoice, PreviewWaveTemplate, WaveActivate=WaveTemplateChoice+3,
     ProfileSectionCard, ProfileSectionPicture, ProfileSectionAbout, ProfileSectionPrivacy, ProfileSectionUsers,
     ClearNotifications,
     OnlineRooms = 1400, OnlinePeople, OnlineHost, OnlinePeopleSearch, ClearPeopleSearch, DirectPassword,
-    OnlineInbox, OnlineFriends, OnlinePlayerScope, OnlineFriendScope, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
+    OnlineFriends=1407, OnlinePlayerScope, OnlineFriendScope, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
     OpenOnlinePeople, OpenOnlineHost, CardOverview, CardAbout, CardPrevious, CardNext, NoticePlayer, OpenOnlineFriends, FriendsPopout,
-    PageBackAction = 1470, PageTools,
+    PageBackAction = 1470, PageTools, CardFriend,
     FirstToast = 1500
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
@@ -746,7 +746,18 @@ struct Frame {
 struct Fonts {
     const wchar_t *bodyFace = L"Inter", *strongFace = L"Inter SemiBold", *textFace = L"Inter", *displayFace = L"OpenKai2 Display";
     HFONT body{}, caption{}, label{}, heading{}, brand{}, strong{}, gameName{}, title{}, mark{}, item{}, display{};
+    std::map<int,HFONT> cardFaces;
+    HFONT cardFace(int pixelHeight) {
+        auto& font=cardFaces[pixelHeight];
+        if (!font)
+            font=CreateFontW(-pixelHeight,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+                             CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,displayFace);
+        return font ? font : title;
+    }
     void clear() {
+        for (const auto& entry : cardFaces)
+            if (entry.second) DeleteObject(entry.second);
+        cardFaces.clear();
         for (auto f : {body, caption, label, heading, brand, strong, gameName, title, mark, item, display})
             if (f)
                 DeleteObject(f);
@@ -845,11 +856,9 @@ struct Window {
     ULONGLONG hoverTick = 0;
     void startHover() {
         if (!hwnd) return;
-        if (!allowMotion()) { hoverLevels.clear(); return; }
         if (!(frameTasks & (1u << 13))) { hoverTick = motionTicks(); frames(13); }
     }
     double hoverOf(int id, bool hot) const {
-        if (!allowMotion()) return hot ? 1.0 : 0.0;
         const auto found = hoverLevels.find(id);
         return found == hoverLevels.end() ? 0.0 : found->second;
     }
@@ -1167,7 +1176,7 @@ struct Window {
         {SettingsDisplay,L"Display settings",L"window resolution aspect ratio frame rate fps cap vsync volume audio fullscreen"},
         {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom brightness gamma"},
         {SettingsGame,L"Game settings",L"cpu difficulty music textures randomizer load times fps counter run ahead input lag latency"},
-        {SettingsLauncher,L"Launcher appearance",L"theme accent colors start page discord activity"},
+        {SettingsLauncher,L"Launcher settings",L"theme accent colors start page discord activity home layout templates wave glass deck orbit prism strata midnight console"},
         {OpenColors,L"Theme colors",L"custom colours palette background text panel accent"},
         {ArrangeTabs, L"Arrange tabs", L"dock navigation order hide"},
         {UpdatesTab, L"Updates", L"release patch notes download"},
@@ -1178,8 +1187,7 @@ struct Window {
         {OpenIsoFolder,L"Open ISO folder",L"disc location explorer"},
         {OpenNotifications,L"Notifications",L"friend requests invitations online"},
         {OpenAchievements,L"Achievements",L"trophies retroachievements points unlocks hardcore"},
-        {OpenWaveHome,L"Wave home",L"home menu ps3 wave bar categories"},
-        {OpenWaveTemplates,L"Home layout templates",L"wave layouts appearance glass deck orbit prism strata midnight console"}
+        {OpenWaveHome,L"Wave home",L"home menu ps3 wave bar categories"}
     };
     std::vector<size_t> actionRows;
     std::wstring lastFinderQuery;
@@ -1191,7 +1199,7 @@ struct Window {
         return std::tie(s.renderer, s.fps, s.width, s.height, s.windowMode, s.aspect, s.antialiasing,
             s.textureFilter, s.upscaler, s.internalScale, s.hdTextures, s.music, s.vsync, s.cpuDifficulty,
             s.audio, s.volume, s.fpsCounter, s.randomizer, s.ps2LoadTimes, s.runAhead, s.imageEffect, s.brightness, s.launcherTheme, s.launcherAccent,
-            s.launcherColors, s.startPage, s.discordPresence, s.reducedMotion, s.helpHints, s.launcherInterface,
+            s.launcherColors, s.startPage, s.discordPresence, s.helpHints, s.launcherInterface,
             s.waveSky, s.waveEmblem, s.launcherClock, s.waveRibbons, s.waveTemplate);
     }
     static std::wstring searchText(std::wstring value) {
@@ -1324,7 +1332,7 @@ struct Window {
     }
     void glideTo(int value) {
         const int target=std::clamp(value,0,std::max(0,pageCanvasHeight()-pageVisibleHeight()));
-        if (!allowMotion() || dropdownOpen() || IsIconic(hwnd) || !appActive) {
+        if (dropdownOpen() || IsIconic(hwnd) || !appActive) {
             scrollPage(target);
             return;
         }
@@ -1344,7 +1352,7 @@ struct Window {
     }
     void glideStep() {
         if (!scrollGliding) {glideActive=false;return;}
-        if (!allowMotion() || IsIconic(hwnd) || !appActive) {scrollPage(scrollGoal);return;}
+        if (IsIconic(hwnd) || !appActive) {scrollPage(scrollGoal);return;}
         if (dropdownOpen()) {scrollPage(pageScroll);return;}
         const auto now=std::chrono::steady_clock::now();
         const double elapsed=std::clamp(std::chrono::duration<double>(now-scrollTickAt).count(),0.0,0.1);
@@ -1463,7 +1471,7 @@ struct Window {
         if(!scrollActiveAt)return 0.0;
         const ULONGLONG since=motionTicks()-scrollActiveAt;
         if(since<800)return 1.0;
-        return allowMotion() ? std::clamp(1.0-double(since-800)/400.0,0.0,1.0) : 0.0;
+        return std::clamp(1.0-double(since-800)/400.0,0.0,1.0);
     }
     RECT scrollIndicatorArea() const {
         RECT client{};GetClientRect(hwnd,&client);
@@ -1620,20 +1628,12 @@ struct Window {
     ULONGLONG imageTicks() const {return pinnedTicks ? pinnedTicks : motionTicks();}
     double profileClock() const {
         if(pinnedClock>=0.0)return pinnedClock;
-        return allowMotion() ? double(motionTicks()) : 0.0;
+        return double(motionTicks());
     }
-    bool systemMotion=true;
-    bool refreshSystemMotion() {
-        BOOL enabled=TRUE;
-        if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0)) return false;
-        const bool motion=enabled!=FALSE;
-        return std::exchange(systemMotion,motion)!=motion;
-    }
-    bool allowMotion() const {return systemMotion && !settings.reducedMotion;}
     void updateDockMotion() {
         const int target=tabSlot(navigationPage());
         if(target<0)return;
-        if(dockTarget<0 || !allowMotion() || IsIconic(hwnd)) {
+        if(dockTarget<0 || IsIconic(hwnd)) {
             dockPosition=double(target);dockTarget=target;dockStarted=0;endFrames(4);return;
         }
         if(target!=dockTarget) {
@@ -1645,7 +1645,7 @@ struct Window {
         const double t=std::min(1.0,double(motionTicks()-dockStarted)/240.0);
         const double eased=1.0-std::pow(1.0-t,3.0);
         dockPosition=dockFrom+(double(dockTarget)-dockFrom)*eased;
-        if(t>=1.0 || !allowMotion() || IsIconic(hwnd)) {
+        if(t>=1.0 || IsIconic(hwnd)) {
             dockPosition=double(dockTarget);dockStarted=0;endFrames(4);
         }
         if(dropdownOpen() || IsIconic(hwnd))return;
@@ -1666,10 +1666,7 @@ struct Window {
                               {VerifyIso,L"Verify ISO",L"Check the disc against the USA retail release.",FindAction}}},
             {OnlineTab,L"Network",{{OnlineTab,L"Online lobby",L"Find public rooms and join a match.",OnlineTab},
                                    {HomeProfile,L"Profile",L"Picture, name color, effects and player card.",HomeProfile},
-                                   {OpenNotifications,L"Notifications",L"Friend requests and match invitations.",OpenNotifications},
-                                   {OpenOnlinePeople,L"Online Players",L"Browse the public player directory and recent opponents.",HomeProfile},
-                                   {OpenOnlineFriends,L"Friends",L"Find saved friends and open their cards.",HomeProfile},
-                                   {OpenOnlineHost,L"Host & direct join",L"Open a room or enter a host address.",OnlineTab}}},
+                                   {OpenNotifications,L"Notifications",L"Friend requests and match invitations.",OpenNotifications}}},
             {SpeedrunTab,L"Speedrun",{{SpeedrunTab,L"Speedrun mode",L"Categories, splits and verified timing.",SpeedrunTab},
                                       {OpenOverlay,L"Overlay",L"Split names, images and layout.",SpeedrunTab}}},
             {ModsTab,L"Mods",{{ModsTab,L"Mod manager",L"Load order and what each mod adds.",ModsTab},
@@ -1677,9 +1674,7 @@ struct Window {
             {SettingsTab,L"Settings",{{SettingsDisplay,L"Display",L"Window, resolution, frame rate and sound.",SettingsTab},
                                       {SettingsGraphics,L"Graphics",L"Renderer, upscaling and image effects.",SettingsTab},
                                       {SettingsGame,L"Game",L"Difficulty, textures and music.",SettingsTab},
-                                      {SettingsLauncher,L"Launcher",L"Theme, accent and interface style.",SettingsTab},
-                                      {OpenWaveTemplates,L"Home layouts",L"Choose a design for Wave home, navigation and every tab.",LauncherInterface},
-                                      {ArrangeTabs,L"Arrange tabs",L"Order and hide home categories.",SettingsTab},
+                                      {SettingsLauncher,L"Launcher",L"Layouts, theme, colors and tab order.",SettingsTab},
                                       {OpenHelp,L"Help & shortcuts",L"Controls, setup and support tools.",OpenHelp}}},
             {UpdatesTab,L"Updates",{{UpdatesTab,L"System update",L"Channel, checks and installs.",UpdatesTab},
                                     {ReleaseNotes,L"Release notes",L"Open this version's notes in your browser.",UpdatesTab},
@@ -1923,7 +1918,7 @@ struct Window {
             InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
-        if (!allowMotion() || !appActive || IsIconic(hwnd)) transitionAt=0;
+        if (!appActive || IsIconic(hwnd)) transitionAt=0;
         if(transitionProgress()>=0.6)revealControls();
         if(transitionProgress()>=1.0){endFrames(9);transitionAt=0;transitionPixels.clear();}
         if(IsIconic(hwnd) || dropdownOpen())return;
@@ -1953,7 +1948,7 @@ struct Window {
         return settings.launcherAccent || settings.launcherColors[1]>=0 ? orange : layoutColor(design.accent);
     }
     bool animateAmbient() const {
-        return appActive && IsWindowVisible(hwnd) && !IsIconic(hwnd) && allowMotion();
+        return appActive && IsWindowVisible(hwnd) && !IsIconic(hwnd);
     }
     void setWaveInterval(UINT interval) {
         if (waveInterval==interval) return;
@@ -1986,6 +1981,7 @@ struct Window {
         if (page!=wavePage) {setWaveInterval(0);return;}
         if (!animateAmbient()) {startWave();return;}
         const ULONGLONG now=motionTicks();
+        if (waveInterval==33 && now-waveTick<30) return;
         const double dt=std::min(0.1,double(now-waveTick)/1000.0);
         waveTick=now;
         const double ease=1.0-std::exp(-dt*19.0);
@@ -2000,7 +1996,7 @@ struct Window {
         const auto cover=launcherLayout() && !waveCategories.empty() &&
             waveCategories[size_t(waveCategory)].icon==PlayTab ? profileImage(settings.gameCover) : nullptr;
         const bool coverAnimated=cover && cover->frames.size()>1;
-        setWaveInterval(moving || waveEnter<1.0 || coverAnimated ? 16 : launcherLayout() ? 0 : 33);
+        setWaveInterval(moving || waveEnter<1.0 || coverAnimated ? 16 : 33);
         InvalidateRect(hwnd,nullptr,FALSE);
     }
     void waveMove(int dx,int dy) {
@@ -2190,7 +2186,7 @@ struct Window {
                 const auto state=g.Save();g.TranslateTransform(0,side*0.03f);g.DrawPath(&shadow,&shape);g.Restore(state);}
         }
         GdiFlush();
-        const auto& frame=image.frames[image.frame_at(allowMotion() ? imageTicks() : 0)].rgba;
+        const auto& frame=image.frames[image.frame_at(imageTicks())].rgba;
         const double scale=std::max(double(size)/image.width,double(size)/image.height);
         const double offsetX=(image.width*scale-size)/2.0,offsetY=(image.height*scale-size)/2.0;
         for(int yy=0;yy<size;++yy) {
@@ -2319,6 +2315,7 @@ struct Window {
             GdiFlush();
             std::copy(waveBackdrop.begin(),waveBackdrop.end(),buffer.frame.pixels);
         }
+        drawSky(buffer.frame.pixels,buffer.frame.width,pixelHeight,0,pixelHeight,[](int,int){return true;},designAccent(design));
         waveHits.clear();
         if (waveCategories.empty()) return;
         const auto& category=waveCategories[size_t(waveCategory)];
@@ -2386,7 +2383,7 @@ struct Window {
     }
     void paintWave(HDC dc,int width,int height) {
         if (const auto* design=launcherLayout()) {paintLayoutHome(dc,width,height,*design);return;}
-        const bool moving=allowMotion();
+        const bool moving=animateAmbient();
         const double now=moving ? waveSeconds() : 0.0;
         const auto rgb=ui::originalWave.accent;
         const COLORREF accent=RGB(rgb>>16,rgb>>8,rgb);
@@ -2778,7 +2775,7 @@ struct Window {
             try{found->second=speedrun::load_split_image(profileImageDirectory()/file);}
             catch(const std::exception& error){std::cout<<"[launcher:profile-image] "<<error.what()<<std::endl;}
         }
-        if(found->second.frames.size()>1 && allowMotion() && !imageAnimationTicking) {
+        if(found->second.frames.size()>1 && !imageAnimationTicking) {
             imageAnimationTicking=true;frames(3);
         }
         return found->second.frames.empty() ? nullptr : &found->second;
@@ -2822,7 +2819,8 @@ struct Window {
         return color;
     }
     COLORREF nameInk(const std::string& id,COLORREF fallback) {return readableName(nameColorOf(id),fallback);}
-    static constexpr const wchar_t* name_effect_names[]={L"",L"Shenron wish",L"Fusion dance",L"Super Saiyan",L"Ki blast",L"Frost demon",L"Galick Gun",L"Majin Buu",L"Death Ball",L"Kaio-ken",L"Kaio-ken x20",L"Red Ribbon",L"Namek inferno",L"Kamehameha",L"Perfect Cell",L"Super Saiyan 2",L"Dragon Balls",L"Spirit Bomb",L"Majin magic",L"Candy beam",L"Instant Transmission",L"Champion belt",L"Cell Games",L"Dragon Fist",L"Planet Vegeta",L"Big Bang Attack",L"Piccolo",L"Powering up",L"Ginyu Force",L"Dynamite Kick",L"Kid Buu rampage"};
+    static constexpr const wchar_t* name_effect_names[]={L"",L"Shenron wish",L"Fusion dance",L"Super Saiyan",L"Ki blast",L"Frost demon",L"Galick Gun",L"Majin Buu",L"Death Ball",L"Kaio-ken",L"Kaio-ken x20",L"Red Ribbon",L"Namek inferno",L"Kamehameha",L"Perfect Cell",L"Super Saiyan 2",L"Dragon Balls",L"Spirit Bomb",L"Majin magic",L"Candy beam",L"Instant Transmission",L"Champion belt",L"Cell Games",L"Dragon Fist",L"Planet Vegeta",L"Big Bang Attack",L"Piccolo",L"Powering up",L"Ginyu Force",L"Dynamite Kick",L"Kid Buu rampage",L"Aurora drift",L"Solar ember",L"Lunar silk",L"Jade shimmer"};
+    static_assert(std::size(name_effect_names)==online::name_effect_count+1);
     bool effectPainted=false,pageEffectPainted=false,drawingRow=false,recordingMotion=false;
     struct Motion {RECT rect;std::vector<uint32_t> under;std::function<void(HDC)> draw;double clock=0.0;ULONGLONG ticks=0;std::vector<uint32_t> overlay;std::vector<uint8_t> mask;};
     void applyOverlay(const Motion& motion,LONG shift) {
@@ -2962,10 +2960,8 @@ struct Window {
         else swprintf(value,48,L" --netplay-style=,%u",effect);
         return value;
     }
-    bool movingTag(const std::string& id) const {
-        if(settings.reducedMotion)return false;
-        const auto tag=identity::claimed_tag(knownName(id));
-        return tag && name_style::tag_animates(*tag);
+    bool movingTag(const std::string& id) {
+        return verifiedTag(id,{}).has_value();
     }
     unsigned effectOf(const std::string& id) {
         if(id.empty())return 0;
@@ -2986,7 +2982,6 @@ struct Window {
         return directory ? directory->link(id) : std::string();
     }
     void keepProfileMotion() {
-        if (!allowMotion()) return;
         effectPainted=true;if(!drawingRow)pageEffectPainted=true;
         if(!imageAnimationTicking && hwnd){imageAnimationTicking=true;frames(3);}
     }
@@ -2994,27 +2989,29 @@ struct Window {
         return styleColor(name_style::effect_color(effect,index,count,now,styleRgb(ink)));
     }
     static double effectLift(unsigned effect,size_t index,double now) {return name_style::effect_lift(effect,index,now);}
-    void drawName(HDC dc,const std::wstring& value,RECT r,UINT flags,const std::string& id,COLORREF color,unsigned effect=~0u) {
+    void drawName(HDC dc,const std::wstring& value,RECT r,UINT flags,const std::string& id,COLORREF color,
+                  unsigned effect=~0u,std::optional<uint32_t> previewColor=std::nullopt) {
         if(effect==~0u)effect=effectOf(id);
         SetBkMode(dc,TRANSPARENT);
-        const auto tag=value.empty() ? std::nullopt : identity::claimed_tag(utf8(value));
+        const auto tag=value.empty() || value.front()!=L'[' ? std::nullopt : verifiedTag(id,utf8(value));
         size_t tagEnd=0;
         if(tag && value.front()==L'[') {
             const auto label=wide(identity::tag_label(*tag));
             if(value.size()>=label.size() && _wcsnicmp(value.c_str(),label.c_str(),label.size())==0)tagEnd=label.size();
         }
-        const bool tagMoves=tagEnd && name_style::tag_animates(*tag) && allowMotion();
-        const uint32_t storedName=id.empty() ? 0u : nameColorOf(id);
+        const bool tagMoves=tagEnd!=0;
+        const uint32_t storedName=previewColor ? *previewColor : id.empty() ? 0u : nameColorOf(id);
+        const bool developerGlow=tag==identity::Tag::developer && !effect && !storedName;
         const bool shaded=!effect && (storedName>>24u) && readableName(storedName,ink)==color;
         if(!effect && !tagEnd && !shaded) {SetTextColor(dc,color);DrawTextW(dc,value.c_str(),int(value.size()),&r,flags);return;}
-        if((effect && allowMotion()) || tagMoves) {
+        if(effect || tagMoves) {
             keepProfileMotion();
             if(recordingMotion) {
                 const auto font=static_cast<HFONT>(GetCurrentObject(dc,OBJ_FONT));
-                recordMotion(dc,{r.left-p(4),r.top-p(5),r.right+p(8),r.bottom+p(5)},[this,value,r,flags,id,color,effect,font](HDC target) {
+                recordMotion(dc,{r.left-p(4),r.top-p(5),r.right+p(8),r.bottom+p(5)},[this,value,r,flags,id,color,effect,font,previewColor](HDC target) {
                     const auto old=SelectObject(target,font);
                     const bool recording=std::exchange(recordingMotion,false);
-                    drawName(target,value,r,flags,id,color,effect);
+                    drawName(target,value,r,flags,id,color,effect,previewColor);
                     recordingMotion=recording;
                     SelectObject(target,old);
                 });
@@ -3041,14 +3038,16 @@ struct Window {
             COLORREF tone=color;
             if(i<tagEnd)tone=tagMoves ? readableName(storedColor(styleColor(name_style::tag_color(*tag,i,tagEnd,now))),ink) : labelTone;
             else if(effect)tone=readableName(storedColor(effectColor(effect,i,shown.size(),now)),ink);
+            else if(developerGlow)tone=readableName(storedColor(styleColor(name_style::tag_color(*tag,i-tagEnd,nameCount,now))),ink);
             else if(shaded)tone=readableName(storedColor(styleColor(name_style::plain_color(storedName,i-tagEnd,nameCount))),ink);
             SetTextColor(dc,tone);
             DrawTextW(dc,&shown[i],1,&cell,single);
         }
     }
-    void nameText(HDC dc,const std::wstring& value,int x,int y,int w,int h,HFONT font,COLORREF color,UINT flags,const std::string& id,unsigned effect=~0u) {
+    void nameText(HDC dc,const std::wstring& value,int x,int y,int w,int h,HFONT font,COLORREF color,UINT flags,
+                  const std::string& id,unsigned effect=~0u,std::optional<uint32_t> previewColor=std::nullopt) {
         auto old=SelectObject(dc,font);
-        drawName(dc,value,{p(x),p(y),p(x+w),p(y+h)},flags,id,color,effect);
+        drawName(dc,value,{p(x),p(y),p(x+w),p(y+h)},flags,id,color,effect,previewColor);
         SelectObject(dc,old);
     }
     unsigned chosenEffect() const {
@@ -3313,24 +3312,25 @@ struct Window {
         if (playerCardId.empty()) return;
         RECT client{};
         GetClientRect(hwnd,&client);
-        const int width=std::max(1,std::min(int(client.right)-p(24),p(440)));
-        const int height=p(302);
+        const int width=std::max(1,std::min(int(client.right)-p(24),p(480)));
+        const int height=p(322);
         const int left=int(client.right)-width-p(launcherLayout() ? margin : 16);
         const int top=std::min(p(shellHeader+16),std::max(p(8),int(client.bottom)-height-p(10)));
         const ui::Cell bounds{unscale(left),unscale(top),unscale(width),unscale(height)};
         const bool moved=bounds.x!=playerCardBounds.x || bounds.y!=playerCardBounds.y ||
                          bounds.width!=playerCardBounds.width || bounds.height!=playerCardBounds.height;
         playerCardBounds=bounds;
-        const double t=playerCardOpened && allowMotion() ?
+        const double t=playerCardOpened ?
             std::clamp(double(motionTicks()-playerCardOpened)/190.0,0.0,1.0) : 1.0;
         const int x=left+int(p(44)*(1.0-t)*(1.0-t)*(1.0-t));
-        SetWindowPos(playerCard,HWND_TOP,x,top,width,height,SWP_NOACTIVATE);
+        if (moved || playerCardOpened || width!=playerCardWidth || dpi!=playerCardDpi || !IsWindowVisible(playerCard))
+            SetWindowPos(playerCard,HWND_TOP,x,top,width,height,SWP_NOACTIVATE);
         if (width!=playerCardWidth || dpi!=playerCardDpi) {
             playerCardWidth=width;
             playerCardDpi=dpi;
-            const int actions[]={CardMatch,CardProfile,CardCopyId};
-            for (int i=0;i<3;++i) {
-                const auto cell=ui::actionCell(p(16),width-p(32),p(250),i,3,p(36),p(8));
+            const int actions[]={CardMatch,CardFriend,CardProfile,CardCopyId};
+            for (int i=0;i<int(std::size(actions));++i) {
+                const auto cell=ui::actionCell(p(16),width-p(32),p(266),i,int(std::size(actions)),p(38),p(8));
                 SetWindowPos(GetDlgItem(playerCard,actions[i]),nullptr,cell.x,cell.y,cell.width,cell.height,SWP_NOZORDER|SWP_NOACTIVATE);
             }
             for (int i=0;i<2;++i) {
@@ -3398,10 +3398,17 @@ struct Window {
         for (const auto id : {CardPrevious,CardNext}) ShowWindow(GetDlgItem(playerCard,id),rows ? SW_SHOWNA : SW_HIDE);
         EnableWindow(GetDlgItem(playerCard,CardPrevious),index>0);
         EnableWindow(GetDlgItem(playerCard,CardNext),index>=0 && size_t(index+1)<rows->size());
-        SetWindowTextW(GetDlgItem(playerCard,CardMatch),hosted && !room ? L"Join room" : L"Invite");
-        EnableWindow(GetDlgItem(playerCard,CardMatch),profile && !own && disc && !busy() && !running() &&
+        SetWindowTextW(GetDlgItem(playerCard,CardProfile),own ? L"View profile" : L"Full profile");
+        const auto friendButton=GetDlgItem(playerCard,CardFriend);
+        const bool saved=isFriend(playerCardId);
+        SetWindowTextW(friendButton,saved ? L"Remove friend" : requestedFriends.count(playerCardId) ? L"Request sent" : L"Add friend");
+        EnableWindow(friendButton,profile && !own && !isBlocked(playerCardId) &&
+                     (saved || (directory && directory->connected() && !requestedFriends.count(playerCardId) &&
+                                !(live && live->impostor))));
+        SetWindowTextW(GetDlgItem(playerCard,CardMatch),own ? L"Edit profile" : hosted && !room ? L"Join room" : L"Invite");
+        EnableWindow(GetDlgItem(playerCard,CardMatch),own || (profile && disc && !busy() && !running() &&
                      live && !live->impostor && live->version==application_version &&
-                     !isBlocked(playerCardId) && (!room || roomHost));
+                     !isBlocked(playerCardId) && (!room || roomHost)));
         InvalidateRect(playerCard,nullptr,FALSE);
     }
     void openPlayerCard(const std::string& id,HWND source,const std::string& name={}) {
@@ -3412,7 +3419,7 @@ struct Window {
             if (!playerCard) throw std::runtime_error("Cannot open the player card");
             const std::pair<int,const wchar_t*> buttons[]={
                 {CardOverview,L"Overview"},{CardAbout,L"About"},{CardMatch,L"Invite"},{CardProfile,L"Full profile"},
-                {CardCopyId,L"Copy ID"},{CardPrevious,L"‹"},{CardNext,L"›"},{CardClose,L"Close"}};
+                {CardCopyId,L"Copy ID"},{CardFriend,L"Add friend"},{CardPrevious,L"‹"},{CardNext,L"›"},{CardClose,L"Close"}};
             for (const auto& [id,label] : buttons) {
                 const auto button=CreateWindowExW(0,L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
                     0,0,0,0,playerCard,reinterpret_cast<HMENU>(intptr_t(id)),GetModuleHandleW(nullptr),nullptr);
@@ -3445,8 +3452,10 @@ struct Window {
         const auto accent=readableName(storedColor(avatarTone(playerCardId)),ink);
         {
             Gdiplus::Graphics g(dc);
-            Gdiplus::LinearGradientBrush glow(Gdiplus::Point(1,1),Gdiplus::Point(client.right-1,p(114)),
+            const int drift=p(24)+int(p(18)*std::sin(waveSeconds()*0.8));
+            Gdiplus::LinearGradientBrush glow(Gdiplus::Point(1,1),Gdiplus::Point(client.right-1,p(114)+drift),
                 drawingColor(mix(base,accent,46)),drawingColor(base));
+            glow.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
             g.FillRectangle(&glow,1,1,client.right-2,p(114));
         }
         line(dc,p(1),p(1),int(client.right)-p(2),mix(accent,ink,100));
@@ -3460,12 +3469,17 @@ struct Window {
             recentSeen(playerCardId) ? playedText(recentSeen(playerCardId)) : std::wstring(L"Offline");
         text(dc,availability,98,80,width-114,22,fonts.body,live ? (live->impostor ? red : green) : muted,
              DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const auto tag=verifiedTag(playerCardId,live ? live->name : playerCardName);
+        const auto identityLine=tag ? wide(identity::tag_label(*tag))+L"  ·  Verified identity" :
+            L"Profile ID  ·  "+wide(playerCardId.substr(0,12));
+        text(dc,identityLine,98,102,width-114,17,fonts.caption,tag ? accent : muted,
+             DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if (playerCardSection==1) {
             const auto& profile=shown.card;
             text(dc,shown.shared && !profile.about.empty() ? wide(profile.about) : L"No shared bio.",
-                 17,169,width-34,46,fonts.body,muted,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+                 17,169,width-34,57,fonts.body,muted,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
             if (shown.shared && profile.fighter>0 && profile.fighter<=fighter_count)
-                text(dc,L"Main fighter  ·  "+wide(fighter_names[profile.fighter-1]),17,216,width-34,20,fonts.caption,ink,
+                text(dc,L"Main fighter  ·  "+wide(fighter_names[profile.fighter-1]),17,229,width-34,20,fonts.caption,ink,
                      DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         } else {
             const std::wstring detail=hosted ? hostingLine(live->name) :
@@ -3477,7 +3491,7 @@ struct Window {
                 text(dc,L"Level "+std::to_wstring(profileLevel(shown.card.matches))+L"  ·  "+
                      std::to_wstring(shown.card.matches)+L" matches",17,216,width-34,20,fonts.caption,ink);
         }
-        line(dc,p(16),p(242),int(client.right)-p(32),border);
+        line(dc,p(16),p(254),int(client.right)-p(32),border);
     }
     void playerCardCommand(int id) {
         if (playerCardId.empty()) return;
@@ -3502,7 +3516,18 @@ struct Window {
             openPlayer(target,name);
             return;
         }
+        if (id==CardFriend && IsWindowEnabled(GetDlgItem(playerCard,CardFriend))) {
+            toggleFriend(target);
+            refreshPlayerCard();
+            pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
         if (id==CardMatch && IsWindowEnabled(GetDlgItem(playerCard,CardMatch))) {
+            if (const auto profile=activeProfile();profile && profile->id==target) {
+                closePlayerCard();
+                openProfile();
+                return;
+            }
             const auto player=directory ? directory->player(target) : std::nullopt;
             if (!player || isBlocked(target)) {refreshPlayerCard();return;}
             const auto hosted=!room && !player->impostor ? roomHostedBy(player->name) : std::nullopt;
@@ -3529,7 +3554,8 @@ struct Window {
         SetWindowTextW(controls[PlayerBlock],isBlocked(viewedPlayer) ? L"Unblock" : L"Block");
         const bool online=directory && directory->connected();
         EnableWindow(controls[PlayerAction],own || (online && player && player->version==application_version && disc.has_value() && !busy() && !isBlocked(viewedPlayer)));
-        EnableWindow(controls[PlayerFriend],online && !own && !isBlocked(viewedPlayer) && (isFriend(viewedPlayer) || !requestedFriends.count(viewedPlayer)));
+        EnableWindow(controls[PlayerFriend],profile && !own && !isBlocked(viewedPlayer) &&
+                     (isFriend(viewedPlayer) || (online && !requestedFriends.count(viewedPlayer) && !(player && player->impostor))));
         EnableWindow(controls[PlayerBlock],!own);
     }
     void paintPlayer(HDC dc,int h,int content) {
@@ -3840,7 +3866,7 @@ struct Window {
     }
     void paintRoundPhoto(HDC dc,const speedrun::SplitImage& image,int cx,int cy,int radius,unsigned mode) {
         const int side=std::max(2,radius*2);
-        const auto& frame=image.frames[image.frame_at(allowMotion() ? imageTicks() : 0)].rgba;
+        const auto& frame=image.frames[image.frame_at(imageTicks())].rgba;
         const auto framing=speedrun::picture_framing(image.width,image.height,unsigned(side),mode);
         const bool fit=framing.fit;const double scale=framing.scale;
         std::vector<unsigned char> pixels(size_t(side)*side*4);
@@ -4210,7 +4236,7 @@ struct Window {
         const unsigned accentIndex=style ? style->accent : remote && remote->card.accent<accent_count ? remote->card.accent : 0u;
         if((style || remote) && accentIndex==rgb_accent)keepProfileMotion();
         const auto* photo=style ? profileImage(style->image) : remote && !remote->image.frames.empty() ? &remote->image : nullptr;
-        const bool animatedPhoto=photo && photo->frames.size()>1 && allowMotion() && radius>=p(16);
+        const bool animatedPhoto=photo && photo->frames.size()>1 && radius>=p(16);
         if(animatedPhoto)keepProfileMotion();
         if(recordingMotion && dc==buffer.dc && (((style || remote) && accentIndex==rgb_accent) || effectOf(key) || animatedPhoto)) {
             const unsigned shownFrame=frameOverride>=0 ? unsigned(frameOverride) : style ? style->frame : remote ? remote->card.frame : 0u;
@@ -4572,8 +4598,6 @@ struct Window {
         hint(PlayerFilter,L"Show everyone or only your friends who are online.");
         hint(HomeControls, L"Change keyboard and controller bindings.");
         hint(HomeSaves, L"Import saves and manage recovery backups.");
-        hint(HomeSettings, L"Display, sound, graphics and launcher preferences.");
-        hint(HomeArrange, L"Reorder or hide tabs in the bottom dock.");
         hint(OpenLogs, L"Open launcher and game logs (Ctrl+L).");
         hint(SplitImageChoose,L"Choose your own PNG, JPEG or GIF, up to 16 MB. Animated GIFs are supported. You can also drop an image onto this page.");
         hint(SplitNameSave,L"Save this split's name without editing recorded times.");
@@ -4598,7 +4622,6 @@ struct Window {
         return true;
     }
     void initialize() {
-        refreshSystemMotion();
         refreshFrameRate();
         settings.tabOrder = normalize_dock_order(settings.tabOrder);
         applyLauncherPalette();
@@ -4666,7 +4689,7 @@ struct Window {
                                                           {ClearNotifications, L"Clear all"},
                                                           {CheckUpdates, L"Check now"},
                                                           {InstallUpdate, L"Install"},
-                                                          {ReleasePage, L"Release notes"},
+                                                          {ReleasePage, L"All releases"},
                                                           {ResetGraphics, L"Defaults"},
                                                           {TextureFolder, L"Open texture folder"},
                                                           {OpenOverlay, L"Customize overlay…"},
@@ -4683,8 +4706,6 @@ struct Window {
                                                           {HomeCreateRoom,L"Create room"},
                                                           {HomeControls, L"Controls"},
                                                           {HomeSaves, L"Saves & backups"},
-                                                          {HomeSettings, L"Graphics & audio"},
-                                                          {HomeArrange, L"Arrange tabs"},
                                                           {ProfileRecover,L"Undo removal"},
                                                           {ProfileManage,L"Manage online profiles"},
                                                           {RaSignIn,L"Sign in"},{RaSignOut,L"Sign out"},{RaCopyHash,L"Copy disc hash"},
@@ -4698,7 +4719,7 @@ struct Window {
                                                           {PlayerProfile,L"Player card"},
                                                           {OnlineRooms,L"Rooms"}, {OnlinePeople,L"Online Players"}, {OnlineHost,L"Host & Direct Join"}, {OnlineFriends,L"Friends"},
                                                           {FriendsPopout,L"Pop-out friends"},
-                                                          {OnlineInbox,L"Notifications"}, {ClearPeopleSearch,L"Clear"},
+                                                          {ClearPeopleSearch,L"Clear"},
                 {NoticePlayer,L"Player card"},
                                                           {PlayerChannel,L"Open channel"},
                                                           {ProfileSave, L"Save profile"},
@@ -4752,7 +4773,7 @@ struct Window {
                                                           {VerifyIso, L"Verify ISO"},
                                                           {Play, L"Play"},
                                                           {LoadState, L"Load state"},
-                                                          {ReleaseNotes, L"All updates"},
+                                                          {ReleaseNotes, L"Version notes"},
                                                           {ImportFolder, L"Import folder…"},
                                                           {ImportFile, L"Import file…"},
                                                           {Backup, L"Back up now"},
@@ -4831,7 +4852,6 @@ struct Window {
         list(ActionList, L"Actions", 42, false);
         combo(SaveSort, {L"Newest first", L"Oldest first", L"Name"}, 0);
         combo(DiscordActivity,{L"Off",L"On"},settings.discordPresence ? 1 : 0);
-        combo(LauncherMotion,{L"Smooth",L"Reduced motion"},settings.reducedMotion ? 1 : 0);
         combo(LauncherHints,{L"On",L"Off"},settings.helpHints ? 0 : 1);
         combo(LauncherInterface,{L"Classic",L"Wave home (PS3 inspired)"},int(settings.launcherInterface));
         combo(RaHardcore,{L"Softcore: save states allowed",L"Hardcore: no save states, mods or CPU changes"},settings.raHardcore ? 1 : 0);
@@ -4844,14 +4864,14 @@ struct Window {
                        L"Time chamber",L"Planet Vegeta",L"Kame House dusk",L"Majin pink",L"Starry night"},int(settings.waveSky));
         combo(WaveEmblem,{L"Shown",L"Hidden"},settings.waveEmblem ? 0 : 1);
         combo(LauncherClock,{L"Windows format",L"12-hour",L"24-hour",L"Hidden"},int(settings.launcherClock));
-        combo(WaveRibbons,{L"Spiral galaxy",L"Nebula drift",L"Milky Way",L"Star voyage",L"Still sky"},galaxyIndex(settings.waveRibbons));
+        combo(WaveRibbons,{L"Spiral galaxy",L"Nebula drift",L"Milky Way",L"Star voyage",L"Star field"},galaxyIndex(settings.waveRibbons));
         std::vector<std::wstring> templateNames;
         for (const auto* name : ui::waveTemplates) templateNames.emplace_back(name);
         combo(WaveTemplateChoice,templateNames,int(settings.waveTemplate));
         hint(LauncherClock,L"How the clock at the top of the launcher shows the time.");
         hint(WaveTemplateChoice,L"Change the design of the entire Wave launcher.");
-        hint(PreviewWaveTemplate,L"See this layout on Wave home. Ctrl+K finds Home layout templates again.");
-        hint(WaveRibbons,L"The animated space scene behind the home screen. Other pages show it still. Still sky keeps only the stars.");
+        hint(PreviewWaveTemplate,L"Preview this layout on Wave home. Ctrl+K finds Launcher settings.");
+        hint(WaveRibbons,L"Choose the scene behind Original Wave. Star field keeps the drifting stars.");
         hint(WaveSky,L"Colors of the wave home and the sky behind every page. Time of day changes through the day.");
         hint(WaveEmblem,L"Show the four-star Dragon Ball behind the wave home and pages.");
         hint(LauncherInterface,L"Wave home opens on an animated menu bar. Press Esc on any main page to return to it.");
@@ -5550,15 +5570,16 @@ struct Window {
             const int bottom = h - 64;
             const int profileRow=Grid::field(onlineProfileTop-20,0);
             SetWindowTextW(controls[HomeProfile],activeProfile() ? L"Customize profile" : L"Create profile");
-            position(HomeProfile,grid.x(1),profileRow,grid.column,36);
-            position(ProfileCopyId,grid.x(2),profileRow,grid.column,36);
+            if (!waveStyle() && page==onlinePage) {
+                position(HomeProfile,grid.x(1),profileRow,grid.column,36);
+                position(ProfileCopyId,grid.x(2),profileRow,grid.column,36);
+            }
             position(FriendsPopout,right-220,15,156,34);
             if (splitNetwork()) {
                 const ui::OnlineLayout hub(content,contentLeft,onlineListHeight());
                 const auto placeCell=[&](int id,ui::Cell cell){position(id,cell.x,cell.y,cell.width,cell.height);};
                 for (int i=0;i<int(onlineTabs.size());++i)
                     placeCell(onlineTabs[size_t(i)],hub.action(shellHeader-44,i,int(onlineTabs.size()),36));
-                position(OnlineInbox,right-20-grid.column,hub.profileBottom-30,grid.column,30);
                 if (page!=hostPage) {
                     const bool people=peoplePage();
                     const int filter=std::min(190,hub.inner/3), clear=60;
@@ -5797,7 +5818,7 @@ struct Window {
                 {WindowMode,Resolution,Aspect,Fps,Vsync,Audio},
                 {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,Brightness,ClearImage},
                 {CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead},
-                {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherMotion,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
+                {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
             for(size_t group=0;group<fields.size();++group) {
                 const int top=grid.sections[group];if(top<0)continue;
                 for(size_t index=0;index<fields[group].size();++index) {
@@ -6381,6 +6402,7 @@ struct Window {
         std::wstring name,title,featured,tagline,fighter,since;
         std::string id;
         COLORREF nameColor=0,accent=0;
+        uint32_t previewColor=0;
         unsigned effect=0,matches=0,friends=0,backdrop=0;
         int frame=-1;
         std::vector<std::pair<std::wstring,COLORREF>> badges;
@@ -6442,11 +6464,10 @@ struct Window {
         const int ringR=std::clamp(ch/6,26,46),ringX=cr-28-ringR,ringY=ct+22+ringR;
         const int textRight=ringX-ringR-24,textWidth=std::max(120,textRight-tx);
         const int namePixels=std::clamp(ch*21/100,26,56);
-        const HFONT nameFont=CreateFontW(-p(namePixels),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,fonts.displayFace);
+        const auto nameFont=fonts.cardFace(p(namePixels));
         int y=ct+std::max(12,ch/9);
         text(dc,face.name,tx+1,y+2,textWidth,namePixels+10,nameFont,RGB(8,6,24),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        nameText(dc,face.name,tx,y,textWidth,namePixels+10,nameFont,face.nameColor,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,face.id,face.effect);
-        DeleteObject(nameFont);
+        nameText(dc,face.name,tx,y,textWidth,namePixels+10,nameFont,face.nameColor,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,face.id,face.effect,face.previewColor);
         y+=namePixels+8;
         int px=tx;
         const auto pill=[&](const std::wstring& label,COLORREF tone,bool medal){
@@ -6698,6 +6719,7 @@ struct Window {
     double shootingAt=-1.0,shootingNext=4.0;
     float shootingX=0,shootingY=0,shootingAngle=0.35f;
     UINT skyInterval=0;
+    ULONGLONG lastSkyPaint=0;
     void ensureSky(int width,int height) {
         if(width==skyWidth && height==skyHeight && !skyStars.empty())return;
         skyWidth=width;skyHeight=height;skyStars.clear();
@@ -6706,10 +6728,11 @@ struct Window {
         const int count=std::clamp(width*height/6500,60,700);
         for(int i=0;i<count;++i){SkyStar star{};star.x=next();star.y=next();star.phase=next()*6.2832f;star.speed=0.6f+next()*1.6f;star.bright=0.35f+next()*0.55f;star.big=next()>0.9f;skyStars.push_back(star);}
     }
-    template<class Visible> void drawSky(uint32_t* pixels,int width,int height,int top,int bottom,Visible visible) {
+    template<class Visible> void drawSky(uint32_t* pixels,int width,int height,int top,int bottom,Visible visible,
+                                        COLORREF tone=RGB(150,215,240)) {
         if(!pixels || width<=0 || height<=0)return;
         ensureSky(width,height);
-        const bool moving=allowMotion();
+        const bool moving=animateAmbient();
         const double now=moving ? waveSeconds() : 0.0;
         const auto plot=[&](int px,int py,uint32_t r,uint32_t g,uint32_t b,float alpha) {
             if(px<0 || py<top || px>=width || py>=bottom || py>=height || alpha<=0.f || !visible(px,py))return;
@@ -6718,12 +6741,18 @@ struct Window {
             const uint32_t rr=(((dst>>16)&255u)*k+r*a)/255u,gg=(((dst>>8)&255u)*k+g*a)/255u,bb=((dst&255u)*k+b*a)/255u;
             dst=(dst&0xff000000u)|(rr<<16)|(gg<<8)|bb;
         };
+        const auto light=mix(tone,RGB(224,236,255),92);
+        const auto particle=[&](int x,int y,float opacity) {
+            plot(x,y,GetRValue(light),GetGValue(light),GetBValue(light),opacity);
+        };
         for(const auto& star:skyStars) {
-            const int sx=int(star.x*float(width)),sy=int(star.y*float(height));
-            const float twinkle=moving ? 0.55f+0.45f*float(std::sin(now*star.speed+star.phase)) : 0.8f;
-            const float alpha=std::min(1.f,star.bright*twinkle*1.05f);
-            plot(sx,sy,150,215,240,alpha);
-            if(star.big){plot(sx+1,sy,150,215,240,alpha*0.8f);plot(sx,sy+1,150,215,240,alpha*0.8f);plot(sx+1,sy+1,150,215,240,alpha*0.6f);}
+            const double phase=now*star.speed+star.phase;
+            const int sx=int(star.x*width+std::sin(phase*0.21)*p(11));
+            const int sy=int(star.y*height+std::cos(phase*0.17)*p(7));
+            const float twinkle=moving ? 0.62f+0.30f*float(std::sin(phase)) : 0.75f;
+            const float alpha=star.bright*twinkle;
+            particle(sx,sy,alpha);
+            if(star.big){particle(sx+1,sy,alpha*0.8f);particle(sx,sy+1,alpha*0.8f);}
         }
         if(!moving)return;
         if(shootingAt<0 && now>=shootingNext) {
@@ -6747,7 +6776,7 @@ struct Window {
     }
     bool subGalaxyReady() const {
         const size_t width=size_t(buffer.frame.width);
-        return waveStyle() && page!=wavePage && allowMotion() && galaxyTemplate()!=2u && subGalaxyRows>0 &&
+        return waveStyle() && page!=wavePage && galaxyTemplate()!=2u && subGalaxyRows>0 &&
                subGalaxy.size()==width*size_t(subGalaxyRows) && ambientBase.size()==subGalaxy.size() &&
                ambient.size()==pageCache.size() && ambient.size()>=subGalaxy.size();
     }
@@ -6794,13 +6823,22 @@ struct Window {
         if (interval) frames(11);
     }
     void animateSky() {
-        if (!waveStyle() || launcherLayout() || page==wavePage || !animateAmbient()) {setSkyInterval(0);return;}
+        if (page==wavePage || !animateAmbient()) {setSkyInterval(0);return;}
         if(dropdownOpen() || transitionAt)return;
         const bool shooting=shootingAt>=0 || waveSeconds()>=shootingNext-0.05;
-        setSkyInterval(shooting ? 16 : 33);
+        const UINT interval=shooting ? 16 : 33;
+        const auto now=motionTicks();
+        if (now-lastSkyPaint<interval-2) return;
+        lastSkyPaint=now;
         motionTick=false;
         RECT area{};GetClientRect(hwnd,&area);area.top=subGalaxyReady() ? 0 : p(shellHeader);area.bottom=std::max(area.top,area.bottom-p(dockReserve()));
         InvalidateRect(hwnd,&area,FALSE);
+        if (playerCard && IsWindowVisible(playerCard)) {
+            RECT banner{};
+            GetClientRect(playerCard,&banner);
+            banner.bottom=std::min(banner.bottom,LONG(p(115)));
+            InvalidateRect(playerCard,&banner,FALSE);
+        }
     }
     void paintProfileWave(HDC dc,int content) {
         const bool perks=heldTag().has_value();
@@ -6810,11 +6848,13 @@ struct Window {
         panelBox(dc,g.area,g.cardTop,g.right,g.cardBottom);
         if (profile) {
             CardFace face;
-            face.name=wide(profile->name);face.id=profile->id;face.nameColor=readableName(chosenNameColor(),ink);face.effect=chosenEffect();
+            face.name=wide(profile->name);face.id=profile->id;face.previewColor=chosenNameColor();
+            face.nameColor=readableName(face.previewColor,ink);face.effect=chosenEffect();
             const int chosenTitle=std::max(0,selected(ProfileTitle));
             if(chosenTitle>0 && unsigned(chosenTitle)<title_count)face.title=wide(title_choices[size_t(chosenTitle)].name);
             face.featured=featuredTitle(unsigned(std::max(0,selected(ProfileFeatured))),achievementMask(),holdsDevKey());
-            face.tagline=style && !style->tagline.empty() ? L"\u201c"+wide(style->tagline)+L"\u201d" : std::wstring(L"Add a tagline under About me.");
+            const auto tagline=trimmed(textOf(ProfileTagline));
+            face.tagline=tagline.empty() ? L"Add a tagline under About me." : L"\u201c"+tagline+L"\u201d";
             if(const int fighter=selected(ProfileFighter);fighter>0 && unsigned(fighter)<=fighter_count)face.fighter=wide(fighter_names[size_t(fighter-1)]);
             face.matches=style ? style->matches : 0u;face.friends=unsigned(friendCount());
             face.since=style && style->since>0 ? dateText(style->since) : std::wstring(L"First time online");
@@ -6831,7 +6871,7 @@ struct Window {
             if (!g.compact) {
                 const int centre=g.left+113;
                 avatar(dc,p(centre),p(214),p(64),face.name,face.id,panel,-1,false,face.frame);
-                nameText(dc,face.name,g.left,296,226,40,fonts.mark,face.nameColor,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,face.id,face.effect);
+                nameText(dc,face.name,g.left,296,226,40,fonts.mark,face.nameColor,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,face.id,face.effect,face.previewColor);
                 text(dc,face.title.empty() ? std::wstring(L"No title yet") : face.title,g.left,338,226,20,fonts.caption,face.title.empty() ? muted : mix(face.accent,RGB(255,255,255),150),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 const unsigned level=profileLevel(face.matches);
                 const double progress=level>=99 ? 1.0 : double(face.matches%5u)/5.0;
@@ -6891,7 +6931,7 @@ struct Window {
         paintBackdrop(dc,{p(contentLeft),p(246),p(split),p(1176)},unsigned(std::max(0,selected(ProfileBackdrop))),orange);
         heading(dc,L"Your player card",contentLeft+24,266,split-contentLeft-48);
         avatar(dc,p((contentLeft+split)/2),p(340),p(42),wide(profile->name),profile->id,panel,-1,false,std::max(0,selected(ProfileFrame)));
-        nameText(dc,wide(profile->name),contentLeft+24,396,split-contentLeft-48,24,fonts.brand,readableName(chosenNameColor(),ink),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,profile->id,chosenEffect());
+        nameText(dc,wide(profile->name),contentLeft+24,396,split-contentLeft-48,24,fonts.brand,readableName(chosenNameColor(),ink),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,profile->id,chosenEffect(),chosenNameColor());
         const int chosenTitle=std::max(0,selected(ProfileTitle));
         if(chosenTitle>0 && unsigned(chosenTitle)<title_count)
             text(dc,wide(title_choices[size_t(chosenTitle)].name),contentLeft+24,422,split-contentLeft-48,18,fonts.label,gold,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -7115,7 +7155,7 @@ struct Window {
             try { found->second = speedrun::load_split_image(splitImageDirectory()/file); }
             catch (const std::exception& error) { std::cout << "[launcher:split-image] " << error.what() << std::endl; }
         }
-        if (found->second.frames.size() > 1 && allowMotion() && !imageAnimationTicking) {
+        if (found->second.frames.size() > 1 && !imageAnimationTicking) {
             imageAnimationTicking = true;frames(3);
         }
         return found->second.frames.empty() ? nullptr : &found->second;
@@ -7125,7 +7165,7 @@ struct Window {
     }
     void paintLocalImage(HDC dc,const speedrun::SplitImage& value,RECT bounds,COLORREF backdrop,bool cover=false) {
         const auto image=&value;
-        const auto& rgba = image->frames[image->frame_at(allowMotion() ? motionTicks() : 0)].rgba;
+        const auto& rgba = image->frames[image->frame_at(motionTicks())].rgba;
         std::vector<uint32_t> pixels(size_t(image->width)*image->height);
         for (size_t i = 0; i < pixels.size(); ++i) {
             const unsigned alpha = rgba[i*4+3];
@@ -7197,12 +7237,6 @@ struct Window {
         storeSplitStyle(std::move(style),L"Split image added. The original file was kept.");
     }
     void animateImages() {
-        if (!allowMotion()) {
-            endFrames(3);
-            imageAnimationTicking=false;
-            effectPainted=pageEffectPainted=false;
-            return;
-        }
         bool animated = false;
         if (page == overlayPage || page == speedrunPage)
             for (const auto& style : settings.splitStyles) {
@@ -7996,7 +8030,7 @@ struct Window {
             {L"WINDOW MODE",L"RESOLUTION",L"ASPECT RATIO",L"FRAME RATE CAP",L"VSYNC",L"GAME AUDIO"},
             {L"RENDERER",L"ANTI-ALIASING",L"TEXTURE FILTERING",L"UPSCALING",L"INTERNAL RESOLUTION",L"IMAGE EFFECT",L"BRIGHTNESS",L"IMAGE PRESETS"},
             {L"CPU DIFFICULTY",L"HD TEXTURES",L"MUSIC",L"FPS COUNTER",L"RANDOMIZER",L"PS2 LOAD TIMES",L"RUN-AHEAD"},
-            {L"THEME",L"ACCENT COLOR",L"START ON",L"DISCORD ACTIVITY",L"INTERFACE MOTION",L"HELP HINTS",L"INTERFACE STYLE",L"WAVE SKY",L"DRAGON BALL EMBLEM",L"CLOCK",L"WAVE BACKGROUND",L"LAUNCHER LAYOUT",L"GAME COVER"}}};
+            {L"THEME",L"ACCENT COLOR",L"START ON",L"DISCORD ACTIVITY",L"HELP HINTS",L"INTERFACE STYLE",L"WAVE SKY",L"DRAGON BALL EMBLEM",L"CLOCK",L"WAVE BACKGROUND",L"LAUNCHER LAYOUT",L"GAME COVER"}}};
         bool any=false;
         for(size_t group=0;group<labels.size();++group) {
             const int top=grid.sections[group];if(top<0)continue;any=true;
@@ -8188,7 +8222,7 @@ struct Window {
             recordingMotion = false;
             buffer.make(rect.right, rect.bottom);
             paintWave(buffer.dc, rect.right, rect.bottom);
-            if (!waveInterval && !launcherLayout() && animateAmbient()) startWave();
+            if (!waveInterval && animateAmbient()) startWave();
             GdiFlush();
             pageDirty = false;
             return {};
@@ -8245,7 +8279,7 @@ struct Window {
                     GdiFlush();
                     const int galaxyRows = std::min(int(rect.bottom), buffer.frame.height);
                     ambientBase.assign(buffer.frame.pixels, buffer.frame.pixels + size_t(galaxyRows) * size_t(buffer.frame.width));
-                    paintGalaxy(buffer.frame.pixels, buffer.frame.width, int(rect.right), int(rect.bottom), allowMotion() ? waveSeconds() : 0.0, false);
+                    paintGalaxy(buffer.frame.pixels, buffer.frame.width, int(rect.right), int(rect.bottom), waveSeconds(), false);
                     subGalaxy.assign(buffer.frame.pixels, buffer.frame.pixels + ambientBase.size());
                     subGalaxyRows = galaxyRows; subGalaxySlice = 0; subGalaxyAt = 0;
                 }
@@ -8329,7 +8363,9 @@ struct Window {
             std::memmove(buffer.frame.pixels+size_t(scroll.destination)*size_t(buffer.frame.width),
                          buffer.frame.pixels+size_t(scroll.source)*size_t(buffer.frame.width),
                          size_t(scroll.rows)*size_t(buffer.frame.width)*sizeof(uint32_t));
-        if (waveStyle() && !launcherLayout() && page != wavePage && pageCache.size() == ambient.size() && !pageCache.empty()) {
+        if (pageCache.size() == ambient.size() && !pageCache.empty()) {
+            const auto* design=launcherLayout();
+            const auto tone=design ? designAccent(*design) : waveStyle() ? RGB(150,215,240) : orange;
             const int bufferWidth = buffer.frame.width, canvasHeight = buffer.frame.height;
             const int top = destinationTop, bottom = destinationTop + p(visibleHeight);
             drawSky(buffer.frame.pixels, bufferWidth, std::min(canvasHeight, int(rect.bottom)), top, bottom, [&](int x, int y) {
@@ -8337,7 +8373,7 @@ struct Window {
                 if (canvasRow < 0 || canvasRow >= canvasHeight) return false;
                 const size_t index = size_t(canvasRow) * size_t(bufferWidth) + size_t(x);
                 return pageCache[index] == ambient[index];
-            });
+            },tone);
             if (!skyInterval && animateAmbient()) setSkyInterval(33);
         }
         paintScrollIndicator(memory, w-(launcherLayout() ? margin-18 : 0), visibleHeight, pageHeight);
@@ -8564,7 +8600,7 @@ struct Window {
                 box(dc,r,accent,accent,10);
                 label = buttonInk;
             } else {
-                const bool quick = id>=HomeControls && id<=HomeArrange;
+                const bool quick = id>=HomeControls && id<=HomeSaves;
                 const bool onBanner = id == Play || id == LoadState;
                 const COLORREF idle = onBanner ? mix(heroTo, bannerTitle, 26) : panel;
                 const COLORREF color = !enabled ? idle : pressed ? field : mix(quick ? panel : raised, hover, glowMix);
@@ -8625,10 +8661,9 @@ struct Window {
                     smoothPolygon(dc,play,3,label);
                     textRect.left = start + p(28);
                 }
-                const bool quick = id >= HomeControls && id <= HomeArrange;
+                const bool quick = id >= HomeControls && id <= HomeSaves;
                 if (quick) {
-                    const int target = id == HomeControls ? ControlsTab : id == HomeSaves ? SavesTab :
-                                       id == HomeSettings ? SettingsTab : ModsTab;
+                    const int target=id==HomeControls ? ControlsTab : SavesTab;
                     navigationIcon(dc, target, {r.left-p(7),r.top,r.right,r.bottom}, muted);
                     textRect.left += p(42);
                     textRect.right -= p(28);
@@ -10126,8 +10161,8 @@ struct Window {
         ShowWindow(hwnd, SW_MINIMIZE);
     }
     void cycleTimer() {
-        const bool want = allowMotion() && (settings.launcherAccent == rgb_accent ||
-            std::any_of(settings.profileStyles.begin(),settings.profileStyles.end(),[](const auto& style){return style.accent==rgb_accent;}));
+        const bool want = settings.launcherAccent == rgb_accent ||
+            std::any_of(settings.profileStyles.begin(),settings.profileStyles.end(),[](const auto& style){return style.accent==rgb_accent;});
         if (want != cycling) {
             cycling = want;
             if (want)
@@ -11111,7 +11146,8 @@ struct Window {
                 if (entry.owner!=profile->id || entry.id==profile->id || isBlocked(entry.id)) continue;
                 const auto live=std::find_if(players.begin(),players.end(),[&](const auto& player){return player.id==entry.id;});
                 online::Player candidate=live!=players.end() ? *live : online::Player{entry.id,entry.name,"offline",application_version};
-                if (matches_online_search(candidate.name,playerQuery)) others.push_back(std::move(candidate));
+                if (matches_player_search(candidate,playerQuery))
+                    others.push_back(std::move(candidate));
             }
         } else others=browse_players(players,filter==1,playerQuery,[&](const auto& id){return isFriend(id);});
         if (profile) others.erase(std::remove_if(others.begin(),others.end(),[&](const auto& player){return player.id==profile->id;}),others.end());
@@ -11268,7 +11304,7 @@ struct Window {
     }
     static const wchar_t* toastActionLabel(ToastKind kind) {
         switch (kind) {
-        case ToastKind::online: return L"Players & friends  ›";
+        case ToastKind::online: return L"Friends  ›";
         case ToastKind::update: return L"Updates  ›";
         case ToastKind::achievement: return L"Achievements  ›";
         case ToastKind::mods: return L"Mods  ›";
@@ -11296,10 +11332,10 @@ struct Window {
     void hideToastWindow(HWND popup) {
         if (IsWindowVisible(popup)) ShowWindow(popup,SW_HIDE);
     }
-    void positionToasts(bool repaint=true,bool raise=false) {
+    void positionToasts(bool repaint=false,bool raise=false) {
         const auto layout=toastLayout();
         const bool show=canShowToasts();
-        const bool motion=allowMotion();
+        const bool motion=animateAmbient();
         const int count=show ? std::min(layout.visible,int(toasts.size())) : 0;
         for (int i=0;i<int(toastWindows.size());++i) {
             auto& popup=toastWindows[size_t(i)];
@@ -11328,16 +11364,18 @@ struct Window {
             MapWindowPoints(nullptr,hwnd,reinterpret_cast<POINT*>(&old),2);
             const bool resized=old.right-old.left!=width || old.bottom-old.top!=height;
             if (raise || !IsWindowVisible(popup) || resized || old.left!=x || old.top!=y)
-                SetWindowPos(popup,HWND_TOP,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+                SetWindowPos(popup,HWND_TOP,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW|
+                             (raise || !IsWindowVisible(popup) ? 0 : SWP_NOZORDER));
             if (resized) {
                 const auto region=CreateRoundRectRgn(0,0,width+1,height+1,p(20),p(20));
                 if (region && !SetWindowRgn(popup,region,TRUE)) DeleteObject(region);
             }
-            if (const auto shown=reinterpret_cast<UINT_PTR>(GetPropW(popup,L"OpenKai2.ToastId"));shown!=toast.id) {
+            const bool changed=reinterpret_cast<UINT_PTR>(GetPropW(popup,L"OpenKai2.ToastId"))!=toast.id;
+            if (changed) {
                 SetPropW(popup,L"OpenKai2.ToastId",reinterpret_cast<HANDLE>(toast.id));
                 SetWindowTextW(popup,toast.title.c_str());
             }
-            if (repaint) InvalidateRect(popup,nullptr,FALSE);
+            if (repaint || resized || changed) InvalidateRect(popup,nullptr,FALSE);
         }
     }
     void clearVisibleToasts() {
@@ -11347,22 +11385,25 @@ struct Window {
         toastCadence(0);
         for (auto popup : toastWindows) if (popup) hideToastWindow(popup);
     }
-    void showToast(const std::wstring& title,const std::wstring& message,ToastKind kind=ToastKind::info,bool popup=true) {
+    bool showToast(const std::wstring& title,const std::wstring& message,ToastKind kind=ToastKind::info,bool popup=true) {
         const auto now=std::chrono::steady_clock::now();
-        if (!toastHistory.empty() && toastHistory.front().title==title && toastHistory.front().text==message &&
-            now-toastHistory.front().when<std::chrono::milliseconds(1500)) return;
+        for (const auto& recent:toastHistory) {
+            if (now-recent.when>=std::chrono::milliseconds(1500)) break;
+            if (recent.kind==kind && recent.title==title && recent.text==message) return false;
+        }
         toastHistory.push_front({kind,title,message,now});
         if (toastHistory.size()>40) toastHistory.pop_back();
         if (page==notificationsPage && !IsIconic(hwnd)) {
             layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
-            return;
+            return true;
         }
         ++unreadToasts;
         if (controls.count(OpenNotifications)) InvalidateRect(controls[OpenNotifications],nullptr,FALSE);
-        if (!popup || waitingToasts.size()>=12) return;
+        if (!popup || waitingToasts.size()>=12) return true;
         waitingToasts.push_back({kind,title,message,++nextToastId});
         if (!toastInterval) toastTick=motionTicks();
         toastCadence(16);
+        return true;
     }
     void animateToast() {
         const ULONGLONG now=motionTicks();
@@ -11376,10 +11417,13 @@ struct Window {
             return;
         }
         const auto hover=WindowFromPoint([&] { POINT cursor{};GetCursorPos(&cursor);return cursor; }());
-        toastHot=-1;
+        const int previousHot=std::exchange(toastHot,-1);
         for (int i=0;i<int(toastWindows.size());++i)
             if (toastWindows[size_t(i)] && toastWindows[size_t(i)]==hover) toastHot=i;
-        const bool motion=allowMotion();
+        if (previousHot!=toastHot)
+            for (const int slot : {previousHot,toastHot})
+                if (slot>=0 && toastWindows[size_t(slot)]) InvalidateRect(toastWindows[size_t(slot)],nullptr,FALSE);
+        const bool motion=animateAmbient();
         for (size_t i=0;i<toasts.size();++i) {
             auto& toast=toasts[i];
             if (toast.closeFrom>=0 || (i<size_t(layout.visible) && (int(i)!=toastHot || toast.age<toastIn))) toast.age+=dt;
@@ -11432,8 +11476,7 @@ struct Window {
         const int x=int(client.right)-p(20),y=p(18),inset=p(4);
         smoothLines(dc,{{float(x-inset),float(y-inset)},{float(x+inset),float(y+inset)}},muted,float(std::max(1,p(1))));
         smoothLines(dc,{{float(x-inset),float(y+inset)},{float(x+inset),float(y-inset)}},muted,float(std::max(1,p(1))));
-        const auto remaining=allowMotion() ? std::clamp(1.0-toast.age/toastLife,0.0,1.0) : 1.0;
-        fill(dc,{p(12),client.bottom-p(4),p(12)+LONG((client.right-p(24))*remaining),client.bottom-p(2)},accent);
+        fill(dc,{p(12),client.bottom-p(4),client.right-p(12),client.bottom-p(2)},mix(base,accent,142));
     }
     static ToastKind toastKindFor(const std::wstring& title) {
         if(title==L"Invite")return ToastKind::invite;
@@ -11444,8 +11487,8 @@ struct Window {
     void notify(const std::wstring &title, const std::wstring &message) {
         const auto profile=activeProfile();const auto style=profile ? profileStyle(profile->id) : nullptr;
         const bool popup=!style || (style->notifications && style->availability!=2);
-        showToast(title,message,toastKindFor(title),popup);
-        if (!popup || canShowToasts()) return;
+        const bool foreground=appActive && !IsIconic(hwnd) && IsWindowVisible(hwnd);
+        if (!showToast(title,message,toastKindFor(title),popup && foreground) || !popup || foreground) return;
         NOTIFYICONDATAW data{};
         data.cbSize = sizeof data;
         data.hWnd = hwnd;
@@ -11460,8 +11503,6 @@ struct Window {
         data.dwInfoFlags = NIIF_INFO;
         Shell_NotifyIconW(trayAdded ? NIM_MODIFY : NIM_ADD, &data);
         trayAdded = true;
-        FLASHWINFO flash{sizeof flash, hwnd, FLASHW_TRAY | FLASHW_TIMERNOFG, 0, 0};
-        FlashWindowEx(&flash);
         MessageBeep(MB_ICONASTERISK);
     }
     void removeTray() {
@@ -11668,7 +11709,8 @@ struct Window {
     }
     void toggleFriend(std::string id={}) {
         if (id.empty()) id=selectedPlayerId();
-        if (id.empty() || !directory) {
+        const auto profile=activeProfile();
+        if (id.empty() || !profile || id==profile->id || isBlocked(id)) {
             status = L"Choose a player.";
             error = true;
             return;
@@ -11682,10 +11724,15 @@ struct Window {
             name = knownName(id);
         if (isFriend(id)) {
             setFriend(id, name, false);
-            directory->send_friend(id, online::FriendKind::remove);
+            if (directory && directory->connected()) directory->send_friend(id, online::FriendKind::remove);
             status = wide(name) + L" removed from friends.";
         } else {
-            if (!directory->send_friend(id,online::FriendKind::request)) {
+            if (requestedFriends.count(id)) {
+                status=L"A friend request is already pending.";error=false;return;
+            }
+            const auto player=directory ? directory->player(id) : std::nullopt;
+            if (!directory || !directory->connected() || (player && player->impostor) ||
+                !directory->send_friend(id,online::FriendKind::request)) {
                 status=L"Couldn't send the request. Try reconnecting.";error=true;return;
             }
             requestedFriends.insert(id);
@@ -11985,7 +12032,7 @@ struct Window {
             {RandomizerMode,settings.randomizer ? 1 : 0},{SpeedrunRandomizer,settings.randomizer ? 1 : 0},
             {LoadTimes,settings.ps2LoadTimes ? 1 : 0},{RunAhead,int(std::min(settings.runAhead,2u))},{LauncherTheme,int(settings.launcherTheme)},
             {LauncherAccent,int(settings.launcherAccent)},{StartPage,int(settings.startPage)},
-            {DiscordActivity,settings.discordPresence ? 1 : 0},{LauncherMotion,settings.reducedMotion ? 1 : 0},{LauncherHints,settings.helpHints ? 0 : 1},{LauncherInterface,int(settings.launcherInterface)},{WaveSky,int(settings.waveSky)},{WaveEmblem,settings.waveEmblem ? 0 : 1},
+            {DiscordActivity,settings.discordPresence ? 1 : 0},{LauncherHints,settings.helpHints ? 0 : 1},{LauncherInterface,int(settings.launcherInterface)},{WaveSky,int(settings.waveSky)},{WaveEmblem,settings.waveEmblem ? 0 : 1},
             {LauncherClock,int(settings.launcherClock)},{WaveRibbons,galaxyIndex(settings.waveRibbons)},{WaveTemplateChoice,int(settings.waveTemplate)}};
         for (auto [id,value] : choices) SendMessageW(controls[id],CB_SETCURSEL,value,0);
     }
@@ -12062,14 +12109,8 @@ struct Window {
         switch (page) {
         case 0: add({{ChooseIso,L"Choose game ISO…"},{VerifySelectedIso,L"Verify selected ISO"},
                      {HomeSaves,L"Saves & backups"},{HomeControls,L"Controls"},{OpenAchievements,L"Achievements"}});break;
-        case onlinePage: add({{RefreshRooms,L"Refresh rooms"},{OpenOnlinePeople,L"Online Players"},
-                              {OpenOnlineFriends,L"Friends"},{OpenOnlineHost,L"Host & Direct Join"}});break;
-        case playersPage: add({{FocusOnlineSearch,L"Search the player directory"},{OpenSelectedCard,L"Open player card"},
-                               {AddFriend,L"Add or remove selected friend"},{FriendsPopout,L"Pop-out friends"}});break;
-        case friendsPage: add({{FocusOnlineSearch,L"Search saved friends"},{FriendsPopout,L"Pop-out friends"},
-                               {OpenOnlinePeople,L"Find players"},{OpenNotifications,L"Friend requests"}});break;
-        case hostPage: add({{OnlineRooms,L"Browse public rooms"},{FriendsPopout,L"Pop-out friends"},
-                            {HomeProfile,L"Customize profile"}});break;
+        case onlinePage: case hostPage: break;
+        case playersPage: case friendsPage: add({{FocusOnlineSearch,L"Focus player search"}});break;
         case speedrunPage: add({{OpenOverlay,L"Customize speedrun overlay"},{OpenHelp,L"Keyboard shortcuts"}});break;
         case modsPage: add({{ModInstall,L"Install a mod package…"},{ModFolder,L"Open mods folder"},
                             {ModRefresh,L"Refresh installed mods"},{OpenImporter,L"Import from a disc"}});break;
@@ -12077,10 +12118,10 @@ struct Window {
                              {OpenBackups,L"Open backups folder"}});break;
         case updatesPage: add({{CheckUpdates,L"Check for updates"},{ReleasePage,L"Open release page"},{OpenLogs,L"Open logs folder"}});break;
         case controlsPage: add({{SettingsGame,L"Gameplay settings"},{OpenHelp,L"Keyboard shortcuts"}});break;
-        case importPage: add({{SourceIso,L"Choose a source disc…"},{SaveReport,L"Save import report"},{ModsTab,L"Back to mods"}});break;
-        case overlayPage: add({{SplitImageChoose,L"Choose a split image…"},{SpeedrunTab,L"Run and splits"}});break;
-        case tabsPage: add({{SettingsLauncher,L"Launcher appearance"},{OpenWaveTemplates,L"Choose a launcher layout"}});break;
-        case colorsPage: add({{ColorCopy,L"Copy color preset"},{ColorPaste,L"Paste color preset"},{SettingsLauncher,L"Launcher appearance"}});break;
+        case importPage: add({{SourceIso,L"Choose a source disc…"},{SaveReport,L"Save import report"}});break;
+        case overlayPage: add({{SplitImageChoose,L"Choose a split image…"}});break;
+        case tabsPage: break;
+        case colorsPage: add({{ColorCopy,L"Copy color preset"},{ColorPaste,L"Paste color preset"}});break;
         case profilePage: case profilePicturePage: case profileAboutPage: case profilePrivacyPage: case profileUsersPage:
             add({{ProfileCopyId,L"Copy profile ID"},{ProfilePreview,L"Preview player card"},{SaveCurrent,L"Save profile"}});break;
         case playerPage: add({{PlayerCopyId,L"Copy player ID"},{OpenOnlineFriends,L"Friends"}});break;
@@ -12089,10 +12130,9 @@ struct Window {
         case helpPage: add({{CopySetup,L"Copy setup summary"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
         case achievementsPage: add({{RaRefresh,L"Refresh RetroAchievements"},{RaOpenSet,L"Open achievement set"},
                                     {RaCopyHash,L"Copy verified disc hash"}});break;
-        default: add({{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"},
-                       {OpenWaveTemplates,L"Launcher layouts"},{ArrangeTabs,L"Arrange tabs"}});break;
+        default: add({{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"}});break;
         }
-        menuEntries.push_back({0,{},{},menuSeparator});
+        if (!menuEntries.empty()) menuEntries.push_back({0,{},{},menuSeparator});
         add({{PageTop,L"Scroll to top"},{PageBottom,L"Scroll to bottom"}});
         if (page!=finderPage && !IsWindowVisible(controls[FindAction])) add({{FindAction,L"Find pages and tools"}});
         RECT bounds{};
@@ -12115,11 +12155,6 @@ struct Window {
         if(id==OpenHelp && notification==BN_CLICKED) {openHelp();return;}
         if (id==WaveActivate && notification==BN_CLICKED && page==wavePage) {waveActivate();return;}
         if ((id==OpenWaveHome || id==PreviewWaveTemplate) && notification==BN_CLICKED) {openWaveHome();return;}
-        if (id==OpenWaveTemplates && notification==BN_CLICKED) {
-            command(SettingsLauncher,BN_CLICKED);
-            focusControl(WaveTemplateChoice);
-            return;
-        }
         if(id==CopySetup && notification==BN_CLICKED) {copySetup();return;}
         if(id==OpenIsoFolder && notification==BN_CLICKED) {
             if(!settings.iso.empty()) {
@@ -12308,6 +12343,9 @@ struct Window {
             saveProfileImage({},{});return;
         }
         if (notification==BN_CLICKED && id==HomeProfile) {openProfile();return;}
+        if (id==ProfileTagline && notification==EN_CHANGE && isProfilePage(page)) {
+            pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);return;
+        }
         if((id==ProfileFrame || id==ProfileBackdrop || id==ProfileTitle || id==ProfileFrameColor || id==ProfileFeatured) && notification==CBN_SELCHANGE) {
             if(id==ProfileFeatured && !featuredUnlocked(unsigned(std::max(0,selected(ProfileFeatured))),achievementMask(),holdsDevKey())) {
                 const auto profile=activeProfile();const auto style=profile ? profileStyle(profile->id) : nullptr;
@@ -12417,9 +12455,9 @@ struct Window {
             }
             (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;
         }
-        if (notification==BN_CLICKED && id>=HomeControls && id<=HomeArrange) {
+        if (notification==BN_CLICKED && id>=HomeControls && id<=HomeSaves) {
             const int target=id==HomeControls ? controlsPage :
-                             id==HomeSaves ? savesPage : id==HomeArrange ? tabsPage : settingsPage;
+                             savesPage;
             page=target;
             if(page==tabsPage)refreshTabs();
             layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;
@@ -12571,7 +12609,6 @@ struct Window {
             return;
         }
         if (id==FriendsPopout && notification==BN_CLICKED) {showFriendsWindow();return;}
-        if (id==OnlineInbox && notification==BN_CLICKED) {command(OpenNotifications,BN_CLICKED);return;}
         if(id==HomeInvite && notification==BN_CLICKED) {invitePlayer();return;}
         if ((id==OnlineSearch || id==OnlinePeopleSearch) && notification==EN_CHANGE) {
             if (id==OnlinePeopleSearch && peoplePage()) peopleQueries[page==friendsPage]=textOf(OnlinePeopleSearch);
@@ -12671,7 +12708,7 @@ struct Window {
             toggleFriend();
             return;
         }
-        if (((id>=CardClose && id<=CardMatch) || (id>=CardOverview && id<=CardNext)) && notification==BN_CLICKED) {
+        if (((id>=CardClose && id<=CardMatch) || (id>=CardOverview && id<=CardNext) || id==CardFriend) && notification==BN_CLICKED) {
             playerCardCommand(id);return;
         }
         if ((id==PlayerProfile || id==OpenSelectedCard) && notification==BN_CLICKED) {
@@ -13119,25 +13156,24 @@ struct Window {
             else { layout(); (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE); }
             return;
         }
-        if ((id == LauncherTheme || id == LauncherAccent || id == StartPage || id==DiscordActivity || id==LauncherMotion || id==LauncherHints) && notification == CBN_SELCHANGE) {
+        if ((id == LauncherTheme || id == LauncherAccent || id == StartPage || id==DiscordActivity || id==LauncherHints) && notification == CBN_SELCHANGE) {
             previousSettings = settings;
             settings.launcherTheme = unsigned(std::max(0, selected(LauncherTheme)));
             settings.launcherAccent = unsigned(std::max(0, selected(LauncherAccent)));
             settings.startPage = unsigned(std::max(0, selected(StartPage)));
             settings.discordPresence=selected(DiscordActivity)!=0;
-            settings.reducedMotion=selected(LauncherMotion)==1;settings.helpHints=selected(LauncherHints)==0;
+            settings.helpHints=selected(LauncherHints)==0;
             if(hoverHints)SendMessageW(hoverHints,TTM_ACTIVATE,settings.helpHints,0);
             if(id==LauncherTheme) {
                 settings.launcherAccent=0;settings.launcherColors=no_custom_colors();
                 SendMessageW(controls[LauncherAccent],CB_SETCURSEL,0,0);
             }
             settings.lastPage = unsigned(std::clamp(navigationPage(), 0, int(tab_count) - 1));
-            saveLauncherLook(id==LauncherMotion ? (settings.reducedMotion ? L"Reduced motion on. Navigation, GIFs and cycling accents stay still." : L"Smooth motion on. Windows animation preferences are respected.") :
-                             id==LauncherHints ? (settings.helpHints ? L"Hover hints on." : L"Hover hints off. Keyboard shortcuts still work.") : id==DiscordActivity ? (settings.discordPresence ? L"Discord activity on." : L"Discord activity off.") :
+            saveLauncherLook(id==LauncherHints ? (settings.helpHints ? L"Hover hints on." : L"Hover hints off. Keyboard shortcuts still work.") : id==DiscordActivity ? (settings.discordPresence ? L"Discord activity on." : L"Discord activity off.") :
                              id == StartPage ? (settings.startPage ? L"The launcher opens on the last page you used." : L"The launcher opens on Play.")
                                              : L"Theme " + std::wstring(themes[settings.launcherTheme].name) + L" with " +
                                                    (settings.launcherAccent ? std::wstring(accents[settings.launcherAccent].name) + L" accents." : L"its own accent color."));
-            if (id == LauncherTheme || id==LauncherAccent || id==LauncherMotion)
+            if (id == LauncherTheme || id==LauncherAccent)
                 restyle();
             else
                 (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
@@ -13520,7 +13556,10 @@ LRESULT CALLBACK toast_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         const auto dc=BeginPaint(hwnd,&paint);
         RECT area{};
         GetClientRect(hwnd,&area);
-        try {window->paintToastPopup(dc,area,index);}
+        try {
+            Canvas canvas(dc,area);
+            window->paintToastPopup(canvas.bitmap ? canvas.dc : dc,area,index);
+        }
         catch (const std::exception& failure) {std::cerr<<"[launcher:notification] "<<failure.what()<<std::endl;}
         EndPaint(hwnd,&paint);
         return 0;
@@ -13546,7 +13585,10 @@ LRESULT CALLBACK player_card_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM l
         RECT client{};
         GetClientRect(hwnd,&client);
         const bool prior=std::exchange(window->drawingRow,true);
-        try {window->paintPlayerCard(dc,client);}
+        try {
+            Canvas canvas(dc,client);
+            window->paintPlayerCard(canvas.bitmap ? canvas.dc : dc,client);
+        }
         catch (const std::exception& failure) {std::cerr<<"[launcher:card] "<<failure.what()<<std::endl;}
         window->drawingRow=prior;
         EndPaint(hwnd,&paint);
@@ -13993,9 +14035,6 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
                 self->coverMonitor();
             self->queueUiRestore();
             break;
-        case WM_SETTINGCHANGE:
-            if (self->refreshSystemMotion()) self->queueUiRestore();
-            break;
         case WM_EXITSIZEMOVE:
             self->refreshFrameRate();
             [[fallthrough]];
@@ -14158,6 +14197,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             self->dpi = HIWORD(wp);
             self->refreshFrameRate();
             self->ambient.clear();
+            self->pageDirty=true;
+            self->motions.clear();
             self->fonts.make(self->dpi);
             if (self->hoverHints) {
                 SendMessageW(self->hoverHints, WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.caption), TRUE);
@@ -14166,7 +14207,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             for (auto [id, c] : self->controls)
                 SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.body), TRUE);
             SendMessageW(self->controls[TimingRules], WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.caption), TRUE);
-            if (self->playerCard) for (int id : {CardClose,CardProfile,CardCopyId,CardMatch,CardOverview,CardAbout,CardPrevious,CardNext})
+            if (self->playerCard) for (int id : {CardClose,CardProfile,CardCopyId,CardMatch,CardOverview,CardAbout,CardPrevious,CardNext,CardFriend})
                 SendMessageW(GetDlgItem(self->playerCard,id),WM_SETFONT,WPARAM(self->fonts.body),TRUE);
             if (self->fullscreen)
                 self->coverMonitor();

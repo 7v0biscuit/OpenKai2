@@ -6,6 +6,7 @@
 #include "disc_image.h"
 #include "launcher/paths.h"
 #include "profile_choices.h"
+#include "online.h"
 #include <array>
 #include <tuple>
 #include <map>
@@ -72,7 +73,7 @@ void validate_settings(const Settings &s) {
     if (s.profileStyles.size() > 32) throw std::runtime_error("Too many profile appearances");
     for (const auto& style : s.profileStyles) {
         if (style.id.size()!=64 || !std::all_of(style.id.begin(),style.id.end(),[](unsigned char c){return std::isxdigit(c)!=0;}) ||
-            !profileIds.insert(style.id).second || style.accent>=accent_count || style.pictureFit>3 || style.availability>2 || (style.nameColor && (style.nameColor>>24)!=1u) || style.fighter>fighter_count || style.sharing>2 || style.nameEffect>30 || style.frame>=frame_count || style.backdrop>=backdrop_count || style.title>=title_count || style.frameColor>=frame_color_count || style.featured>63 || style.link.size()>120 || style.link.find_first_of("\r\n\" ")!=std::string::npos || style.region>region_count || style.playstyle>playstyle_count || style.about.size()>480 || style.about.find_first_of("\r\n")!=std::string::npos || style.since<0 || style.initials.size()>8 || style.tagline.size()>192 ||
+            !profileIds.insert(style.id).second || style.accent>=accent_count || style.pictureFit>3 || style.availability>2 || (style.nameColor && (style.nameColor>>24)!=1u) || style.fighter>fighter_count || style.sharing>2 || style.nameEffect>online::name_effect_count || style.frame>=frame_count || style.backdrop>=backdrop_count || style.title>=title_count || style.frameColor>=frame_color_count || style.featured>63 || style.link.size()>120 || style.link.find_first_of("\r\n\" ")!=std::string::npos || style.region>region_count || style.playstyle>playstyle_count || style.about.size()>480 || style.about.find_first_of("\r\n")!=std::string::npos || style.since<0 || style.initials.size()>8 || style.tagline.size()>192 ||
             style.initials.find_first_of("\r\n")!=std::string::npos || style.tagline.find_first_of("\r\n")!=std::string::npos ||
             !speedrun::valid_image_file(style.image) || style.imageName.size()>1024 || style.imageName.find_first_of("\r\n")!=std::string::npos)
             throw std::runtime_error("Invalid profile appearance");
@@ -139,9 +140,10 @@ Settings read_settings(const std::filesystem::path &file) {
             std::string p;
             row >> std::quoted(p);
             s.importIso = std::filesystem::u8path(p);
-        } else if (key == "launcher_motion")
-            row >> s.reducedMotion >> s.helpHints;
-        else if (key == "launcher_interface")
+        } else if (key == "launcher_motion") {
+            bool legacyMotion;
+            row >> legacyMotion >> s.helpHints;
+        } else if (key == "launcher_interface")
             row >> s.launcherInterface;
         else if (key == "launcher_wave_default") {
             unsigned marker = 0;
@@ -494,7 +496,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         << "\ndiscord_presence " << s.discordPresence << "\nimport_iso " << std::quoted(path_utf8(s.importIso))
         << "\nlauncher_window " << s.windowLeft << ' ' << s.windowTop << ' ' << s.windowWidth << ' '
         << s.windowHeight << ' ' << s.windowMaximized << "\nlauncher_skin " << s.launcherTheme << ' ' << s.launcherAccent << ' ' << s.startPage << ' ' << s.lastPage
-        << "\nlauncher_motion " << s.reducedMotion << ' ' << s.helpHints << "\nlauncher_interface " << s.launcherInterface << "\nlauncher_wave_default 1\nlauncher_wave " << s.waveSky << ' ' << s.waveEmblem << ' ' << s.launcherClock << ' ' << s.waveRibbons
+        << "\nlauncher_motion 0 " << s.helpHints << "\nlauncher_interface " << s.launcherInterface << "\nlauncher_wave_default 1\nlauncher_wave " << s.waveSky << ' ' << s.waveEmblem << ' ' << s.launcherClock << ' ' << s.waveRibbons
         << "\nwave_template " << s.waveTemplate
         << "\ngame_cover " << std::quoted(s.gameCover)
         << "\nretroachievements " << std::quoted(s.raUser) << ' ' << std::quoted(s.raToken) << ' ' << s.raHardcore

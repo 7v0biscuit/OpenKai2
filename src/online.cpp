@@ -304,7 +304,7 @@ std::optional<Card> parse_card(const std::string &id, const std::string &payload
 std::vector<unsigned> own_effects(identity::Tag tag) {
     switch (tag) {
     case identity::Tag::developer:
-        return {1u, 2u, 3u, 4u, 5u, 15u, 16u, 17u, 27u};
+        return {1u, 2u, 3u, 4u, 5u, 15u, 16u, 17u, 27u, 31u, 32u, 33u, 34u};
     case identity::Tag::twitch:
         return {6u, 7u, 8u, 18u, 19u, 20u, 28u};
     case identity::Tag::youtube:

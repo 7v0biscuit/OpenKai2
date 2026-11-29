@@ -75,31 +75,31 @@ A message in the corner names your new character when a fight starts.
   import tool from Mods. The panels take their tint from the Wave sky.
 - **Wave sky:** Time of day, Saiyan sunset, Namek, Kaio-ken, Kami's lookout,
   Frieza night, Ki blue, Time chamber, Planet Vegeta, Kame House dusk, Majin
-  pink or Starry night. Small stars twinkle slowly in the sky on every Wave
-  page in Original Wave, only where the background shows, and a shooting star crosses now and
-  then. With reduced motion the stars stay still.
+  pink or Starry night. Stars drift and twinkle in exposed background areas in
+  every layout, with an occasional shooting star.
 - **Launcher layout** in **Settings > Launcher** offers five full designs
   alongside **Original Wave**, the default XMB home. **Glass Deck** uses
   cyan tiles and a left rail. **Orbit** uses round cards and a bottom dock.
   **Prism** uses angled violet panels and a top tab bar. **Strata** uses
   green directory rows and a right-hand index. **Midnight Console** uses an
   icon rail and a blue command grid with an action preview. Use **Preview
-  layout** or find **Home layout templates** with Ctrl+K. The selected design
+  layout** or find **Launcher settings** with Ctrl+K. The selected design
   applies across the launcher. Navigation stays fixed when the content scrolls.
 - **Page controls:** use **Back** or Alt+Left to retrace your route. **Find**
   searches pages and tools, placing matching titles first. **Actions**
   offers commands for the section you're on. The scroll rail supports
   track clicks and thumb dragging while the navigation stays fixed.
 - **Launcher motion:** the animation clock follows the active display refresh
-  rate up to 240 FPS. Windows animation preferences and Reduced motion remain
-  available. The game frame-rate setting is separate.
+  rate up to 240 FPS. The launcher always animates while in the foreground
+  and pauses when minimized or inactive. Windows animation settings and older
+  saved Reduced motion values do not disable launcher motion. The game
+  frame-rate setting is separate.
 - **Clock:** the Windows time format, 12-hour, 24-hour, or hidden.
 - **Wave background:** an animated space scene behind the Wave home: Spiral
   galaxy (a slowly turning galaxy), Nebula drift (colored clouds drifting
   past), Milky Way (a shimmering band across the sky), Star voyage (stars
-  gliding toward you) or Still sky (just the sky and its stars). Original Wave pages
-  show the same scene moving behind their glass panels, faintly through the
-  glass. With reduced motion the scene stays still everywhere.
+  gliding toward you) or Star field (drifting stars against a still sky).
+  Original Wave pages show the same scene faintly through the glass panels.
 - **Theme:** twenty-one color palettes for the entire launcher, including its
   title bar, fields, selection focus and game panel. Illustrated backgrounds
   have been removed. Choose a theme to apply its complete palette; **Undo
