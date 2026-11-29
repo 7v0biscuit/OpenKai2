@@ -45,6 +45,7 @@ int main(int argc, char* argv[]) {
         catch (const std::exception& error) { std::cerr << "[settings] " << error.what() << "; using defaults\n"; }
         openkai2::set_host_audio_options({preferences.audio, preferences.volume});
         openkai2::input::set_active(preferences.controls);
+        openkai2::input::set_keyboard_left_stick(true);
         if (fpsLimit.empty()) fpsLimit = std::to_string(preferences.fps);
         openkai2::set_window_fps_limit(openkai2::parse_window_fps_limit(fpsLimit));
         openkai2::GraphicsSettings display;

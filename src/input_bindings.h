@@ -116,6 +116,7 @@ inline constexpr std::array<const char *, pad_button_last + 1> pad_button_names{
     "Back / Select", "Guide", "Start", "Left stick press", "Right stick press"};
 
 void set_active(const Bindings &bindings);
+void set_keyboard_left_stick(bool enabled);
 Bindings active();
 bool sample(int port, uint8_t *data);
 

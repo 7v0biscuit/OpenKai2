@@ -9,6 +9,7 @@ namespace openkai2::input {
 namespace {
 std::mutex bindingMutex;
 Bindings activeBindings;
+bool keyboardLeftStick = false;
 
 uint8_t axisByte(float value) { return uint8_t(std::clamp(128.0f + value * 127.0f, 0.0f, 255.0f)); }
 bool keyHeld(int key) { return key != no_input && (IsKeyDown(key) || IsKeyPressed(key)); }
@@ -22,6 +23,11 @@ void set_active(const Bindings &bindings) {
     activeBindings = valid(bindings) ? bindings : Bindings{};
 }
 
+void set_keyboard_left_stick(bool enabled) {
+    std::lock_guard lock(bindingMutex);
+    keyboardLeftStick = enabled;
+}
+
 Bindings active() {
     std::lock_guard lock(bindingMutex);
     return activeBindings;
@@ -31,6 +37,11 @@ bool sample(int port, uint8_t *data) {
     if (!data)
         return false;
     const auto bindings = active();
+    bool stick = false;
+    {
+        std::lock_guard lock(bindingMutex);
+        stick = keyboardLeftStick;
+    }
     std::memset(data, 0, 32);
     data[0] = 0x01;
     data[1] = 0x73;
@@ -45,10 +56,18 @@ bool sample(int port, uint8_t *data) {
         data[4] = axisByte(GetGamepadAxisMovement(port, GAMEPAD_AXIS_RIGHT_X));
         data[5] = axisByte(GetGamepadAxisMovement(port, GAMEPAD_AXIS_RIGHT_Y));
     }
+    uint16_t keys = 0;
     if (port == 0)
         for (unsigned i = 0; i < button_count; ++i)
             if (keyHeld(bindings.keys[i]) || keyHeld(bindings.alternate[i]))
-                held |= pad_masks[i];
+                keys |= pad_masks[i];
+    held |= keys;
+    if (stick) {
+        if (keys & pad_masks[Left]) data[6] = 0x00;
+        else if (keys & pad_masks[Right]) data[6] = 0xFF;
+        if (keys & pad_masks[Up]) data[7] = 0x00;
+        else if (keys & pad_masks[Down]) data[7] = 0xFF;
+    }
     const uint16_t buttons = uint16_t(~held);
     data[2] = uint8_t(buttons & 0xFFu);
     data[3] = uint8_t(buttons >> 8);
