@@ -4,6 +4,7 @@
 #include "host_audio.h"
 #include "host_session.h"
 #include "input_bindings.h"
+#include "openkai2_build_revision.h"
 #include "display_settings.h"
 #include "graphics_settings.h"
 #include "launcher/settings.h"
@@ -64,6 +65,7 @@ int main(int argc, char* argv[]) {
         presence.update("Starting Budokai 3", "Verifying game disc");
         log.open("budokai3.log");
         openkai2::use_full_host_performance();
+        std::cout << "[build] source_revision=" OPENKAI2_SOURCE_REVISION " renderer=" << renderer << " presentation=async" << std::endl;
         std::cout << "[budokai3] Budokai 2.5 gameplay renderer=" << renderer << " size=" << display.width << 'x' << display.height
                   << " internal_scale=" << display.internalScale << " upscaler=" << display.upscaler << std::endl;
         openkai2::DiscOptions options;

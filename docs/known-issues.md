@@ -43,7 +43,7 @@ See [Modding](modding.md) for the supported import workflow and current limits.
 
 | Issue | Current status |
 | --- | --- |
-| Progress | In development. Budokai 3 boots through its intro movies to the title screen, memory card setup and main menu. Dragon Universe, dueling and the other modes are being brought up. |
+| Progress | In development. Budokai 3 boots through its intro movies, saves to the memory card and plays Dueling fights with transformations, combos and beam attacks. Dragon Universe reaches its story text, skill screens and 3D world map; longer story playthroughs are still being tested. |
 | PS2 load times | Not applied: disc reads run as fast as the PC allows. PS2 drive timing stalled the intro movie handoff in about half of test boots. |
 | Budokai 2 options | Mod tools, CPU difficulty levels, randomizer, run-ahead, speedrun splits, save states and HD texture packs apply to Budokai 2 only. |
 

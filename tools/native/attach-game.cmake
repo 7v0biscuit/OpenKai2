@@ -37,7 +37,7 @@ function(openkai2_attach_generated_sources)
     endif()
     file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/openkai2_build_revision.h"
         CONTENT "#define OPENKAI2_SOURCE_REVISION \"@runtime_revision@\"\n" @ONLY)
-    set_property(SOURCE "${project_root}/src/main.cpp" TARGET_DIRECTORY ps2EntryRunner
+    set_property(SOURCE "${project_root}/src/main.cpp" "${project_root}/src/budokai3_main.cpp" TARGET_DIRECTORY ps2EntryRunner
         APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}")
     add_library(openkai2_disc STATIC "${project_root}/src/disc_image.cpp" "${project_root}/src/mods/afs.cpp"
         "${project_root}/src/mods/disc_overlay.cpp" "${project_root}/src/mods/mod_library.cpp" "${project_root}/src/mods/mod_package.cpp"
