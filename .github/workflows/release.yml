@@ -99,6 +99,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: windows-release
@@ -127,12 +129,18 @@ jobs:
           VERSION=$(python -c 'import json; print(json.load(open("../packaging/windows/release-input.json"))["version"])')
           TAG="v$VERSION"
           TITLE=$(python -c 'import sys; sys.path.insert(0, "../tools/releases"); import sync_notes; print(sync_notes.display_title(sys.argv[1]))' "$TAG")
-          # A manual run from main creates the version tag on the dispatched
-          # commit when the release is published; tag pushes reuse their tag.
+          # Manual runs from main can refresh a development prerelease.
           TARGET=(--verify-tag)
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/main ] &&
-             ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
-            TARGET=(--target "$GITHUB_SHA")
+          REF="refs/tags/$TAG"
+          PREVIOUS_TAG=
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            PREVIOUS_TAG=$(git ls-remote --refs origin "$REF" | cut -f1)
+            if [ -z "$PREVIOUS_TAG" ]; then
+              TARGET=(--target "$GITHUB_SHA")
+            elif [ "$PREVIOUS_TAG" != "$GITHUB_SHA" ]; then
+              git merge-base --is-ancestor "$PREVIOUS_TAG" "$GITHUB_SHA"
+              gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.prerelease and (.immutable != true)' | grep -qx true
+            fi
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --draft --prerelease --title "$TITLE" --notes-file release-notes.md
@@ -140,6 +148,9 @@ jobs:
             gh release create "$TAG" "${TARGET[@]}" --draft --prerelease --title "$TITLE" --notes-file release-notes.md
           fi
           gh release upload "$TAG" OpenKai2.exe OpenKai2-windows-x64.zip OpenKai2-Setup.exe SHA256SUMS.txt --clobber
+          if [ -n "$PREVIOUS_TAG" ] && [ "$PREVIOUS_TAG" != "$GITHUB_SHA" ]; then
+            git push --force-with-lease="$REF:$PREVIOUS_TAG" origin "$GITHUB_SHA:$REF"
+          fi
           gh release edit "$TAG" --draft=false --prerelease --latest=false
       - name: Retain the current development release
         env:
