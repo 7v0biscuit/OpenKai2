@@ -1658,7 +1658,8 @@ struct Window {
     std::vector<WaveCategory> waveCategories;
     std::vector<WaveCategory> waveCategoryList() const {
         return {
-            {PlayTab,L"Game",{{Play,L"Play Budokai 2",L"Start the game from your USA disc.",PlayTab},
+            {PlayTab,L"Game",{{Play,settings.gameplay==1 ? L"Play Budokai 2.5" : L"Play Budokai 2",
+                                    settings.gameplay==1 ? L"Start Budokai 3 from your Budokai 3 ISO." : L"Start the game from your USA disc.",PlayTab},
                               {LoadState,L"Load state",L"Continue from your last save state.",PlayTab},
                               {HomeSaves,L"Saves & backups",L"Memory card, imports and recovery copies.",SavesTab},
                               {HomeControls,L"Controls",L"Keyboard and controller bindings.",ControlsTab},
@@ -12267,7 +12268,7 @@ struct Window {
             preferences(next) = preferences(*previousSettings);
             write_settings(settings_path(), next);
             settings = std::move(next); previousSettings.reset();
-            syncOptions(); restyle();
+            syncOptions(); restyle(); refreshWaveCategories();
             status = L"Last settings change undone."; error = false; return;
         }
         if ((id == ResetDisplay || id == ResetGame) && notification == BN_CLICKED) {
@@ -12276,7 +12277,7 @@ struct Window {
                 std::vector<std::pair<int,int>>{{CpuDifficulty,0},{HdTextures,0},{Music,0},{FpsCounter,0},{RandomizerMode,0},{LoadTimes,1},{RunAhead,0},{GameplayMode,0}};
             for (auto [control, value] : choices) SendMessageW(controls[control], CB_SETCURSEL, value, 0);
             saveOptions();
-            if (id == ResetGame) { settings.randomizer=false; settings.ps2LoadTimes=true; settings.runAhead=0; settings.gameplay=0;
+            if (id == ResetGame) { settings.randomizer=false; settings.ps2LoadTimes=true; settings.runAhead=0; settings.gameplay=0; refreshWaveCategories();
                 SendMessageW(controls[SpeedrunRandomizer],CB_SETCURSEL,0,0); write_settings(settings_path(),settings); }
             status = id == ResetDisplay ? L"Display defaults restored. Undo is available." : L"Game defaults restored. Undo is available.";
             layout(); (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE); return;
@@ -12937,6 +12938,7 @@ struct Window {
         if (id == GameplayMode && notification == CBN_SELCHANGE) {
             if (isSettingsPage(page)) previousSettings = settings;
             settings.gameplay = unsigned(std::clamp(selected(GameplayMode), 0, 1));
+            refreshWaveCategories();
             saveLauncherLook(settings.gameplay ? L"Budokai 2.5 plays Budokai 3's engine, story and features from the Budokai 3 ISO chosen under Import."
                                                : L"Original Budokai 2 gameplay.");
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
@@ -13320,6 +13322,17 @@ struct Window {
         if (id == InstallUpdate) {
             if (staged) { installRequested = true; refreshEnabled(); }
             else if (release) start(Job::downloadUpdate);
+        } else if (id == Play && settings.gameplay == 1 && settings.speedrun == 0) {
+            try {
+                launchState = 0;
+                launch();
+                error = false;
+            } catch (const std::exception &e) {
+                status = wide(e.what());
+                error = true;
+            }
+            refreshEnabled();
+            layout();
         } else if (id == ChooseIso || (id == Play && !disc)) {
             auto p = choose(false, true);
             if (!p.empty()) {
