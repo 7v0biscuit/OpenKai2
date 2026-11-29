@@ -35,6 +35,7 @@
 #include "render/gpu_backend.h"
 #include "render/gpu_checks.h"
 #include "runtime_layout.h"
+#include "host_session.h"
 #include "ps2_runtime.h"
 #include <algorithm>
 #include <chrono>
@@ -99,54 +100,6 @@ void requestBattle(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) 
     originalBattleRequest(memory, context, runtime);
 }
 
-class TeeBuffer : public std::streambuf {
-    std::streambuf *console_, *file_;
-    std::mutex& mutex_;
-protected:
-    std::streamsize xsputn(const char* data, std::streamsize size) override {
-        std::lock_guard<std::mutex> guard(mutex_);
-        const auto written=file_->sputn(data,size);
-        console_->sputn(data,size);
-        return written;
-    }
-    int overflow(int value) override {
-        if (traits_type::eq_int_type(value,traits_type::eof())) return traits_type::not_eof(value);
-        const char ch=traits_type::to_char_type(value);
-        return xsputn(&ch,1)==1 ? value : traits_type::eof();
-    }
-    int sync() override {
-        std::lock_guard<std::mutex> guard(mutex_);
-        const auto file_result=file_->pubsync();
-        console_->pubsync();
-        return file_result==0 ? 0 : -1;
-    }
-public:
-    TeeBuffer(std::streambuf* console, std::streambuf* file, std::mutex& mutex)
-        : console_(console), file_(file), mutex_(mutex) {}
-};
-
-class StartupLog {
-    std::ofstream file_;
-    std::mutex mutex_;
-    TeeBuffer output_{std::cout.rdbuf(),file_.rdbuf(),mutex_};
-    TeeBuffer errors_{std::cerr.rdbuf(),file_.rdbuf(),mutex_};
-    std::streambuf *old_output_=nullptr, *old_errors_=nullptr;
-public:
-    std::filesystem::path path;
-    void open(const char* filename="startup.log") {
-        path=openkai2::default_cache_directory().parent_path()/"logs"/filename;
-        std::filesystem::create_directories(path.parent_path());
-        file_.open(path,std::ios::out|std::ios::trunc);
-        if (!file_) throw std::runtime_error("Cannot write startup log: "+path.string());
-        old_output_=std::cout.rdbuf(&output_);
-        old_errors_=std::cerr.rdbuf(&errors_);
-    }
-    ~StartupLog() {
-        if (old_output_) { std::cout.flush(); std::cout.rdbuf(old_output_); }
-        if (old_errors_) { std::cerr.flush(); std::cerr.rdbuf(old_errors_); }
-    }
-};
-
 void usage() {
     std::cout << "Usage: OpenKai2 [--renderer=auto|gpu|vulkan|cpu] [--fps-limit=0..240] <path-to-Budokai-2-USA.iso>\n"
               << "Host display limit defaults to 240; 0 is unlimited. Game timing stays at its original rate.\n"
@@ -163,35 +116,8 @@ void usage() {
 
 }
 
-#ifdef _WIN32
-extern "C" {
-__declspec(dllexport) DWORD NvOptimusEnablement = 1;
-__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
-}
-#endif
-namespace {
-void use_full_host_performance() {
-#ifdef _WIN32
-    const bool priority = SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) != 0;
-    PROCESS_POWER_THROTTLING_STATE throttling{};
-    throttling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
-    throttling.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
-    throttling.StateMask = 0;
-    using SetProcessInfo = BOOL (WINAPI *)(HANDLE, PROCESS_INFORMATION_CLASS, LPVOID, DWORD);
-    const auto setProcessInfo = reinterpret_cast<SetProcessInfo>(
-        GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetProcessInformation"));
-    const bool unthrottled = setProcessInfo && setProcessInfo(
-        GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof throttling) != 0;
-    std::cout << "[host] cores=" << std::thread::hardware_concurrency() << " priority=" << (priority ? "above_normal" : "normal")
-              << " power_throttling=" << (unthrottled ? "off" : "system") << " gpu_preference=high_performance" << std::endl;
-#else
-    std::cout << "[host] cores=" << std::thread::hardware_concurrency() << std::endl;
-#endif
-}
-}
-
 int main(int argc, char* argv[]) {
-    StartupLog log;
+    openkai2::StartupLog log;
     bool interactive=false, restart=false;
     try {
         openkai2::launcher::Settings preferences;
@@ -291,7 +217,7 @@ int main(int argc, char* argv[]) {
         log.open();
         std::cout << "[build] source_revision=" OPENKAI2_SOURCE_REVISION " renderer="
                   << openkai2::renderer_preference() << " presentation=async" << std::endl;
-        use_full_host_performance();
+        openkai2::use_full_host_performance();
         std::cout << "[display] fps_limit=" << openkai2::window_fps_limit() << " game_timing=original\n";
         std::cout << "[display:settings] size=" << display.width << 'x' << display.height
                   << " mode=" << (display.borderless ? "borderless" : "windowed")

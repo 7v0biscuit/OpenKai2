@@ -327,6 +327,7 @@ enum Id {
     ColorPaste,
     ColorSurprise,
     OpenLogs,
+    GameplayMode,
     ControlsReset = 400,
     ControlKey = 410,
     ControlAlternate = 430,
@@ -1175,7 +1176,7 @@ struct Window {
         {SettingsTab, L"Settings", L"display graphics audio theme"},
         {SettingsDisplay,L"Display settings",L"window resolution aspect ratio frame rate fps cap vsync volume audio fullscreen"},
         {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom brightness gamma"},
-        {SettingsGame,L"Game settings",L"cpu difficulty music textures randomizer load times fps counter run ahead input lag latency"},
+        {SettingsGame,L"Game settings",L"gameplay budokai 3 2.5 story cpu difficulty music textures randomizer load times fps counter run ahead input lag latency"},
         {SettingsLauncher,L"Launcher settings",L"theme accent colors start page discord activity home layout templates wave glass deck orbit prism strata midnight console"},
         {OpenColors,L"Theme colors",L"custom colours palette background text panel accent"},
         {ArrangeTabs, L"Arrange tabs", L"dock navigation order hide"},
@@ -1198,7 +1199,7 @@ struct Window {
     static auto preferences(Settings &s) {
         return std::tie(s.renderer, s.fps, s.width, s.height, s.windowMode, s.aspect, s.antialiasing,
             s.textureFilter, s.upscaler, s.internalScale, s.hdTextures, s.music, s.vsync, s.cpuDifficulty,
-            s.audio, s.volume, s.fpsCounter, s.randomizer, s.ps2LoadTimes, s.runAhead, s.imageEffect, s.brightness, s.launcherTheme, s.launcherAccent,
+            s.audio, s.volume, s.fpsCounter, s.randomizer, s.gameplay, s.ps2LoadTimes, s.runAhead, s.imageEffect, s.brightness, s.launcherTheme, s.launcherAccent,
             s.launcherColors, s.startPage, s.discordPresence, s.helpHints, s.launcherInterface,
             s.waveSky, s.waveEmblem, s.launcherClock, s.waveRibbons, s.waveTemplate);
     }
@@ -4958,6 +4959,7 @@ struct Window {
         combo(RandomizerMode, {L"Off", L"On"}, settings.randomizer ? 1 : 0);
         combo(LoadTimes, {L"Fastest (this PC)", L"Accurate (PS2)"}, settings.ps2LoadTimes ? 1 : 0);
         combo(RunAhead, {L"Off", L"1 frame", L"2 frames"}, int(std::min(settings.runAhead, 2u)));
+        combo(GameplayMode, {L"Original (Budokai 2)", L"Budokai 2.5 (Budokai 3)"}, int(std::min(settings.gameplay, 1u)));
         {
             std::vector<std::wstring> padNames;
             for (int code : padChoices)
@@ -5129,6 +5131,8 @@ struct Window {
         EnableWindow(controls[LoadTimes], settings.speedrun == 0);
         SendMessageW(controls[LoadTimes], CB_SETCURSEL, settings.speedrun || settings.ps2LoadTimes ? 1 : 0, 0);
         EnableWindow(controls[RunAhead], settings.speedrun == 0);
+        EnableWindow(controls[GameplayMode], settings.speedrun == 0);
+        SendMessageW(controls[GameplayMode], CB_SETCURSEL, settings.speedrun ? 0 : int(std::min(settings.gameplay, 1u)), 0);
         SendMessageW(controls[RunAhead], CB_SETCURSEL, settings.speedrun ? 0 : int(std::min(settings.runAhead, 2u)), 0);
         for (int id : {UpdateChannel, AutomaticUpdates, CheckUpdates, InstallUpdate})
             EnableWindow(controls[id], !updating() &&
@@ -5817,7 +5821,7 @@ struct Window {
             const std::array<std::vector<int>,4> fields{{
                 {WindowMode,Resolution,Aspect,Fps,Vsync,Audio},
                 {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,Brightness,ClearImage},
-                {CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead},
+                {GameplayMode,CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead},
                 {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
             for(size_t group=0;group<fields.size();++group) {
                 const int top=grid.sections[group];if(top<0)continue;
@@ -8030,7 +8034,7 @@ struct Window {
         const std::array<std::vector<const wchar_t*>,4> labels{{
             {L"WINDOW MODE",L"RESOLUTION",L"ASPECT RATIO",L"FRAME RATE CAP",L"VSYNC",L"GAME AUDIO"},
             {L"RENDERER",L"ANTI-ALIASING",L"TEXTURE FILTERING",L"UPSCALING",L"INTERNAL RESOLUTION",L"IMAGE EFFECT",L"BRIGHTNESS",L"IMAGE PRESETS"},
-            {L"CPU DIFFICULTY",L"HD TEXTURES",L"MUSIC",L"FPS COUNTER",L"RANDOMIZER",L"PS2 LOAD TIMES",L"RUN-AHEAD"},
+            {L"GAMEPLAY",L"CPU DIFFICULTY",L"HD TEXTURES",L"MUSIC",L"FPS COUNTER",L"RANDOMIZER",L"PS2 LOAD TIMES",L"RUN-AHEAD"},
             {L"THEME",L"ACCENT COLOR",L"START ON",L"DISCORD ACTIVITY",L"HELP HINTS",L"INTERFACE STYLE",L"WAVE SKY",L"DRAGON BALL EMBLEM",L"CLOCK",L"WAVE BACKGROUND",L"LAUNCHER LAYOUT",L"GAME COVER"}}};
         bool any=false;
         for(size_t group=0;group<labels.size();++group) {
@@ -10139,18 +10143,27 @@ struct Window {
         const auto n = GetModuleFileNameW(nullptr, exe, 32768);
         if (!n || n >= 32768)
             throw std::runtime_error("Cannot locate the game executable");
-        std::wstring command = quote_argument(exe) + L" --fps-limit=" +
+        const bool budokai3 = settings.gameplay == 1 && settings.speedrun == 0 && onlineArguments.empty();
+        std::filesystem::path program = exe;
+        if (budokai3) {
+            program = std::filesystem::path(exe).parent_path() / L"OpenKai2-Budokai3.exe";
+            if (!std::filesystem::is_regular_file(program))
+                throw std::runtime_error("Budokai 2.5 needs OpenKai2-Budokai3.exe next to OpenKai2.exe; reinstall OpenKai2");
+            if (settings.importIso.empty() || !std::filesystem::is_regular_file(settings.importIso))
+                throw std::runtime_error("Budokai 2.5 needs your Budokai 3 USA ISO; choose it under Import first");
+        }
+        std::wstring command = quote_argument(program.wstring()) + L" --fps-limit=" +
                                std::to_wstring(settings.fps) + L" --renderer=" +
-                               wide(settings.renderer) + onlineArguments +
-                               (launchState ? L" --load-state=" + std::to_wstring(launchState) : std::wstring()) + L" " +
-                               quote_argument(settings.iso.wstring());
+                               wide(settings.renderer) + (budokai3 ? std::wstring() : onlineArguments +
+                               (launchState ? L" --load-state=" + std::to_wstring(launchState) : std::wstring())) + L" " +
+                               quote_argument((budokai3 ? settings.importIso : settings.iso).wstring());
         launchState = 0;
         const bool online = !onlineArguments.empty();
         onlineArguments.clear();
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
         PROCESS_INFORMATION process{};
-        if (!CreateProcessW(exe, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+        if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
                             std::filesystem::path(exe).parent_path().c_str(), &startup, &process))
             throw std::runtime_error("Cannot start the game process");
         CloseHandle(process.hThread);
@@ -12031,7 +12044,7 @@ struct Window {
             {HdTextures,int(settings.hdTextures)},{Music,settings.music ? 0 : 1},
             {CpuDifficulty,int(settings.cpuDifficulty)},{FpsCounter,settings.fpsCounter ? 1 : 0},
             {RandomizerMode,settings.randomizer ? 1 : 0},{SpeedrunRandomizer,settings.randomizer ? 1 : 0},
-            {LoadTimes,settings.ps2LoadTimes ? 1 : 0},{RunAhead,int(std::min(settings.runAhead,2u))},{LauncherTheme,int(settings.launcherTheme)},
+            {LoadTimes,settings.ps2LoadTimes ? 1 : 0},{RunAhead,int(std::min(settings.runAhead,2u))},{GameplayMode,int(std::min(settings.gameplay,1u))},{LauncherTheme,int(settings.launcherTheme)},
             {LauncherAccent,int(settings.launcherAccent)},{StartPage,int(settings.startPage)},
             {DiscordActivity,settings.discordPresence ? 1 : 0},{LauncherHints,settings.helpHints ? 0 : 1},{LauncherInterface,int(settings.launcherInterface)},{WaveSky,int(settings.waveSky)},{WaveEmblem,settings.waveEmblem ? 0 : 1},
             {LauncherClock,int(settings.launcherClock)},{WaveRibbons,galaxyIndex(settings.waveRibbons)},{WaveTemplateChoice,int(settings.waveTemplate)}};
@@ -12260,10 +12273,10 @@ struct Window {
         if ((id == ResetDisplay || id == ResetGame) && notification == BN_CLICKED) {
             const std::vector<std::pair<int,int>> choices = id == ResetDisplay ?
                 std::vector<std::pair<int,int>>{{WindowMode,0},{Resolution,0},{Aspect,0},{Fps,6},{Vsync,1},{Audio,1}} :
-                std::vector<std::pair<int,int>>{{CpuDifficulty,0},{HdTextures,0},{Music,0},{FpsCounter,0},{RandomizerMode,0},{LoadTimes,1},{RunAhead,0}};
+                std::vector<std::pair<int,int>>{{CpuDifficulty,0},{HdTextures,0},{Music,0},{FpsCounter,0},{RandomizerMode,0},{LoadTimes,1},{RunAhead,0},{GameplayMode,0}};
             for (auto [control, value] : choices) SendMessageW(controls[control], CB_SETCURSEL, value, 0);
             saveOptions();
-            if (id == ResetGame) { settings.randomizer=false; settings.ps2LoadTimes=true; settings.runAhead=0;
+            if (id == ResetGame) { settings.randomizer=false; settings.ps2LoadTimes=true; settings.runAhead=0; settings.gameplay=0;
                 SendMessageW(controls[SpeedrunRandomizer],CB_SETCURSEL,0,0); write_settings(settings_path(),settings); }
             status = id == ResetDisplay ? L"Display defaults restored. Undo is available." : L"Game defaults restored. Undo is available.";
             layout(); (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE); return;
@@ -12918,6 +12931,14 @@ struct Window {
                                                      (settings.runAhead == 1 ? L" frame" : L" frames") +
                                                      L" ahead to cut input lag. It needs a faster PC and is off online and in speedrun mode."
                                                : L"Run-ahead is off.");
+            (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
+            return;
+        }
+        if (id == GameplayMode && notification == CBN_SELCHANGE) {
+            if (isSettingsPage(page)) previousSettings = settings;
+            settings.gameplay = unsigned(std::clamp(selected(GameplayMode), 0, 1));
+            saveLauncherLook(settings.gameplay ? L"Budokai 2.5 plays Budokai 3's engine, story and features from the Budokai 3 ISO chosen under Import."
+                                               : L"Original Budokai 2 gameplay.");
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }

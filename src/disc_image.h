@@ -30,8 +30,13 @@ struct DiscMount {
     size_t files_repaired = 0;
 };
 
+inline constexpr const char* budokai3_elf_sha256 =
+    "c9e0dc83c434edd6021d88ab38f1b5d2c3cdc2f34e4f438c658e34259699d1b1";
+
 struct DiscOptions {
     std::string expected_executable_sha256 = retail_elf_sha256;
+    std::string executable_name = "SLUS_207.79";
+    std::string game_name = "Budokai 2";
     std::function<void(const std::string&)> progress;
 };
 
