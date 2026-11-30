@@ -9,25 +9,25 @@
      {
          return KE_ILLEGAL_THID;
      }
-@@ -718,6 +718,10 @@
+@@ -717,6 +717,10 @@
+     if (!target)
      {
          return KE_UNKNOWN_THID;
-     }
++    }
 +    if (id == m_currentThreadId && !(interruptSafe && target->status != EeThreadStatus::Running))
 +    {
 +        return KE_ILLEGAL_THID;
-+    }
+     }
      if (target->status == EeThreadStatus::Dormant)
      {
-         return KE_DORMANT;
-@@ -1318,6 +1322,10 @@
-     {
-         return;
-     }
-+    if (dmac && cause < 10u)
+@@ -1328,6 +1332,10 @@
+         {
+             matching.push_back(handler);
+         }
++    }
++    if (dmac && cause < 10u && !matching.empty())
 +    {
 +        m_runtime.memory().writeIORegister(0x1000E010u, 1u << cause);
-+    }
-     const auto &handlers = dmac ? m_dmacHandlers : m_intcHandlers;
-     std::vector<EeIrqHandler> matching;
-     for (const auto &[id, handler] : handlers)
+     }
+     std::sort(matching.begin(), matching.end(), [](const EeIrqHandler &left, const EeIrqHandler &right)
+               { return left.order < right.order; });
