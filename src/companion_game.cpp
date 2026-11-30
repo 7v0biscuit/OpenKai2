@@ -179,7 +179,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         const char *discMode = std::getenv("OPENKAI2_DISC_TIMING");
         eeDisc.enable(!(discMode && std::string(discMode) == "instant") && preferences.ps2LoadTimes);
         bindDiscReads(runtime, game);
-        install_high_frame_rate(runtime, std::move(game.highFrameRate), high_frame_rate_limit(preferences.highFrameRate, fpsLimit));
+        install_high_frame_rate(runtime, std::move(game.highFrameRate), original ? 1u : high_frame_rate_limit(preferences.highFrameRate, fpsLimit));
         std::cout << "[cdvd:timing] game reads " << (eeDisc.enabled() ? "take PS2 drive time (4x DVD CAV, 30/100 ms seeks)"
                                                                        : "are as fast as this PC allows") << std::endl;
         presence->update(game.playing);
