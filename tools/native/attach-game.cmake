@@ -630,8 +630,8 @@ function(openkai2_attach_generated_sources)
         set_source_files_properties("${project_root}/src/budokai3_main.cpp" TARGET_DIRECTORY ps2EntryRunner
             PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
     endif()
-    target_sources(ps2EntryRunner PRIVATE "${project_root}/src/host_session.cpp")
-    set_source_files_properties("${project_root}/src/host_session.cpp" TARGET_DIRECTORY ps2EntryRunner
+    target_sources(ps2EntryRunner PRIVATE "${project_root}/src/host_session.cpp" "${project_root}/src/high_frame_rate.cpp")
+    set_source_files_properties("${project_root}/src/host_session.cpp" "${project_root}/src/high_frame_rate.cpp" TARGET_DIRECTORY ps2EntryRunner
         PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
     target_include_directories(ps2EntryRunner BEFORE PRIVATE
         "${overlay_dir}/include"

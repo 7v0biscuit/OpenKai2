@@ -8036,7 +8036,7 @@ struct Window {
                         : !settings.discordLauncherActivity ? L"Discord activity is shared during gameplay."
                         : lastPresenceStatus == PresenceStatus::connected ? L"Discord desktop client connected."
                         : L"Waiting for the Discord desktop client.";
-        const wchar_t* notes[]={L"Window, presentation and sound. Game logic stays at 60 FPS; high frame rate smooths Budokai 2.5 battles.",
+        const wchar_t* notes[]={L"Window, presentation and sound. Game logic stays at 60 FPS; high frame rate smooths battles.",
             L"Renderer, image clarity and the resolution used for 3D scenes.",
             L"Difficulty, textures and music. Speedrun categories enforce their own rules.",
             discordNote};
