@@ -140,6 +140,10 @@ Settings read_settings(const std::filesystem::path &file) {
             std::string p;
             row >> std::quoted(p);
             s.importIso = std::filesystem::u8path(p);
+        } else if (key == "budokai1_iso") {
+            std::string p;
+            row >> std::quoted(p);
+            s.budokai1Iso = std::filesystem::u8path(p);
         } else if (key == "launcher_motion") {
             bool legacyMotion;
             row >> legacyMotion >> s.helpHints;
@@ -502,6 +506,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         << "\ndiscord_presence " << s.discordPresence
         << "\ndiscord_launcher_activity " << s.discordLauncherActivity
         << "\nimport_iso " << std::quoted(path_utf8(s.importIso))
+        << "\nbudokai1_iso " << std::quoted(path_utf8(s.budokai1Iso))
         << "\nlauncher_window " << s.windowLeft << ' ' << s.windowTop << ' ' << s.windowWidth << ' '
         << s.windowHeight << ' ' << s.windowMaximized << "\nlauncher_skin " << s.launcherTheme << ' ' << s.launcherAccent << ' ' << s.startPage << ' ' << s.lastPage
         << "\nlauncher_motion 0 " << s.helpHints << "\nlauncher_interface " << s.launcherInterface << "\nlauncher_wave_default 1\nlauncher_wave " << s.waveSky << ' ' << s.waveEmblem << ' ' << s.launcherClock << ' ' << s.waveRibbons

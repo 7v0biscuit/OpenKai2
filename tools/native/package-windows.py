@@ -129,6 +129,7 @@ def main():
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--runtime-dir', action='append', default=[], type=Path)
     parser.add_argument('--budokai3-binary', type=Path, help='Budokai 3 executable for Budokai 2.5 gameplay')
+    parser.add_argument('--budokai1-binary', type=Path, help='Budokai executable for Budokai 1 gameplay')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--strip-tool', help='Optional compiler strip tool; the original binary is preserved')
     args = parser.parse_args()
@@ -138,25 +139,31 @@ def main():
     if revision.returncode == 0 and source_revision != revision.stdout.strip():
         raise ValueError('Native build revision does not match the source checkout; rebuild the runtime')
     files = dependency_files(args.binary, [args.binary.parent, *args.runtime_dir])
-    extra = {}
-    if args.budokai3_binary:
-        if binary_source_revision(args.budokai3_binary) != source_revision:
-            raise ValueError('The Budokai 3 executable was built from a different source revision')
-        extra = dependency_files(args.budokai3_binary, [args.budokai3_binary.parent, *args.runtime_dir])
-        for name, path in extra.items():
-            if name in files and path != args.budokai3_binary and files[name].read_bytes() != path.read_bytes():
+    companions = {}
+    for binary, product, game in ((args.budokai3_binary, 'OpenKai2-Budokai3.exe', 'Budokai 3'),
+                                  (args.budokai1_binary, 'OpenKai2-Budokai1.exe', 'Budokai')):
+        if not binary:
+            continue
+        if binary_source_revision(binary) != source_revision:
+            raise ValueError(f'The {game} executable was built from a different source revision')
+        needed = dependency_files(binary, [binary.parent, *args.runtime_dir])
+        for name, path in needed.items():
+            if name in files and path != binary and files[name].read_bytes() != path.read_bytes():
                 raise ValueError(f'Both executables need {name} but their copies differ; build them with one toolchain')
+        companions[product] = (binary, needed)
+    extra = bool(args.budokai3_binary)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='openkai2-bundle-') as temporary:
         root = Path(temporary) / 'OpenKai2'
         root.mkdir()
         for path in files.values():
             shutil.copy2(path, root / ('OpenKai2.exe' if path == args.binary else path.name))
-        for path in extra.values():
-            target = root / ('OpenKai2-Budokai3.exe' if path == args.budokai3_binary else path.name)
-            if not target.exists():
-                shutil.copy2(path, target)
-        executables = ['OpenKai2.exe'] + (['OpenKai2-Budokai3.exe'] if extra else [])
+        for product, (binary, needed) in companions.items():
+            for path in needed.values():
+                target = root / (product if path == binary else path.name)
+                if not target.exists():
+                    shutil.copy2(path, target)
+        executables = ['OpenKai2.exe'] + list(companions)
         for executable in executables:
             if args.strip_tool:
                 subprocess.run([args.strip_tool, '--strip-debug', str(root / executable)], check=True)
@@ -174,6 +181,8 @@ def main():
             'original Budokai 2 USA ISO. Keep the DLL files beside the executable.\n'
             + ('For Budokai 2.5 gameplay, choose your Budokai 3 USA ISO under Import\n'
                'and set Gameplay to Budokai 2.5 in Game settings.\n' if extra else '') +
+            ('For Budokai 1, set Gameplay to Budokai 1 in Game settings and press\n'
+             'Play; it asks for your Budokai USA ISO the first time.\n' if args.budokai1_binary else '') +
             'No Python or compiler is needed to launch this bundle.\n\n'
             'Command line: OpenKai2.exe "D:\\Games\\Budokai 2 USA.iso"\n'
             'The ISO must be present at every launch. Its files are verified before\n'

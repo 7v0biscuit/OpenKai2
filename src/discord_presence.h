@@ -11,7 +11,7 @@ namespace discord {
 enum class Scene {
     launcher, rooms, speedrun_setup, mods,
     budokai2_start, budokai2, menus, dragon_world, tournament, battle,
-    speedrun, online_connecting, online_match, online_finished, budokai3_start, budokai3
+    speedrun, online_connecting, online_match, online_finished, budokai3_start, budokai3, budokai1_start, budokai1
 };
 struct Activity {
     Scene scene = Scene::launcher;

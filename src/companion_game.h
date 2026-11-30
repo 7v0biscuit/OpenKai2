@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+#include "discord_presence.h"
+#include "high_frame_rate.h"
+#include <cstdint>
+#include <functional>
+#include <string>
+
+class PS2Runtime;
+
+namespace openkai2 {
+
+struct CompanionGame {
+    std::string name;
+    std::string tag;
+    std::string mode;
+    std::string windowTitle;
+    std::string executableName;
+    std::string executableSha256;
+    discord::Scene starting = discord::Scene::launcher;
+    discord::Scene playing = discord::Scene::launcher;
+    uint32_t cdRead = 0;
+    uint32_t cdSeek = 0;
+    uint32_t cdSync = 0;
+    std::function<void(PS2Runtime &)> prepare;
+    HighFrameRateGame highFrameRate;
+};
+
+int run_companion_game(int argc, char *argv[], CompanionGame game);
+
+}

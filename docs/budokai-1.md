@@ -1,0 +1,61 @@
+# Budokai 1 gameplay
+
+Budokai 1 runs Dragon Ball Z: Budokai (USA) through the OpenKai2 runtime with
+OpenKai2's renderer, audio and launcher settings. It is a separate native
+translation of the Budokai executable, built the same way as Budokai 2 and
+Budokai 3; no Budokai game data is shipped.
+
+## Turning it on
+
+1. In **Settings → Game**, set **Gameplay** to **Budokai 1**.
+2. Press **Play**. The first time, the launcher asks for your Budokai USA ISO
+   and remembers it. It then starts `OpenKai2-Budokai1.exe` with that ISO.
+
+Set Gameplay back to **Original (Budokai 2)** to play Budokai 2. Speedrun mode
+and online play always use Budokai 2.
+
+## Settings that apply
+
+Budokai 1 reads the launcher's display, graphics and game settings: window
+mode, resolution, aspect ratio, frame rate cap, vsync, renderer,
+anti-aliasing, texture filtering, upscaling, internal resolution, image effect,
+brightness, game audio and volume, controller bindings, Discord activity, PS2
+load times and the FPS counter (F7 hides it). The keyboard direction keys also
+steer the left stick. The Budokai 2 mod tools, HD texture packs, CPU difficulty
+levels, randomizer, run-ahead, speedrun splits and save states are Budokai 2
+features.
+
+The startup log is `logs/budokai1.log` beside the Budokai 2 `startup.log`.
+The disc is verified against the Budokai USA executable (`SLUS_205.91`,
+SHA-256 `d1bb8ab8…c4bd9b`) and extracted to the same disc cache as Budokai 2.
+
+## Building
+
+Set `OPENKAI2_GAME=budokai1`. Budokai 1 is translated from
+`$OPENKAI2_WORK_DIR/budokai1-native/output`:
+
+1. Run `ps2_analyzer` on `SLUS_205.91`, apply the same configuration edits as
+   Budokai 2, then run
+   `python tools/native/game-translation.py --config native.toml --elf SLUS_205.91`.
+   It adds the function entry points the analyzer misses and keeps
+   `sceSdTransToIOP` as translated game code.
+2. Run `ps2_recomp native.toml`.
+3. Configure PS2Recomp with `OPENKAI2_GAME=budokai1` and `attach-game.cmake`,
+   then build `ps2EntryRunner`.
+
+`tools/native/cross-windows.py --game budokai1` performs all three steps and
+cross-compiles the Windows executable. `tools/native/package-windows.py
+--budokai1-binary` adds it to the Windows bundle next to `OpenKai2.exe`.
+
+## Status
+
+Budokai 1 is in development. The translated game boots, verifies the disc,
+loads its IOP modules and plays the attract intro to the title screen. Some
+intro effects draw red tiles with the GPU renderers (the CPU renderer draws
+them mostly correctly), and the menus after the title are not reached yet.
+High frame rate is not enabled for Budokai 1 yet.
+
+Two runtime changes make the original kernel behaviour available to it: DMA
+completion interrupts acknowledge the channel in `D_STAT` before the game's
+handlers run, and an interrupt can wake the thread that ran last once that
+thread is asleep.

@@ -1,0 +1,33 @@
+--- a/Kernel/EeScheduler.cpp
++++ b/Kernel/EeScheduler.cpp
+@@ -709,7 +709,7 @@
+ int EeScheduler::wakeupThread(int id, bool interruptSafe)
+ {
+     assertExecutor();
+-    if (id == 0 || id == m_currentThreadId)
++    if (id == 0)
+     {
+         return KE_ILLEGAL_THID;
+     }
+@@ -718,6 +718,10 @@
+     {
+         return KE_UNKNOWN_THID;
+     }
++    if (id == m_currentThreadId && !(interruptSafe && target->status != EeThreadStatus::Running))
++    {
++        return KE_ILLEGAL_THID;
++    }
+     if (target->status == EeThreadStatus::Dormant)
+     {
+         return KE_DORMANT;
+@@ -1318,6 +1322,10 @@
+     {
+         return;
+     }
++    if (dmac && cause < 10u)
++    {
++        m_runtime.memory().writeIORegister(0x1000E010u, 1u << cause);
++    }
+     const auto &handlers = dmac ? m_dmacHandlers : m_intcHandlers;
+     std::vector<EeIrqHandler> matching;
+     for (const auto &[id, handler] : handlers)
