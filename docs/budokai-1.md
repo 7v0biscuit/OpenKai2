@@ -20,7 +20,9 @@ Budokai 1 reads the launcher's display, graphics and game settings: window
 mode, resolution, aspect ratio, frame rate cap, vsync, renderer,
 anti-aliasing, texture filtering, upscaling, internal resolution, image effect,
 brightness, game audio and volume, controller bindings, Discord activity, PS2
-load times and the FPS counter (F7 hides it). The keyboard direction keys also
+load times, high frame rate and the FPS counter (F7 hides it). High frame rate
+draws battles at up to 240 frames per second while the game logic stays at 60;
+menus and cutscenes stay at 60. The keyboard direction keys also
 steer the left stick. The Budokai 2 mod tools, HD texture packs, CPU difficulty
 levels, randomizer, run-ahead, speedrun splits and save states are Budokai 2
 features.
@@ -52,8 +54,7 @@ cross-compiles the Windows executable. `tools/native/package-windows.py
 Budokai 1 is in development. The translated game boots, verifies the disc,
 plays the intro and the attract battles, and reaches the title menu, the main
 menu and Story Mode cutscenes on the GPU and CPU renderers. Battles from the
-menus and saving to the memory card still need testing. High frame rate is not
-enabled for Budokai 1 yet.
+menus and saving to the memory card still need testing.
 
 Budokai 1 renders interlaced with one 224-line image per field. Its double
 buffer setup keeps libgraph's layout: the two colour buffers sit below the
