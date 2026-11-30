@@ -5,10 +5,9 @@ Dragon World. Gameplay has been verified through completion in playtesting,
 including all nine Dragon World stages and the ending. Current playtesting
 reaches roughly 60 FPS through the game.
 
-Music playback and mod tools are the remaining active issue areas. See
-[Known issues](known-issues.md) for details and workarounds, and
-[Dragon World validation](dragon-world-validation.md) for the completion record
-and targeted regression coverage.
+Music playback and mod imports have outstanding issues. Experimental online
+play and the Budokai 3 development build have their own limits.
+[Known issues and workarounds](known-issues.md) · [Dragon World validation](dragon-world-validation.md)
 
 ## Current priorities
 

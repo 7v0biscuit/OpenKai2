@@ -12,6 +12,8 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#inside-openkai2">Features</a> ·
+  <a href="#experimental-features">Experimental</a> ·
+  <a href="#known-issues-and-workarounds">Known issues</a> ·
   <a href="#roadmap">Roadmap</a> ·
   <a href="#support">Support</a>
 </p>
@@ -22,9 +24,12 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-46566c" alt="GPL-3.0-only license"></a>
 </p>
 
+> [!NOTE]
+> **Windows development prerelease.** [v0.7.1](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.7.1) runs Budokai 2. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
+
 ## Quick start
 
-**Requires Windows 10 or 11 (x64), a CPU with SSE4.1, and your original Budokai 2 USA ISO.** The download contains the launcher, runtime, and dependencies.
+**Requires Windows 10 or 11 (x64), a CPU with SSE4.1, and your original Budokai 2 USA ISO (SLUS-207.79).** Game data comes from your disc image.
 
 1. Pick a package from the [Windows releases](https://github.com/7v0biscuit/OpenKai2/releases).
 2. Open OpenKai2 and select your **Budokai 2 USA ISO**. The launcher verifies the disc before launch.
@@ -36,32 +41,58 @@
 | **OpenKai2.exe** | Run the portable app directly. |
 | **OpenKai2-windows-x64.zip** | Unpack the app and run the executable alongside its DLLs. |
 
+The prerelease executables are unsigned. The release includes `SHA256SUMS.txt` to verify the downloads. [Windows download guide](docs/windows.md#downloads)
+
 ## Inside OpenKai2
 
-### Play Dragon World, local versus, and World Tournament
+### Offline play
 
-Follow Dragon World from the first stage to the ending, challenge a friend locally, or enter World Tournament. Try the character randomizer in Dragon World and Tournament fights, or set the CPU difficulty from Z1 to Z6. All nine Dragon World stages and the ending have been completed in playtesting. [Playtest record](docs/dragon-world-validation.md) · [CPU difficulty](docs/cpu-difficulty.md)
+Play the Dragon World campaign, share a PC for local versus, or enter World Tournament. Player 1 can use a keyboard or gamepad, and Player 2 uses a second controller. Z1–Z6 adjust CPU difficulty. The optional randomizer picks your fighter for each Dragon World or World Tournament battle. [Controls](docs/windows.md#controls-and-saving) · [Randomizer](docs/windows.md#randomizer) · [CPU difficulty](docs/cpu-difficulty.md)
 
-### Make the launcher and game your own
+### Launcher and profiles
 
-Start on the animated **Original Wave** home or switch layouts in **Settings → Launcher**. Press **Ctrl+K** to find a page or tool. Edit profile colors, remap controls, and choose OpenGL 4.3, Vulkan, or CPU rendering. Tune the internal resolution, widescreen, upscaling, and HD textures. Import supported characters, movesets, and stages, or back up your memory card and use save states offline. [Launcher guide](docs/windows.md) · [Graphics](docs/graphics.md) · [Modding](docs/modding.md) · [Save states](docs/save-states.md)
+**Original Wave** is the animated XMB-style home. Preview five alternate layouts in **Settings → Launcher** or press **Ctrl+K** to find a page or tool. Animations pause when the launcher is inactive or minimized. [Layouts and themes](docs/windows.md#making-the-launcher-your-own)
 
-### Connect, compete, and track your runs
+Customize your avatar, name color, and main fighter. Player cards show presence and match details. Open the Friends pop-out to look up players or add a friend by profile ID, and use the bell to review invites and friend requests. [Player cards](docs/online.md#player-cards) · [Friends and notifications](docs/online.md#friends-and-invites)
 
-Host or browse online rooms, join by address, send invites, and add friends from player cards. Online versus is experimental and works best when players use the same version. Time Dragon World and World Tournament runs with splits, optional permadeath, and checksummed run logs. Earn built-in achievements or connect RetroAchievements. [Online play](docs/online.md) · [Speedrun tools](docs/speedrun.md) · [Achievements](docs/achievements.md)
+### Graphics and performance
+
+Choose widescreen, upscaling or a display cap up to 240 FPS. Game simulation keeps its original timing. OpenGL 4.3 and Vulkan support higher internal resolutions and optional HD textures. The CPU renderer draws at native PS2 resolution. **Auto** can lower the internal resolution when the GPU falls behind. [Graphics settings](docs/graphics.md) · [Display frame limit](docs/windows.md#display-frame-limit)
+
+**Run-ahead** can reduce input latency in regular offline play by simulating extra frames. It scales back when the PC can't keep up. [Run-ahead settings](docs/windows.md#loading-times)
+
+### Saves, speedruns and achievements
+
+- **Saves** imports supported memory-card saves and makes ZIP backups. In regular offline play, **F5** saves a state and **F9** loads it. Save states require the same build and disc. [Memory-card backups](docs/windows.md#save-import-and-backups) · [Save states](docs/save-states.md)
+- **Speedrun** times Dragon World and World Tournament runs, with automatic splits, optional permadeath and a checksummed run log. Use the category rules to check what counts for a leaderboard submission. [Speedrun guide](docs/speedrun.md)
+- **Achievements** tracks built-in goals for battles, story progress and speedruns on your PC without an account. RetroAchievements requires a supported set and matching disc hash. [Achievements guide](docs/achievements.md)
+
+## Experimental features
+
+- **Online versus and rollback.** Host a room, accept an invite, or join by address. Use the same OpenKai2 version and Budokai 2 USA disc on both PCs. Relayed matches can add latency, and the game may briefly resync after a desync. Online play uses a copy of the host's memory card and disables mods, save states, randomizer and speedrun mode. [Online play guide](docs/online.md#in-the-match)
+- **Cross-game imports.** The Mods page manages packages and load order. Budokai 3 movesets, stage imports, and adding dedicated roster slots are experimental. Imported fighters can use basic Budokai 3 animations, while ki blasts may fail to fire. Moving stage objects and some stage-wide effects are still unsupported. [Modding and import limits](docs/modding.md#what-can-be-imported-so-far)
+- **Native Budokai 3.** This is a separate source build using your Budokai 3 USA ISO. Main menu modes run in development testing, with longer Dragon Universe playthroughs still being tested. [Budokai 3 development status](docs/budokai-2.5.md#status)
+
+## Known issues and workarounds
+
+- **Music may go quiet after a fight or on returning to character selection.** For offline play, set **Music** to **Off** if the interruptions are distracting. Voices, sound effects, and video audio stay enabled. [Music playback](docs/known-issues.md#music-playback)
+- **Heavy fights can slow down at high internal resolutions.** If you set a fixed 2×–4× resolution, try **Auto** or **Native**. Lowering resolution helps when graphics rendering is the bottleneck. [Internal resolution](docs/graphics.md#internal-resolution)
+- **RetroAchievements may show that the disc isn't supported by its set.** The supported Budokai 2 USA disc hash is currently unlinked from the set. Built-in achievements still work. [RetroAchievements status](docs/achievements.md#retroachievements)
+
+[Full known-issues and compatibility guide](docs/known-issues.md)
 
 ## Roadmap
 
 | Project | Direction |
 | --- | --- |
-| **Dragon Ball Z: Budokai** | Native Windows support for the first game, using your own supported disc. |
-| **Dragon Ball Z: Budokai 3** | A native development build runs the main menu modes, including Dragon Universe, Dueling, World Tournament, and Practice. Longer story playthroughs are still being tested. [Development notes](docs/budokai-2.5.md#status) |
-| **Budokai 2.5** | The long-term fusion project brings Budokai 3’s full combat system, mechanics, and gameplay additions into Budokai 2, with Dragon World and the rest of Budokai 2 as the foundation. The current development mode runs Budokai 3 through the OpenKai2 runtime. [Budokai 2.5 development notes](docs/budokai-2.5.md) |
+| **Dragon Ball Z: Budokai** | **Planned.** Native Windows support for the first game, using your own supported disc. |
+| **Dragon Ball Z: Budokai 3** | **Source build in testing.** The current code runs the third game through OpenKai2, including Dragon Universe, Dueling, World Tournament, and Practice. [Development notes](docs/budokai-2.5.md) |
+| **Budokai 2.5** | **Planned fusion.** Bring Budokai 3’s full combat system, mechanics, and gameplay additions into Budokai 2 while keeping Dragon World as the foundation. |
 
 ## Support
 
-- Check the [known issues and workarounds](docs/known-issues.md) for current audio and import limitations. See the [release notes](https://github.com/7v0biscuit/OpenKai2/releases) for changes between builds.
-- Include your version, steps to reproduce, and `startup.log` from `%LOCALAPPDATA%\OpenKai2\logs` when you [report an issue](https://github.com/7v0biscuit/OpenKai2/issues/new/choose).
+- Read the [release notes](https://github.com/7v0biscuit/OpenKai2/releases) for changes between builds.
+- When you [report an issue](https://github.com/7v0biscuit/OpenKai2/issues/new/choose), include your version, the game mode or launcher page, and steps to reproduce. Attach `startup.log` for the game or `launcher.log` for launcher and import issues. Both are in `%LOCALAPPDATA%\OpenKai2\logs`. [Reporting guide](docs/known-issues.md#reporting-a-problem)
 - Find [build instructions](docs/building.md), [development status](docs/status.md), and [contribution guidelines](CONTRIBUTING.md).
 
 ## License
