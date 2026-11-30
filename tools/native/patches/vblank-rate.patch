@@ -1,0 +1,48 @@
+--- a/Kernel/EeScheduler.cpp
++++ b/Kernel/EeScheduler.cpp
+@@ -13,6 +13,7 @@
+ #include "ps2_runtime_macros.h"
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cassert>
+ #include <cstring>
+ #include <limits>
+@@ -87,6 +88,11 @@
+     constexpr uint64_t kVBlankPeriodCycles = microsecondsToEeCycles(16667u);
+     constexpr uint64_t kVBlankDurationCycles = microsecondsToEeCycles(500u);
+     constexpr uint64_t kAlarmTickCycles = microsecondsToEeCycles(kAlarmTickMicroseconds);
++    std::atomic<unsigned> g_vblankRate{1u};
++    unsigned vblankRate()
++    {
++        return std::max(1u, g_vblankRate.load(std::memory_order_relaxed));
++    }
+ 
+     template <typename Map>
+     int allocatePositiveId(int &nextId, const Map &objects)
+@@ -1908,8 +1914,9 @@
+                 scheduleEvent(scheduled.deadlineCycle + kVBlankDurationCycles,
+                               hostAnchor + kVBlankDuration,
+                               EeEvent{EeEventType::VBlankEnd, 0, m_vsyncTick + 1u});
+-                scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,
+-                              hostAnchor + kVBlankPeriod,
++                const unsigned rate = vblankRate();
++                scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles / rate,
++                              hostAnchor + kVBlankPeriod / rate,
+                               EeEvent{EeEventType::VBlankStart, 0, 0});
+             }
+             processEvent(scheduled.event);
+@@ -2341,3 +2348,13 @@
+     ps2_stubs::serializeRpcState(archive);
+     archive.section(0x444e454fu);
+ }
++
++void ps2SetVBlankRate(unsigned rate)
++{
++    g_vblankRate.store(std::clamp(rate, 1u, 4u), std::memory_order_relaxed);
++}
++
++unsigned ps2VBlankRate()
++{
++    return vblankRate();
++}

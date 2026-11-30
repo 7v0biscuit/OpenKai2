@@ -43,6 +43,7 @@ struct Settings {
     unsigned gameplay = 0;
     bool ps2LoadTimes = true;
     unsigned runAhead = 0;
+    unsigned highFrameRate = 1;
     unsigned imageEffect = 0;
     unsigned brightness = 1;
     input::Bindings controls;

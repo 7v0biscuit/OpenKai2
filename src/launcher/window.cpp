@@ -328,6 +328,7 @@ enum Id {
     ColorSurprise,
     OpenLogs,
     GameplayMode,
+    HighFrameRate,
     ControlsReset = 400,
     ControlKey = 410,
     ControlAlternate = 430,
@@ -1174,7 +1175,7 @@ struct Window {
         {OpenImporter,L"Import from a disc",L"characters stages movesets capsules mod tool"},
         {ModsTab, L"Mods", L"characters stages import"},
         {SettingsTab, L"Settings", L"display graphics audio theme"},
-        {SettingsDisplay,L"Display settings",L"window resolution aspect ratio frame rate fps cap vsync volume audio fullscreen"},
+        {SettingsDisplay,L"Display settings",L"window resolution aspect ratio frame rate fps cap high frame rate smooth 120 240 vsync volume audio fullscreen"},
         {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom brightness gamma"},
         {SettingsGame,L"Game settings",L"gameplay budokai 3 2.5 story cpu difficulty music textures randomizer load times fps counter run ahead input lag latency"},
         {SettingsLauncher,L"Launcher settings",L"theme accent colors start page discord activity home layout templates wave glass deck orbit prism strata midnight console"},
@@ -1199,7 +1200,7 @@ struct Window {
     static auto preferences(Settings &s) {
         return std::tie(s.renderer, s.fps, s.width, s.height, s.windowMode, s.aspect, s.antialiasing,
             s.textureFilter, s.upscaler, s.internalScale, s.hdTextures, s.music, s.vsync, s.cpuDifficulty,
-            s.audio, s.volume, s.fpsCounter, s.randomizer, s.gameplay, s.ps2LoadTimes, s.runAhead, s.imageEffect, s.brightness, s.launcherTheme, s.launcherAccent,
+            s.audio, s.volume, s.fpsCounter, s.randomizer, s.gameplay, s.ps2LoadTimes, s.runAhead, s.highFrameRate, s.imageEffect, s.brightness, s.launcherTheme, s.launcherAccent,
             s.launcherColors, s.startPage, s.discordPresence, s.discordLauncherActivity, s.helpHints, s.launcherInterface,
             s.waveSky, s.waveEmblem, s.launcherClock, s.waveRibbons, s.waveTemplate);
     }
@@ -4961,6 +4962,7 @@ struct Window {
         combo(LoadTimes, {L"Fastest (this PC)", L"Accurate (PS2)"}, settings.ps2LoadTimes ? 1 : 0);
         combo(RunAhead, {L"Off", L"1 frame", L"2 frames"}, int(std::min(settings.runAhead, 2u)));
         combo(GameplayMode, {L"Original (Budokai 2)", L"Budokai 2.5 (Budokai 3)"}, int(std::min(settings.gameplay, 1u)));
+        combo(HighFrameRate, {L"Off (60 FPS)", L"120 FPS", L"180 FPS", L"240 FPS"}, int(std::clamp(settings.highFrameRate, 1u, 4u) - 1u));
         {
             std::vector<std::wstring> padNames;
             for (int code : padChoices)
@@ -5820,7 +5822,7 @@ struct Window {
                 }
             }
             const std::array<std::vector<int>,4> fields{{
-                {WindowMode,Resolution,Aspect,Fps,Vsync,Audio},
+                {WindowMode,Resolution,Aspect,Fps,HighFrameRate,Vsync,Audio},
                 {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,Brightness,ClearImage},
                 {GameplayMode,CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead},
                 {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
@@ -8034,12 +8036,12 @@ struct Window {
                         : !settings.discordLauncherActivity ? L"Discord activity is shared during gameplay."
                         : lastPresenceStatus == PresenceStatus::connected ? L"Discord desktop client connected."
                         : L"Waiting for the Discord desktop client.";
-        const wchar_t* notes[]={L"Window, presentation and sound. Game simulation stays at 60 FPS.",
+        const wchar_t* notes[]={L"Window, presentation and sound. Game logic stays at 60 FPS; high frame rate smooths Budokai 2.5 battles.",
             L"Renderer, image clarity and the resolution used for 3D scenes.",
             L"Difficulty, textures and music. Speedrun categories enforce their own rules.",
             discordNote};
         const std::array<std::vector<const wchar_t*>,4> labels{{
-            {L"WINDOW MODE",L"RESOLUTION",L"ASPECT RATIO",L"FRAME RATE CAP",L"VSYNC",L"GAME AUDIO"},
+            {L"WINDOW MODE",L"RESOLUTION",L"ASPECT RATIO",L"FRAME RATE CAP",L"HIGH FRAME RATE",L"VSYNC",L"GAME AUDIO"},
             {L"RENDERER",L"ANTI-ALIASING",L"TEXTURE FILTERING",L"UPSCALING",L"INTERNAL RESOLUTION",L"IMAGE EFFECT",L"BRIGHTNESS",L"IMAGE PRESETS"},
             {L"GAMEPLAY",L"CPU DIFFICULTY",L"HD TEXTURES",L"MUSIC",L"FPS COUNTER",L"RANDOMIZER",L"PS2 LOAD TIMES",L"RUN-AHEAD"},
             {L"THEME",L"ACCENT COLOR",L"START ON",L"DISCORD ACTIVITY",L"HELP HINTS",L"INTERFACE STYLE",L"WAVE SKY",L"DRAGON BALL EMBLEM",L"CLOCK",L"WAVE BACKGROUND",L"LAUNCHER LAYOUT",L"GAME COVER"}}};
@@ -12014,6 +12016,7 @@ struct Window {
                         : selected(Renderer) == 3 ? "cpu"
                                                   : "auto";
         next.fps = rates.at(size_t(selected(Fps)));
+        next.highFrameRate = unsigned(std::clamp(selected(HighFrameRate), 0, 3)) + 1u;
         const auto size = sizes.at(size_t(selected(Resolution)));
         next.width = size.first;
         next.height = size.second;
@@ -12066,7 +12069,7 @@ struct Window {
             {HdTextures,int(settings.hdTextures)},{Music,settings.music ? 0 : 1},
             {CpuDifficulty,int(settings.cpuDifficulty)},{FpsCounter,settings.fpsCounter ? 1 : 0},
             {RandomizerMode,settings.randomizer ? 1 : 0},{SpeedrunRandomizer,settings.randomizer ? 1 : 0},
-            {LoadTimes,settings.ps2LoadTimes ? 1 : 0},{RunAhead,int(std::min(settings.runAhead,2u))},{GameplayMode,int(std::min(settings.gameplay,1u))},{LauncherTheme,int(settings.launcherTheme)},
+            {LoadTimes,settings.ps2LoadTimes ? 1 : 0},{RunAhead,int(std::min(settings.runAhead,2u))},{HighFrameRate,int(std::clamp(settings.highFrameRate,1u,4u)-1u)},{GameplayMode,int(std::min(settings.gameplay,1u))},{LauncherTheme,int(settings.launcherTheme)},
             {LauncherAccent,int(settings.launcherAccent)},{StartPage,int(settings.startPage)},
             {DiscordActivity,settings.discord_activity_choice()},{LauncherHints,settings.helpHints ? 0 : 1},{LauncherInterface,int(settings.launcherInterface)},{WaveSky,int(settings.waveSky)},{WaveEmblem,settings.waveEmblem ? 0 : 1},
             {LauncherClock,int(settings.launcherClock)},{WaveRibbons,galaxyIndex(settings.waveRibbons)},{WaveTemplateChoice,int(settings.waveTemplate)}};
@@ -12294,7 +12297,7 @@ struct Window {
         }
         if ((id == ResetDisplay || id == ResetGame) && notification == BN_CLICKED) {
             const std::vector<std::pair<int,int>> choices = id == ResetDisplay ?
-                std::vector<std::pair<int,int>>{{WindowMode,0},{Resolution,0},{Aspect,0},{Fps,6},{Vsync,1},{Audio,1}} :
+                std::vector<std::pair<int,int>>{{WindowMode,0},{Resolution,0},{Aspect,0},{Fps,6},{HighFrameRate,0},{Vsync,1},{Audio,1}} :
                 std::vector<std::pair<int,int>>{{CpuDifficulty,0},{HdTextures,0},{Music,0},{FpsCounter,0},{RandomizerMode,0},{LoadTimes,1},{RunAhead,0},{GameplayMode,0}};
             for (auto [control, value] : choices) SendMessageW(controls[control], CB_SETCURSEL, value, 0);
             saveOptions();
@@ -12572,7 +12575,7 @@ struct Window {
                     L" selected. Ctrl+click or Shift+click selects several; Ctrl+A selects all.";
             refreshEnabled(); return;
         }
-        if (((id >= Renderer && id <= Music) || (id >= SpeedrunMode && id <= FpsCounter) || id == SpeedrunCpu || id == ImageEffect || id == Brightness) &&
+        if (((id >= Renderer && id <= Music) || (id >= SpeedrunMode && id <= FpsCounter) || id == SpeedrunCpu || id == ImageEffect || id == Brightness || id == HighFrameRate) &&
             notification == CBN_SELCHANGE) {
             if (id == SpeedrunCpu)
                 SendMessageW(controls[CpuDifficulty], CB_SETCURSEL, selected(SpeedrunCpu), 0);
