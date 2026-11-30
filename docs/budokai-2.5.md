@@ -21,13 +21,12 @@ mode and online play always use Original gameplay.
 Budokai 2.5 reads the launcher's display, graphics and game settings:
 window mode, resolution, aspect ratio, frame rate cap, vsync, renderer,
 anti-aliasing, texture filtering, upscaling, internal resolution, image
-effect, brightness, game audio and volume, controller bindings and Discord
-activity. The keyboard direction keys also steer the left stick, so Goku can
-fly across the Dragon Universe map without a controller. HD texture packs are made for Budokai 2 and stay off. Disc reads
-run as fast as the PC allows: PS2 load times stalled the intro movie handoff
-in about half of test boots, so they are not applied in Budokai 2.5 yet.
-The Budokai 2 mod tools, CPU difficulty levels, randomizer, run-ahead,
-speedrun splits and save states are not available in Budokai 2.5.
+effect, brightness, game audio and volume, controller bindings, Discord
+activity and PS2 load times. The keyboard direction keys also steer the left
+stick, so Goku can fly across the Dragon Universe map without a controller.
+HD texture packs are made for Budokai 2 and stay off. The Budokai 2 mod
+tools, CPU difficulty levels, randomizer, run-ahead, speedrun splits and save
+states are not available in Budokai 2.5.
 
 The startup log is `logs/budokai3.log` beside the Budokai 2 `startup.log`.
 The disc is verified against the Budokai 3 USA executable
