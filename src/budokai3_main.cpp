@@ -6,6 +6,7 @@
 #include "input_bindings.h"
 #include "openkai2_build_revision.h"
 #include "display_settings.h"
+#include "ee_disc_timing.h"
 #include "graphics_settings.h"
 #include "launcher/settings.h"
 #include "render/gpu_backend.h"
@@ -21,6 +22,35 @@
 #include <vector>
 
 namespace {
+openkai2::EeDiscClock eeDisc;
+PS2Runtime::RecompiledFunction originalCdRead = nullptr, originalCdSeek = nullptr, originalCdSync = nullptr;
+constexpr uint32_t cd_read_entry = 0x119640u, cd_seek_entry = 0x119820u, cd_sync_entry = 0x118c08u;
+constexpr unsigned stalled_poll_limit = 64;
+uint64_t lastPollTick = 0;
+unsigned stalledPolls = 0;
+void timedCdRead(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint32_t lsn = getRegU32(context, 4), sectors = getRegU32(context, 5);
+    originalCdRead(memory, context, runtime);
+    if (getRegU32(context, 2) == 1u)
+        eeDisc.read(runtime->eeScheduler().currentVSyncTick(), lsn, sectors);
+}
+void timedCdSeek(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint32_t lsn = getRegU32(context, 4);
+    originalCdSeek(memory, context, runtime);
+    if (getRegU32(context, 2) == 1u)
+        eeDisc.seek(runtime->eeScheduler().currentVSyncTick(), lsn);
+}
+void timedCdSync(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint64_t tick = runtime->eeScheduler().currentVSyncTick();
+    stalledPolls = tick == lastPollTick ? stalledPolls + 1u : 0u;
+    lastPollTick = tick;
+    if ((getRegU32(context, 4) & 1u) && eeDisc.busy(tick) && stalledPolls < stalled_poll_limit) {
+        setReturnS32(context, 1);
+        return;
+    }
+    originalCdSync(memory, context, runtime);
+}
+
 int usage() {
     std::cerr << "Usage: OpenKai2 [--renderer=auto|vulkan|opengl|cpu] [--fps-limit=N] <Budokai 3 USA ISO>\n";
     return 2;
@@ -98,7 +128,16 @@ int main(int argc, char* argv[]) {
         mpeg.imageSize = 0xf8u;
         mpeg.picturesServed = 0x128u;
         ps2SetMpegSdkLayout(mpeg);
-        std::cout << "[cdvd:timing] game reads are as fast as this PC allows; PS2 load times are not yet supported in Budokai 2.5" << std::endl;
+        const char* discMode = std::getenv("OPENKAI2_DISC_TIMING");
+        eeDisc.enable(!(discMode && std::string(discMode) == "instant") && preferences.ps2LoadTimes);
+        originalCdRead = runtime.lookupFunction(cd_read_entry);
+        originalCdSeek = runtime.lookupFunction(cd_seek_entry);
+        originalCdSync = runtime.lookupFunction(cd_sync_entry);
+        if (!originalCdRead || !originalCdSeek || !originalCdSync || !runtime.replaceFunction(cd_read_entry, timedCdRead) ||
+            !runtime.replaceFunction(cd_seek_entry, timedCdSeek) || !runtime.replaceFunction(cd_sync_entry, timedCdSync))
+            throw std::runtime_error("Cannot bind the Budokai 3 disc reads");
+        std::cout << "[cdvd:timing] game reads " << (eeDisc.enabled() ? "take PS2 drive time (4x DVD CAV, 30/100 ms seeks)"
+                                                                       : "are as fast as this PC allows") << std::endl;
         presence.update("Playing Budokai 3", "In game");
         runtime.run();
         std::cout.flush();
