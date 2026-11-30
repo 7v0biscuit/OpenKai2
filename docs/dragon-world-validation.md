@@ -1,8 +1,7 @@
 # Dragon World validation
 
 Dragon World has been beaten through all nine stages and the ending in
-playtesting. Full-game completion is now the recorded gameplay status. Music
-playback and mod tools remain the active issue areas.
+playtesting. [Current issues and workarounds](known-issues.md)
 
 This completion report is separate from the targeted runtime checks below.
 Callback registration and component tests verify individual operations; they

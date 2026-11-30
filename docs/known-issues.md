@@ -1,8 +1,19 @@
-# Known issues
+# Known issues and workarounds
 
-The game has been verified through completion in playtesting. Dragon World has
-been beaten through all nine stages and the ending. Music playback and mod
-tools are the remaining active issue areas.
+This guide covers the Budokai 2 Windows prerelease and the separate Budokai 3
+development build. If you're setting up OpenKai2 for the first time, see the
+[quick start](../README.md#quick-start) and [feature overview](../README.md#inside-openkai2).
+
+## Online versus
+
+Online play is experimental. Both players need the same OpenKai2 version and
+the supported Budokai 2 USA disc. Check versions first if the launcher refuses
+to start a match. Rooms labeled **RELAY** use the online service for match data,
+which can add latency. If a match goes out of sync, OpenKai2 can automatically
+resync from the host up to three times per match.
+
+Mods, save states, randomizer and speedrun mode are disabled online. A match uses
+a copy of the host's memory card. [Online play guide](online.md#in-the-match)
 
 ## Music playback
 
@@ -26,8 +37,17 @@ after two or more seconds of silence, and adds `starved=` to the `[audio:adma]`
 lines, counting the times the sound chip ran out of stream data. Include the
 log when reporting a problem.
 
-As a temporary workaround, set **Music** to **Off** in the launcher. This
-silences music tracks while retaining voices, sound effects and video audio.
+For offline play, set **Music** to **Off** in the launcher if the interruptions
+are distracting. This silences music while retaining voices, sound effects and
+video audio. Online matches ignore the **Music** toggle.
+
+## Graphics performance
+
+High internal resolutions take more GPU time. If fights slow down with a fixed
+resolution, set **Internal resolution** to **Auto** or **Native** and relaunch.
+Auto can lower the resolution when the GPU falls behind. CPU-bound slowdowns
+can persist at native resolution. HD textures need a GPU renderer and at least
+2× internal resolution. [Graphics settings](graphics.md)
 
 ## Mod tools
 
@@ -36,14 +56,33 @@ silences music tracks while retaining voices, sound effects and video audio.
 | Budokai 3 movesets | Experimental. Imported characters walk, guard, punch and kick in their Budokai 3 animations, and button moves are matched to their Budokai 3 entries, but ki blasts show the stance and fire nothing. |
 | Budokai 3 voices | Imported characters have their own fight voice, but keep their base character's select-screen, intro and win lines. |
 | Imported Budokai 3 stages | Fight effects such as dust and impacts are imported. Moving stage objects and some stage-wide effects are not yet supported. |
+| New roster slots | Experimental. A dedicated slot borrows the selected base slot's name and portrait. |
 
 See [Modding](modding.md) for the supported import workflow and current limits.
 
+## RetroAchievements
+
+The supported Budokai 2 USA disc hash is currently unlinked from the
+RetroAchievements set. Built-in achievements work without an account. Use
+**Copy disc hash** and **Open set page** in the launcher if you want to request
+that the disc be linked. [Achievements guide](achievements.md#retroachievements)
+
+## Save states and updates
+
+Save states require the same OpenKai2 build and the same disc. Save from the
+game's menu and back up the memory card from **Saves** before updating.
+Save states are unavailable during movies, speedruns and online matches.
+[Save states](save-states.md) · [Memory-card backups](windows.md#save-import-and-backups)
+
 ## Budokai 2.5 gameplay
+
+The launcher labels the Budokai 3 development mode **Budokai 2.5 (Budokai 3)**
+under **Settings → Game**. It requires a source build and a Budokai 3 USA ISO.
+The planned Budokai 2.5 fusion will bring Budokai 3 mechanics into Budokai 2.
 
 | Issue | Current status |
 | --- | --- |
-| Progress | In development. Every main menu mode runs: Dragon Universe story screens and world map, Dueling, World Tournament, Practice, Skill Editing and Options. Longer story playthroughs are still being tested. |
+| Progress | Development testing covers all main menu modes, including Dragon Universe's story screens and world map, Dueling, World Tournament, Practice, Skill Editing and Options. Longer story playthroughs are still being tested. |
 | Budokai 2 options | Mod tools, CPU difficulty levels, randomizer, run-ahead, speedrun splits, save states and HD texture packs apply to Budokai 2 only. |
 
 See [Budokai 2.5 gameplay](budokai-2.5.md).
@@ -60,10 +99,14 @@ resolution scaling, see [Graphics](graphics.md).
 
 ## Reporting a problem
 
-Attach `startup.log` from `%LOCALAPPDATA%\OpenKai2\logs` and describe the mode,
-the action immediately before the problem, and whether the window closes or
-remains open. For music problems, include where playback stopped and whether
-voices and sound effects continued. Include `launcher.log` for launcher or
-import-tool issues.
+Include your OpenKai2 version, the mode or launcher page, and the steps that
+trigger the problem. Mention whether the window closes or stays open.
+Attach `startup.log` for Budokai 2, `budokai3.log` for the Budokai 3 development
+build, or `launcher.log` for launcher and import-tool issues. The files are in
+`%LOCALAPPDATA%\OpenKai2\logs`.
+
+For music problems, include where playback stopped and whether voices and
+sound effects continued. For online problems, include whether a match started,
+whether the connection was direct or relayed, and whether it went out of sync.
 
 Report problems through [GitHub Issues](https://github.com/7v0biscuit/OpenKai2/issues/new/choose).
