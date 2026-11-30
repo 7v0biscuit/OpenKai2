@@ -51,10 +51,15 @@ cross-compiles the Windows executable. `tools/native/package-windows.py
 
 ## Status
 
-Budokai 1 is in development. The translated game boots, verifies the disc,
-plays the intro and the attract battles, and reaches the title menu, the main
-menu and Story Mode cutscenes on the GPU and CPU renderers. Battles from the
-menus and saving to the memory card still need testing.
+Budokai 1 is playable. The translated game boots, verifies the disc, plays
+the intro and the attract battles, creates and loads its memory card save, and
+runs the main menu, Story Mode cutscenes, character and stage selection and
+Duel battles on the GPU and CPU renderers. World Tournament, Practice and Edit
+Skills have not been tested yet.
+
+Budokai 1 shows a separately drawn image on each field. When a PC cannot keep
+the game at 60 frames per second, the older image of the pair can show for a
+field, which looks like flicker; it does not happen while the game holds 60.
 
 Budokai 1 renders interlaced with one 224-line image per field. Its double
 buffer setup keeps libgraph's layout: the two colour buffers sit below the
