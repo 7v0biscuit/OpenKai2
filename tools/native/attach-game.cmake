@@ -10,8 +10,8 @@ function(openkai2_attach_generated_sources)
     if(NOT openkai2_game)
         set(openkai2_game "budokai2")
     endif()
-    if(NOT openkai2_game MATCHES "^budokai[23]$")
-        message(FATAL_ERROR "OPENKAI2_GAME must be budokai2 or budokai3, not ${openkai2_game}")
+    if(NOT openkai2_game MATCHES "^budokai[123]$")
+        message(FATAL_ERROR "OPENKAI2_GAME must be budokai1, budokai2 or budokai3, not ${openkai2_game}")
     endif()
     set(generated_dir "$ENV{OPENKAI2_WORK_DIR}/${openkai2_game}-native/output")
     get_target_property(runner_sources ps2EntryRunner SOURCES)
@@ -37,7 +37,7 @@ function(openkai2_attach_generated_sources)
     endif()
     file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/openkai2_build_revision.h"
         CONTENT "#define OPENKAI2_SOURCE_REVISION \"@runtime_revision@\"\n" @ONLY)
-    set_property(SOURCE "${project_root}/src/main.cpp" "${project_root}/src/budokai3_main.cpp" TARGET_DIRECTORY ps2EntryRunner
+    set_property(SOURCE "${project_root}/src/main.cpp" "${project_root}/src/companion_game.cpp" TARGET_DIRECTORY ps2EntryRunner
         APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}")
     add_library(openkai2_disc STATIC "${project_root}/src/disc_image.cpp" "${project_root}/src/mods/afs.cpp"
         "${project_root}/src/mods/disc_overlay.cpp" "${project_root}/src/mods/mod_library.cpp" "${project_root}/src/mods/mod_package.cpp"
@@ -232,6 +232,7 @@ function(openkai2_attach_generated_sources)
         "${project_root}/tools/native/patches/frame-reuse.patch"
         "${project_root}/tools/native/patches/mpeg-sdk-layout.patch"
         "${project_root}/tools/native/patches/vblank-rate.patch"
+        "${project_root}/tools/native/patches/kernel-interrupts.patch"
         "${project_root}/tools/native/prepare-overlays.py")
     get_target_property(iop_sources ps2_iop SOURCES)
     set(overlay_iop_sources "")
@@ -626,8 +627,10 @@ function(openkai2_attach_generated_sources)
             TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY
             INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}")
     else()
-        target_sources(ps2EntryRunner PRIVATE ${generated_sources} "${project_root}/src/budokai3_main.cpp")
-        set_source_files_properties("${project_root}/src/budokai3_main.cpp" TARGET_DIRECTORY ps2EntryRunner
+        target_sources(ps2EntryRunner PRIVATE ${generated_sources} "${project_root}/src/${openkai2_game}_main.cpp"
+            "${project_root}/src/companion_game.cpp")
+        set_source_files_properties("${project_root}/src/${openkai2_game}_main.cpp" "${project_root}/src/companion_game.cpp"
+            TARGET_DIRECTORY ps2EntryRunner
             PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
     endif()
     target_sources(ps2EntryRunner PRIVATE "${project_root}/src/host_session.cpp" "${project_root}/src/high_frame_rate.cpp")
@@ -642,6 +645,12 @@ function(openkai2_attach_generated_sources)
     if(openkai2_game STREQUAL "budokai2")
         set(large_translation "${generated_dir}/sub_002C2824_0x2c2824.cpp")
         set(large_translation_level "-O0")
+    elseif(openkai2_game STREQUAL "budokai1")
+        set(large_translation "${generated_dir}/sub_00275830_0x275830.cpp" "${generated_dir}/sub_002C2824_0x2c2824.cpp")
+        set(large_translation_level "-O1")
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+            set(large_translation_level "-O0")
+        endif()
     else()
         set(large_translation "${generated_dir}/sub_00310900_0x310900.cpp" "${generated_dir}/sub_00383038_0x383038.cpp"
             "${generated_dir}/sub_00400480_0x400480.cpp" "${generated_dir}/sub_003ED520_0x3ed520.cpp"
@@ -653,17 +662,30 @@ function(openkai2_attach_generated_sources)
     endif()
     if(MSVC)
         target_compile_options(ps2EntryRunner PRIVATE /O2 /bigobj)
-        set_source_files_properties(${large_translation} TARGET_DIRECTORY ps2EntryRunner
-            PROPERTIES COMPILE_OPTIONS /Od SKIP_UNITY_BUILD_INCLUSION TRUE)
+        if(large_translation)
+            set_source_files_properties(${large_translation} TARGET_DIRECTORY ps2EntryRunner
+                PROPERTIES COMPILE_OPTIONS /Od SKIP_UNITY_BUILD_INCLUSION TRUE)
+        endif()
     else()
         target_compile_options(ps2EntryRunner PRIVATE -O2 -g0 -fno-strict-aliasing -fwrapv)
         set(portability_header "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/gcc-portability.h")
-        set_source_files_properties(${large_translation} TARGET_DIRECTORY ps2EntryRunner
-            PROPERTIES COMPILE_OPTIONS "${large_translation_level};-include;${portability_header}"
-            SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)
+        if(large_translation)
+            set_source_files_properties(${large_translation} TARGET_DIRECTORY ps2EntryRunner
+                PROPERTIES COMPILE_OPTIONS "${large_translation_level};-include;${portability_header}"
+                SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)
+        endif()
         if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND openkai2_game STREQUAL "budokai2")
             # This generated dispatch also takes substantially longer with Clang's optimized Windows build.
             set_source_files_properties("${generated_dir}/sub_0033E030_0x33e030.cpp"
+                TARGET_DIRECTORY ps2EntryRunner
+                PROPERTIES COMPILE_OPTIONS "-O1;-include;${portability_header}"
+                SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)
+        endif()
+        if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND openkai2_game STREQUAL "budokai1")
+            set_source_files_properties("${generated_dir}/sub_00314520_0x314520.cpp"
+                "${generated_dir}/sub_00337230_0x337230.cpp" "${generated_dir}/sub_00354A40_0x354a40.cpp"
+                "${generated_dir}/sub_00350050_0x350050.cpp" "${generated_dir}/sub_00331E60_0x331e60.cpp"
+                "${generated_dir}/sub_0034AD90_0x34ad90.cpp"
                 TARGET_DIRECTORY ps2EntryRunner
                 PROPERTIES COMPILE_OPTIONS "-O1;-include;${portability_header}"
                 SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)

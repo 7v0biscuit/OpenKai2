@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / 'tools/native/budokai3-translation.py'
+SCRIPT = ROOT / 'tools/native/game-translation.py'
 SPEC = importlib.util.spec_from_file_location('budokai3_translation', SCRIPT)
 TRANSLATION = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(TRANSLATION)
@@ -42,6 +42,13 @@ entry_points = [
 
 
 class Budokai3TranslationTest(unittest.TestCase):
+    def test_extra_stub_is_not_translated(self):
+        image = TRANSLATION.Image(elf([0x03E00008, 0, 0x27BDFFF0, 0, 0x03E00008, 0]))
+        stub = BASE + 8
+        text, _ = TRANSLATION.configure(CONFIG, image, extra_stubs=(('sceCdDiskReady', stub),))
+        self.assertIn(f'"sceCdDiskReady@0x{stub:08X}"', text)
+        self.assertNotIn(f'  "0x{stub:08X}",', text)
+
     def test_pointer_table_leaf_and_translated_sdk(self):
         leaf = BASE + 0x10
         image = TRANSLATION.Image(elf([

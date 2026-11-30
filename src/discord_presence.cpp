@@ -47,11 +47,13 @@ struct ActivityText {
 ActivityText describe(const discord::Activity &activity) {
     constexpr auto budokai2 = "Dragon Ball Z: Budokai 2";
     constexpr auto budokai3 = "Dragon Ball Z: Budokai 3";
+    constexpr auto budokai1 = "Dragon Ball Z: Budokai";
     constexpr auto quick_start = "#quick-start";
     constexpr auto online = "/blob/main/docs/online.md";
     constexpr auto speedrun = "/blob/main/docs/speedrun.md";
     constexpr auto mods = "/blob/main/docs/modding.md";
     constexpr auto budokai3_guide = "/blob/main/docs/budokai-2.5.md";
+    constexpr auto budokai1_guide = "/blob/main/docs/budokai-1.md";
     using discord::Scene;
     switch (activity.scene) {
     case Scene::rooms: return {"OpenKai2 Launcher", "Browsing online play", online};
@@ -69,6 +71,8 @@ ActivityText describe(const discord::Activity &activity) {
     case Scene::online_finished: return {budokai2, "Online match ended", online};
     case Scene::budokai3_start: return {budokai3, "Starting the development build", budokai3_guide};
     case Scene::budokai3: return {budokai3, "Playing the development build", budokai3_guide};
+    case Scene::budokai1_start: return {budokai1, "Starting the development build", budokai1_guide};
+    case Scene::budokai1: return {budokai1, "Playing the development build", budokai1_guide};
     case Scene::launcher: return {"OpenKai2 Launcher", "At the launcher", quick_start};
     }
     return {"OpenKai2", "Playing", quick_start};

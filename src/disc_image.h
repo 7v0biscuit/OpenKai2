@@ -32,6 +32,8 @@ struct DiscMount {
 
 inline constexpr const char* budokai3_elf_sha256 =
     "c9e0dc83c434edd6021d88ab38f1b5d2c3cdc2f34e4f438c658e34259699d1b1";
+inline constexpr const char* budokai1_elf_sha256 =
+    "d1bb8ab8063ae97ec05fa2fe52f173b8d944805e500094ed1082b8176dc4bd9b";
 
 struct DiscOptions {
     std::string expected_executable_sha256 = retail_elf_sha256;

@@ -77,7 +77,7 @@ bool drawTask(const uint8_t *memory, uint32_t task) {
 bool battleRunning(const uint8_t *memory) {
     bool found = false;
     forEachTask(memory, [&](uint32_t task) {
-        if (std::strncmp(reinterpret_cast<const char *>(memory + (task & 0x1ffffffu)), "[BTL] MAIN", 16) == 0) found = true;
+        if (std::strncmp(reinterpret_cast<const char *>(memory + (task & 0x1ffffffu)), game.battleTask.c_str(), 16) == 0) found = true;
     });
     return found;
 }
@@ -93,6 +93,7 @@ void restoreDrawPass(uint8_t *memory) {
 }
 
 void setFrameStep(uint8_t *memory, uint64_t tick, unsigned rate) {
+    if (!game.frameStep) return;
     const uint64_t elapsed = lastLogicTick && tick > lastLogicTick ? tick - lastLogicTick : rate;
     lastLogicTick = tick;
     const float frames = float(std::clamp<uint64_t>((elapsed + rate / 2u) / rate, 1u, 4u));
@@ -168,7 +169,7 @@ unsigned high_frame_rate_limit(unsigned requested, const std::string &fpsLimit) 
 void install_high_frame_rate(PS2Runtime &runtime, HighFrameRateGame layout, unsigned rate) {
     game = std::move(layout);
     highFps = std::clamp(rate, 1u, 4u);
-    if (highFps < 2u) return;
+    if (highFps < 2u || !game.scheduler) return;
     originalScheduler = runtime.lookupFunction(game.scheduler);
     if (!originalScheduler || !runtime.replaceFunction(game.scheduler, scheduleTasks))
         throw std::runtime_error("Cannot bind the game task scheduler");

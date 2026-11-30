@@ -12,6 +12,7 @@ namespace openkai2::launcher {
 struct Settings {
     std::filesystem::path iso;
     std::filesystem::path importIso;
+    std::filesystem::path budokai1Iso;
     unsigned fps = 240, width = 1280, height = 720;
     unsigned windowMode = 0;
     unsigned antialiasing = 0;

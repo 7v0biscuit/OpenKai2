@@ -16,6 +16,7 @@ struct HighFrameRateGame {
     uint32_t battlePointer = 0;
     uint32_t battleBytes = 0;
     uint32_t frameStep = 0;
+    std::string battleTask = "[BTL] MAIN";
     std::function<float(const uint8_t *)> frameUnit;
     std::function<bool(const char *name, uint32_t flags)> drawTask;
 };

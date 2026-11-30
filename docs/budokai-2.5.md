@@ -13,6 +13,11 @@ the same way as Budokai 2; no Budokai 3 game data is shipped.
 2. In **Settings → Game**, set **Gameplay** to **Budokai 2.5 (Budokai 3)**.
 3. Press **Play**. The launcher starts `OpenKai2-Budokai3.exe` with that ISO.
 
+**Budokai 3 (original)** plays the same ISO without OpenKai2's additions:
+no high frame rate or FPS counter, PS2 load times, native internal
+resolution, and no image effect or texture filtering. Window, audio and
+controller settings still apply.
+
 Set Gameplay back to **Original (Budokai 2)** to play Budokai 2. Speedrun
 mode and online play always use Original gameplay.
 
@@ -55,7 +60,7 @@ The build selects a game with the `OPENKAI2_GAME` environment variable
 
 1. Run `ps2_analyzer` on `SLUS_209.98`, apply the same configuration edits
    as Budokai 2, then run
-   `python tools/native/budokai3-translation.py --config native.toml --elf SLUS_209.98`.
+   `python tools/native/game-translation.py --config native.toml --elf SLUS_209.98`.
    It adds the function entry points that the analyzer misses (functions
    reached only through pointer tables) and keeps `sceSdTransToIOP` and the
    MPEG setup routines as translated game code, as Budokai 2 does.

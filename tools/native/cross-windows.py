@@ -14,7 +14,9 @@ GAMES = {
     'budokai2': ('SLUS_207.79', '431568221bb744a6affc47dc91144b24892839d4d1ab8236bee1e03d83e6b898',
                  'translation-entries.py', 'OpenKai2.exe'),
     'budokai3': ('SLUS_209.98', 'c9e0dc83c434edd6021d88ab38f1b5d2c3cdc2f34e4f438c658e34259699d1b1',
-                 'budokai3-translation.py', 'OpenKai2-Budokai3.exe'),
+                 'game-translation.py', 'OpenKai2-Budokai3.exe'),
+    'budokai1': ('SLUS_205.91', 'd1bb8ab8063ae97ec05fa2fe52f173b8d944805e500094ed1082b8176dc4bd9b',
+                 'game-translation.py', 'OpenKai2-Budokai1.exe'),
 }
 
 

@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "companion_game.h"
+#include "disc_image.h"
+#include "host_audio.h"
+#include "host_session.h"
+#include "input_bindings.h"
+#include "openkai2_build_revision.h"
+#include "display_settings.h"
+#include "ee_disc_timing.h"
+#include "graphics_settings.h"
+#include "launcher/settings.h"
+#include "render/gpu_backend.h"
+#include "render/async_backend.h"
+#include "ps2_runtime.h"
+#include "runtime/ee_scheduler.h"
+#include "frame_presenter.h"
+#include <raylib.h>
+#include <algorithm>
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace openkai2 {
+namespace {
+EeDiscClock eeDisc;
+PS2Runtime::RecompiledFunction originalCdRead = nullptr, originalCdSeek = nullptr, originalCdSync = nullptr;
+constexpr unsigned stalled_poll_limit = 64;
+uint64_t lastPollTick = 0;
+unsigned stalledPolls = 0;
+
+void timedCdRead(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint32_t lsn = getRegU32(context, 4), sectors = getRegU32(context, 5);
+    originalCdRead(memory, context, runtime);
+    if (getRegU32(context, 2) == 1u)
+        eeDisc.read(runtime->eeScheduler().currentVSyncTick(), lsn, sectors);
+}
+
+void timedCdSeek(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint32_t lsn = getRegU32(context, 4);
+    originalCdSeek(memory, context, runtime);
+    if (getRegU32(context, 2) == 1u)
+        eeDisc.seek(runtime->eeScheduler().currentVSyncTick(), lsn);
+}
+
+void timedCdSync(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint64_t tick = runtime->eeScheduler().currentVSyncTick();
+    stalledPolls = tick == lastPollTick ? stalledPolls + 1u : 0u;
+    lastPollTick = tick;
+    if ((getRegU32(context, 4) & 1u) && eeDisc.busy(tick) && stalledPolls < stalled_poll_limit) {
+        setReturnS32(context, 1);
+        return;
+    }
+    originalCdSync(memory, context, runtime);
+}
+
+struct FpsCounter {
+    uint64_t counted = 0;
+    unsigned frames = 0, shown = 0;
+    double window = 0.0;
+    bool hidden = false;
+} fpsCounter;
+
+void drawFpsCounter(PS2Runtime &, void *) {
+    if (IsKeyPressed(KEY_F7)) fpsCounter.hidden = !fpsCounter.hidden;
+    const double now = GetTime();
+    if (const uint64_t frame = latest_presented_frame(); frame != fpsCounter.counted) {
+        fpsCounter.counted = frame;
+        ++fpsCounter.frames;
+    }
+    if (fpsCounter.window == 0.0) fpsCounter.window = now;
+    if (now - fpsCounter.window >= 0.5) {
+        fpsCounter.shown = unsigned(fpsCounter.frames / (now - fpsCounter.window) + 0.5);
+        fpsCounter.frames = 0;
+        fpsCounter.window = now;
+    }
+    if (fpsCounter.hidden) return;
+    const float scale = std::max(0.75f, float(GetScreenHeight()) / 1080.0f);
+    const std::string value = std::to_string(fpsCounter.shown) + " FPS";
+    const int size = int(20.0f * scale + 0.5f);
+    const float width = float(MeasureText(value.c_str(), size)), padX = 9.0f * scale, padY = 4.0f * scale;
+    const float x = float(GetScreenWidth()) - width - 14.0f * scale - padX * 2.0f, y = 10.0f * scale;
+    DrawRectangleRounded({x, y, width + padX * 2.0f, float(size) + padY * 2.0f}, 0.35f, 6, Color{10, 12, 18, 150});
+    DrawText(value.c_str(), int(x + padX), int(y + padY), size, Color{245, 245, 240, 230});
+}
+
+void bindDiscReads(PS2Runtime &runtime, const CompanionGame &game) {
+    originalCdRead = runtime.lookupFunction(game.cdRead);
+    originalCdSync = runtime.lookupFunction(game.cdSync);
+    originalCdSeek = game.cdSeek ? runtime.lookupFunction(game.cdSeek) : nullptr;
+    bool bound = originalCdRead && originalCdSync && runtime.replaceFunction(game.cdRead, timedCdRead) &&
+                 runtime.replaceFunction(game.cdSync, timedCdSync);
+    if (game.cdSeek) bound = bound && originalCdSeek && runtime.replaceFunction(game.cdSeek, timedCdSeek);
+    if (!bound) throw std::runtime_error("Cannot bind the " + game.name + " disc reads");
+}
+}
+
+int run_companion_game(int argc, char *argv[], CompanionGame game) {
+    StartupLog log;
+    try {
+        std::vector<std::string> positional;
+        std::string renderer = "auto", fpsLimit;
+        bool original = false;
+        for (int i = 1; i < argc; ++i) {
+            const std::string argument = argv[i];
+            if (argument == "--original") original = true;
+            else if (argument.rfind("--renderer=", 0u) == 0u) renderer = argument.substr(11u);
+            else if (argument.rfind("--fps-limit=", 0u) == 0u) fpsLimit = argument.substr(12u);
+            else positional.push_back(argument);
+        }
+        if (positional.size() != 1u || positional[0] == "--help" || positional[0] == "-h") {
+            std::cerr << "Usage: OpenKai2 [--original] [--renderer=auto|vulkan|opengl|cpu] [--fps-limit=N] <" << game.name << " USA ISO>\n";
+            return 2;
+        }
+        const std::filesystem::path image = positional[0];
+        launcher::Settings preferences;
+        try { preferences = launcher::read_settings(launcher::settings_path()); }
+        catch (const std::exception &error) { std::cerr << "[settings] " << error.what() << "; using defaults\n"; }
+        if (original) {
+            preferences.highFrameRate = 1u;
+            preferences.fpsCounter = false;
+            preferences.ps2LoadTimes = true;
+            preferences.internalScale = 1u;
+            preferences.imageEffect = 0u;
+            preferences.textureFilter = 0u;
+        }
+        set_host_audio_options({preferences.audio, preferences.volume});
+        input::set_active(preferences.controls);
+        input::set_keyboard_left_stick(true);
+        if (fpsLimit.empty()) fpsLimit = std::to_string(preferences.fps);
+        set_window_fps_limit(parse_window_fps_limit(fpsLimit));
+        GraphicsSettings display;
+        display.width = preferences.width; display.height = preferences.height;
+        display.textureFilter = preferences.textureFilter; display.upscaler = preferences.upscaler;
+        display.antialiasing = preferences.antialiasing; display.aspect = preferences.aspect;
+        display.internalScale = preferences.internalScale; display.automaticScale = display.internalScale == 0u;
+        display.effect = std::min(preferences.imageEffect, 5u); display.brightness = std::min(preferences.brightness, 3u);
+        if (display.internalScale == 0u)
+            display.internalScale = automatic_internal_scale(preferences.height, false);
+        display.borderless = preferences.windowMode != 0; display.vsync = preferences.vsync;
+        set_graphics_settings(display);
+        set_renderer_preference(renderer);
+        set_asynchronous_raster(true);
+        std::optional<DiscordPresence> presence(std::in_place);
+        presence->update(game.starting);
+        presence->enable(preferences.discordPresence);
+        presence->watch_enabled([] { return launcher::read_settings(launcher::settings_path()).discordPresence; });
+        const std::string logName = game.tag + ".log";
+        log.open(logName.c_str());
+        use_full_host_performance();
+        std::cout << "[build] source_revision=" OPENKAI2_SOURCE_REVISION " renderer=" << renderer << " presentation=async" << std::endl;
+        std::cout << "[" << game.tag << "] " << (original ? game.name + " original gameplay" : game.mode) << " renderer=" << renderer << " size=" << display.width << 'x'
+                  << display.height << " internal_scale=" << display.internalScale << " upscaler=" << display.upscaler << std::endl;
+        DiscOptions options;
+        options.expected_executable_sha256 = game.executableSha256;
+        options.executable_name = game.executableName;
+        options.game_name = game.name;
+        size_t verified = 0;
+        options.progress = [&verified](const std::string &message) {
+            if (message.rfind("Verifying ", 0) == 0 && ++verified > 1 && verified % 128 != 0) return;
+            std::cout << "[disc] " << message << std::endl;
+        };
+        const auto disc = prepare_disc(image, default_cache_directory(), options);
+        std::cout << "[disc] Verified " << disc.files.size() << " files; ISO SHA-256: " << disc.image_sha256 << std::endl;
+        PS2Runtime runtime;
+        if (preferences.fpsCounter)
+            runtime.setDebugUiCallbacks([](PS2Runtime &, void *) {}, drawFpsCounter, nullptr, nullptr);
+        if (!runtime.initialize(game.windowTitle.c_str()))
+            throw std::runtime_error("Runtime initialization failed");
+        if (!runtime.loadELF(disc.executable.string()))
+            throw std::runtime_error("Cannot load the verified " + game.name + " executable");
+        auto paths = PS2Runtime::getIoPaths();
+        paths.cdImage = std::filesystem::absolute(image);
+        PS2Runtime::setIoPaths(paths);
+        if (game.prepare) game.prepare(runtime);
+        const char *discMode = std::getenv("OPENKAI2_DISC_TIMING");
+        eeDisc.enable(!(discMode && std::string(discMode) == "instant") && preferences.ps2LoadTimes);
+        bindDiscReads(runtime, game);
+        install_high_frame_rate(runtime, std::move(game.highFrameRate), high_frame_rate_limit(preferences.highFrameRate, fpsLimit));
+        std::cout << "[cdvd:timing] game reads " << (eeDisc.enabled() ? "take PS2 drive time (4x DVD CAV, 30/100 ms seeks)"
+                                                                       : "are as fast as this PC allows") << std::endl;
+        presence->update(game.playing);
+        runtime.run();
+        presence.reset();
+        std::cout.flush();
+        std::cerr.flush();
+        std::_Exit(0);
+    } catch (const std::exception &error) {
+        std::cerr << "[" << game.tag << "] " << error.what() << std::endl;
+    }
+    std::cout.flush();
+    std::cerr.flush();
+    std::_Exit(1);
+}
+
+}
