@@ -176,7 +176,7 @@ struct SettingsLayout {
     bool list;
     int start=top;
     std::array<int,4> sections{};
-    static constexpr std::array<int,4> fields{6,8,8,12};
+    static constexpr std::array<int,4> fields{7,8,8,12};
 
     explicit SettingsLayout(int contentWidth,int contentLeft=36,bool listMode=false,int startTop=top,int preferredColumns=0) : left(contentLeft),width(contentWidth),
         columns(listMode ? 1 : preferredColumns ? std::min(preferredColumns,std::max(1,(contentWidth-2*padding+gap)/235)) : contentWidth<1040 ? 2 : 3),

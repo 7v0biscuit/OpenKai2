@@ -28,6 +28,20 @@ HD texture packs are made for Budokai 2 and stay off. The Budokai 2 mod
 tools, CPU difficulty levels, randomizer, run-ahead, speedrun splits and save
 states are not available in Budokai 2.5.
 
+## High frame rate
+
+**Settings → Display → High frame rate** presents Budokai 2.5 battles at
+120, 180 or 240 frames per second while the game itself still runs at 60.
+During a fight the runtime raises the vertical blank rate. On every extra
+frame only the game's draw tasks run, on a copy of the battle state blended
+between the last two game frames, so fighters and the camera move between
+logic frames. The real state is put back before the next game frame, and the
+game's frame step keeps timers, animation and round clocks at their 60 FPS
+pace. Menus, the Dragon Universe map and movies stay at 60. The rate never
+goes above the frame rate cap, and a display that refreshes that fast shows
+the difference. Each extra frame costs a full render, so a slower
+graphics card may not hold 240.
+
 The startup log is `logs/budokai3.log` beside the Budokai 2 `startup.log`.
 The disc is verified against the Budokai 3 USA executable
 (`SLUS_209.98`, SHA-256 `c9e0dc83…99d1b1`) and extracted to the same disc
