@@ -22,7 +22,7 @@ Budokai 2.5 reads the launcher's display, graphics and game settings:
 window mode, resolution, aspect ratio, frame rate cap, vsync, renderer,
 anti-aliasing, texture filtering, upscaling, internal resolution, image
 effect, brightness, game audio and volume, controller bindings, Discord
-activity and PS2 load times. The keyboard direction keys also steer the left
+activity, PS2 load times, high frame rate and the FPS counter (F7 hides it). The keyboard direction keys also steer the left
 stick, so Goku can fly across the Dragon Universe map without a controller.
 HD texture packs are made for Budokai 2 and stay off. The Budokai 2 mod
 tools, CPU difficulty levels, randomizer, run-ahead, speedrun splits and save

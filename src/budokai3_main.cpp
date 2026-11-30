@@ -14,6 +14,8 @@
 #include "ps2_runtime.h"
 #include "runtime/ee_scheduler.h"
 #include "high_frame_rate.h"
+#include "frame_presenter.h"
+#include <raylib.h>
 #include <cstring>
 #include <algorithm>
 #include <cstdlib>
@@ -52,6 +54,36 @@ void timedCdSync(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
         return;
     }
     originalCdSync(memory, context, runtime);
+}
+
+struct FpsCounter {
+    uint64_t counted = 0;
+    unsigned frames = 0, shown = 0;
+    double window = 0.0;
+    bool hidden = false;
+} fpsCounter;
+
+void drawFpsCounter(PS2Runtime &, void *) {
+    if (IsKeyPressed(KEY_F7)) fpsCounter.hidden = !fpsCounter.hidden;
+    const double now = GetTime();
+    if (const uint64_t frame = openkai2::latest_presented_frame(); frame != fpsCounter.counted) {
+        fpsCounter.counted = frame;
+        ++fpsCounter.frames;
+    }
+    if (fpsCounter.window == 0.0) fpsCounter.window = now;
+    if (now - fpsCounter.window >= 0.5) {
+        fpsCounter.shown = unsigned(fpsCounter.frames / (now - fpsCounter.window) + 0.5);
+        fpsCounter.frames = 0;
+        fpsCounter.window = now;
+    }
+    if (fpsCounter.hidden) return;
+    const float scale = std::max(0.75f, float(GetScreenHeight()) / 1080.0f);
+    const std::string value = std::to_string(fpsCounter.shown) + " FPS";
+    const int size = int(20.0f * scale + 0.5f);
+    const float width = float(MeasureText(value.c_str(), size)), padX = 9.0f * scale, padY = 4.0f * scale;
+    const float x = float(GetScreenWidth()) - width - 14.0f * scale - padX * 2.0f, y = 10.0f * scale;
+    DrawRectangleRounded({x, y, width + padX * 2.0f, float(size) + padY * 2.0f}, 0.35f, 6, Color{10, 12, 18, 150});
+    DrawText(value.c_str(), int(x + padX), int(y + padY), size, Color{245, 245, 240, 230});
 }
 
 int usage() {
@@ -114,6 +146,8 @@ int main(int argc, char* argv[]) {
         const auto disc = openkai2::prepare_disc(image, openkai2::default_cache_directory(), options);
         std::cout << "[disc] Verified " << disc.files.size() << " files; ISO SHA-256: " << disc.image_sha256 << std::endl;
         PS2Runtime runtime;
+        if (preferences.fpsCounter)
+            runtime.setDebugUiCallbacks([](PS2Runtime &, void *) {}, drawFpsCounter, nullptr, nullptr);
         if (!runtime.initialize("OpenKai2 | Dragon Ball Z: Budokai 3"))
             throw std::runtime_error("Runtime initialization failed");
         if (!runtime.loadELF(disc.executable.string()))
