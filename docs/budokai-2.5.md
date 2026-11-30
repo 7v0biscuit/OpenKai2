@@ -57,9 +57,9 @@ bundle next to `OpenKai2.exe`.
 ## Status
 
 Budokai 2.5 is in development. The translated game boots, loads its IOP
-modules (including the CRI ADX sound driver), opens the controller ports and
-memory card, streams audio and plays the intro movies. The title screen,
-memory card saves, main menu and Dueling work: character and stage select,
-the stage introduction and full fights with transformations, combos and
-beam attacks. Dragon Universe runs its story text, skill screens and the
-3D world map; longer story playthroughs are still being tested.
+modules (including the CRI ADX sound driver), plays the intro movies and
+saves to the memory card. Every main menu mode runs: Dragon Universe (story
+text, skill screens and flying across the 3D world map), Dueling and World
+Tournament fights with transformations, combos and beam attacks, Practice
+with its move list, Skill Editing and Options. Longer story playthroughs are
+still being tested.
