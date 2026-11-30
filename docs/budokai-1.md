@@ -50,10 +50,15 @@ cross-compiles the Windows executable. `tools/native/package-windows.py
 ## Status
 
 Budokai 1 is in development. The translated game boots, verifies the disc,
-loads its IOP modules and plays the attract intro to the title screen. Some
-intro effects draw red tiles with the GPU renderers (the CPU renderer draws
-them mostly correctly), and the menus after the title are not reached yet.
-High frame rate is not enabled for Budokai 1 yet.
+plays the intro and the attract battles, and reaches the title menu, the main
+menu and Story Mode cutscenes on the GPU and CPU renderers. Battles from the
+menus and saving to the memory card still need testing. High frame rate is not
+enabled for Budokai 1 yet.
+
+Budokai 1 renders interlaced with one 224-line image per field. Its double
+buffer setup keeps libgraph's layout: the two colour buffers sit below the
+depth buffer, and the display height covers both fields, so depth writes
+never land in the shown image and the whole picture is shown.
 
 Two runtime changes make the original kernel behaviour available to it: DMA
 completion interrupts acknowledge the channel in `D_STAT` before the game's
