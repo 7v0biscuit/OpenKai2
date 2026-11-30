@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "discord_presence.h"
+#include "speedrun.h"
 #define WIN32_LEAN_AND_MEAN
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -33,7 +34,7 @@ bool io(HANDLE pipe, bool write, void *data, DWORD count) {
     bool good = (write ? WriteFile(pipe, data, count, &done, &operation)
                        : ReadFile(pipe, data, count, &done, &operation)) != FALSE;
     if (!good && GetLastError() == ERROR_IO_PENDING) {
-        if (WaitForSingleObject(event.h, 3000u) == WAIT_OBJECT_0)
+        if (WaitForSingleObject(event.h, 6500u) == WAIT_OBJECT_0)
             good = GetOverlappedResult(pipe, &operation, &done, FALSE) != FALSE;
         else {
             CancelIoEx(pipe, &operation);
@@ -82,6 +83,23 @@ void send(HANDLE pipe, unsigned op, const std::string &text) {
 }
 int main() {
     try {
+        using openkai2::discord::Scene;
+        openkai2::speedrun::GuestState guest;
+        guest.main_menu = true;
+        require(openkai2::discord::offline_scene(guest) == Scene::menus, "Menu activity was not recognized");
+        guest.battle = true;
+        require(openkai2::discord::offline_scene(guest) == Scene::battle, "Offline battle was not recognized");
+        guest.tournament = true;
+        require(openkai2::discord::offline_scene(guest) == Scene::tournament, "Tournament should take precedence over a battle");
+        guest = {};
+        guest.dragon_world = guest.battle = true;
+        require(openkai2::discord::offline_scene(guest) == Scene::dragon_world, "Dragon World battles lost their mode");
+        const openkai2::discord::Activity budokai3{Scene::budokai3, {}};
+        const auto b3 = openkai2::discord::activity_payload(42, &budokai3, 100, 2);
+        require(b3.find("Dragon Ball Z: Budokai 3") != std::string::npos &&
+                b3.find("docs/budokai-2.5.md") != std::string::npos,
+                "Budokai 3 did not get its own title and guide");
+
         const auto base = L"\\\\?\\pipe\\OpenKai2.DiscordTest." + std::to_wstring(GetCurrentProcessId());
         Handle server{CreateNamedPipeW(base.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
                                        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE, 1, 4096, 4096, 0, nullptr)};
@@ -89,7 +107,7 @@ int main() {
         {
             std::atomic<bool> allowed{true};
             openkai2::DiscordPresence presence(base);
-            presence.update("Launcher \"test\"\n", "Browsing games");
+            presence.update(Scene::rooms);
             presence.enable(true);
             presence.watch_enabled([&] { return allowed.load(); });
             connected(server.h);
@@ -112,18 +130,26 @@ int main() {
             auto activity = read_frame(server.h);
             require(activity.first == 1u && activity.second.find("SET_ACTIVITY") != std::string::npos,
                     "Missing launcher activity");
-            require(activity.second.find("Launcher \\\"test\\\"\\u000a") != std::string::npos,
-                    "Activity text was not JSON escaped");
+            require(activity.second.find("Browsing online play") != std::string::npos &&
+                    activity.second.find("docs/online.md") != std::string::npos,
+                    "Launcher activity did not include the online context");
+            require(activity.second.find("\"label\":\"Windows download\"") != std::string::npos,
+                    "Activity is missing the Windows download button");
             require(activity.second.find("\"large_image\":\"openkai2\"") != std::string::npos,
                     "Activity does not use the executable's shared icon asset");
-            presence.update("Launcher \"test\"\n", "Browsing games");
+            presence.update(Scene::rooms);
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
             PeekNamedPipe(server.h, nullptr, 0, nullptr, &available, nullptr);
             require(!available, "Unchanged activity was repeatedly sent");
-            presence.update("Playing Budokai 2", "In game");
+            presence.update(Scene::dragon_world);
+            presence.update(Scene::speedrun, "Test \"category\"\n");
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            PeekNamedPipe(server.h, nullptr, 0, nullptr, &available, nullptr);
+            require(!available, "Activity updates were not rate limited");
             activity = read_frame(server.h);
-            require(activity.second.find("Playing Budokai 2") != std::string::npos,
-                    "Game activity did not replace launcher state");
+            require(activity.second.find("Speedrun | Test \\\"category\\\"\\u000a") != std::string::npos &&
+                    activity.second.find("docs/speedrun.md") != std::string::npos,
+                    "Latest game activity did not replace launcher state with escaped text");
             allowed = false;
             activity = read_frame(server.h);
             require(activity.second.find("\"activity\":null") != std::string::npos,

@@ -7,6 +7,7 @@
 #include <vector>
 
 class PS2Runtime;
+namespace openkai2 { class DiscordPresence; }
 
 namespace openkai2::speedrun {
 
@@ -31,7 +32,7 @@ struct OverlayOptions {
     std::vector<std::string> problems;
 };
 
-void install_overlay(PS2Runtime &runtime, OverlayOptions options);
+void install_overlay(PS2Runtime &runtime, OverlayOptions options, DiscordPresence &presence);
 bool reset_requested();
 bool restart_to_menu();
 

@@ -211,6 +211,8 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> s.autoUpdates;
         else if (key == "discord_presence")
             row >> s.discordPresence;
+        else if (key == "discord_launcher_activity")
+            row >> s.discordLauncherActivity;
         else if (key == "update_channel")
             row >> s.updateChannel;
         else if (key == "renderer")
@@ -495,7 +497,9 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         << "\naudio " << s.audio << "\nvolume " << s.volume << "\ncpu_difficulty " << s.cpuDifficulty
         << "\nauto_backups " << s.autoBackups << "\nauto_updates " << s.autoUpdates
         << "\nupdate_channel " << s.updateChannel << "\nrenderer " << std::quoted(s.renderer)
-        << "\ndiscord_presence " << s.discordPresence << "\nimport_iso " << std::quoted(path_utf8(s.importIso))
+        << "\ndiscord_presence " << s.discordPresence
+        << "\ndiscord_launcher_activity " << s.discordLauncherActivity
+        << "\nimport_iso " << std::quoted(path_utf8(s.importIso))
         << "\nlauncher_window " << s.windowLeft << ' ' << s.windowTop << ' ' << s.windowWidth << ' '
         << s.windowHeight << ' ' << s.windowMaximized << "\nlauncher_skin " << s.launcherTheme << ' ' << s.launcherAccent << ' ' << s.startPage << ' ' << s.lastPage
         << "\nlauncher_motion 0 " << s.helpHints << "\nlauncher_interface " << s.launcherInterface << "\nlauncher_wave_default 1\nlauncher_wave " << s.waveSky << ' ' << s.waveEmblem << ' ' << s.launcherClock << ' ' << s.waveRibbons

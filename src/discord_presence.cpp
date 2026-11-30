@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "discord_presence.h"
+#include "speedrun.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -36,15 +37,69 @@ std::string quoted(const std::string &text) {
     }
     return result + '"';
 }
+
+struct ActivityText {
+    const char *title;
+    std::string state;
+    const char *guide;
+};
+
+ActivityText describe(const discord::Activity &activity) {
+    constexpr auto budokai2 = "Dragon Ball Z: Budokai 2";
+    constexpr auto budokai3 = "Dragon Ball Z: Budokai 3";
+    constexpr auto quick_start = "#quick-start";
+    constexpr auto online = "/blob/main/docs/online.md";
+    constexpr auto speedrun = "/blob/main/docs/speedrun.md";
+    constexpr auto mods = "/blob/main/docs/modding.md";
+    constexpr auto budokai3_guide = "/blob/main/docs/budokai-2.5.md";
+    using discord::Scene;
+    switch (activity.scene) {
+    case Scene::rooms: return {"OpenKai2 Launcher", "Browsing online play", online};
+    case Scene::speedrun_setup: return {"OpenKai2 Launcher", "Setting up a speedrun", speedrun};
+    case Scene::mods: return {"OpenKai2 Launcher", "Managing mods", mods};
+    case Scene::budokai2_start: return {budokai2, "Verifying and starting the game", quick_start};
+    case Scene::budokai2: return {budokai2, "Playing offline", quick_start};
+    case Scene::menus: return {budokai2, "In the game menus", quick_start};
+    case Scene::dragon_world: return {budokai2, "Exploring Dragon World", quick_start};
+    case Scene::tournament: return {budokai2, "World Tournament", quick_start};
+    case Scene::battle: return {budokai2, "In an offline battle", quick_start};
+    case Scene::speedrun: return {budokai2, activity.category.empty() ? "Speedrun" : "Speedrun | " + activity.category, speedrun};
+    case Scene::online_connecting: return {budokai2, "Connecting to online versus", online};
+    case Scene::online_match: return {budokai2, "Playing online versus", online};
+    case Scene::online_finished: return {budokai2, "Online match ended", online};
+    case Scene::budokai3_start: return {budokai3, "Starting the development build", budokai3_guide};
+    case Scene::budokai3: return {budokai3, "Playing the development build", budokai3_guide};
+    case Scene::launcher: return {"OpenKai2 Launcher", "At the launcher", quick_start};
+    }
+    return {"OpenKai2", "Playing", quick_start};
 }
-std::string discord::activity_payload(unsigned pid, const std::string &details, const std::string &state,
-                                      long long started, unsigned long long nonce, bool clear) {
+}
+discord::Scene discord::offline_scene(const speedrun::GuestState &state) {
+    if (state.dragon_world)
+        return Scene::dragon_world;
+    if (state.tournament || state.tiers || state.entrants || state.bracket || state.champion)
+        return Scene::tournament;
+    if (state.battle)
+        return Scene::battle;
+    if (state.main_menu || state.title_menu || state.press_start)
+        return Scene::menus;
+    return Scene::budokai2;
+}
+
+std::string discord::activity_payload(unsigned pid, const Activity *current, long long started,
+                                      unsigned long long nonce) {
+    constexpr auto repository = "https://github.com/7v0biscuit/OpenKai2";
     std::string activity = "null";
-    if (!clear)
-        activity = "{\"details\":" + quoted(details) + ",\"state\":" + quoted(state) +
+    if (current) {
+        const auto text = describe(*current);
+        activity = "{\"details\":" + quoted(text.title) + ",\"state\":" + quoted(text.state) +
                    ",\"timestamps\":{\"start\":" + std::to_string(started) +
                    "},\"assets\":{\"large_image\":" + quoted(image_asset) +
-                   ",\"large_text\":\"OpenKai2\"},\"instance\":false}";
+                   ",\"large_text\":\"OpenKai2\"},\"buttons\":[{\"label\":\"Windows download\",\"url\":" +
+                   quoted(std::string(repository) + "/releases") +
+                   "},{\"label\":\"Player guide\",\"url\":" + quoted(std::string(repository) + text.guide) +
+                   "}],\"instance\":false}";
+    }
     return "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + std::to_string(pid) +
            ",\"activity\":" + activity + "},\"nonce\":" + quoted(std::to_string(nonce)) + "}";
 }
@@ -55,7 +110,7 @@ struct DiscordPresence::Impl {
     std::atomic<PresenceStatus> connection{PresenceStatus::off};
     bool enabled = false, stopping = false;
     uint64_t revision = 0;
-    std::string details = "In launcher", state = "Browsing games";
+    discord::Activity activity;
     std::wstring testPipe;
     std::function<bool()> enabledReader;
     const long long started =
@@ -80,6 +135,7 @@ struct DiscordPresence::Impl {
     std::vector<uint8_t> incoming;
     bool ready = false;
     uint64_t sentRevision = ~uint64_t(0), nonce = 0;
+    std::chrono::steady_clock::time_point nextActivity{};
     bool write_bytes(const std::vector<uint8_t> &bytes) {
         OVERLAPPED operation{};
         operation.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -119,6 +175,7 @@ struct DiscordPresence::Impl {
         incoming.clear();
         ready = false;
         sentRevision = ~uint64_t(0);
+        nextActivity = {};
     }
     bool connect() {
         for (unsigned i = 0; i < (testPipe.empty() ? 10u : 1u); ++i) {
@@ -213,19 +270,17 @@ struct DiscordPresence::Impl {
             }
             bool active, stop;
             uint64_t current;
-            std::string detail, text;
+            discord::Activity currentActivity;
             {
                 std::lock_guard lock(mutex);
                 active = enabled;
                 stop = stopping;
                 current = revision;
-                detail = details;
-                text = state;
+                currentActivity = activity;
             }
             if (stop || !active) {
                 if (ready)
-                    send(1u,
-                         discord::activity_payload(GetCurrentProcessId(), "", "", started, ++nonce, true));
+                    send(1u, discord::activity_payload(GetCurrentProcessId(), nullptr, started, ++nonce));
                 disconnect();
                 connection.store(PresenceStatus::off);
                 if (stop)
@@ -242,11 +297,12 @@ struct DiscordPresence::Impl {
                 if (pipe != INVALID_HANDLE_VALUE) {
                     if (!receive() || (!ready && now - opened > std::chrono::seconds(5)))
                         disconnect();
-                    else if (ready && current != sentRevision) {
-                        if (send(1u, discord::activity_payload(GetCurrentProcessId(), detail, text, started,
-                                                               ++nonce)))
+                    else if (ready && current != sentRevision && now >= nextActivity) {
+                        if (send(1u, discord::activity_payload(GetCurrentProcessId(), &currentActivity, started,
+                                                               ++nonce))) {
                             sentRevision = current;
-                        else
+                            nextActivity = now + std::chrono::seconds(4);
+                        } else
                             disconnect();
                     }
                 }
@@ -262,6 +318,8 @@ DiscordPresence::DiscordPresence(std::wstring pipe) : m(std::make_unique<Impl>(s
 DiscordPresence::~DiscordPresence() = default;
 void DiscordPresence::enable(bool value) {
     std::lock_guard lock(m->mutex);
+    if (m->enabled == value)
+        return;
     m->enabled = value;
     m->changed.notify_all();
 }
@@ -270,15 +328,10 @@ void DiscordPresence::watch_enabled(std::function<bool()> reader) {
     m->enabledReader = std::move(reader);
     m->changed.notify_all();
 }
-void DiscordPresence::update(std::string details, std::string state) {
-    if (details.size() > 128u)
-        details.resize(128u);
-    if (state.size() > 128u)
-        state.resize(128u);
+void DiscordPresence::update(discord::Scene scene, std::string category) {
     std::lock_guard lock(m->mutex);
-    if (m->details != details || m->state != state) {
-        m->details = std::move(details);
-        m->state = std::move(state);
+    if (m->activity.scene != scene || m->activity.category != category) {
+        m->activity = {scene, std::move(category)};
         ++m->revision;
         m->changed.notify_all();
     }

@@ -1177,8 +1177,15 @@ int main(int argc,char** argv) {
                 wait_until([&]{GUITHREADINFO info{sizeof info};GetGUIThreadInfo(GetWindowThreadProcessId(w,nullptr),&info);return info.hwndFocus==GetDlgItem(w,1110);},"Ctrl+F did not focus settings search");
                 SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
                 click(w,106);
-                require(GetDlgItem(w,174)!=nullptr,"The saved Discord preference has no launcher control");
+                const auto discordActivity=GetDlgItem(w,174);
+                require(discordActivity!=nullptr,"The saved Discord preference has no launcher control");
                 require(!read_settings(settings_path()).discordPresence,"Startup ignored the saved Discord preference");
+                keyboard_choice(discordActivity,1);
+                require(read_settings(settings_path()).discord_activity_choice()==1,"Game-only activity did not save from its dropdown");
+                keyboard_choice(discordActivity,2);
+                require(read_settings(settings_path()).discord_activity_choice()==2,"Launcher and game activity did not save from its dropdown");
+                keyboard_choice(discordActivity,0);
+                require(read_settings(settings_path()).discord_activity_choice()==0,"Turning activity off did not save from its dropdown");
                 require(!GetDlgItem(w,1226),"Launcher settings still include Reduced motion");
                 keyboard_choice(GetDlgItem(w,1227),1);
                 require(!read_settings(settings_path()).helpHints,"Help hints were not saved");

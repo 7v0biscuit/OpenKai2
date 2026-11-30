@@ -27,6 +27,10 @@ struct Settings {
     unsigned cpuDifficulty = 0;
     bool autoUpdates = true;
     bool discordPresence = true;
+    bool discordLauncherActivity = true;
+    int discord_activity_choice() const {
+        return discordPresence ? (discordLauncherActivity ? 2 : 1) : 0;
+    }
     bool helpHints = true;
     unsigned updateChannel = 1;
     std::string renderer = "auto";
