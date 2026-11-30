@@ -4964,7 +4964,7 @@ struct Window {
         combo(RandomizerMode, {L"Off", L"On"}, settings.randomizer ? 1 : 0);
         combo(LoadTimes, {L"Fastest (this PC)", L"Accurate (PS2)"}, settings.ps2LoadTimes ? 1 : 0);
         combo(RunAhead, {L"Off", L"1 frame", L"2 frames"}, int(std::min(settings.runAhead, 2u)));
-        combo(GameplayMode, {L"Original (Budokai 2)", L"Budokai 2.5 (Budokai 3)", L"Budokai 1 (in development)", L"Budokai 3 (original)"}, int(std::min(settings.gameplay, 3u)));
+        combo(GameplayMode, {L"Original (Budokai 2)", L"Budokai 2.5 (Budokai 3)", L"Budokai 1", L"Budokai 3 (original)"}, int(std::min(settings.gameplay, 3u)));
         combo(HighFrameRate, {L"Off (60 FPS)", L"120 FPS", L"180 FPS", L"240 FPS"}, int(std::clamp(settings.highFrameRate, 1u, 4u) - 1u));
         {
             std::vector<std::wstring> padNames;
@@ -12978,7 +12978,7 @@ struct Window {
             settings.gameplay = unsigned(std::clamp(selected(GameplayMode), 0, 3));
             refreshWaveCategories();
             saveLauncherLook(settings.gameplay == 1 ? L"Budokai 2.5 plays Budokai 3's engine, story and features from the Budokai 3 ISO chosen under Import."
-                             : settings.gameplay == 2 ? L"Budokai 1 is in development: it reaches the title screen. Play asks for your Budokai USA ISO the first time."
+                             : settings.gameplay == 2 ? L"Budokai 1 plays the original game from your Budokai USA ISO with OpenKai2 enhancements. Play asks for the ISO the first time."
                              : settings.gameplay == 3 ? L"Budokai 3 plays the original game from the Budokai 3 ISO chosen under Import, without OpenKai2 enhancements."
                                                       : L"Original Budokai 2 gameplay.");
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
