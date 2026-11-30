@@ -156,7 +156,7 @@ A message in the corner names your new character when a fight starts.
   motion keeps dock transitions, animated profile/split images and cycling
   profile accents still.
 - **Help hints:** turn hover explanations on or off. Keyboard shortcuts keep working.
-- **Discord activity:** show or hide the launcher and game in Discord.
+- **Discord activity:** choose **Off**, **Game only**, or **Launcher & game**.
 
 Changes apply at once and are saved with your other settings.
 Use the section filters or search Settings for a topic such as texture filtering,
@@ -180,9 +180,9 @@ The **Mods** page lists installed mods in load order and opens the import
 tool, which copies characters, movesets and stages from a PS2 ISO or your own
 files into a mod. See [Modding](modding.md).
 
-Discord activity follows the launcher and
-game, including a running session. It uses the Discord desktop client and the
-same application icon. See [Discord activity](discord.md) for art-asset setup.
+Discord activity can show the launcher or the current game mode, along with
+elapsed time and links to downloads and guides. It uses the Discord desktop
+client. [Discord activity and companion bot](discord.md)
 
 Update checks run independently of ISO selection and settings. Installation
 waits until the game and save operations finish.

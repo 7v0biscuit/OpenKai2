@@ -169,6 +169,17 @@ int main() {
         s.splitStyles={{"any.txt",0,"Raditz",std::string(64,'c')+".gif","My image.gif"},{"tournament-novice.txt",0,"First round",{},{} }};
         write_settings(root / "settings.ini", s);
         {
+            const auto path = root / "discord.ini";
+            std::ofstream(path) << "version 1\ndiscord_presence 0\n";
+            require(read_settings(path).discord_activity_choice() == 0, "An older Discord opt-out was lost");
+            std::ofstream(path) << "version 1\ndiscord_presence 1\n";
+            auto activity = read_settings(path);
+            require(activity.discord_activity_choice() == 2, "Older Discord settings should keep launcher activity");
+            activity.discordLauncherActivity = false;
+            write_settings(path, activity);
+            require(read_settings(path).discord_activity_choice() == 1, "Game-only Discord activity did not persist");
+        }
+        {
             const auto legacyPath=root / "settings.ini";
             std::ifstream input(legacyPath);
             std::string legacy((std::istreambuf_iterator<char>(input)),{});

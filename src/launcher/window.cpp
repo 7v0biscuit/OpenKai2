@@ -1200,7 +1200,7 @@ struct Window {
         return std::tie(s.renderer, s.fps, s.width, s.height, s.windowMode, s.aspect, s.antialiasing,
             s.textureFilter, s.upscaler, s.internalScale, s.hdTextures, s.music, s.vsync, s.cpuDifficulty,
             s.audio, s.volume, s.fpsCounter, s.randomizer, s.gameplay, s.ps2LoadTimes, s.runAhead, s.imageEffect, s.brightness, s.launcherTheme, s.launcherAccent,
-            s.launcherColors, s.startPage, s.discordPresence, s.helpHints, s.launcherInterface,
+            s.launcherColors, s.startPage, s.discordPresence, s.discordLauncherActivity, s.helpHints, s.launcherInterface,
             s.waveSky, s.waveEmblem, s.launcherClock, s.waveRibbons, s.waveTemplate);
     }
     static std::wstring searchText(std::wstring value) {
@@ -4641,7 +4641,6 @@ struct Window {
                 for (size_t i = 0; i < waveItem.size(); ++i) waveItemAt[i] = double(waveItem[i]);
             }
         }
-        presence.enable(settings.discordPresence);
         fonts.make(dpi);
         button(PageBackAction,L"Back");
         button(PageTools,L"Actions");
@@ -4853,7 +4852,8 @@ struct Window {
         edit(SettingsSearch, L"Find a settings section");
         list(ActionList, L"Actions", 42, false);
         combo(SaveSort, {L"Newest first", L"Oldest first", L"Name"}, 0);
-        combo(DiscordActivity,{L"Off",L"On"},settings.discordPresence ? 1 : 0);
+        combo(DiscordActivity,{L"Off",L"Game only",L"Launcher & game"},settings.discord_activity_choice());
+        hint(DiscordActivity,L"Game only shares gameplay activity. Off hides OpenKai2 activity entirely.");
         combo(LauncherHints,{L"On",L"Off"},settings.helpHints ? 0 : 1);
         combo(LauncherInterface,{L"Classic",L"Wave home (PS3 inspired)"},int(settings.launcherInterface));
         combo(RaHardcore,{L"Softcore: save states allowed",L"Hardcore: no save states, mods or CPU changes"},settings.raHardcore ? 1 : 0);
@@ -8028,10 +8028,16 @@ struct Window {
         const int gl=grid.left,gw=grid.width;
         grid.filter(searchText(trimmed(textOf(SettingsSearch))),settingsSection(page));
         const wchar_t* titles[]={L"Display",L"Graphics",L"Game",L"Launcher"};
+        const wchar_t* discordNote = L"Discord activity is off.";
+        if (settings.discordPresence)
+            discordNote = running() ? L"The game handles its own Discord activity."
+                        : !settings.discordLauncherActivity ? L"Discord activity is shared during gameplay."
+                        : lastPresenceStatus == PresenceStatus::connected ? L"Discord desktop client connected."
+                        : L"Waiting for the Discord desktop client.";
         const wchar_t* notes[]={L"Window, presentation and sound. Game simulation stays at 60 FPS.",
             L"Renderer, image clarity and the resolution used for 3D scenes.",
             L"Difficulty, textures and music. Speedrun categories enforce their own rules.",
-            L"Appearance, navigation and Discord activity on this PC."};
+            discordNote};
         const std::array<std::vector<const wchar_t*>,4> labels{{
             {L"WINDOW MODE",L"RESOLUTION",L"ASPECT RATIO",L"FRAME RATE CAP",L"VSYNC",L"GAME AUDIO"},
             {L"RENDERER",L"ANTI-ALIASING",L"TEXTURE FILTERING",L"UPSCALING",L"INTERNAL RESOLUTION",L"IMAGE EFFECT",L"BRIGHTNESS",L"IMAGE PRESETS"},
@@ -10164,6 +10170,7 @@ struct Window {
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
         PROCESS_INFORMATION process{};
+        presence.enable(false);
         if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
                             std::filesystem::path(exe).parent_path().c_str(), &startup, &process))
             throw std::runtime_error("Cannot start the game process");
@@ -10203,16 +10210,29 @@ struct Window {
                     InvalidateRect(control, nullptr, FALSE);
             }
     }
+    void syncDiscordPresence() {
+        const bool enabled = settings.discordPresence && settings.discordLauncherActivity && !running() && !closing;
+        if (enabled) {
+            using discord::Scene;
+            const Scene scene = page == onlinePage || page == hostPage || peoplePage() ? Scene::rooms
+                              : page == speedrunPage || page == overlayPage ? Scene::speedrun_setup
+                              : page == modsPage || page == importPage ? Scene::mods
+                              : Scene::launcher;
+            presence.update(scene);
+        }
+        presence.enable(enabled);
+        const auto current = presence.status();
+        if (current != lastPresenceStatus && !dropdownOpen()) {
+            lastPresenceStatus = current;
+            if (isSettingsPage(page)) {
+                pageDirty = true;
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+        }
+    }
     void timer() {
         SYSTEMTIME local{};GetLocalTime(&local);const unsigned minute=local.wHour*60u+local.wMinute;
         if(minute!=displayedMinute) {if(waveStyle() && settings.waveSky==0 && minute%60==0 && displayedMinute!=~0u)restyle();displayedMinute=minute;RECT header{};GetClientRect(hwnd,&header);header.bottom=p(shellHeader);(pageDirty=true),InvalidateRect(hwnd,&header,FALSE);}
-        presence.enable(settings.discordPresence);
-        const char* pages[]={"Choosing a game","Setting up online play","Setting up a speedrun","Managing mods","Managing saves","Configuring settings","Checking for updates","Changing controls"};
-        const int shown=std::clamp(navigationPage(),0,int(std::size(pages))-1);
-        presence.update(running()?"Playing Budokai 2":"In launcher",running()?"In game":page==importPage?"Importing mods":pages[shown]);
-        if(presence.status()!=lastPresenceStatus && !dropdownOpen()) {
-            lastPresenceStatus=presence.status();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
-        }
         onlineTick();
         cycleTimer();
         for (const bool background : {false, true}) {
@@ -10337,6 +10357,7 @@ struct Window {
             const bool active = session_active();
             if (active != externalGame) { externalGame = active; refreshEnabled(); }
         }
+        syncDiscordPresence();
         if (closing && !child && !busy() && !updating()) { DestroyWindow(hwnd); return; }
         if (!closing && !picking && !dropdownOpen()) {
             if (updatePending && !updating()) {
@@ -12047,7 +12068,7 @@ struct Window {
             {RandomizerMode,settings.randomizer ? 1 : 0},{SpeedrunRandomizer,settings.randomizer ? 1 : 0},
             {LoadTimes,settings.ps2LoadTimes ? 1 : 0},{RunAhead,int(std::min(settings.runAhead,2u))},{GameplayMode,int(std::min(settings.gameplay,1u))},{LauncherTheme,int(settings.launcherTheme)},
             {LauncherAccent,int(settings.launcherAccent)},{StartPage,int(settings.startPage)},
-            {DiscordActivity,settings.discordPresence ? 1 : 0},{LauncherHints,settings.helpHints ? 0 : 1},{LauncherInterface,int(settings.launcherInterface)},{WaveSky,int(settings.waveSky)},{WaveEmblem,settings.waveEmblem ? 0 : 1},
+            {DiscordActivity,settings.discord_activity_choice()},{LauncherHints,settings.helpHints ? 0 : 1},{LauncherInterface,int(settings.launcherInterface)},{WaveSky,int(settings.waveSky)},{WaveEmblem,settings.waveEmblem ? 0 : 1},
             {LauncherClock,int(settings.launcherClock)},{WaveRibbons,galaxyIndex(settings.waveRibbons)},{WaveTemplateChoice,int(settings.waveTemplate)}};
         for (auto [id,value] : choices) SendMessageW(controls[id],CB_SETCURSEL,value,0);
     }
@@ -13185,7 +13206,9 @@ struct Window {
             settings.launcherTheme = unsigned(std::max(0, selected(LauncherTheme)));
             settings.launcherAccent = unsigned(std::max(0, selected(LauncherAccent)));
             settings.startPage = unsigned(std::max(0, selected(StartPage)));
-            settings.discordPresence=selected(DiscordActivity)!=0;
+            const int discordChoice = selected(DiscordActivity);
+            settings.discordPresence = discordChoice > 0;
+            settings.discordLauncherActivity = discordChoice == 2;
             settings.helpHints=selected(LauncherHints)==0;
             if(hoverHints)SendMessageW(hoverHints,TTM_ACTIVATE,settings.helpHints,0);
             if(id==LauncherTheme) {
@@ -13193,10 +13216,12 @@ struct Window {
                 SendMessageW(controls[LauncherAccent],CB_SETCURSEL,0,0);
             }
             settings.lastPage = unsigned(std::clamp(navigationPage(), 0, int(tab_count) - 1));
-            saveLauncherLook(id==LauncherHints ? (settings.helpHints ? L"Hover hints on." : L"Hover hints off. Keyboard shortcuts still work.") : id==DiscordActivity ? (settings.discordPresence ? L"Discord activity on." : L"Discord activity off.") :
+            saveLauncherLook(id==LauncherHints ? (settings.helpHints ? L"Hover hints on." : L"Hover hints off. Keyboard shortcuts still work.") : id==DiscordActivity ? (discordChoice == 2 ? L"Sharing launcher and game activity." : discordChoice == 1 ? L"Sharing game activity only." : L"Discord activity off.") :
                              id == StartPage ? (settings.startPage ? L"The launcher opens on the last page you used." : L"The launcher opens on Play.")
                                              : L"Theme " + std::wstring(themes[settings.launcherTheme].name) + L" with " +
                                                    (settings.launcherAccent ? std::wstring(accents[settings.launcherAccent].name) + L" accents." : L"its own accent color."));
+            if (id == DiscordActivity)
+                syncDiscordPresence();
             if (id == LauncherTheme || id==LauncherAccent)
                 restyle();
             else

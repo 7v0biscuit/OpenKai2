@@ -18,6 +18,7 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -90,10 +91,10 @@ int main(int argc, char* argv[]) {
         openkai2::set_graphics_settings(display);
         openkai2::set_renderer_preference(renderer);
         openkai2::set_asynchronous_raster(true);
-        openkai2::DiscordPresence presence;
-        presence.enable(preferences.discordPresence);
-        presence.watch_enabled([]{ return openkai2::launcher::read_settings(openkai2::launcher::settings_path()).discordPresence; });
-        presence.update("Starting Budokai 3", "Verifying game disc");
+        std::optional<openkai2::DiscordPresence> presence(std::in_place);
+        presence->update(openkai2::discord::Scene::budokai3_start);
+        presence->enable(preferences.discordPresence);
+        presence->watch_enabled([]{ return openkai2::launcher::read_settings(openkai2::launcher::settings_path()).discordPresence; });
         log.open("budokai3.log");
         openkai2::use_full_host_performance();
         std::cout << "[build] source_revision=" OPENKAI2_SOURCE_REVISION " renderer=" << renderer << " presentation=async" << std::endl;
@@ -138,8 +139,9 @@ int main(int argc, char* argv[]) {
             throw std::runtime_error("Cannot bind the Budokai 3 disc reads");
         std::cout << "[cdvd:timing] game reads " << (eeDisc.enabled() ? "take PS2 drive time (4x DVD CAV, 30/100 ms seeks)"
                                                                        : "are as fast as this PC allows") << std::endl;
-        presence.update("Playing Budokai 3", "In game");
+        presence->update(openkai2::discord::Scene::budokai3);
         runtime.run();
+        presence.reset();
         std::cout.flush();
         std::cerr.flush();
         std::_Exit(0);

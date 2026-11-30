@@ -211,9 +211,10 @@ int main(int argc, char* argv[]) {
         openkai2::set_asynchronous_raster(true);
         openkai2::launcher::SessionLock gameSession;
         openkai2::DiscordPresence presence;
+        using openkai2::discord::Scene;
+        presence.update(Scene::budokai2_start);
         presence.enable(preferences.discordPresence);
         presence.watch_enabled([]{return openkai2::launcher::read_settings(openkai2::launcher::settings_path()).discordPresence;});
-        presence.update("Starting Budokai 2","Verifying game disc");
         log.open();
         std::cout << "[build] source_revision=" OPENKAI2_SOURCE_REVISION " renderer="
                   << openkai2::renderer_preference() << " presentation=async" << std::endl;
@@ -305,7 +306,7 @@ int main(int argc, char* argv[]) {
                     "renderer "+openkai2::renderer_preference()+" fps_limit "+std::to_string(openkai2::window_fps_limit())+
                         " size "+std::to_string(display.width)+"x"+std::to_string(display.height)+" mods off"};
             }
-            run::install_overlay(runtime,std::move(overlay));
+            run::install_overlay(runtime,std::move(overlay),presence);
         }
         if (!runtime.initialize("OpenKai2 | Dragon Ball Z: Budokai 2"))
             throw std::runtime_error("Runtime initialization failed; see the startup log");
@@ -416,7 +417,10 @@ int main(int argc, char* argv[]) {
         if (randomize) std::cout << "[randomizer] on: the player's character changes every Dragon World and World Tournament fight" << std::endl;
         if (cpuLevel) std::cout << "[cpu] difficulty " << openkai2::cpu::level_name(cpuLevel) << (speedrun ? " (locked for the run)" : "") << std::endl;
         else if (preferences.cpuDifficulty) std::cout << "[cpu] difficulty Z levels are off online" << std::endl;
-        presence.update("Playing Budokai 2",online.enabled ? "Online" : "In game");
+        if (speedrun)
+            presence.update(Scene::speedrun, openkai2::speedrun::category_name(category));
+        else
+            presence.update(online.enabled ? Scene::online_connecting : Scene::budokai2);
         std::unique_ptr<openkai2::netplay::Session> session;
         if (online.enabled)
             session=openkai2::netplay::start_game_session(runtime,online,std::string(OPENKAI2_SOURCE_REVISION)+":"+disc.image_sha256);

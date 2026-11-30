@@ -55,6 +55,8 @@ Play the Dragon World campaign, share a PC for local versus, or enter World Tour
 
 Customize your avatar, name color, and main fighter. Player cards show presence and match details. Open the Friends pop-out to look up players or add a friend by profile ID, and use the bell to review invites and friend requests. [Player cards](docs/online.md#player-cards) · [Friends and notifications](docs/online.md#friends-and-invites)
 
+The Discord integration in newer source builds shows your current game mode and lets you share game activity only. The companion bot offers setup links and match cards for Discord servers. [Discord integration](docs/discord.md)
+
 ### Graphics and performance
 
 Choose widescreen, upscaling or a display cap up to 240 FPS. Game simulation keeps its original timing. OpenGL 4.3 and Vulkan support higher internal resolutions and optional HD textures. The CPU renderer draws at native PS2 resolution. **Auto** can lower the internal resolution when the GPU falls behind. [Graphics settings](docs/graphics.md) · [Display frame limit](docs/windows.md#display-frame-limit)

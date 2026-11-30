@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "cpu_difficulty.h"
+#include "discord_presence.h"
 #include "speedrun_overlay.h"
 #include "speedrun_host.h"
 #include "speedrun_items.h"
@@ -272,6 +273,7 @@ struct Overlay {
     std::unique_ptr<openkai2::achievements::Tracker> tracker;
     std::unique_ptr<openkai2::retro::Session> retro;
     uint64_t achievement_fields = 0;
+    double presence_at = 0;
     bool paused_told = false;
     struct Banner {
         std::string heading, title, detail;
@@ -280,6 +282,23 @@ struct Overlay {
         double start = -1;
     };
     std::deque<Banner> banners;
+    void update_presence(DiscordPresence &presence, PS2Runtime &runtime, double now,
+                         const netplay::Status *status) {
+        if (speedrun || now < presence_at || presence.status() != PresenceStatus::connected)
+            return;
+        presence_at = now + 0.75;
+        using discord::Scene;
+        if (status) {
+            switch (status->phase) {
+            case netplay::Phase::playing: presence.update(Scene::online_match); break;
+            case netplay::Phase::ended: presence.update(Scene::online_finished); break;
+            default: presence.update(Scene::online_connecting); break;
+            }
+        } else {
+            const auto state = read_guest(runtime.memory().getRDRAM(), PS2_RAM_SIZE);
+            presence.update(discord::offline_scene(state));
+        }
+    }
     void achievements(PS2Runtime &runtime, double now, uint64_t fields) {
         if (fields == achievement_fields)
             return;
@@ -981,7 +1000,7 @@ void report_gpu_waits(double now) {
 
 std::atomic<uint8_t *> guest_memory{nullptr};
 
-void draw(PS2Runtime &runtime, void *) {
+void draw(PS2Runtime &runtime, void *user) {
     if (!overlay)
         return;
     const double now = seconds();
@@ -1051,8 +1070,14 @@ void draw(PS2Runtime &runtime, void *) {
     }
     if (!message.empty())
         overlay->notice(message);
-    if (session)
-        overlay->online(session->status());
+    auto &presence = *static_cast<DiscordPresence *>(user);
+    if (session) {
+        const auto status = session->status();
+        overlay->online(status);
+        overlay->update_presence(presence, runtime, now, &status);
+    } else {
+        overlay->update_presence(presence, runtime, now, nullptr);
+    }
     overlay->banner(now);
 }
 
@@ -1076,7 +1101,7 @@ void shutdown(PS2Runtime &, void *) {
 }
 }
 
-void install_overlay(PS2Runtime &runtime, OverlayOptions options) {
+void install_overlay(PS2Runtime &runtime, OverlayOptions options, DiscordPresence &presence) {
     reset = false;
     to_menu = false;
     {
@@ -1141,7 +1166,7 @@ void install_overlay(PS2Runtime &runtime, OverlayOptions options) {
             overlay->retro = std::make_unique<openkai2::retro::Session>(std::move(config));
         }
     }
-    runtime.setDebugUiCallbacks(start, draw, shutdown, nullptr);
+    runtime.setDebugUiCallbacks(start, draw, shutdown, &presence);
 }
 
 bool reset_requested() { return reset; }
