@@ -274,6 +274,26 @@ cannot be saved, run-ahead pauses and the game runs normally. The log shows
 `[runahead] showing the game N frame(s) ahead` at startup. Developers can set
 `OPENKAI2_RUNAHEAD=0`, `1` or `2` to override the setting.
 
+### High frame rate
+
+**Settings > Display > High frame rate** shows fights at 120, 180 or 240 frames
+a second in Budokai 2 and Budokai 2.5. The game still runs its logic 60 times a
+second, so timing, combos and round clocks are unchanged. Between two game
+frames OpenKai2 draws one to three extra frames. Only the game's drawing tasks
+run on those frames, on a copy of the fight blended between the last two game
+frames, so fighters and the camera move smoothly. The real game state comes
+back before the next game frame. The extra frames show the game up to one game
+frame later than it would otherwise appear.
+
+Menus, story maps and movies stay at 60 FPS. The rate never goes above the
+frame rate cap, and each extra frame is a full render, so a slower graphics
+card may not hold 240. High frame rate is off online, in speedrun mode, with
+run-ahead on and in RetroAchievements hardcore mode, where every frame must
+match the original game. F5 save states wait for the next game frame, so they
+never store a blended picture. The log shows
+`[highfps] battles present N frames per second` at startup. Developers can set
+`OPENKAI2_HIGH_FPS=1` to `4` to override the setting.
+
 ## Controls and saving
 
 By default, arrows or WASD move, **X or Space is Cross/confirm**, **V is Triangle/back**,

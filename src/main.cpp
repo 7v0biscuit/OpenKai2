@@ -23,6 +23,7 @@
 #include "retroachievements.h"
 #include "speedrun_items.h"
 #include "machine_state.h"
+#include "high_frame_rate.h"
 #include "guest_random.h"
 #include "netplay_game.h"
 #include "runtime/ee_scheduler.h"
@@ -38,6 +39,7 @@
 #include "host_session.h"
 #include "ps2_runtime.h"
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <exception>
 #include <cstdlib>
@@ -245,7 +247,9 @@ int main(int argc, char* argv[]) {
         openkai2::launcher::SpeedrunCards runCards;
         PS2Runtime runtime;
         openkai2::set_machine_state_identity(std::string(OPENKAI2_SOURCE_REVISION)+":"+disc.image_sha256);
-        EeScheduler::setStatePointHook(&openkai2::machine_state_point);
+        EeScheduler::setStatePointHook([](EeScheduler &scheduler) {
+            if (!openkai2::high_frame_rate_drawing()) openkai2::machine_state_point(scheduler);
+        });
         {
             namespace run=openkai2::speedrun;
             run::OverlayOptions overlay;
@@ -397,6 +401,27 @@ int main(int argc, char* argv[]) {
             openkai2::configure_run_ahead(runAhead);
             if (openkai2::run_ahead_frames())
                 std::cout << "[runahead] showing the game " << openkai2::run_ahead_frames() << " frame(s) ahead to cut input lag" << std::endl;
+            const bool exactFrames=speedrun || online.enabled || hardcore || openkai2::run_ahead_frames() ||
+                std::getenv("OPENKAI2_DETERMINISM") || std::getenv("OPENKAI2_ROLLBACK_TEST");
+            static const bool highFrameRateReset = (openkai2::add_machine_state_part([](StateArchive &archive) {
+                if (archive.loading()) openkai2::reset_high_frame_rate();
+            }), true);
+            (void)highFrameRateReset;
+            openkai2::HighFrameRateGame highFrameRate;
+            highFrameRate.scheduler=0x1483b0u;
+            highFrameRate.taskHead=0x3b5358u;
+            highFrameRate.taskSentinel=0x3b53b0u;
+            highFrameRate.battlePointer=0x3a4cb4u;
+            highFrameRate.battleBytes=0x9000u;
+            highFrameRate.frameStep=0x3a4b5cu;
+            highFrameRate.frameUnit=[](const uint8_t *memory) { return memory[0x3a4b78u] == 3u ? 1.2f : 1.0f; };
+            highFrameRate.drawTask=[](const char *name, uint32_t) {
+                std::string lower(name);
+                std::transform(lower.begin(),lower.end(),lower.begin(),[](unsigned char c) { return char(std::tolower(c)); });
+                return lower.find("draw")!=std::string::npos || lower=="btbaftscr" || lower=="[btl] buf efct";
+            };
+            openkai2::install_high_frame_rate(runtime,std::move(highFrameRate),
+                exactFrames ? 1u : openkai2::high_frame_rate_limit(preferences.highFrameRate,fpsLimit));
         }
         struct RestoreDiscReads {
             PS2Runtime& runtime;
