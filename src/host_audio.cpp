@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host_audio.h"
 #include "audio_stretch.h"
+#include <string>
 #include "audio_device.h"
 #include <raylib.h>
 #include <algorithm>
@@ -154,6 +155,19 @@ void stop_host_audio(const void *owner) {
     output.reset();
     activeOwner = nullptr;
     closePlaybackDevice();
+}
+
+std::string host_audio_report() {
+    const auto *current = active.load(std::memory_order_acquire);
+    if (!current) return "[audio:report] inactive";
+    std::string report = "[audio:report]";
+    for (unsigned core = 0; core < 2u; ++core)
+        report += " core" + std::to_string(core) + " queued=" + std::to_string(current->queues[core].queued()) +
+                  " dropped=" + std::to_string(current->queues[core].dropped()) +
+                  " underruns=" + std::to_string(current->playback[core].underruns()) +
+                  " tempo=" + std::to_string(current->playback[core].speed()) +
+                  " skips=" + std::to_string(current->playback[core].skips());
+    return report;
 }
 
 void submit_host_audio(const void *owner, unsigned core, std::span<const int16_t> samples, uint32_t rate) {

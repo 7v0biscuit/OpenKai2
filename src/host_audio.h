@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include <span>
+#include <string>
 namespace openkai2 {
 struct HostAudioOptions {
     bool enabled = true;
@@ -11,6 +12,7 @@ void set_host_audio_options(const HostAudioOptions &options);
 const HostAudioOptions &host_audio_options() noexcept;
 void start_host_audio(const void* owner,bool deviceOpen);
 void stop_host_audio(const void* owner);
+std::string host_audio_report();
 void submit_host_audio(const void* owner,unsigned core,std::span<const int16_t> samples,uint32_t rate);
 int test_host_audio();
 }

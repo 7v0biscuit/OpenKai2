@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <cmath>
+#include <iostream>
 #include <stdexcept>
 
 namespace {
@@ -50,7 +52,47 @@ void setFieldDoubleBuffers(uint8_t *memory, R5900Context *context, PS2Runtime *r
     }
 }
 
+constexpr uint32_t apply_hits = 0x19e510u, battle_pointer = 0x35e154u, first_player = 0x230u, player_stride = 0x6600u;
+constexpr float watch_jump = 40.0f, watch_limit = 2000.0f;
+PS2Runtime::RecompiledFunction originalApplyHits = nullptr;
+float lastPosition[2][3]{};
+bool positionKnown[2]{};
+unsigned watchReports = 0;
+
+float guestFloat(const uint8_t *memory, uint32_t address) {
+    float value = 0.0f;
+    std::memcpy(&value, memory + address, sizeof value);
+    return value;
+}
+
+void watchFighter(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint32_t player = getRegU32(context, 4) & 0x1ffffffu;
+    originalApplyHits(memory, context, runtime);
+    uint32_t work = 0;
+    std::memcpy(&work, memory + battle_pointer, sizeof work);
+    work &= 0x1ffffffu;
+    if (!work || work + first_player + 2u * player_stride > PS2_RAM_SIZE) return;
+    const int index = player == work + first_player ? 0 : player == work + first_player + player_stride ? 1 : -1;
+    if (index < 0) return;
+    const float now[3]{guestFloat(memory, player), guestFloat(memory, player + 4u), guestFloat(memory, player + 8u)};
+    const bool finite = std::isfinite(now[0]) && std::isfinite(now[1]) && std::isfinite(now[2]);
+    const float jump = positionKnown[index] ? std::hypot(now[0] - lastPosition[index][0], now[2] - lastPosition[index][2]) : 0.0f;
+    if (memory[work + 0xd03cu] == 2u && (!finite || std::fabs(now[0]) > watch_limit || std::fabs(now[2]) > watch_limit || jump > watch_jump) && watchReports < 40u) {
+        ++watchReports;
+        const uint32_t other = work + first_player + uint32_t(index ^ 1) * player_stride;
+        std::cout << "[budokai1:watch] player=" << index + 1 << " x=" << now[0] << " y=" << now[1] << " z=" << now[2]
+                  << " jump=" << jump << " action=" << int(int8_t(memory[player + 0x65bfu])) << " health=" << guestFloat(memory, player + 0x4f50u)
+                  << " other_x=" << guestFloat(memory, other) << " other_z=" << guestFloat(memory, other + 8u)
+                  << " phase=" << int(memory[work + 0xd03cu]) << std::endl;
+    }
+    for (int axis = 0; axis < 3; ++axis) lastPosition[index][axis] = now[axis];
+    positionKnown[index] = finite;
+}
+
 void prepareBudokai1(PS2Runtime &runtime) {
+    originalApplyHits = runtime.lookupFunction(apply_hits);
+    if (!originalApplyHits || !runtime.replaceFunction(apply_hits, watchFighter))
+        throw std::runtime_error("Cannot bind the Budokai fight watch");
     originalSetDoubleBuffers = runtime.lookupFunction(set_double_buffers);
     if (!originalSetDoubleBuffers || !runtime.replaceFunction(set_double_buffers, setFieldDoubleBuffers))
         throw std::runtime_error("Cannot bind the Budokai display buffers");
