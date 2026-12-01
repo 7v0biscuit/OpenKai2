@@ -22,6 +22,8 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <thread>
+#include <chrono>
 #include <vector>
 
 namespace openkai2 {
@@ -191,6 +193,12 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         std::cout << "[cdvd:timing] game reads " << (eeDisc.enabled() ? "take PS2 drive time (4x DVD CAV, 30/100 ms seeks)"
                                                                        : "are as fast as this PC allows") << std::endl;
         presence->update(game.playing);
+        std::thread([] {
+            for (;;) {
+                std::this_thread::sleep_for(std::chrono::seconds(10));
+                std::cout << host_audio_report() << std::endl;
+            }
+        }).detach();
         runtime.run();
         presence.reset();
         std::cout.flush();

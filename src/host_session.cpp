@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host_session.h"
 #include "disc_image.h"
+#include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <thread>
+#ifndef _WIN32
+#include <csignal>
+#include <unistd.h>
+#endif
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -18,6 +24,56 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #endif
 
 namespace openkai2 {
+namespace {
+char crashLogPath[1024]{};
+
+void appendCrashLine(const char *line) {
+    if (FILE *file = std::fopen(crashLogPath, "ab")) {
+        std::fputs(line, file);
+        std::fclose(file);
+    }
+}
+
+#ifdef _WIN32
+LONG WINAPI reportCrash(EXCEPTION_POINTERS *exception) {
+    char line[256];
+    const auto *record = exception ? exception->ExceptionRecord : nullptr;
+    const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+    const auto address = record ? reinterpret_cast<uintptr_t>(record->ExceptionAddress) : 0u;
+    HMODULE module = nullptr;
+    char name[MAX_PATH]{};
+    if (address && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                      reinterpret_cast<LPCWSTR>(address), &module))
+        GetModuleFileNameA(module, name, MAX_PATH);
+    const char *file = std::strrchr(name, '\\');
+    std::snprintf(line, sizeof line, "[crash] code=0x%08lx module=%s offset=0x%llx exe_offset=0x%llx\n",
+                  record ? record->ExceptionCode : 0ul, file ? file + 1 : name,
+                  static_cast<unsigned long long>(address - reinterpret_cast<uintptr_t>(module)),
+                  static_cast<unsigned long long>(address - base));
+    appendCrashLine(line);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#else
+void reportCrash(int signal) {
+    char line[96];
+    std::snprintf(line, sizeof line, "[crash] signal=%d\n", signal);
+    appendCrashLine(line);
+    std::signal(signal, SIG_DFL);
+    std::raise(signal);
+}
+#endif
+
+void installCrashReport(const std::filesystem::path &log) {
+    const std::string path = log.string();
+    std::snprintf(crashLogPath, sizeof crashLogPath, "%s", path.c_str());
+#ifdef _WIN32
+    SetUnhandledExceptionFilter(reportCrash);
+#else
+    for (const int signal : {SIGSEGV, SIGILL, SIGFPE, SIGBUS, SIGABRT}) std::signal(signal, reportCrash);
+#endif
+}
+}
+
 std::streamsize TeeBuffer::xsputn(const char* data, std::streamsize size) {
     std::lock_guard<std::mutex> guard(mutex_);
     const auto written=file_->sputn(data,size);
@@ -45,6 +101,7 @@ void StartupLog::open(const char* filename) {
     if (!file_) throw std::runtime_error("Cannot write startup log: "+path.string());
     old_output_=std::cout.rdbuf(&output_);
     old_errors_=std::cerr.rdbuf(&errors_);
+    installCrashReport(path);
 }
 
 StartupLog::~StartupLog() {

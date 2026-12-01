@@ -1660,10 +1660,10 @@ struct Window {
     std::vector<WaveCategory> waveCategories;
     std::vector<WaveCategory> waveCategoryList() const {
         return {
-            {PlayTab,L"Game",{{PlayBudokai2,L"Play Budokai 2",L"Start the game from your USA disc.",PlayTab},
-                              {PlayBudokai25,L"Play Budokai 2.5",L"Budokai 3's engine with OpenKai2 enhancements, from your Budokai 3 ISO.",PlayTab},
-                              {PlayBudokai1,L"Play Budokai",L"The first game from your Budokai USA ISO.",PlayTab},
+            {PlayTab,L"Game",{{PlayBudokai1,L"Play Budokai 1",L"The first game from your Budokai USA ISO.",PlayTab},
                               {PlayBudokai15,L"Play Budokai 1.5",L"Budokai with Budokai 3 battle mechanics, from your Budokai USA ISO.",PlayTab},
+                              {PlayBudokai2,L"Play Budokai 2",L"Start the game from your USA disc.",PlayTab},
+                              {PlayBudokai25,L"Play Budokai 2.5",L"Budokai 3's engine with OpenKai2 enhancements, from your Budokai 3 ISO.",PlayTab},
                               {PlayBudokai3Original,L"Play Budokai 3",L"The original Budokai 3 from your Budokai 3 ISO.",PlayTab},
                               {LoadState,L"Load state",L"Continue from your last save state.",PlayTab},
                               {HomeSaves,L"Saves & backups",L"Memory card, imports and recovery copies.",SavesTab},
