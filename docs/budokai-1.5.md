@@ -22,7 +22,7 @@ Every Budokai 1 setting and enhancement applies, including high frame rate.
 | Ki charge | Hold L2 while standing | Charges ki with Budokai's charge stance and aura until you let go or the gauge is full. |
 | Dragon Dash | Hold R2 | Dashes straight at the opponent until you are close, using a little ki as you go. R2 no longer does its Budokai move. |
 | Hyper Mode | L1 with at least 3 ki bars, while not attacking or being hit | Ki drains one bar every two seconds; your attacks deal 25% more damage and you take 20% less. Hyper Mode ends when ki runs out. |
-| Teleport counter | Guard (✕) just as a hit lands | Costs one ki bar (half a bar in Hyper Mode). The hit is cancelled and you reappear behind the attacker, or beside them when behind would leave the arena. |
+| Teleport counter | Guard (✕) just as a hit lands | Costs one ki bar (half a bar in Hyper Mode). The hit is cancelled and you reappear at an angle beside the attacker, staying on your side so both fighters keep facing each other. |
 | Dragon Rush | L1 in Hyper Mode, close to the opponent, while not attacking or being hit | Up to three exchanges: the attacker picks Square, Triangle or Circle and the defender guesses. Each exchange plays the attacker's Budokai strike for the chosen button; the defender blocks it on a right guess, which ends the rush. Wrong guesses cost the defender 150, 200, then 300 health, and no other damage lands during the rush. Hyper Mode ends with the rush. |
 
 Computer opponents charge ki at range, enter Hyper Mode with five ki bars,

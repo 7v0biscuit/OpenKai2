@@ -55,8 +55,9 @@ cross-compiles the Windows executable. `tools/native/package-windows.py
 Budokai 1 is playable. The translated game boots, verifies the disc, plays
 the intro and the attract battles, creates and loads its memory card save, and
 runs the main menu, Story Mode cutscenes, character and stage selection and
-Duel battles on the GPU and CPU renderers. World Tournament, Practice and Edit
-Skills have not been tested yet.
+Duel battles on the GPU and CPU renderers. Practice battles and the Edit Skills
+menus also work. In testing, World Tournament stops at the first match's VS
+screen; that is being looked into.
 
 Budokai 1 shows a separately drawn image on each field. When a PC cannot keep
 the game at 60 frames per second, the older image of the pair can show for a
