@@ -22,12 +22,14 @@ Every Budokai 1 setting and enhancement applies, including high frame rate.
 | Dragon Dash | Hold R2 | Dashes straight at the opponent until you are close, using a little ki as you go. R2 no longer does its Budokai move. |
 | Hyper Mode | L1 with at least 3 ki bars | Ki drains one bar every two seconds; your attacks deal 25% more damage and you take 20% less. Hyper Mode ends when ki runs out. |
 | Teleport counter | Guard (✕) just as a hit lands | Costs one ki bar (half a bar in Hyper Mode). The hit is cancelled and you reappear behind the attacker. |
+| Dragon Rush | L1 in Hyper Mode, close to the opponent | Up to three exchanges: the attacker picks Square, Triangle or Circle and the defender guesses. Each wrong guess costs the defender health (150, 200, then 300); a right guess ends the rush. Hyper Mode ends with the rush. |
 
-Mechanics apply to players using a controller. Computer opponents do not use
-them yet. Hyper Mode shows on the draining ki gauge; it has no aura of its own
-yet.
+Computer opponents charge ki at range, enter Hyper Mode with five ki bars,
+sometimes teleport-counter and sometimes start a Dragon Rush. Mechanics stay
+off during round intros. Hyper Mode shows on the draining ki gauge, and Dragon
+Rush exchanges appear as on-screen prompts; neither has new animations.
 
 ## Status
 
-Budokai 1.5 is in development. Next on the list are Dragon Rush and beam
-struggles, each rebuilt on Budokai's existing moves.
+Budokai 1.5 is in development. Beam struggles are next, followed by a Hyper
+Mode aura and Dragon Rush animations built from Budokai's own moves.
