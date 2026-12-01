@@ -355,6 +355,7 @@ enum Id {
     OnlineFriends=1407, OnlinePlayerScope, OnlineFriendScope, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
     OpenOnlinePeople, OpenOnlineHost, CardOverview, CardAbout, CardPrevious, CardNext, NoticePlayer, OpenOnlineFriends, FriendsPopout,
     PageBackAction = 1470, PageTools, CardFriend,
+    PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original,
     FirstToast = 1500
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
@@ -1659,12 +1660,11 @@ struct Window {
     std::vector<WaveCategory> waveCategories;
     std::vector<WaveCategory> waveCategoryList() const {
         return {
-            {PlayTab,L"Game",{{Play,settings.gameplay==1 ? L"Play Budokai 2.5" : settings.gameplay==2 ? L"Play Budokai" : settings.gameplay==4 ? L"Play Budokai 1.5"
-                                    : settings.gameplay==3 ? L"Play Budokai 3" : L"Play Budokai 2",
-                                    settings.gameplay==1 ? L"Start Budokai 3 from your Budokai 3 ISO."
-                                    : settings.gameplay==3 ? L"Start the original Budokai 3 from your Budokai 3 ISO."
-                                    : settings.gameplay==2 ? L"Start Budokai from your Budokai USA ISO."
-                                    : settings.gameplay==4 ? L"Start Budokai with Budokai 3 battle mechanics from your Budokai USA ISO." : L"Start the game from your USA disc.",PlayTab},
+            {PlayTab,L"Game",{{PlayBudokai2,L"Play Budokai 2",L"Start the game from your USA disc.",PlayTab},
+                              {PlayBudokai25,L"Play Budokai 2.5",L"Budokai 3's engine with OpenKai2 enhancements, from your Budokai 3 ISO.",PlayTab},
+                              {PlayBudokai1,L"Play Budokai",L"The first game from your Budokai USA ISO.",PlayTab},
+                              {PlayBudokai15,L"Play Budokai 1.5",L"Budokai with Budokai 3 battle mechanics, from your Budokai USA ISO.",PlayTab},
+                              {PlayBudokai3Original,L"Play Budokai 3",L"The original Budokai 3 from your Budokai 3 ISO.",PlayTab},
                               {LoadState,L"Load state",L"Continue from your last save state.",PlayTab},
                               {HomeSaves,L"Saves & backups",L"Memory card, imports and recovery copies.",SavesTab},
                               {HomeControls,L"Controls",L"Keyboard and controller bindings.",ControlsTab},
@@ -2021,8 +2021,9 @@ struct Window {
         if (waveCategories.empty()) return;
         const auto& category=waveCategories[size_t(waveCategory)];
         const auto& item=category.items[size_t(waveItem[size_t(category.icon-PlayTab)])];
-        if ((item.action==Play || item.action==LoadState || item.action==VerifyIso || item.action==ChooseIso) &&
-            !IsWindowEnabled(controls.at(item.action))) {
+        const int control=item.action>=PlayBudokai2 && item.action<=PlayBudokai3Original ? int(Play) : item.action;
+        if ((control==Play || control==LoadState || control==VerifyIso || control==ChooseIso) &&
+            !IsWindowEnabled(controls.at(control))) {
             status=item.action==VerifyIso && candidateIso.empty() ? L"Choose an ISO before verifying it."
                 : item.action==LoadState && !busy() && !running() ? L"Load state requires a verified ISO and a saved state. Turn off Speedrun mode to use it."
                 : L"Wait for the current operation or game session to finish.";
@@ -2355,7 +2356,7 @@ struct Window {
             layoutPanel(dc,pixels(cell),design,true);
             const auto& selected=category.items[size_t(item)];
             const int side=std::min(88,cell.width-30);
-            const auto cover=selected.action==Play ? profileImage(settings.gameCover) : nullptr;
+            const auto cover=selected.action==PlayBudokai2 ? profileImage(settings.gameCover) : nullptr;
             const RECT icon=pixels({cell.x+16,cell.y+14,side,side});
             if (cover) paintGameTile(dc,icon,1.0,*cover);
             else navigationIcon(dc,selected.icon,icon,accent,p(side/2));
@@ -2373,7 +2374,7 @@ struct Window {
             const bool tall=cell.height>=63;
             const int iconSize=tall ? 31 : 20;
             const auto icon=pixels({cell.x+12,cell.y+(cell.height-iconSize)/2,iconSize,iconSize});
-            const auto cover=action.action==Play && home.left==viewport.left ? profileImage(settings.gameCover) : nullptr;
+            const auto cover=action.action==PlayBudokai2 && home.left==viewport.left ? profileImage(settings.gameCover) : nullptr;
             if (cover) paintGameTile(dc,icon,1.0,*cover);
             else navigationIcon(dc,action.icon,icon,i==item ? accent : soft,p(iconSize));
             const int x=cell.x+iconSize+22,y=cell.y+(tall ? (cell.height-39)/2 : 10),span=cell.x+cell.width-x-10;
@@ -2501,7 +2502,7 @@ struct Window {
             const double crossing=offset<0 && offset>-1 ? 1.0-std::sin(-offset*3.1416)*0.8 : 1.0;
             const double alpha=columnAlpha*crossing*(offset<-0.5 ? 0.45 : 0.55+0.45*focus)*std::clamp(1.0-(std::fabs(offset)-3.5)*0.5,0.0,1.0);
             if(alpha<0.02)continue;
-            const auto cover=items[size_t(j)].action==Play ? coverArt : nullptr;
+            const auto cover=items[size_t(j)].action==PlayBudokai2 ? coverArt : nullptr;
             const bool gameTile=cover!=nullptr;
             const int tile=gameTile ? int(p(40)+p(56)*focus) : int(p(40)+p(14)*focus);
             const RECT box{LONG(columnX-tile/2),LONG(cy-tile/2),LONG(columnX+tile/2),LONG(cy+tile/2)};
@@ -12198,6 +12199,23 @@ struct Window {
             if (!waveStyle()) focusControl(ProfileNotifications);
         } else if (choice) command(choice,BN_CLICKED);
     }
+    void playGame(int id) {
+        static constexpr unsigned modes[]={0u,1u,2u,4u,3u};
+        const unsigned mode=modes[id-PlayBudokai2];
+        if (mode!=0u && settings.speedrun) {
+            status=L"Turn off Speedrun mode to play this game; speedruns use Budokai 2.";
+            error=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        if (settings.gameplay!=mode) {
+            settings.gameplay=mode;
+            try { write_settings(settings_path(), settings); } catch (const std::exception&) {}
+            if (controls.count(GameplayMode)) SendMessageW(controls[GameplayMode], CB_SETCURSEL, int(mode), 0);
+            refreshWaveCategories();
+        }
+        command(Play,BN_CLICKED);
+    }
     void command(int id, int notification) {
         lastInput = std::chrono::steady_clock::now();
         if (const auto focus=GetFocus(); focus && IsChild(hwnd,focus)) lastFocusedControl=focus;
@@ -12205,6 +12223,7 @@ struct Window {
         if ((id == IDOK || id == IDCANCEL) && keyboardShortcut(id))
             return;
         if(id==PageBackAction && notification==BN_CLICKED) {goBackFromPage();return;}
+        if(id>=PlayBudokai2 && id<=PlayBudokai3Original && notification==BN_CLICKED) {playGame(id);return;}
         if(id==PageTools && notification==BN_CLICKED) {showPageActions();return;}
         if(id==OpenHelp && notification==BN_CLICKED) {openHelp();return;}
         if (id==WaveActivate && notification==BN_CLICKED && page==wavePage) {waveActivate();return;}
