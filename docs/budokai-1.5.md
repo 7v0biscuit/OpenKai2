@@ -18,6 +18,7 @@ Every Budokai 1 setting and enhancement applies, including high frame rate.
 
 | Mechanic | Input | Rules |
 | --- | --- | --- |
+| Ki charge | Hold L2 while standing | Charges ki with Budokai's charge stance and aura until you let go or the gauge is full. |
 | Hyper Mode | L1 with at least 3 ki bars | Ki drains one bar every two seconds; your attacks deal 25% more damage and you take 20% less. Hyper Mode ends when ki runs out. |
 | Vanish counter | Guard (✕) just as a hit lands | Costs one ki bar (half a bar in Hyper Mode). The hit is cancelled. |
 

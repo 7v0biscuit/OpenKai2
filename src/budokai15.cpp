@@ -10,14 +10,15 @@
 
 namespace openkai2 {
 namespace {
-constexpr uint32_t pad_read = 0x10afd8u, apply_hits = 0x19e510u, change_health = 0x1acda0u;
+constexpr uint32_t pad_read = 0x10afd8u, apply_hits = 0x19e510u, change_health = 0x1acda0u, choose_action = 0x1a7520u;
 constexpr uint32_t battle_pointer = 0x35e154u, first_player = 0x230u, player_stride = 0x6600u;
-constexpr uint32_t pending_hit = 0x648cu, health = 0x4f50u, health_max = 0x4f54u, ki = 0x4f58u;
-constexpr uint16_t button_l1 = 0x0400u, button_guard = 0x4000u;
+constexpr uint32_t pending_hit = 0x648cu, health = 0x4f50u, health_max = 0x4f54u, ki = 0x4f58u, ki_max = 0x4f5cu, action = 0x65bfu;
+constexpr uint16_t button_l2 = 0x0100u, button_l1 = 0x0400u, button_guard = 0x4000u;
 constexpr float ki_bar = 100.0f, hyper_entry = 3.0f * ki_bar, hyper_drain = ki_bar / 120.0f;
 constexpr float vanish_cost = ki_bar, hyper_vanish_cost = 0.5f * ki_bar;
 constexpr float hyper_attack = 1.25f, hyper_defence = 0.8f;
 constexpr unsigned counter_window = 8u;
+constexpr int8_t action_idle = 0, action_charge = 4;
 
 struct Fighter {
     uint16_t held = 0, pressed = 0;
@@ -27,6 +28,7 @@ struct Fighter {
 
 Fighter fighters[2];
 PS2Runtime::RecompiledFunction originalPadRead = nullptr, originalApplyHits = nullptr, originalChangeHealth = nullptr;
+PS2Runtime::RecompiledFunction originalChooseAction = nullptr;
 
 uint32_t battle(const uint8_t *memory) {
     uint32_t work = 0;
@@ -66,6 +68,21 @@ void readPad(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     Fighter &fighter = fighters[port];
     fighter.pressed |= uint16_t(held & ~fighter.held);
     fighter.held = held;
+}
+
+void chooseAction(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint32_t player = getRegU32(context, 4) & 0x1ffffffu;
+    originalChooseAction(memory, context, runtime);
+    const int index = playerIndex(memory, player);
+    if (index < 0 || !fighting(memory, player)) return;
+    const int32_t wish = int32_t(getRegU32(context, 2));
+    const int8_t state = int8_t(memory[player + action]);
+    const bool wanted = fighters[index].held & button_l2;
+    if (wanted && (wish < 0 || wish == action_idle) && (state == action_idle || state == action_charge) &&
+        readFloat(memory, player + ki) < readFloat(memory, player + ki_max))
+        setReturnS32(context, action_charge);
+    else if (!wanted && state == action_charge && wish < 0)
+        setReturnS32(context, action_idle);
 }
 
 void updateFighter(uint8_t *memory, int index, uint32_t player) {
@@ -125,10 +142,12 @@ void install_budokai15(PS2Runtime &runtime) {
     originalPadRead = runtime.lookupFunction(pad_read);
     originalApplyHits = runtime.lookupFunction(apply_hits);
     originalChangeHealth = runtime.lookupFunction(change_health);
-    if (!originalPadRead || !originalApplyHits || !originalChangeHealth || !runtime.replaceFunction(pad_read, readPad) ||
-        !runtime.replaceFunction(apply_hits, applyHits) || !runtime.replaceFunction(change_health, changeHealth))
+    originalChooseAction = runtime.lookupFunction(choose_action);
+    if (!originalPadRead || !originalApplyHits || !originalChangeHealth || !originalChooseAction || !runtime.replaceFunction(pad_read, readPad) ||
+        !runtime.replaceFunction(apply_hits, applyHits) || !runtime.replaceFunction(change_health, changeHealth) ||
+        !runtime.replaceFunction(choose_action, chooseAction))
         throw std::runtime_error("Cannot bind the Budokai 1.5 battle rules");
-    std::cout << "[budokai1.5] Hyper Mode and vanish counters enabled" << std::endl;
+    std::cout << "[budokai1.5] ki charging, Hyper Mode and vanish counters enabled" << std::endl;
 }
 
 }
