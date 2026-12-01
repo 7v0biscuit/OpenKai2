@@ -20,7 +20,7 @@ Every Budokai 1 setting and enhancement applies, including high frame rate.
 | --- | --- | --- |
 | Ki charge | Hold L2 while standing | Charges ki with Budokai's charge stance and aura until you let go or the gauge is full. |
 | Hyper Mode | L1 with at least 3 ki bars | Ki drains one bar every two seconds; your attacks deal 25% more damage and you take 20% less. Hyper Mode ends when ki runs out. |
-| Vanish counter | Guard (✕) just as a hit lands | Costs one ki bar (half a bar in Hyper Mode). The hit is cancelled. |
+| Teleport counter | Guard (✕) just as a hit lands | Costs one ki bar (half a bar in Hyper Mode). The hit is cancelled and you reappear behind the attacker. |
 
 Mechanics apply to players using a controller. Computer opponents do not use
 them yet. Hyper Mode shows on the draining ki gauge; it has no aura of its own
@@ -28,7 +28,5 @@ yet.
 
 ## Status
 
-Budokai 1.5 is in development. The vanish counter does not move you behind the
-attacker yet, as Budokai 3's teleport counter does. Next on the list are the
-teleport, Dragon Rush, Dragon Dash and beam struggles, each rebuilt on
-Budokai's existing moves.
+Budokai 1.5 is in development. Next on the list are Dragon Rush, Dragon Dash
+and beam struggles, each rebuilt on Budokai's existing moves.
