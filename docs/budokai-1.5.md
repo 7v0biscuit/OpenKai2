@@ -7,9 +7,10 @@ sounds. No Budokai 3 data is needed.
 
 ## Turning it on
 
-1. In **Settings → Game**, set **Gameplay** to **Budokai 1.5 (Budokai 3
-   mechanics)**.
-2. Press **Play**. The first time, the launcher asks for your Budokai USA ISO
+1. On the home screen, choose **Play Budokai 1.5** under **Game**. You can
+   also set **Gameplay** to **Budokai 1.5 (Budokai 3 mechanics)** in
+   **Settings → Game** and press **Play**.
+2. The first time, the launcher asks for your Budokai USA ISO
    and remembers it; Budokai 1 and Budokai 1.5 share it.
 
 Every Budokai 1 setting and enhancement applies, including high frame rate.
