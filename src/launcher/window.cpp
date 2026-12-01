@@ -12981,7 +12981,7 @@ struct Window {
             saveLauncherLook(settings.gameplay == 1 ? L"Budokai 2.5 plays Budokai 3's engine, story and features from the Budokai 3 ISO chosen under Import."
                              : settings.gameplay == 2 ? L"Budokai 1 plays the original game from your Budokai USA ISO with OpenKai2 enhancements. Play asks for the ISO the first time."
                              : settings.gameplay == 3 ? L"Budokai 3 plays the original game from the Budokai 3 ISO chosen under Import, without OpenKai2 enhancements."
-                             : settings.gameplay == 4 ? L"Budokai 1.5 plays Budokai with Budokai 3 battle mechanics: ki charge (hold L2), Hyper Mode (L1) and vanish counters (Guard just as a hit lands)."
+                             : settings.gameplay == 4 ? L"Budokai 1.5 plays Budokai with Budokai 3 battle mechanics: ki charge (hold L2), Hyper Mode (L1) and teleport counters (Guard just as a hit lands)."
                                                       : L"Original Budokai 2 gameplay.");
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             return;
