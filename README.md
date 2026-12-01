@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Windows development prerelease.** [v0.7.1](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.7.1) runs Budokai 2. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
+> **Windows development prerelease.** [v0.8](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.0) runs Budokai 2 and adds Budokai 1, Budokai 1.5 and the original Budokai 3 to the launcher. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
 
 ## Quick start
 
@@ -61,7 +61,7 @@ The Discord integration in newer source builds shows your current game mode and 
 
 Choose widescreen, upscaling or a display cap up to 240 FPS. Game simulation keeps its original timing. OpenGL 4.3 and Vulkan support higher internal resolutions and optional HD textures. The CPU renderer draws at native PS2 resolution. **Auto** can lower the internal resolution when the GPU falls behind. [Graphics settings](docs/graphics.md) · [Display frame limit](docs/windows.md#display-frame-limit)
 
-**High frame rate** shows fights at 120, 180 or 240 FPS while the game logic stays at 60, blending fighter and camera movement between game frames. It applies to Budokai 2 and Budokai 2.5. [High frame rate](docs/windows.md#high-frame-rate)
+**High frame rate** shows fights at 120, 180 or 240 FPS while the game logic stays at 60, blending fighter and camera movement between game frames. It applies to Budokai 2, Budokai 2.5, Budokai 1 and Budokai 1.5. [High frame rate](docs/windows.md#high-frame-rate)
 
 **Run-ahead** can reduce input latency in regular offline play by simulating extra frames. It scales back when the PC can't keep up. [Run-ahead settings](docs/windows.md#loading-times)
 
@@ -75,7 +75,8 @@ Choose widescreen, upscaling or a display cap up to 240 FPS. Game simulation kee
 
 - **Online versus and rollback.** Host a room, accept an invite, or join by address. Use the same OpenKai2 version and Budokai 2 USA disc on both PCs. Relayed matches can add latency, and the game may briefly resync after a desync. Online play uses a copy of the host's memory card and disables mods, save states, randomizer and speedrun mode. [Online play guide](docs/online.md#in-the-match)
 - **Cross-game imports.** The Mods page manages packages and load order. Budokai 3 movesets, stage imports, and adding dedicated roster slots are experimental. Imported fighters can use basic Budokai 3 animations, while ki blasts may fail to fire. Moving stage objects and some stage-wide effects are still unsupported. [Modding and import limits](docs/modding.md#what-can-be-imported-so-far)
-- **Native Budokai 3.** This is a separate source build using your Budokai 3 USA ISO. Main menu modes run in development testing, with longer Dragon Universe playthroughs still being tested. [Budokai 3 development status](docs/budokai-2.5.md#status)
+- **Native Budokai 3.** Set Gameplay to **Budokai 3 (original)** to play it from your Budokai 3 USA ISO without OpenKai2 enhancements. Main menu modes run in development testing, with longer Dragon Universe playthroughs still being tested. [Budokai 3 development status](docs/budokai-2.5.md#status)
+- **Budokai 1 and Budokai 1.5.** Set Gameplay to **Budokai 1** to play the first game from your Budokai USA ISO, or **Budokai 1.5** for Budokai 3 battle mechanics rebuilt on its own moves: ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters. [Budokai 1](docs/budokai-1.md) · [Budokai 1.5](docs/budokai-1.5.md)
 
 ## Known issues and workarounds
 
@@ -89,9 +90,10 @@ Choose widescreen, upscaling or a display cap up to 240 FPS. Game simulation kee
 
 | Project | Direction |
 | --- | --- |
-| **Dragon Ball Z: Budokai** | **Planned.** Native Windows support for the first game, using your own supported disc. |
-| **Dragon Ball Z: Budokai 3** | **Source build in testing.** The current code runs the third game through OpenKai2, including Dragon Universe, Dueling, World Tournament, and Practice. [Development notes](docs/budokai-2.5.md) |
-| **Budokai 2.5** | **Planned fusion.** Bring Budokai 3’s full combat system, mechanics, and gameplay additions into Budokai 2 while keeping Dragon World as the foundation. |
+| **Dragon Ball Z: Budokai** | **Playable in testing.** Menus, Story Mode, Duel and saves run from your own Budokai USA ISO, with high frame rate and the launcher's settings. World Tournament, Practice and Edit Skills are next to test. [Development notes](docs/budokai-1.md) |
+| **Budokai 1.5** | **In development.** Budokai with Budokai 3 battle mechanics rebuilt on its own moves: ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, used by the computer too. Next: a Hyper Mode aura and Dragon Rush animations. [Development notes](docs/budokai-1.5.md) |
+| **Dragon Ball Z: Budokai 3** | **In testing.** Choose **Budokai 3 (original)** to run the third game through OpenKai2 at its original 60 FPS, including Dragon Universe, Dueling, World Tournament, and Practice. Longer Dragon Universe playthroughs are still being tested. [Development notes](docs/budokai-2.5.md) |
+| **Budokai 2.5** | **In development.** Budokai 3’s engine with OpenKai2 enhancements, including high frame rate fights. Next: bringing Budokai 2’s Dragon World and roster onto it. [Development notes](docs/budokai-2.5.md) |
 
 ## Support
 
