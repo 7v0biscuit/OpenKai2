@@ -685,7 +685,7 @@ int main(int argc,char** argv) {
             wave.autoUpdates=false;
             wave.discordPresence=false;
             wave.waveRibbons=2;
-            wave.homeItems[0]=3; // Controls is the fourth Game item.
+            wave.homeItems[0]=7;
             write_settings(settings_path(),wave);
             std::exception_ptr failure;
             std::thread driver([&] {
@@ -761,8 +761,8 @@ int main(int argc,char** argv) {
                             const auto& design=ui::launcherLayouts[choice-1];
                             const int width=MulDiv(client.right,96,int(dpi)),height=MulDiv(client.bottom,96,int(dpi));
                             const ui::LayoutViewport view(width,design);
-                            const ui::HomeLayout home(design,view,width,height,3);
-                            const auto cell=home.action(3-home.start);
+                            const ui::HomeLayout home(design,view,width,height,7);
+                            const auto cell=home.action(7-home.start);
                             x=scale(cell.x+cell.width/2);y=scale(cell.y+cell.height/2);
                         }
                         SendMessageW(w,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
