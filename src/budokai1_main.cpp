@@ -73,6 +73,7 @@ int main(int argc, char *argv[]) {
     game.variantFlag = "--budokai1.5";
     game.variantMode = "Budokai 1.5 gameplay";
     game.prepareVariant = openkai2::install_budokai15;
+    game.variantOverlay = openkai2::draw_budokai15;
     game.highFrameRate.scheduler = 0x1533f0u;
     game.highFrameRate.taskHead = 0x4e8fd8u;
     game.highFrameRate.taskSentinel = 0x4e9030u;

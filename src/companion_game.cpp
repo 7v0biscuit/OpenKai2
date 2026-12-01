@@ -63,8 +63,12 @@ struct FpsCounter {
     double window = 0.0;
     bool hidden = false;
 } fpsCounter;
+bool showFpsCounter = false;
+std::function<void()> gameOverlay;
 
 void drawFpsCounter(PS2Runtime &, void *) {
+    if (gameOverlay) gameOverlay();
+    if (!showFpsCounter) return;
     if (IsKeyPressed(KEY_F7)) fpsCounter.hidden = !fpsCounter.hidden;
     const double now = GetTime();
     if (const uint64_t frame = latest_presented_frame(); frame != fpsCounter.counted) {
@@ -167,7 +171,9 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         const auto disc = prepare_disc(image, default_cache_directory(), options);
         std::cout << "[disc] Verified " << disc.files.size() << " files; ISO SHA-256: " << disc.image_sha256 << std::endl;
         PS2Runtime runtime;
-        if (preferences.fpsCounter)
+        showFpsCounter = preferences.fpsCounter;
+        if (variant && !original) gameOverlay = game.variantOverlay;
+        if (showFpsCounter || gameOverlay)
             runtime.setDebugUiCallbacks([](PS2Runtime &, void *) {}, drawFpsCounter, nullptr, nullptr);
         if (!runtime.initialize(game.windowTitle.c_str()))
             throw std::runtime_error("Runtime initialization failed");
