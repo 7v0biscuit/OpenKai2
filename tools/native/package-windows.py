@@ -217,7 +217,8 @@ def main():
     args.output.with_suffix(args.output.suffix + '.sha256').write_text(
         f'{digest}  {args.output.name}\n', encoding='ascii')
     print(f'Bundle: {args.output} ({args.output.stat().st_size:,} bytes)')
-    print(f'Checked {1 + bool(extra)} executable(s) and {len(set(files) | set(extra)) - 1 - bool(extra)} runtime DLLs; SHA-256: {digest}')
+    names = set(files) | {name for _, needed in companions.values() for name in needed}
+    print(f'Checked {1 + len(companions)} executable(s) and {len(names) - 1 - len(companions)} runtime DLLs; SHA-256: {digest}')
 
 
 if __name__ == '__main__':
