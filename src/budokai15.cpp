@@ -13,12 +13,13 @@ namespace {
 constexpr uint32_t pad_read = 0x10afd8u, apply_hits = 0x19e510u, change_health = 0x1acda0u, choose_action = 0x1a7520u;
 constexpr uint32_t battle_pointer = 0x35e154u, first_player = 0x230u, player_stride = 0x6600u;
 constexpr uint32_t root = 0x0u, pending_hit = 0x648cu, health = 0x4f50u, health_max = 0x4f54u, ki = 0x4f58u, ki_max = 0x4f5cu, action = 0x65bfu;
-constexpr uint16_t button_l2 = 0x0100u, button_l1 = 0x0400u, button_guard = 0x4000u;
+constexpr uint16_t button_l2 = 0x0100u, button_r2 = 0x0200u, button_l1 = 0x0400u, button_guard = 0x4000u;
 constexpr float ki_bar = 100.0f, hyper_entry = 3.0f * ki_bar, hyper_drain = ki_bar / 120.0f;
 constexpr float teleport_cost = ki_bar, hyper_teleport_cost = 0.5f * ki_bar, teleport_distance = 12.0f;
 constexpr float hyper_attack = 1.25f, hyper_defence = 0.8f;
 constexpr unsigned counter_window = 8u;
-constexpr int8_t action_idle = 0, action_charge = 4;
+constexpr int8_t action_idle = 0, action_charge = 4, action_dash = 5;
+constexpr float dash_speed = 3.0f, dash_stop = 14.0f, dash_cost = ki_bar / 200.0f;
 
 struct Fighter {
     uint16_t held = 0, pressed = 0;
@@ -65,9 +66,23 @@ void readPad(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     uint16_t raw = 0;
     std::memcpy(&raw, memory + data + 2u, 2);
     const uint16_t held = uint16_t(~raw);
+    const uint16_t hidden = uint16_t(raw | button_r2);
+    std::memcpy(memory + data + 2u, &hidden, 2);
     Fighter &fighter = fighters[port];
     fighter.pressed |= uint16_t(held & ~fighter.held);
     fighter.held = held;
+}
+
+float distanceToOpponent(const uint8_t *memory, int index, uint32_t player) {
+    const uint32_t work = battle(memory);
+    const uint32_t opponent = work + first_player + (index ? 0u : player_stride);
+    return std::hypot(readFloat(memory, opponent + root) - readFloat(memory, player + root),
+                      readFloat(memory, opponent + root + 8u) - readFloat(memory, player + root + 8u));
+}
+
+bool dashing(const uint8_t *memory, int index, uint32_t player) {
+    return fighters[index].held & button_r2 && readFloat(memory, player + ki) >= dash_cost &&
+           distanceToOpponent(memory, index, player) > dash_stop;
 }
 
 void chooseAction(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
@@ -77,6 +92,10 @@ void chooseAction(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     if (index < 0 || !fighting(memory, player)) return;
     const int32_t wish = int32_t(getRegU32(context, 2));
     const int8_t state = int8_t(memory[player + action]);
+    if (dashing(memory, index, player) && (state == action_idle || state == action_dash || wish < 0 || wish == action_idle)) {
+        setReturnS32(context, action_dash);
+        return;
+    }
     const bool wanted = fighters[index].held & button_l2;
     if (wanted && (wish < 0 || wish == action_idle) && (state == action_idle || state == action_charge) &&
         readFloat(memory, player + ki) < readFloat(memory, player + ki_max))
@@ -114,6 +133,20 @@ void updateFighter(uint8_t *memory, int index, uint32_t player) {
         if (energy <= 0.0f) {
             fighter.hyper = false;
             std::cout << "[budokai1.5] player " << index + 1 << " leaves Hyper Mode" << std::endl;
+        }
+    }
+    if (int8_t(memory[player + action]) == action_dash && dashing(memory, index, player)) {
+        const uint32_t work = battle(memory);
+        const uint32_t opponent = work + first_player + (index ? 0u : player_stride);
+        const float dx = readFloat(memory, opponent + root) - readFloat(memory, player + root);
+        const float dz = readFloat(memory, opponent + root + 8u) - readFloat(memory, player + root + 8u);
+        const float length = std::hypot(dx, dz);
+        const float step = std::min(dash_speed, length - dash_stop);
+        if (std::isfinite(length) && length > 1e-3f && step > 0.0f) {
+            writeFloat(memory, player + root, readFloat(memory, player + root) + dx / length * step);
+            writeFloat(memory, player + root + 8u, readFloat(memory, player + root + 8u) + dz / length * step);
+            energy = std::max(0.0f, energy - dash_cost);
+            writeFloat(memory, player + ki, energy);
         }
     }
     int16_t hit = 0;
@@ -157,7 +190,7 @@ void install_budokai15(PS2Runtime &runtime) {
         !runtime.replaceFunction(apply_hits, applyHits) || !runtime.replaceFunction(change_health, changeHealth) ||
         !runtime.replaceFunction(choose_action, chooseAction))
         throw std::runtime_error("Cannot bind the Budokai 1.5 battle rules");
-    std::cout << "[budokai1.5] ki charging, Hyper Mode and teleport counters enabled" << std::endl;
+    std::cout << "[budokai1.5] ki charging, Dragon Dash, Hyper Mode and teleport counters enabled" << std::endl;
 }
 
 }
