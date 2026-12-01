@@ -24,6 +24,9 @@ struct CompanionGame {
     uint32_t cdSeek = 0;
     uint32_t cdSync = 0;
     std::function<void(PS2Runtime &)> prepare;
+    std::string variantFlag;
+    std::string variantMode;
+    std::function<void(PS2Runtime &)> prepareVariant;
     HighFrameRateGame highFrameRate;
 };
 

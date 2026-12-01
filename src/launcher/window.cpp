@@ -1177,7 +1177,7 @@ struct Window {
         {SettingsTab, L"Settings", L"display graphics audio theme"},
         {SettingsDisplay,L"Display settings",L"window resolution aspect ratio frame rate fps cap high frame rate smooth 120 240 vsync volume audio fullscreen"},
         {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom brightness gamma"},
-        {SettingsGame,L"Game settings",L"gameplay budokai 1 3 2.5 story cpu difficulty music textures randomizer load times fps counter run ahead input lag latency"},
+        {SettingsGame,L"Game settings",L"gameplay budokai 1 1.5 3 2.5 story cpu difficulty music textures randomizer load times fps counter run ahead input lag latency"},
         {SettingsLauncher,L"Launcher settings",L"theme accent colors start page discord activity home layout templates wave glass deck orbit prism strata midnight console"},
         {OpenColors,L"Theme colors",L"custom colours palette background text panel accent"},
         {ArrangeTabs, L"Arrange tabs", L"dock navigation order hide"},
@@ -1659,11 +1659,12 @@ struct Window {
     std::vector<WaveCategory> waveCategories;
     std::vector<WaveCategory> waveCategoryList() const {
         return {
-            {PlayTab,L"Game",{{Play,settings.gameplay==1 ? L"Play Budokai 2.5" : settings.gameplay==2 ? L"Play Budokai"
+            {PlayTab,L"Game",{{Play,settings.gameplay==1 ? L"Play Budokai 2.5" : settings.gameplay==2 ? L"Play Budokai" : settings.gameplay==4 ? L"Play Budokai 1.5"
                                     : settings.gameplay==3 ? L"Play Budokai 3" : L"Play Budokai 2",
                                     settings.gameplay==1 ? L"Start Budokai 3 from your Budokai 3 ISO."
                                     : settings.gameplay==3 ? L"Start the original Budokai 3 from your Budokai 3 ISO."
-                                    : settings.gameplay==2 ? L"Start Budokai from your Budokai USA ISO." : L"Start the game from your USA disc.",PlayTab},
+                                    : settings.gameplay==2 ? L"Start Budokai from your Budokai USA ISO."
+                                    : settings.gameplay==4 ? L"Start Budokai with Budokai 3 battle mechanics from your Budokai USA ISO." : L"Start the game from your USA disc.",PlayTab},
                               {LoadState,L"Load state",L"Continue from your last save state.",PlayTab},
                               {HomeSaves,L"Saves & backups",L"Memory card, imports and recovery copies.",SavesTab},
                               {HomeControls,L"Controls",L"Keyboard and controller bindings.",ControlsTab},
@@ -4964,7 +4965,7 @@ struct Window {
         combo(RandomizerMode, {L"Off", L"On"}, settings.randomizer ? 1 : 0);
         combo(LoadTimes, {L"Fastest (this PC)", L"Accurate (PS2)"}, settings.ps2LoadTimes ? 1 : 0);
         combo(RunAhead, {L"Off", L"1 frame", L"2 frames"}, int(std::min(settings.runAhead, 2u)));
-        combo(GameplayMode, {L"Original (Budokai 2)", L"Budokai 2.5 (Budokai 3)", L"Budokai 1", L"Budokai 3 (original)"}, int(std::min(settings.gameplay, 3u)));
+        combo(GameplayMode, {L"Original (Budokai 2)", L"Budokai 2.5 (Budokai 3)", L"Budokai 1", L"Budokai 3 (original)", L"Budokai 1.5 (Budokai 3 mechanics)"}, int(std::min(settings.gameplay, 4u)));
         combo(HighFrameRate, {L"Off (60 FPS)", L"120 FPS", L"180 FPS", L"240 FPS"}, int(std::clamp(settings.highFrameRate, 1u, 4u) - 1u));
         {
             std::vector<std::wstring> padNames;
@@ -5138,7 +5139,7 @@ struct Window {
         SendMessageW(controls[LoadTimes], CB_SETCURSEL, settings.speedrun || settings.ps2LoadTimes ? 1 : 0, 0);
         EnableWindow(controls[RunAhead], settings.speedrun == 0);
         EnableWindow(controls[GameplayMode], settings.speedrun == 0);
-        SendMessageW(controls[GameplayMode], CB_SETCURSEL, settings.speedrun ? 0 : int(std::min(settings.gameplay, 3u)), 0);
+        SendMessageW(controls[GameplayMode], CB_SETCURSEL, settings.speedrun ? 0 : int(std::min(settings.gameplay, 4u)), 0);
         SendMessageW(controls[RunAhead], CB_SETCURSEL, settings.speedrun ? 0 : int(std::min(settings.runAhead, 2u)), 0);
         for (int id : {UpdateChannel, AutomaticUpdates, CheckUpdates, InstallUpdate})
             EnableWindow(controls[id], !updating() &&
@@ -10156,8 +10157,8 @@ struct Window {
         if (!n || n >= 32768)
             throw std::runtime_error("Cannot locate the game executable");
         const bool companion = settings.gameplay != 0 && settings.speedrun == 0 && onlineArguments.empty();
-        const bool budokai3 = companion && (settings.gameplay == 1 || settings.gameplay == 3), budokai1 = companion && settings.gameplay == 2;
-        const bool original = companion && settings.gameplay == 3;
+        const bool budokai3 = companion && (settings.gameplay == 1 || settings.gameplay == 3), budokai1 = companion && (settings.gameplay == 2 || settings.gameplay == 4);
+        const bool original = companion && settings.gameplay == 3, budokai15 = companion && settings.gameplay == 4;
         std::filesystem::path program = exe;
         std::filesystem::path disc = settings.iso;
         if (budokai3) {
@@ -10175,7 +10176,7 @@ struct Window {
                 throw std::runtime_error("Budokai 1 needs your Budokai USA ISO; press Play to choose it");
             disc = settings.budokai1Iso;
         }
-        std::wstring command = quote_argument(program.wstring()) + (original ? L" --original" : L"") + L" --fps-limit=" +
+        std::wstring command = quote_argument(program.wstring()) + (original ? L" --original" : L"") + (budokai15 ? L" --budokai1.5" : L"") + L" --fps-limit=" +
                                std::to_wstring(settings.fps) + L" --renderer=" +
                                wide(settings.renderer) + (companion ? std::wstring() : onlineArguments +
                                (launchState ? L" --load-state=" + std::to_wstring(launchState) : std::wstring())) + L" " +
@@ -12083,7 +12084,7 @@ struct Window {
             {HdTextures,int(settings.hdTextures)},{Music,settings.music ? 0 : 1},
             {CpuDifficulty,int(settings.cpuDifficulty)},{FpsCounter,settings.fpsCounter ? 1 : 0},
             {RandomizerMode,settings.randomizer ? 1 : 0},{SpeedrunRandomizer,settings.randomizer ? 1 : 0},
-            {LoadTimes,settings.ps2LoadTimes ? 1 : 0},{RunAhead,int(std::min(settings.runAhead,2u))},{HighFrameRate,int(std::clamp(settings.highFrameRate,1u,4u)-1u)},{GameplayMode,int(std::min(settings.gameplay,3u))},{LauncherTheme,int(settings.launcherTheme)},
+            {LoadTimes,settings.ps2LoadTimes ? 1 : 0},{RunAhead,int(std::min(settings.runAhead,2u))},{HighFrameRate,int(std::clamp(settings.highFrameRate,1u,4u)-1u)},{GameplayMode,int(std::min(settings.gameplay,4u))},{LauncherTheme,int(settings.launcherTheme)},
             {LauncherAccent,int(settings.launcherAccent)},{StartPage,int(settings.startPage)},
             {DiscordActivity,settings.discord_activity_choice()},{LauncherHints,settings.helpHints ? 0 : 1},{LauncherInterface,int(settings.launcherInterface)},{WaveSky,int(settings.waveSky)},{WaveEmblem,settings.waveEmblem ? 0 : 1},
             {LauncherClock,int(settings.launcherClock)},{WaveRibbons,galaxyIndex(settings.waveRibbons)},{WaveTemplateChoice,int(settings.waveTemplate)}};
@@ -12975,11 +12976,12 @@ struct Window {
         }
         if (id == GameplayMode && notification == CBN_SELCHANGE) {
             if (isSettingsPage(page)) previousSettings = settings;
-            settings.gameplay = unsigned(std::clamp(selected(GameplayMode), 0, 3));
+            settings.gameplay = unsigned(std::clamp(selected(GameplayMode), 0, 4));
             refreshWaveCategories();
             saveLauncherLook(settings.gameplay == 1 ? L"Budokai 2.5 plays Budokai 3's engine, story and features from the Budokai 3 ISO chosen under Import."
                              : settings.gameplay == 2 ? L"Budokai 1 plays the original game from your Budokai USA ISO with OpenKai2 enhancements. Play asks for the ISO the first time."
                              : settings.gameplay == 3 ? L"Budokai 3 plays the original game from the Budokai 3 ISO chosen under Import, without OpenKai2 enhancements."
+                             : settings.gameplay == 4 ? L"Budokai 1.5 plays Budokai with Budokai 3 battle mechanics: Hyper Mode (L1) and vanish counters (Guard just as a hit lands)."
                                                       : L"Original Budokai 2 gameplay.");
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             return;
@@ -13368,7 +13370,7 @@ struct Window {
             else if (release) start(Job::downloadUpdate);
         } else if (id == Play && settings.gameplay != 0 && settings.speedrun == 0) {
             try {
-                if (settings.gameplay == 2 && (settings.budokai1Iso.empty() || !std::filesystem::is_regular_file(settings.budokai1Iso))) {
+                if ((settings.gameplay == 2 || settings.gameplay == 4) && (settings.budokai1Iso.empty() || !std::filesystem::is_regular_file(settings.budokai1Iso))) {
                     const auto chosen = choose(false, true, L"Choose your Budokai USA ISO");
                     if (chosen.empty()) return;
                     settings.budokai1Iso = chosen;

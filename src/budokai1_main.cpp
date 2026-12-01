@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "budokai15.h"
 #include "companion_game.h"
 #include "disc_image.h"
 #include "ps2_runtime.h"
@@ -69,6 +70,9 @@ int main(int argc, char *argv[]) {
     game.cdRead = 0x10d2f0u;
     game.cdSync = 0x10cad0u;
     game.prepare = prepareBudokai1;
+    game.variantFlag = "--budokai1.5";
+    game.variantMode = "Budokai 1.5 gameplay";
+    game.prepareVariant = openkai2::install_budokai15;
     game.highFrameRate.scheduler = 0x1533f0u;
     game.highFrameRate.taskHead = 0x4e8fd8u;
     game.highFrameRate.taskSentinel = 0x4e9030u;

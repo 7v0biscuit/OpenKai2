@@ -127,7 +127,7 @@ int main() {
         s.overlayMargin = 2;
         s.overlayShape = 1;
         s.randomizer = true;
-        s.gameplay = 3;
+        s.gameplay = 4;
         s.budokai1Iso = root / "Budokai USA.iso";
         s.highFrameRate = 3;
         s.ps2LoadTimes = false;
@@ -354,7 +354,7 @@ int main() {
                     read.importIso == s.importIso && read.windowLeft == -1200 && read.windowTop == 40 &&
                     read.windowWidth == 1180 && read.windowHeight == 760 && read.windowMaximized &&
                     read.speedrun == 2 && read.permadeath && read.fpsCounter && read.overlayItems == (0x5u | openkai2::speedrun::overlay_required) &&
-                    read.overlayCorner == 3 && read.overlaySize == 3 && read.overlayBackground == 4 && read.overlayMargin == 2 && read.overlayShape == 1 && read.randomizer && read.gameplay == 3 && read.budokai1Iso == s.budokai1Iso && read.highFrameRate == 3 && !read.ps2LoadTimes && read.imageEffect == 3 && read.brightness == 2 && read.launcherTheme == 3 && read.launcherAccent == 7 && read.startPage == 1 && read.lastPage == 4 &&
+                    read.overlayCorner == 3 && read.overlaySize == 3 && read.overlayBackground == 4 && read.overlayMargin == 2 && read.overlayShape == 1 && read.randomizer && read.gameplay == 4 && read.budokai1Iso == s.budokai1Iso && read.highFrameRate == 3 && !read.ps2LoadTimes && read.imageEffect == 3 && read.brightness == 2 && read.launcherTheme == 3 && read.launcherAccent == 7 && read.startPage == 1 && read.lastPage == 4 &&
                     read.tabOrder == s.tabOrder && read.hiddenTabs == s.hiddenTabs && read.launcherColors == s.launcherColors &&
                     read.overlayTitle == "My \"Any%\" run" && read.overlaySplitNames == "Raditz, Nappa ,Vegeta" &&
                     read.overlaySplits == 3 && read.onlineName == "Son Goku" &&

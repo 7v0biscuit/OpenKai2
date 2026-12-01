@@ -632,6 +632,11 @@ function(openkai2_attach_generated_sources)
         set_source_files_properties("${project_root}/src/${openkai2_game}_main.cpp" "${project_root}/src/companion_game.cpp"
             TARGET_DIRECTORY ps2EntryRunner
             PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+        if(openkai2_game STREQUAL "budokai1")
+            target_sources(ps2EntryRunner PRIVATE "${project_root}/src/budokai15.cpp")
+            set_source_files_properties("${project_root}/src/budokai15.cpp" TARGET_DIRECTORY ps2EntryRunner
+                PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+        endif()
     endif()
     target_sources(ps2EntryRunner PRIVATE "${project_root}/src/host_session.cpp" "${project_root}/src/high_frame_rate.cpp")
     set_source_files_properties("${project_root}/src/host_session.cpp" "${project_root}/src/high_frame_rate.cpp" TARGET_DIRECTORY ps2EntryRunner
