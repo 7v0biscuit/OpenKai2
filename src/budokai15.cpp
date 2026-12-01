@@ -21,6 +21,7 @@ constexpr uint32_t root = 0x0u, pending_hit = 0x648cu, health = 0x4f50u, health_
 constexpr uint16_t button_square = 0x8000u, button_triangle = 0x1000u, button_circle = 0x2000u, button_l2 = 0x0100u, button_r2 = 0x0200u, button_l1 = 0x0400u, button_guard = 0x4000u;
 constexpr float ki_bar = 100.0f, hyper_entry = 3.0f * ki_bar, hyper_drain = ki_bar / 120.0f;
 constexpr float teleport_cost = ki_bar, hyper_teleport_cost = 0.5f * ki_bar, teleport_distance = 12.0f;
+constexpr float teleport_turn_cos = 0.5f, teleport_turn_sin = 0.8660254f;
 constexpr float hyper_attack = 1.25f, hyper_defence = 0.8f;
 constexpr unsigned counter_window = 8u, computer_streak = 1800u;
 constexpr int8_t action_idle = 0, action_guard = 1, action_charge = 4, action_dash = 5, action_strike = 13, action_follow_up = 14, action_special = 22;
@@ -264,17 +265,17 @@ void updateRush(uint8_t *memory) {
     rush.timer = rush_result_frames;
 }
 
-void teleportBehind(uint8_t *memory, uint32_t defender, uint32_t attacker) {
+void teleportAside(uint8_t *memory, uint32_t defender, uint32_t attacker) {
     const float ax = readFloat(memory, attacker + root), az = readFloat(memory, attacker + root + 8u);
     const float px = readFloat(memory, defender + root), pz = readFloat(memory, defender + root + 8u);
-    const float dx = ax - px, dz = az - pz;
+    const float dx = px - ax, dz = pz - az;
     const float length = std::sqrt(dx * dx + dz * dz);
     if (!std::isfinite(length) || length < 1e-3f) return;
-    const float ux = dx / length, uz = dz / length;
+    const float ux = dx / length, uz = dz / length, c = teleport_turn_cos, t = teleport_turn_sin;
     const float limit = std::max(std::hypot(ax, az), std::hypot(px, pz));
-    const std::array<std::array<float, 2>, 4> spots{{{ax + ux * teleport_distance, az + uz * teleport_distance},
-                                                     {ax - uz * teleport_distance, az + ux * teleport_distance},
-                                                     {ax + uz * teleport_distance, az - ux * teleport_distance},
+    const std::array<std::array<float, 2>, 4> spots{{{ax + (ux * c - uz * t) * teleport_distance, az + (uz * c + ux * t) * teleport_distance},
+                                                     {ax + (ux * c + uz * t) * teleport_distance, az + (uz * c - ux * t) * teleport_distance},
+                                                     {ax + ux * teleport_distance, az + uz * teleport_distance},
                                                      {px, pz}}};
     auto chosen = spots.back();
     for (const auto &spot : spots)
@@ -361,7 +362,7 @@ void updateFighter(uint8_t *memory, int index, uint32_t player) {
     if (hit && fighter.guardAge < counter_window && energy >= cost) {
         const int16_t none = 0;
         std::memcpy(memory + player + pending_hit, &none, 2);
-        if (const uint32_t work = battle(memory)) teleportBehind(memory, player, work + first_player + (index ? 0u : player_stride));
+        if (const uint32_t work = battle(memory)) teleportAside(memory, player, work + first_player + (index ? 0u : player_stride));
         writeFloat(memory, player + ki, energy - cost);
         fighter.guardAge = ~0u - 1u;
         std::cout << "[budokai1.5] player " << index + 1 << " teleport counter" << std::endl;
