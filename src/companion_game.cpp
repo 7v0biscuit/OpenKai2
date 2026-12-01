@@ -103,16 +103,17 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
     try {
         std::vector<std::string> positional;
         std::string renderer = "auto", fpsLimit;
-        bool original = false;
+        bool original = false, variant = false;
         for (int i = 1; i < argc; ++i) {
             const std::string argument = argv[i];
             if (argument == "--original") original = true;
+            else if (!game.variantFlag.empty() && argument == game.variantFlag) variant = true;
             else if (argument.rfind("--renderer=", 0u) == 0u) renderer = argument.substr(11u);
             else if (argument.rfind("--fps-limit=", 0u) == 0u) fpsLimit = argument.substr(12u);
             else positional.push_back(argument);
         }
         if (positional.size() != 1u || positional[0] == "--help" || positional[0] == "-h") {
-            std::cerr << "Usage: OpenKai2 [--original] [--renderer=auto|vulkan|opengl|cpu] [--fps-limit=N] <" << game.name << " USA ISO>\n";
+            std::cerr << "Usage: OpenKai2 [--original] " << (game.variantFlag.empty() ? "" : "[" + game.variantFlag + "] ") << "[--renderer=auto|vulkan|opengl|cpu] [--fps-limit=N] <" << game.name << " USA ISO>\n";
             return 2;
         }
         const std::filesystem::path image = positional[0];
@@ -152,7 +153,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         log.open(logName.c_str());
         use_full_host_performance();
         std::cout << "[build] source_revision=" OPENKAI2_SOURCE_REVISION " renderer=" << renderer << " presentation=async" << std::endl;
-        std::cout << "[" << game.tag << "] " << (original ? game.name + " original gameplay" : game.mode) << " renderer=" << renderer << " size=" << display.width << 'x'
+        std::cout << "[" << game.tag << "] " << (original ? game.name + " original gameplay" : variant ? game.variantMode : game.mode) << " renderer=" << renderer << " size=" << display.width << 'x'
                   << display.height << " internal_scale=" << display.internalScale << " upscaler=" << display.upscaler << std::endl;
         DiscOptions options;
         options.expected_executable_sha256 = game.executableSha256;
@@ -176,6 +177,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         paths.cdImage = std::filesystem::absolute(image);
         PS2Runtime::setIoPaths(paths);
         if (game.prepare) game.prepare(runtime);
+        if (variant && !original && game.prepareVariant) game.prepareVariant(runtime);
         const char *discMode = std::getenv("OPENKAI2_DISC_TIMING");
         eeDisc.enable(!(discMode && std::string(discMode) == "instant") && preferences.ps2LoadTimes);
         bindDiscReads(runtime, game);

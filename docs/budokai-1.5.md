@@ -1,0 +1,33 @@
+# Budokai 1.5 gameplay
+
+Budokai 1.5 plays Dragon Ball Z: Budokai (USA) with battle mechanics from
+Budokai 3. It runs the same translated Budokai executable as Budokai 1 and adds
+the mechanics in OpenKai2 code, using Budokai's own animations, auras and
+sounds. No Budokai 3 data is needed.
+
+## Turning it on
+
+1. In **Settings → Game**, set **Gameplay** to **Budokai 1.5 (Budokai 3
+   mechanics)**.
+2. Press **Play**. The first time, the launcher asks for your Budokai USA ISO
+   and remembers it; Budokai 1 and Budokai 1.5 share it.
+
+Every Budokai 1 setting and enhancement applies, including high frame rate.
+
+## Mechanics
+
+| Mechanic | Input | Rules |
+| --- | --- | --- |
+| Hyper Mode | L1 with at least 3 ki bars | Ki drains one bar every two seconds; your attacks deal 25% more damage and you take 20% less. Hyper Mode ends when ki runs out. |
+| Vanish counter | Guard (✕) just as a hit lands | Costs one ki bar (half a bar in Hyper Mode). The hit is cancelled. |
+
+Mechanics apply to players using a controller. Computer opponents do not use
+them yet. Hyper Mode shows on the draining ki gauge; it has no aura of its own
+yet.
+
+## Status
+
+Budokai 1.5 is in development. The vanish counter does not move you behind the
+attacker yet, as Budokai 3's teleport counter does. Next on the list are the
+teleport, Dragon Rush, Dragon Dash and beam struggles, each rebuilt on
+Budokai's existing moves.
