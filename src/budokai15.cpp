@@ -14,7 +14,7 @@
 
 namespace openkai2 {
 namespace {
-constexpr uint32_t pad_read = 0x10afd8u, apply_hits = 0x19e510u, change_health = 0x1acda0u, choose_action = 0x1a7520u, choose_computer_action = 0x1d0560u;
+constexpr uint32_t pad_read = 0x10afd8u, apply_hits = 0x19e510u, change_health = 0x1acda0u, choose_action = 0x1a7520u, choose_computer_action = 0x1d0560u, charge_aura = 0x1621b0u;
 constexpr uint32_t battle_pointer = 0x35e154u, first_player = 0x230u, player_stride = 0x6600u, battle_phase = 0xd03cu;
 constexpr uint8_t phase_fighting = 2u;
 constexpr uint32_t root = 0x0u, pending_hit = 0x648cu, health = 0x4f50u, health_max = 0x4f54u, ki = 0x4f58u, ki_max = 0x4f5cu, action = 0x65bfu;
@@ -27,7 +27,7 @@ constexpr int8_t action_idle = 0, action_charge = 4, action_dash = 5;
 constexpr float dash_speed = 3.0f, dash_stop = 14.0f, dash_cost = ki_bar / 200.0f;
 constexpr float rush_range = 18.0f, rush_spacing = 10.0f;
 constexpr float computer_charge_range = 40.0f, computer_charge_until = 4.0f * ki_bar, computer_hyper_at = 5.0f * ki_bar;
-constexpr unsigned computer_counter_chance = 16u, computer_rush_chance = 90u;
+constexpr unsigned computer_counter_chance = 6u, computer_rush_chance = 90u;
 constexpr unsigned rush_rounds = 3u, rush_choice_frames = 120u, rush_result_frames = 50u;
 constexpr std::array<float, rush_rounds> rush_damage{150.0f, 200.0f, 300.0f};
 constexpr std::array<uint16_t, 3> rush_buttons{button_square, button_triangle, button_circle};
@@ -35,7 +35,7 @@ constexpr std::array<uint16_t, 3> rush_buttons{button_square, button_triangle, b
 struct Fighter {
     uint16_t held = 0, pressed = 0;
     unsigned guardAge = ~0u;
-    bool hyper = false;
+    bool hyper = false, incoming = false;
 };
 
 Fighter fighters[2];
@@ -49,13 +49,17 @@ struct Rush {
 } rush;
 uint32_t randomState = 0x2468aceu;
 
-int randomChoice() {
+uint32_t randomNumber() {
     randomState = randomState * 1664525u + 1013904223u;
-    return int((randomState >> 16) % 3u);
+    return randomState >> 16;
 }
+
+int randomChoice() { return int(randomNumber() % 3u); }
+
+bool chance(unsigned odds) { return randomNumber() % odds == 0u; }
 PS2Runtime::RecompiledFunction originalPadRead = nullptr, originalApplyHits = nullptr, originalChangeHealth = nullptr;
-PS2Runtime::RecompiledFunction originalChooseAction = nullptr, originalChooseComputerAction = nullptr;
-unsigned computerFrames[2]{};
+PS2Runtime::RecompiledFunction originalChooseAction = nullptr, originalChooseComputerAction = nullptr, originalChargeAura = nullptr;
+unsigned computerFrames[2]{}, humanFrames[2]{};
 
 uint32_t battle(const uint8_t *memory) {
     uint32_t work = 0;
@@ -117,6 +121,7 @@ void chooseAction(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     const uint32_t player = getRegU32(context, 4) & 0x1ffffffu;
     originalChooseAction(memory, context, runtime);
     const int index = playerIndex(memory, player);
+    if (index >= 0) humanFrames[index] = 120u;
     if (index < 0 || !fighting(memory, player)) return;
     if (rush.active) {
         setReturnS32(context, action_idle);
@@ -136,7 +141,7 @@ void chooseAction(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
         setReturnS32(context, action_idle);
 }
 
-bool computer(int index) { return computerFrames[index] > 0u; }
+bool computer(int index) { return computerFrames[index] > 0u && humanFrames[index] == 0u; }
 
 void chooseComputerAction(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     const int index = playerIndex(memory, getRegU32(context, 4) & 0x1ffffffu);
@@ -236,16 +241,30 @@ void updateRush(uint8_t *memory) {
 
 void teleportBehind(uint8_t *memory, uint32_t defender, uint32_t attacker) {
     const float ax = readFloat(memory, attacker + root), az = readFloat(memory, attacker + root + 8u);
-    const float dx = ax - readFloat(memory, defender + root), dz = az - readFloat(memory, defender + root + 8u);
+    const float px = readFloat(memory, defender + root), pz = readFloat(memory, defender + root + 8u);
+    const float dx = ax - px, dz = az - pz;
     const float length = std::sqrt(dx * dx + dz * dz);
     if (!std::isfinite(length) || length < 1e-3f) return;
-    writeFloat(memory, defender + root, ax + dx / length * teleport_distance);
-    writeFloat(memory, defender + root + 8u, az + dz / length * teleport_distance);
+    const float ux = dx / length, uz = dz / length;
+    const float limit = std::max(std::hypot(ax, az), std::hypot(px, pz));
+    const std::array<std::array<float, 2>, 4> spots{{{ax + ux * teleport_distance, az + uz * teleport_distance},
+                                                     {ax - uz * teleport_distance, az + ux * teleport_distance},
+                                                     {ax + uz * teleport_distance, az - ux * teleport_distance},
+                                                     {px, pz}}};
+    auto chosen = spots.back();
+    for (const auto &spot : spots)
+        if (std::hypot(spot[0], spot[1]) <= limit) {
+            chosen = spot;
+            break;
+        }
+    writeFloat(memory, defender + root, chosen[0]);
+    writeFloat(memory, defender + root + 8u, chosen[1]);
 }
 
 void updateFighter(uint8_t *memory, int index, uint32_t player) {
     Fighter &fighter = fighters[index];
     if (computerFrames[index] && !rush.active) --computerFrames[index];
+    if (humanFrames[index] && !rush.active) --humanFrames[index];
     if (!fighting(memory, player)) {
         fighter = Fighter{fighter.held, 0u, ~0u, false};
         rush.active = false;
@@ -259,9 +278,9 @@ void updateFighter(uint8_t *memory, int index, uint32_t player) {
         int16_t incoming = 0;
         std::memcpy(&incoming, memory + player + pending_hit, 2);
         if (!fighter.hyper && energy >= computer_hyper_at) pressed |= button_l1;
-        if (fighter.hyper && distanceToOpponent(memory, index, player) < rush_range && randomChoice() == 0 &&
-            (randomState >> 8) % computer_rush_chance == 0u) pressed |= button_l1;
-        if (incoming && (randomState >> 4) % computer_counter_chance == 0u) pressed |= button_guard;
+        if (fighter.hyper && distanceToOpponent(memory, index, player) < rush_range && chance(computer_rush_chance)) pressed |= button_l1;
+        if (incoming && !fighter.incoming && chance(computer_counter_chance)) pressed |= button_guard;
+        fighter.incoming = incoming != 0;
     }
     fighter.guardAge = pressed & button_guard ? 0u : std::min(fighter.guardAge + 1u, ~0u - 1u);
     float energy = readFloat(memory, player + ki);
@@ -320,6 +339,19 @@ void applyHits(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     originalApplyHits(memory, context, runtime);
 }
 
+void chargeAura(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint32_t control = getRegU32(context, 4) & 0x1ffffffu;
+    uint32_t player = 0;
+    if (control <= PS2_RAM_SIZE - 8u) std::memcpy(&player, memory + control + 4u, 4);
+    player &= 0x1ffffffu;
+    const int index = playerIndex(memory, player);
+    const bool glow = index >= 0 && fighters[index].hyper && !rush.active && fighting(memory, player);
+    const uint8_t state = glow ? memory[player + action] : 0u;
+    if (glow) memory[player + action] = uint8_t(action_charge);
+    originalChargeAura(memory, context, runtime);
+    if (glow) memory[player + action] = state;
+}
+
 void changeHealth(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     const uint32_t player = getRegU32(context, 4) & 0x1ffffffu;
     const int32_t amount = int32_t(getRegU32(context, 5));
@@ -339,10 +371,12 @@ void install_budokai15(PS2Runtime &runtime) {
     originalChangeHealth = runtime.lookupFunction(change_health);
     originalChooseAction = runtime.lookupFunction(choose_action);
     originalChooseComputerAction = runtime.lookupFunction(choose_computer_action);
-    if (!originalPadRead || !originalApplyHits || !originalChangeHealth || !originalChooseAction || !originalChooseComputerAction || !runtime.replaceFunction(pad_read, readPad) ||
+    originalChargeAura = runtime.lookupFunction(charge_aura);
+    if (!originalPadRead || !originalApplyHits || !originalChangeHealth || !originalChooseAction || !originalChooseComputerAction || !originalChargeAura || !runtime.replaceFunction(pad_read, readPad) ||
         !runtime.replaceFunction(apply_hits, applyHits) || !runtime.replaceFunction(change_health, changeHealth) ||
         !runtime.replaceFunction(choose_action, chooseAction) ||
-        !runtime.replaceFunction(choose_computer_action, chooseComputerAction))
+        !runtime.replaceFunction(choose_computer_action, chooseComputerAction) ||
+        !runtime.replaceFunction(charge_aura, chargeAura))
         throw std::runtime_error("Cannot bind the Budokai 1.5 battle rules");
     std::cout << "[budokai1.5] ki charging, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters enabled" << std::endl;
 }
