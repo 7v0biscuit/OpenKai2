@@ -29,9 +29,9 @@ Computer opponents charge ki at range, enter Hyper Mode with five ki bars,
 sometimes teleport-counter and sometimes start a Dragon Rush. Mechanics stay
 off during round intros. Hyper Mode glows with Budokai's charge aura while it
 lasts. Dragon Rush exchanges use Budokai's own strike and block animations, with
-on-screen prompts for the choices.
+on-screen prompts for the choices. The defender holds still between strikes.
 
 ## Status
 
-Budokai 1.5 is in development. Next: keeping a computer defender still during
-Dragon Rush exchanges.
+Budokai 1.5 is in development. Next: longer playtesting of the mechanics in
+Duel and Story Mode.

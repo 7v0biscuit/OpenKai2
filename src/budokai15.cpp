@@ -23,7 +23,7 @@ constexpr float ki_bar = 100.0f, hyper_entry = 3.0f * ki_bar, hyper_drain = ki_b
 constexpr float teleport_cost = ki_bar, hyper_teleport_cost = 0.5f * ki_bar, teleport_distance = 12.0f;
 constexpr float hyper_attack = 1.25f, hyper_defence = 0.8f;
 constexpr unsigned counter_window = 8u, computer_streak = 1800u;
-constexpr int8_t action_idle = 0, action_guard = 1, action_charge = 4, action_dash = 5, action_strike = 13;
+constexpr int8_t action_idle = 0, action_guard = 1, action_charge = 4, action_dash = 5, action_strike = 13, action_follow_up = 14, action_special = 22;
 constexpr float dash_speed = 3.0f, dash_stop = 14.0f, dash_cost = ki_bar / 200.0f;
 constexpr float rush_range = 18.0f, rush_spacing = 10.0f;
 constexpr float computer_charge_range = 40.0f, computer_charge_until = 4.0f * ki_bar, computer_hyper_at = 5.0f * ki_bar;
@@ -312,6 +312,12 @@ void updateFighter(uint8_t *memory, int index, uint32_t player) {
         if (index == rush.attacker) {
             const int16_t none = 0;
             std::memcpy(memory + player + pending_hit, &none, 2);
+        } else {
+            const int8_t state = int8_t(memory[player + action]);
+            const bool attacking = state == action_charge || state == action_dash || state == action_strike ||
+                                   state == action_follow_up || state == action_special;
+            if (rush.showing ? attacking : state != action_idle && state != action_guard)
+                memory[player + action] = uint8_t(action_idle);
         }
         if (index == 1) updateRush(memory);
         return;
