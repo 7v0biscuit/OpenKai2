@@ -53,7 +53,9 @@ search independently. The room password follows its selected listing, and
 direct join uses its own password field.
 
 - **Join a room:** pick it and press **Join room**, or double-click it. When the
-  room has a password, a password box appears below the list. Each room shows
+  room has a password, a password box appears below the list.
+  **Copy room details** or **Ctrl+C** on a selected room copies its name, host,
+  version, and access type. Each room shows
   its ping in green, yellow or red; **RELAY** means the host can't be reached
   directly, and the match will go through the online service instead. Rooms on
   your version with the lowest ping are listed first, and rooms that need
@@ -98,10 +100,13 @@ freezes the match for a moment.
 
 ## Friends and invites
 
-- **Pop-out friends:** open a separate window from the header of an Online
-  page. Search saved friends, double-click a row to open its player card, or
-  choose **Find players** to browse the directory. Paste a full profile ID and
-  choose **Add by ID** to send a request directly.
+- **Pop-out friends:** open a separate Friends window from an Online page.
+  Search by name or ID, or select **Available only** to see friends who are
+  online or hosting. Double-click a row to open its card. Closing it returns
+  to your selected friend. **Copy ID**, **Join room**, and **Invite** are
+  available from the window when they apply. Press **Ctrl+F** to search or
+  **Ctrl+C** to copy the selected profile ID. Paste a full profile ID and
+  choose **Add by ID** to send a request.
 - **Add friend:** look up a player by name or full profile ID. Open their
   card and choose **Add friend** to send a request. A request sent while they are offline waits until they come
   online. Saved profiles are available from **Friends** and quick access on Play.
@@ -110,9 +115,10 @@ freezes the match for a moment.
   includes offline friends and their last-seen times. **Recent players**
   keeps previous opponents within reach.
 - **Player card:** press Enter or double-click a friend or player to open a card
-  beside the list. **Overview** shows presence and match details, and **About**
-  shows the shared bio and main fighter. Use the arrow buttons or Left and
-  Right to browse the list. **Join room** and **Invite** are available when
+  beside the list. **Overview** shows the featured fighter and match progress.
+  **About** shows the shared bio, region, and playstyle. **Activity** shows
+  the player's version, public room, and your recent match history with them.
+  Use the arrow buttons or Left and Right to browse the list. **Join room** and **Invite** are available when
   the player can play. **Full profile** opens the larger card, and **Copy ID**
   copies the profile ID. Press Esc to return to the selected row.
 - **Friend alerts:** when a friend comes online, a Windows notification shows
@@ -177,6 +183,14 @@ Use **Customize profile** on Play to choose avatar initials, an accent, a
 short tagline, an optional **Name color** and a **Main fighter**. Appearance is
 saved separately for each profile on this PC and does not change the public
 profile name, ID or private key.
+
+**Style preset** combines a frame, tint, background, accent, and name color.
+Choose from Ice Glass, Sunset Orbit, Prism Night, Strata Jade, and Midnight
+Console. **Preview my card** opens the same card layout people use online.
+**Undo look** restores the look before the last preset or reset. **Reset look**
+loads the default appearance for preview. Choose **Save profile** to apply
+it. The bio, picture, notification preferences, and sharing level stay saved
+when you reset the look.
 
 Tagged profiles also get animated Dragon Ball Z name effects in the same list.
 Each tag has its own set, and a profile can only use its own tag's effects. The
