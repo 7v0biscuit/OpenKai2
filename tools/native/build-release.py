@@ -60,7 +60,7 @@ def extract_verified_bundle(bundle, destination):
         PACKAGE.dependency_files(runner, [runner.parent])
         revision = reused.get(name, manifest)['source_revision']
         if PACKAGE.binary_source_revision(runner) != revision:
-            raise ValueError(f'Native build revision does not match its manifest: {name}')
+            raise ValueError(f'Bundle native build revision does not match its manifest: {name}')
     return root, manifest
 
 
