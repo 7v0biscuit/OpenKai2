@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Windows development prerelease.** [v0.8.4](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.4) runs Budokai 2 and adds Budokai 1, Budokai 1.5 and the original Budokai 3, each playable from the home screen. Budokai 1 and 1.5 now run at a steady 60 FPS, and the Automatic renderer prefers Vulkan. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
+> **Windows development prerelease.** [v0.8.5](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.5) redesigns player cards, adds five profile presets, and makes it easier to find friends and join rooms. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
 
 ## Quick start
 
@@ -53,7 +53,7 @@ Play the Dragon World campaign, share a PC for local versus, or enter World Tour
 
 **Original Wave** is the animated XMB-style home. Preview five alternate layouts in **Settings → Launcher** or press **Ctrl+K** to find a page or tool. Animations pause when the launcher is inactive or minimized. [Layouts and themes](docs/windows.md#making-the-launcher-your-own)
 
-Customize your avatar, name color, and main fighter. Player cards show presence and match details. Open the Friends pop-out to look up players or add a friend by profile ID, and use the bell to review invites and friend requests. [Player cards](docs/online.md#player-cards) · [Friends and notifications](docs/online.md#friends-and-invites)
+Choose from five profile presets and 16 animated frames, then preview your card before saving. Player cards separate the overview, bio, and activity, including public rooms and recent matches. The Friends pop-out lets you filter by availability, add friends by ID, and join or invite a friend. [Profile appearance](docs/online.md#profile-appearance) · [Friends and notifications](docs/online.md#friends-and-invites)
 
 The Discord integration in newer source builds shows your current game mode and lets you share game activity only. The companion bot offers setup links and match cards for Discord servers. [Discord integration](docs/discord.md)
 
