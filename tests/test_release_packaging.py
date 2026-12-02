@@ -20,11 +20,20 @@ class ReleasePackaging(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
 
-    def bundle(self, changed=None, extra=None, imports=(), revision="a"*40):
+    def bundle(self, changed=None, extra=None, imports=(), revision="a"*40, reused_revision=None, companion_dll=True):
         files = {'OpenKai2.exe': bytes(pe_fixture(imports))+b'[build] source_revision='+b'a'*40+b' renderer=cpu', 'LICENSE': b'license',
                  'NOTICE': b'notice', 'README.txt': b'readme'}
         manifest = {'architecture': 'windows-x64', 'source_revision': revision,
                     'files_sha256': {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
+        if reused_revision:
+            runner = 'companions/OpenKai2-Budokai3.exe'
+            dll = bytes(pe_fixture())
+            files[runner] = bytes(pe_fixture(['runtime.dll'])) + b'[build] source_revision=' + b'c'*40 + b' renderer=cpu'
+            files['runtime.dll'] = dll
+            if companion_dll:
+                files['companions/runtime.dll'] = dll
+            manifest['reused_runners'] = {runner: {'version': '0.8.3', 'source_revision': reused_revision}}
+            manifest['files_sha256'] = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
         files['manifest.json'] = json.dumps(manifest).encode()
         if changed:
             files.update(changed)
@@ -61,6 +70,17 @@ class ReleasePackaging(unittest.TestCase):
     def test_missing_runtime_dll_rejected(self):
         with self.assertRaisesRegex(ValueError, 'Missing runtime DLL'):
             RELEASE.extract_verified_bundle(self.bundle(imports=['missing.dll']), self.root / 'unpacked')
+
+    def test_companion_provenance_is_verified(self):
+        root, _ = RELEASE.extract_verified_bundle(self.bundle(reused_revision='c'*40), self.root / 'verified')
+        self.assertTrue((root / 'companions/OpenKai2-Budokai3.exe').is_file())
+        with self.assertRaisesRegex(ValueError, 'revision does not match'):
+            RELEASE.extract_verified_bundle(self.bundle(reused_revision='b'*40), self.root / 'mismatch')
+
+    def test_companion_requires_its_own_dll(self):
+        with self.assertRaisesRegex(ValueError, 'Missing runtime DLL'):
+            bundle = self.bundle(reused_revision='c'*40, companion_dll=False)
+            RELEASE.extract_verified_bundle(bundle, self.root / 'unpacked')
 
     def test_uninstall_deletes_only_listed_files(self):
         root, _ = RELEASE.extract_verified_bundle(self.bundle(), self.root / 'unpacked')

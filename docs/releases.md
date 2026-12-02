@@ -14,6 +14,11 @@ records the native source revision and payload hashes. `build-release.py`
 checks every payload file and DLL dependency before building two NSIS programs:
 a portable launcher and a per-user installer.
 
+For launcher-only updates, `package-windows.py --reuse-companions <previous.zip>
+--previous-bundle-sha256 <checksum>` can retain a verified Budokai 1 and 3
+build. It keeps the companion executables and their DLLs together and records
+the version and source revision of each executable in the new manifest.
+
 With NSIS 3.11 installed, run:
 
 ```sh
