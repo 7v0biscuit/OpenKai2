@@ -35,6 +35,6 @@ on-screen prompts for the choices. The defender holds still between strikes.
 ## Status
 
 Budokai 1.5 is in development. Every mechanic has been tested in Duel and in
-Story Mode's first battle against Raditz, including a three-exchange Dragon
-Rush and computer teleport counters. Next: playtesting later Story Mode
-chapters.
+Story Mode battles against Raditz and Nappa, including three-exchange Dragon
+Rushes and computer teleport counters, and the story carries on between
+battles as usual. Next: balancing from player feedback.
