@@ -354,7 +354,7 @@ enum Id {
     OnlineRooms = 1400, OnlinePeople, OnlineHost, OnlinePeopleSearch, ClearPeopleSearch, DirectPassword,
     OnlineFriends=1407, OnlinePlayerScope, OnlineFriendScope, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
     OpenOnlinePeople, OpenOnlineHost, CardOverview, CardAbout, CardPrevious, CardNext, NoticePlayer, OpenOnlineFriends, FriendsPopout,
-    PageBackAction = 1470, PageTools, CardFriend, DevRenderReport, DevStyleReport, CopyCreatorCard,
+    PageBackAction = 1470, PageTools, CardFriend, DevRenderReport, DevStyleReport, CopyCreatorCard, CardActivity, ProfileLookPreset, UndoProfileLook, RoomCopyDetails,
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original,
     FirstToast = 1500
 };
@@ -370,6 +370,8 @@ bool isProfilePage(int value) {return value==profilePage || (value>=profilePictu
 int settingsSection(int value) {return value==settingsPage ? -1 : value-displaySettingsPage;}
 constexpr std::array onlineDestinations{onlinePage,playersPage,hostPage,friendsPage};
 constexpr std::array onlineTabs{OnlineRooms,OnlinePeople,OnlineHost,OnlineFriends};
+constexpr std::array playerCardTabs{CardOverview,CardAbout,CardActivity};
+constexpr int cardHeaderHeight=144,cardTabsY=150,cardBodyTop=195,cardActionsY=349,cardHeight=402;
 constexpr UINT controlKeyMessage = WM_APP + 40, controlClearMessage = WM_APP + 41,
                pageClipMessage = WM_APP + 42, restoreUiMessage = WM_APP + 43,
                deferredUiMessage = WM_APP + 44, animationFrameMessage = WM_APP + 45, retroMessage = WM_APP + 46, revealMessage = WM_APP + 47, toastClickMessage=WM_APP+48;
@@ -833,7 +835,8 @@ LRESULT CALLBACK save_list_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK player_card_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK friends_procedure(HWND, UINT, WPARAM, LPARAM);
 constexpr wchar_t friendsClass[]=L"OpenKai2.FriendsWindow";
-enum FriendsControl { FriendsQuery=1, FriendsRows, FriendsCard, FriendsBrowse, FriendsSend, FriendsClear };
+enum FriendsControl { FriendsQuery=1, FriendsRows, FriendsCard, FriendsBrowse, FriendsSend, FriendsClear,
+                      FriendsAvailable, FriendsCopy, FriendsMatch };
 
 constexpr wchar_t playerCardClass[]=L"OpenKai2.PlayerCard";
 constexpr wchar_t toastClass[]=L"OpenKai2.Notification";
@@ -848,6 +851,10 @@ struct Window {
     };
     std::vector<FriendListEntry> friendsWindowRows;
     std::wstring friendsWindowStatus;
+    size_t friendsAvailableCount=0;
+    unsigned friendsDpi=96;
+    bool friendsAvailableOnly=false;
+    Fonts friendsFonts;
     std::map<int, std::wstring> hintText;
     std::map<int, LRESULT> dropdownOriginal;
     std::map<int,int> comboTextWidths;
@@ -924,7 +931,7 @@ struct Window {
             frame = {};
         }
         ~FrameBuffer() { release(); }
-    } buffer, playerCardBuffer, playerCardArt;
+    } buffer, playerCardBuffer, playerCardArt, friendsBuffer;
     std::vector<uint32_t> ambient,ambientBase,subGalaxy;
     int subGalaxyRows=0,subGalaxySlice=0;
     ULONGLONG subGalaxyAt=0;
@@ -1157,6 +1164,7 @@ struct Window {
     int playerCardWidth=0;
     unsigned playerCardDpi=0;
     int playerCardSection=0;
+    bool playerCardPreview=false;
     std::tuple<unsigned,COLORREF,COLORREF> playerCardArtKey{};
     ui::Cell playerCardBounds{};
     struct Action { int id; const wchar_t *name; const wchar_t *keywords; };
@@ -1328,7 +1336,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 960 : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
-                        isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1420) : page == playerPage ? 820 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
+                        isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 820 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
         scrollGliding=false;
@@ -2766,9 +2774,61 @@ struct Window {
         SendMessageW(controls[ProfileFrameColor],CB_SETCURSEL,style ? style->frameColor : 0u,0);
         SendMessageW(controls[ProfileFeatured],CB_SETCURSEL,style ? style->featured : 0u,0);
         refreshEffectChoices(style);
+        previousLook.reset();
+        EnableWindow(controls[UndoProfileLook],FALSE);
+        SendMessageW(controls[ProfileLookPreset],CB_SETCURSEL,0,0);
         if (destination>=0) page=destination;
         else if (!editing) page=profilePage;
         layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+    }
+    struct ProfileLook {
+        unsigned frame,frameColor,backdrop,accent;
+        uint32_t nameColor;
+        unsigned nameEffect;
+    };
+    static constexpr std::array<const wchar_t*,6> lookNames{
+        L"Choose a preset",L"Ice Glass",L"Sunset Orbit",L"Prism Night",L"Strata Jade",L"Midnight Console"};
+    static constexpr std::array<ProfileLook,5> looks{{
+        {7,13,7,23,0x1c7efffu,0}, {3,12,10,1,0x1ffe0a7u,0}, {8,15,8,16,0x1dcc1ffu,0},
+        {4,14,4,19,0x1a6efcdu,0}, {14,13,14,20,0x1c5d7f4u,0}
+    }};
+    std::optional<std::pair<std::string,ProfileLook>> previousLook;
+    ProfileLook currentLook() const {
+        return {unsigned(std::max(0,selected(ProfileFrame))),unsigned(std::max(0,selected(ProfileFrameColor))),
+                unsigned(std::max(0,selected(ProfileBackdrop))),unsigned(std::max(0,selected(ProfileAccent))),
+                chosenNameColor(),chosenEffect()};
+    }
+    void setProfileLook(const ProfileLook& look) {
+        for (const auto& [id,value]:{std::pair{ProfileFrame,look.frame},std::pair{ProfileFrameColor,look.frameColor},
+                 std::pair{ProfileBackdrop,look.backdrop},std::pair{ProfileAccent,look.accent}})
+            SendMessageW(controls.at(id),CB_SETCURSEL,value,0);
+        selectNameColor(look.nameColor);
+        Settings::ProfileStyle effect{};
+        effect.nameEffect=look.nameEffect;
+        refreshEffectChoices(&effect);
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
+    }
+    void previewProfileLook(int action) {
+        const auto profile=activeProfile();
+        if (!profile) return;
+        if (action==UndoProfileLook) {
+            if (!previousLook || previousLook->first!=profile->id) return;
+            const auto look=previousLook->second;
+            previousLook.reset();
+            setProfileLook(look);
+            status=L"Previous look restored. Save profile to keep it.";
+        } else {
+            const int preset=selected(ProfileLookPreset);
+            if (action==ProfileLookPreset && (preset<1 || size_t(preset)>looks.size())) return;
+            previousLook=std::pair(profile->id,currentLook());
+            setProfileLook(action==ProfileReset ? ProfileLook{} : looks[size_t(preset-1)]);
+            status=action==ProfileReset ? L"Default look previewed. Save profile to keep it." :
+                   std::wstring(lookNames[size_t(preset)])+L" previewed. Save profile to keep it.";
+        }
+        EnableWindow(controls[UndoProfileLook],previousLook.has_value());
+        SendMessageW(controls[ProfileLookPreset],CB_SETCURSEL,0,0);
+        error=false;
     }
     void applyCardLook(Settings::ProfileStyle& style) {
         style.frame=unsigned(std::clamp(selected(ProfileFrame),0,int(frame_count)-1));
@@ -2798,8 +2858,9 @@ struct Window {
         found->friendAlerts=selected(ProfileFriendAlerts)!=1;found->nameEffect=chosenEffect();
         applyCardLook(*found);
         found->about=utf8(trimmed(textOf(ProfileAbout)));if(heldTag())found->link=utf8(trimmed(textOf(ProfileLink)));found->region=unsigned(std::max(0,selected(ProfileRegion)));found->playstyle=unsigned(std::max(0,selected(ProfilePlaystyle)));
+        const unsigned sharing=found->sharing;
         write_settings(settings_path(),next);settings=std::move(next);cycleTimer();openProfile();publishCard();
-        status=file.empty() ? L"Profile picture removed. Your original file was kept." : found->sharing==0 ? L"Profile picture saved. Players online see it on your card." : L"Profile picture saved on this PC.";
+        status=file.empty() ? L"Profile picture removed. Your original file was kept." : sharing==0 ? L"Profile picture saved. Players online see it on your card." : L"Profile picture saved on this PC.";
         error=false;
     }
     void attachProfileImage(const std::filesystem::path& source) {
@@ -3283,7 +3344,7 @@ struct Window {
         int rowY(int top,int index) const {return top+76+index*waveOptionRow;}
     };
     static int profileSectionRows(unsigned section,bool tagged) {
-        switch(section){case 0:return 7;case 1:return 3;case 2:return tagged ? 6 : 5;case 3:return 4;default:return 5;}
+        switch(section){case 0:return 8;case 1:return 3;case 2:return tagged ? 6 : 5;case 3:return 4;default:return 5;}
     }
     ProfileWave profileWave(int content,bool tagged) const {
         ProfileWave g{};
@@ -3302,7 +3363,7 @@ struct Window {
         text(dc,label,left,y+14,labelWidth-12,28,fonts.display,tone,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     static unsigned profileLevel(uint32_t matches) {return std::min(99u,1u+matches/5u);}
-    void paintBadges(HDC dc,const std::vector<std::pair<std::wstring,COLORREF>>& badges,int centre,int y,int width=280) {
+    int paintBadges(HDC dc,const std::vector<std::pair<std::wstring,COLORREF>>& badges,int centre,int y,int width=280) {
         size_t start=0;
         while(start<badges.size()) {
             size_t end=start;int total=0;
@@ -3315,6 +3376,7 @@ struct Window {
             for(size_t i=start;i<end;++i){tag(dc,p(x),p(y),badges[i].first,badges[i].second,false);x-=unscale(tagWidth(dc,badges[i].first))+6;}
             start=end;y+=24;
         }
+        return y;
     }
     void paintLevel(HDC dc,const ShownCard& shown,int left,int y,int width) {
         if(!shown.shared)return;
@@ -3354,8 +3416,8 @@ struct Window {
         if (playerCardId.empty()) return;
         RECT client{};
         GetClientRect(hwnd,&client);
-        const int width=std::max(1,std::min(int(client.right)-p(24),p(480)));
-        const int height=p(322);
+        const int width=std::max(1,std::min(int(client.right)-p(24),p(536)));
+        const int height=p(cardHeight);
         const int left=int(client.right)-width-p(launcherLayout() ? margin : 16);
         const int top=std::min(p(shellHeader+16),std::max(p(8),int(client.bottom)-height-p(10)));
         const ui::Cell bounds{unscale(left),unscale(top),unscale(width),unscale(height)};
@@ -3372,12 +3434,12 @@ struct Window {
             playerCardDpi=dpi;
             const int actions[]={CardMatch,CardFriend,CardProfile,CardCopyId};
             for (int i=0;i<int(std::size(actions));++i) {
-                const auto cell=ui::actionCell(p(16),width-p(32),p(266),i,int(std::size(actions)),p(38),p(8));
+                const auto cell=ui::actionCell(p(16),width-p(32),p(cardActionsY),i,int(std::size(actions)),p(38),p(8));
                 SetWindowPos(GetDlgItem(playerCard,actions[i]),nullptr,cell.x,cell.y,cell.width,cell.height,SWP_NOZORDER|SWP_NOACTIVATE);
             }
-            for (int i=0;i<2;++i) {
-                const auto cell=ui::actionCell(p(16),width-p(32),p(122),i,2,p(34),p(8));
-                SetWindowPos(GetDlgItem(playerCard,CardOverview+i),nullptr,cell.x,cell.y,cell.width,cell.height,SWP_NOZORDER|SWP_NOACTIVATE);
+            for (size_t i=0;i<playerCardTabs.size();++i) {
+                const auto cell=ui::actionCell(p(16),width-p(32),p(cardTabsY),int(i),int(playerCardTabs.size()),p(34),p(8));
+                SetWindowPos(GetDlgItem(playerCard,playerCardTabs[i]),nullptr,cell.x,cell.y,cell.width,cell.height,SWP_NOZORDER|SWP_NOACTIVATE);
             }
             SetWindowPos(GetDlgItem(playerCard,CardClose),nullptr,width-p(76),p(12),p(60),p(29),SWP_NOZORDER|SWP_NOACTIVATE);
             SetWindowPos(GetDlgItem(playerCard,CardNext),nullptr,width-p(114),p(12),p(32),p(29),SWP_NOZORDER|SWP_NOACTIVATE);
@@ -3394,82 +3456,112 @@ struct Window {
         const bool hadFocus=cardContains(GetFocus());
         playerCardId.clear();
         playerCardName.clear();
+        playerCardPreview=false;
         playerCardArt.release();
         playerCardOpened=0;
         endFrames(14);
         ShowWindow(playerCard,SW_HIDE);
         playerCardBounds={};
         positionToasts();
-        if (restore && hadFocus) {
+        if (restore && fromFriendsPopout()) {
+            ShowWindow(friendsWindow,SW_SHOWNORMAL);
+            SetForegroundWindow(friendsWindow);
+            SetFocus(cardReturnFocus);
+        } else if (restore && hadFocus) {
             if (IsWindow(cardReturnFocus) && IsWindowVisible(cardReturnFocus) && IsWindowEnabled(cardReturnFocus))
                 SetFocus(cardReturnFocus);
             else SetFocus(hwnd);
         }
         cardReturnFocus=nullptr;
     }
+    bool fromFriendsPopout() const {
+        return friendsWindow && cardReturnFocus==GetDlgItem(friendsWindow,FriendsRows);
+    }
     const std::vector<std::pair<std::string,std::string>>* playerCardRows() const {
         if (cardReturnFocus==controls.at(FriendList)) return &friendRows;
         if (cardReturnFocus==controls.at(PlayerList)) return &playerRows;
         return nullptr;
     }
+    size_t playerCardRowCount() const {
+        if (const auto* rows=playerCardRows()) return rows->size();
+        return fromFriendsPopout() ? friendsWindowRows.size() : 0;
+    }
+    std::pair<std::string,std::string> playerCardRow(size_t index) const {
+        if (const auto* rows=playerCardRows()) return (*rows)[index];
+        const auto& row=friendsWindowRows[index];
+        return {row.id,row.name};
+    }
+    int playerCardRowIndex() const {
+        for (size_t i=0;i<playerCardRowCount();++i)
+            if (playerCardRow(i).first==playerCardId) return int(i);
+        return -1;
+    }
     void advancePlayerCard(int offset) {
-        const auto* rows=playerCardRows();
-        if (!rows) return;
-        const auto current=std::find_if(rows->begin(),rows->end(),[&](const auto& row){return row.first==playerCardId;});
-        if (current==rows->end()) return;
-        const auto next=(current-rows->begin())+offset;
-        if (next<0 || size_t(next)>=rows->size()) return;
-        playerCardId=(*rows)[size_t(next)].first;
-        playerCardName=(*rows)[size_t(next)].second;
+        const int current=playerCardRowIndex(), next=current+offset;
+        if (current<0 || next<0 || size_t(next)>=playerCardRowCount()) return;
+        auto [id,name]=playerCardRow(size_t(next));
+        playerCardId=std::move(id);
+        playerCardName=std::move(name);
         SendMessageW(cardReturnFocus,LB_SETCURSEL,WPARAM(next),0);
-        command(GetDlgCtrlID(cardReturnFocus),LBN_SELCHANGE);
+        if (fromFriendsPopout()) refreshFriendsActions();
+        else command(GetDlgCtrlID(cardReturnFocus),LBN_SELCHANGE);
         SetWindowTextW(GetDlgItem(playerCard,CardCopyId),L"Copy ID");
         refreshPlayerCard();
+    }
+    enum class PlayerMatch { unavailable, invite, join };
+    PlayerMatch playerMatch(const std::string& id) const {
+        if (id.empty()) return PlayerMatch::unavailable;
+        const auto profile=activeProfile();
+        const auto live=directory && directory->connected() ? directory->player(id) : std::nullopt;
+        if (!profile || profile->id==id || !disc || busy() || running() || !live ||
+            live->impostor || live->version!=application_version || isBlocked(id)) return PlayerMatch::unavailable;
+        if (!room && roomHostedBy(live->name)) return PlayerMatch::join;
+        if ((!room || roomHost) && (live->status.empty() || live->status=="online" || live->status=="hosting"))
+            return PlayerMatch::invite;
+        return PlayerMatch::unavailable;
+    }
+    void startPlayerMatch(const std::string& id,PlayerMatch action) {
+        if (action==PlayerMatch::join) {
+            if (const auto player=directory->player(id))
+                if (const auto hosted=roomHostedBy(player->name)) joinRoom(*hosted);
+        } else if (action==PlayerMatch::invite) invitePlayer(id);
     }
     void refreshPlayerCard() {
         if (playerCardId.empty()) return;
         const auto profile=activeProfile();
         const bool own=profile && profile->id==playerCardId;
         const auto live=directory && directory->connected() ? directory->player(playerCardId) : std::nullopt;
-        const auto hosted=live && !live->impostor ? roomHostedBy(live->name) : std::nullopt;
-        const auto* rows=playerCardRows();
-        auto index=ptrdiff_t(-1);
-        if (rows) {
-            const auto found=std::find_if(rows->begin(),rows->end(),[&](const auto& row){return row.first==playerCardId;});
-            if (found!=rows->end()) index=found-rows->begin();
-        }
-        for (const auto id : {CardPrevious,CardNext}) ShowWindow(GetDlgItem(playerCard,id),rows ? SW_SHOWNA : SW_HIDE);
+        const int index=playerCardRowIndex();
+        const size_t count=playerCardRowCount();
+        for (const auto id : {CardPrevious,CardNext}) ShowWindow(GetDlgItem(playerCard,id),count>1 ? SW_SHOWNA : SW_HIDE);
         EnableWindow(GetDlgItem(playerCard,CardPrevious),index>0);
-        EnableWindow(GetDlgItem(playerCard,CardNext),index>=0 && size_t(index+1)<rows->size());
-        SetWindowTextW(GetDlgItem(playerCard,CardProfile),own ? L"View profile" : L"Full profile");
+        EnableWindow(GetDlgItem(playerCard,CardNext),index>=0 && size_t(index+1)<count);
         const auto changeLabel=[&](int id,const std::wstring& label) {
             const auto button=GetDlgItem(playerCard,id);
             wchar_t current[64]{};
             GetWindowTextW(button,current,64);
             if (label!=current) SetWindowTextW(button,label.c_str());
         };
+        changeLabel(CardProfile,own ? L"View profile" : L"Full profile");
         const auto friendButton=GetDlgItem(playerCard,CardFriend);
         const bool saved=isFriend(playerCardId);
         changeLabel(CardFriend,saved ? L"Remove friend" : requestedFriends.count(playerCardId) ? L"Request sent" : L"Add friend");
         EnableWindow(friendButton,profile && !own && !isBlocked(playerCardId) &&
                      (saved || (directory && directory->connected() && !requestedFriends.count(playerCardId) &&
                                 !(live && live->impostor))));
-        const bool canJoin=hosted && !room;
-        const bool canInvite=live && (live->status=="online" || live->status=="hosting");
-        changeLabel(CardMatch,own ? L"Edit profile" : canJoin ? L"Join room" : L"Invite");
-        EnableWindow(GetDlgItem(playerCard,CardMatch),own || (profile && disc && !busy() && !running() &&
-                     live && !live->impostor && live->version==application_version &&
-                     !isBlocked(playerCardId) && (canJoin || (canInvite && (!room || roomHost)))));
+        const auto match=playerMatch(playerCardId);
+        changeLabel(CardMatch,playerCardPreview ? L"Back to editor" : own ? L"Edit profile" : match==PlayerMatch::join ? L"Join room" : L"Invite");
+        EnableWindow(GetDlgItem(playerCard,CardMatch),own || match!=PlayerMatch::unavailable);
         InvalidateRect(playerCard,nullptr,FALSE);
     }
-    void openPlayerCard(const std::string& id,HWND source,const std::string& name={}) {
+    void openPlayerCard(const std::string& id,HWND source,const std::string& name={},bool preview=false) {
         if (id.empty()) return;
         if (!playerCard) {
             playerCard=CreateWindowExW(WS_EX_CONTROLPARENT,playerCardClass,L"Player card",WS_CHILD|WS_CLIPSIBLINGS|WS_CLIPCHILDREN,
                 0,0,0,0,hwnd,nullptr,GetModuleHandleW(nullptr),this);
             if (!playerCard) throw std::runtime_error("Cannot open the player card");
             const std::pair<int,const wchar_t*> buttons[]={
-                {CardOverview,L"Overview"},{CardAbout,L"About"},{CardMatch,L"Invite"},{CardProfile,L"Full profile"},
+                {CardOverview,L"Overview"},{CardAbout,L"About"},{CardActivity,L"Activity"},{CardMatch,L"Invite"},{CardProfile,L"Full profile"},
                 {CardCopyId,L"Copy ID"},{CardFriend,L"Add friend"},{CardPrevious,L"‹"},{CardNext,L"›"},{CardClose,L"Close"}};
             for (const auto& [id,label] : buttons) {
                 const auto button=CreateWindowExW(0,L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
@@ -3479,6 +3571,7 @@ struct Window {
         }
         cardReturnFocus=source;
         playerCardSection=0;
+        playerCardPreview=preview;
         SetWindowTextW(GetDlgItem(playerCard,CardCopyId),L"Copy ID");
         playerCardOpened=animateAmbient() ? motionTicks() : 0;
         playerCardId=id;
@@ -3539,80 +3632,124 @@ struct Window {
         if (!remote && !headerOnly) local=shownCard(playerCardId);
         const auto* style=profileStyle(playerCardId);
         const auto* shared=remote ? &remote->card : local.shared ? &local.card : nullptr;
-        const unsigned design=remote ? remote->card.backdrop : style ? style->backdrop : 0u;
+        const unsigned design=playerCardPreview ? unsigned(std::max(0,selected(ProfileBackdrop))) :
+            remote ? remote->card.backdrop : style ? style->backdrop : 0u;
         const int width=unscale(client.right);
-        const auto base=mix(panel,background,86);
-        const auto accent=readableName(storedColor(avatarTone(playerCardId)),ink);
-        fill(dc,client,base);
-        box(dc,client,base,mix(border,accent,112),14);
-        const int artWidth=std::max(1,int(client.right)-p(12)),artHeight=p(88);
-        const auto artKey=std::make_tuple(design,base,accent);
-        if (!playerCardArt.dc || playerCardArt.frame.width!=artWidth ||
-            playerCardArt.frame.height!=artHeight || playerCardArtKey!=artKey) {
-            playerCardArt.make(artWidth,artHeight);
-            const RECT art{0,0,artWidth,artHeight};
-            fill(playerCardArt.dc,art,mix(base,accent,32));
-            paintBackdrop(playerCardArt.dc,art,design,accent);
-            Gdiplus::Graphics graphics(playerCardArt.dc);
-            Gdiplus::LinearGradientBrush fade(Gdiplus::Point(0,0),Gdiplus::Point(artWidth,0),
-                Gdiplus::Color(240,GetRValue(base),GetGValue(base),GetBValue(base)),
-                Gdiplus::Color(52,GetRValue(base),GetGValue(base),GetBValue(base)));
-            graphics.FillRectangle(&fade,0,0,artWidth,artHeight);
-            playerCardArtKey=artKey;
+        const auto tagKey=verifiedTag(playerCardId,live ? live->name : playerCardName);
+        const auto base=mix(panel,background,112);
+        const auto accentIndex=playerCardPreview ? unsigned(std::max(0,selected(ProfileAccent))) :
+            remote ? remote->card.accent : style ? style->accent : 0u;
+        const auto accent=tagKey ? tagColor(*tagKey) : accentIndex && accentIndex<accent_count && accentIndex!=rgb_accent
+            ? colorOf(accents[accentIndex].color) : readableName(storedColor(avatarTone(playerCardId)),ink);
+        {
+            SavedDc clip(dc);
+            IntersectClipRect(dc,0,0,client.right,p(cardHeaderHeight));
+            fill(dc,client,base);
+            box(dc,client,base,mix(border,accent,112),16);
+            const int artWidth=std::max(1,int(client.right)-p(12)),artHeight=p(104);
+            const auto artKey=std::make_tuple(design,base,accent);
+            if (!playerCardArt.dc || playerCardArt.frame.width!=artWidth ||
+                playerCardArt.frame.height!=artHeight || playerCardArtKey!=artKey) {
+                playerCardArt.make(artWidth,artHeight);
+                const RECT art{0,0,artWidth,artHeight};
+                fill(playerCardArt.dc,art,mix(base,accent,32));
+                paintBackdrop(playerCardArt.dc,art,design,accent);
+                Gdiplus::Graphics graphics(playerCardArt.dc);
+                Gdiplus::LinearGradientBrush fade(Gdiplus::Point(0,0),Gdiplus::Point(artWidth,0),
+                    Gdiplus::Color(240,GetRValue(base),GetGValue(base),GetBValue(base)),
+                    Gdiplus::Color(52,GetRValue(base),GetGValue(base),GetBValue(base)));
+                graphics.FillRectangle(&fade,0,0,artWidth,artHeight);
+                playerCardArtKey=artKey;
+            }
+            BitBlt(dc,p(6),p(36),artWidth,artHeight,playerCardArt.dc,0,0,SRCCOPY);
+            paintProfileRibbon(dc,{p(194),p(75),client.right-p(7),p(136)},accent,design,false);
+            line(dc,p(17),p(141),std::max(0,int(client.right)-p(34)),mix(base,accent,112));
+            caps(dc,playerCardPreview ? L"PROFILE PREVIEW" : isBlocked(playerCardId) ? L"BLOCKED PLAYER" :
+                 isFriend(playerCardId) ? L"SAVED FRIEND" : recentSeen(playerCardId) ? L"RECENT OPPONENT" : L"PLAYER CARD",
+                 18,18,width-178,mix(accent,ink,105));
+            const int presenceCode=!live || live->impostor ? 0 : live->status.empty() || live->status=="online" ? 1 : 2;
+            avatar(dc,p(67),p(88),p(35),display,playerCardId,base,playerCardPreview ? -1 : presenceCode,!live && !playerCardPreview,
+                   playerCardPreview ? std::max(0,selected(ProfileFrame)) : -1);
+            const auto previewColor=playerCardPreview ? std::optional<uint32_t>(chosenNameColor()) : std::nullopt;
+            nameText(dc,display,126,51,width-143,38,fonts.title,
+                     previewColor ? readableName(*previewColor,ink) : nameInk(playerCardId,ink),
+                     DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,playerCardId,
+                     playerCardPreview ? chosenEffect() : ~0u,previewColor);
+            const auto presenceTone=playerCardPreview ? accent : live && live->impostor ? red : presenceCode==1 ? green : presenceCode==2 ? gold : muted;
+            const std::wstring availability=playerCardPreview ? L"Visible only to you" :
+                live ? (live->impostor ? L"Name not verified" : statusLabel(live->status)) :
+                isFriend(playerCardId) ? seenText(friendSeen(playerCardId)) : std::wstring(L"Offline");
+            const int pillWidth=std::min(width-142,measure(dc,availability,fonts.caption)+27);
+            box(dc,{p(126),p(94),p(126+pillWidth),p(116)},mix(base,presenceTone,43),mix(base,presenceTone,82),8);
+            ellipse(dc,p(135),p(105),p(2),presenceTone);
+            text(dc,availability,142,97,pillWidth-18,18,fonts.caption,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const auto identityLine=tagKey ? wide(identity::tag_label(*tagKey))+L"  ·  Verified identity" :
+                L"Profile ID  ·  "+wide(playerCardId.substr(0,12))+L"…";
+            const unsigned title=playerCardPreview ? unsigned(std::max(0,selected(ProfileTitle))) :
+                remote ? remote->card.title : style && style->sharing!=2 ? style->title : 0u;
+            const auto titleText=title && title<title_count ? L"  ·  "+wide(title_choices[title].name) : std::wstring();
+            text(dc,identityLine+titleText,126,120,width-143,18,fonts.caption,tagKey ? accent : muted,
+                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
-        BitBlt(dc,p(6),p(31),artWidth,artHeight,playerCardArt.dc,0,0,SRCCOPY);
-        paintProfileRibbon(dc,{p(178),p(64),client.right-p(7),p(113)},accent,design,false);
-        caps(dc,isFriend(playerCardId) ? L"FRIEND" : recentSeen(playerCardId) ? L"RECENT PLAYER" : L"PLAYER CARD",
-             18,18,width-166,muted);
-        avatar(dc,p(52),p(78),p(29),display,playerCardId,base,live ? (live->status=="online" ? 1 : 2) : 0,!live);
-        nameText(dc,display,98,49,width-114,30,fonts.brand,nameInk(playerCardId,ink),
-                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,playerCardId);
-        const std::wstring availability=live ? (live->impostor ? L"Name not verified" : statusLabel(live->status)) :
-            isFriend(playerCardId) ? seenText(friendSeen(playerCardId)) :
-            recentSeen(playerCardId) ? playedText(recentSeen(playerCardId)) : std::wstring(L"Offline");
-        text(dc,availability,98,80,width-114,22,fonts.body,live ? (live->impostor ? red : green) : muted,
-             DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        const auto tag=verifiedTag(playerCardId,live ? live->name : playerCardName);
-        const auto identityLine=tag ? wide(identity::tag_label(*tag))+L"  ·  Verified identity" :
-            L"Profile ID  ·  "+wide(playerCardId.substr(0,12));
-        text(dc,identityLine,98,102,width-114,17,fonts.caption,tag ? accent : muted,
-             DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if (headerOnly) return;
+        RECT body=client;
+        body.top=p(cardHeaderHeight);
+        fill(dc,body,base);
         const auto hosted=live && !live->impostor ? roomHostedBy(live->name) : std::nullopt;
-        box(dc,{p(16),p(161),client.right-p(16),p(252)},mix(base,raised,42),mix(border,accent,38),9);
+        box(dc,{p(16),p(cardBodyTop),client.right-p(16),p(cardActionsY-11)},mix(base,raised,51),mix(border,accent,55),12);
+        const auto value=[&](const std::wstring& label,const std::wstring& data,int y) {
+            text(dc,label,30,y,120,20,fonts.label,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            text(dc,data,151,y,width-182,20,fonts.body,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        };
         if (playerCardSection==1) {
-            text(dc,shared && !shared->about.empty() ? wide(shared->about) : L"No shared bio.",
-                 28,169,width-56,57,fonts.body,ink,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
-            if (shared && shared->fighter>0 && shared->fighter<=fighter_count)
-                text(dc,L"Main fighter  ·  "+wide(fighter_names[shared->fighter-1]),28,229,width-56,20,fonts.caption,muted,
-                     DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const auto about=playerCardPreview ? trimmed(textOf(ProfileAbout)) : shared ? wide(shared->about) : std::wstring();
+            text(dc,about.empty() ? std::wstring(L"No shared bio.") : about,
+                 30,210,width-60,67,fonts.body,ink,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const auto region=playerCardPreview ? unsigned(std::max(0,selected(ProfileRegion))) : shared ? shared->region : 0u;
+            const auto playstyle=playerCardPreview ? unsigned(std::max(0,selected(ProfilePlaystyle))) : shared ? shared->playstyle : 0u;
+            if (region && region<=region_count) value(L"Region",wide(region_names[region-1]),282);
+            if (playstyle && playstyle<=playstyle_count) value(L"Playstyle",wide(playstyle_names[playstyle-1]),307);
+        } else if (playerCardSection==2) {
+            const auto lastMatch=recentSeen(playerCardId);
+            value(L"Game version",playerCardPreview ? wide(application_version) :
+                  live && !live->version.empty() ? wide(live->version) : L"Unavailable",211);
+            value(L"Room",hosted ? wide(hosted->name.empty() ? hosted->host : hosted->name) : L"No public room",240);
+            if (!playerCardPreview)
+                value(L"Last played",lastMatch ? playedText(lastMatch) : L"No recent match with you",269);
+            if (shared && shared->since>0) value(L"Member since",dateText(shared->since),298);
         } else {
-            const std::wstring detail=hosted ? hostingLine(live->name) :
-                live && live->version!=application_version ? L"Uses OpenKai2 "+wide(live->version) :
-                shared && !shared->tagline.empty() ? wide(shared->tagline) :
-                live ? L"Open the full profile for more details." : L"Invites become available when this player is online.";
-            text(dc,detail,28,169,width-56,43,fonts.body,ink,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const auto tagline=playerCardPreview ? trimmed(textOf(ProfileTagline)) : shared ? wide(shared->tagline) : std::wstring();
+            const auto fighter=playerCardPreview ? unsigned(std::max(0,selected(ProfileFighter))) : shared ? shared->fighter : 0u;
+            const std::wstring detail=!tagline.empty() ? tagline : playerCardPreview ? L"Add a tagline on your About me page." :
+                hosted ? hostingLine(live->name) :
+                live && live->version!=application_version ? L"Requires OpenKai2 "+wide(live->version) :
+                isBlocked(playerCardId) ? L"Invites are disabled for this player." :
+                live ? L"Open Activity to check this player's room and version." :
+                       L"Invites become available when this player is online.";
+            text(dc,detail,30,209,width-60,44,fonts.body,ink,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+            if (fighter && fighter<=fighter_count)
+                value(L"Main fighter",wide(fighter_names[fighter-1]),259);
             if (shared) {
                 const auto level=profileLevel(shared->matches);
-                text(dc,L"Level "+std::to_wstring(level)+L"  ·  "+std::to_wstring(shared->matches)+L" matches",
-                     28,216,width-56,21,fonts.caption,muted);
-                const LONG span=client.right-p(56), bar=p(28);
-                fill(dc,{bar,p(240),bar+span,p(243)},mix(base,accent,50));
+                value(L"Match progress",L"Level "+std::to_wstring(level)+L"  ·  "+std::to_wstring(shared->matches)+L" matches",285);
+                const LONG span=std::max(0L,client.right-p(60)), bar=p(30);
+                fill(dc,{bar,p(317),bar+span,p(320)},mix(base,accent,45));
                 const auto progress=level>=99 ? span : LONG(int64_t(span)*(shared->matches%5u)/5);
-                if (progress>0) fill(dc,{bar,p(240),bar+progress,p(243)},accent);
+                if (progress>0) fill(dc,{bar,p(317),bar+progress,p(320)},accent);
             }
         }
-        line(dc,p(16),p(254),int(client.right)-p(32),border);
     }
     void playerCardCommand(int id) {
         if (playerCardId.empty()) return;
         if (id==CardClose) {closePlayerCard();return;}
         if (id==CardPrevious || id==CardNext) {advancePlayerCard(id==CardNext ? 1 : -1);return;}
-        if (id==CardOverview || id==CardAbout) {
-            playerCardSection=id==CardAbout ? 1 : 0;
-            InvalidateRect(playerCard,nullptr,FALSE);
-            InvalidateRect(GetDlgItem(playerCard,CardOverview),nullptr,FALSE);
-            InvalidateRect(GetDlgItem(playerCard,CardAbout),nullptr,FALSE);
+        if (const auto tab=std::find(playerCardTabs.begin(),playerCardTabs.end(),id);tab!=playerCardTabs.end()) {
+            playerCardSection=int(tab-playerCardTabs.begin());
+            RECT body{};
+            GetClientRect(playerCard,&body);
+            body.top=p(cardTabsY);
+            InvalidateRect(playerCard,&body,FALSE);
+            for (const int button:playerCardTabs) InvalidateRect(GetDlgItem(playerCard,button),nullptr,FALSE);
             return;
         }
         const auto target=playerCardId, name=playerCardName;
@@ -3623,7 +3760,7 @@ struct Window {
             return;
         }
         if (id==CardProfile) {
-            closePlayerCard();
+            closePlayerCard(false);
             openPlayer(target,name);
             return;
         }
@@ -3635,16 +3772,15 @@ struct Window {
         }
         if (id==CardMatch && IsWindowEnabled(GetDlgItem(playerCard,CardMatch))) {
             if (const auto profile=activeProfile();profile && profile->id==target) {
+                const bool preview=playerCardPreview;
                 closePlayerCard();
-                openProfile();
+                if (!preview) openProfile();
                 return;
             }
-            const auto player=directory ? directory->player(target) : std::nullopt;
-            if (!player || isBlocked(target)) {refreshPlayerCard();return;}
-            const auto hosted=!room && !player->impostor ? roomHostedBy(player->name) : std::nullopt;
-            closePlayerCard();
-            if (hosted) joinRoom(*hosted);
-            else invitePlayer(target);
+            const auto match=playerMatch(target);
+            if (match==PlayerMatch::unavailable) {refreshPlayerCard();return;}
+            closePlayerCard(false);
+            startPlayerMatch(target,match);
             (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
         }
     }
@@ -3659,30 +3795,34 @@ struct Window {
         if(viewedPlayer.empty() || controls.empty())return;
         const auto profile=activeProfile();const bool own=profile && profile->id==viewedPlayer;
         const auto player=directory ? directory->player(viewedPlayer) : std::nullopt;
-        const auto hosted=player ? roomHostedBy(player->name) : std::nullopt;
-        SetWindowTextW(controls[PlayerAction],own ? L"Edit my profile" : hosted ? L"Join their room" : L"Invite to play");
+        const auto match=playerMatch(viewedPlayer);
+        SetWindowTextW(controls[PlayerAction],own ? L"Edit my profile" : match==PlayerMatch::join ? L"Join their room" : L"Invite to play");
         SetWindowTextW(controls[PlayerFriend],isFriend(viewedPlayer) ? L"Remove friend" : requestedFriends.count(viewedPlayer) ? L"Friend request sent" : L"Add friend");
         SetWindowTextW(controls[PlayerBlock],isBlocked(viewedPlayer) ? L"Unblock" : L"Block");
         const bool online=directory && directory->connected();
-        EnableWindow(controls[PlayerAction],own || (online && player && player->version==application_version && disc.has_value() && !busy() && !isBlocked(viewedPlayer)));
+        EnableWindow(controls[PlayerAction],own || match!=PlayerMatch::unavailable);
         EnableWindow(controls[PlayerFriend],profile && !own && !isBlocked(viewedPlayer) &&
                      (isFriend(viewedPlayer) || (online && !requestedFriends.count(viewedPlayer) && !(player && player->impostor))));
         EnableWindow(controls[PlayerBlock],!own);
     }
     void paintPlayer(HDC dc,int h,int content) {
         const int right=contentLeft+content,split=contentLeft+std::clamp(content/3,260,340),side=split+44,width=right-side-24;
-        panelBox(dc,contentLeft,124,split,764);panelBox(dc,split+20,124,right,764);
+        panelBox(dc,contentLeft,124,split,796);
+        panelBox(dc,split+20,124,right,280);
+        panelBox(dc,split+20,296,right,796);
         if(viewedPlayer.empty())return;
         const auto profile=activeProfile();const bool own=profile && profile->id==viewedPlayer;
         const auto shown=shownCard(viewedPlayer);
-        const auto player=directory ? directory->player(viewedPlayer) : std::nullopt;
+        const auto player=directory && directory->connected() ? directory->player(viewedPlayer) : std::nullopt;
         const auto name=wide(player ? player->name : viewedName);
         const auto cardTag=verifiedTag(viewedPlayer,utf8(name));
-        if(cardTag)paintTagTheme(dc,*cardTag,contentLeft,124,split,764);
-        if(shown.shared)paintBackdrop(dc,{p(contentLeft),p(124),p(split),p(764)},shown.card.backdrop,orange);
-        paintProfileRibbon(dc,{p(contentLeft+18),p(735),p(split-18),p(750)},orange,
-                          shown.shared ? shown.card.backdrop : 0u);
-        const int cx=(contentLeft+split)/2,cy=214,radius=55;
+        const auto trim=cardTag ? tagColor(*cardTag) : avatarTone(viewedPlayer);
+        if (cardTag) paintTagTheme(dc,*cardTag,contentLeft,124,split,796);
+        box(dc,{p(contentLeft+12),p(132),p(split-12),p(313)},mix(panel,trim,47),mix(border,trim,56),14);
+        const unsigned backdrop=shown.shared ? shown.card.backdrop : 0u;
+        paintBackdrop(dc,{p(contentLeft+12),p(132),p(split-12),p(313)},backdrop,trim);
+        paintProfileRibbon(dc,{p(contentLeft+16),p(235),p(split-16),p(307)},trim,backdrop);
+        const int cx=(contentLeft+split)/2,cy=221,radius=55;
         const unsigned accentIndex=shown.shared && shown.card.accent<accent_count ? shown.card.accent : 0u;
         if(shown.shared && accentIndex==rgb_accent)keepProfileMotion();
         const COLORREF tone=!shown.shared ? avatarTone(viewedPlayer) : accentIndex==rgb_accent ? colorOf(cycling_accent(uint64_t(profileClock()))) : accentIndex ? colorOf(accents[accentIndex].color) : orange;
@@ -3690,16 +3830,20 @@ struct Window {
         if(cardTag)ellipse(dc,p(cx),p(cy),p(radius+9),styleColor(name_style::tag_theme(*cardTag).edge));
         ellipse(dc,p(cx),p(cy),p(radius+6),panel);ellipse(dc,p(cx),p(cy),p(radius),tone);
         if(shown.shared)paintFrame(dc,p(cx),p(cy),p(radius+6),shown.card.frame,tone,frameTint(shown.card.frame_color));
-        if(shown.image)paintRoundPhoto(dc,*shown.image,p(cx),p(cy),p(radius-2),shown.fit);
-        else {
+        if (shown.image) {
+            const auto style=own ? profileStyle(viewedPlayer) : nullptr;
+            const auto remote=own ? nullptr : remoteCard(viewedPlayer);
+            paintRoundPhoto(dc,*shown.image,p(cx),p(cy),p(radius-2),shown.fit,
+                           style ? style->image : viewedPlayer,remote ? remote->revision : 0u);
+        } else {
             const auto letters=shown.shared && !shown.card.initials.empty() ? wide(shown.card.initials) : initials(name);
             text(dc,letters,cx-radius,cy-24,radius*2,48,fonts.title,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
         }
         const bool busyPlayer=player && (player->status=="in a match" || player->status=="hosting" || player->status=="joining" || player->status=="away" || player->status=="do not disturb");
         ellipse(dc,p(cx+44),p(cy+44),p(12),panel);ellipse(dc,p(cx+44),p(cy+44),p(9),player ? (busyPlayer ? gold : green) : faint);
         const int columnWidth=split-contentLeft-48;
-        nameText(dc,name,contentLeft+24,292,columnWidth,30,fonts.brand,readableName(shown.shared ? shown.card.name_color : 0u,ink),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,viewedPlayer);
-        int y=326;
+        nameText(dc,name,contentLeft+24,319,columnWidth,30,fonts.brand,readableName(shown.shared ? shown.card.name_color : 0u,ink),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,viewedPlayer);
+        int y=354;
         if(player && player->impostor){text(dc,L"NAME NOT VERIFIED",contentLeft+24,y,columnWidth,18,fonts.label,red,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);y+=22;}
         const bool developerCard=cardTag && *cardTag==identity::Tag::developer;
         if(shown.shared && shown.card.title>0 && shown.card.title<title_count && (title_choices[shown.card.title].achievement!=developer_title || developerCard)){text(dc,wide(title_choices[shown.card.title].name),contentLeft+24,y,columnWidth,18,fonts.label,gold,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);y+=22;}
@@ -3721,24 +3865,19 @@ struct Window {
         if(isBlocked(viewedPlayer))tags.emplace_back(L"BLOCKED",red);
         if(recentSeen(viewedPlayer))tags.emplace_back(L"PLAYED BEFORE",sky);
         if(player && player->version!=application_version)tags.emplace_back(player->version.empty() ? std::wstring(L"OTHER VERSION") : L"V"+wide(player->version),red);
-        if(!tags.empty()) {
-            int total=0;for(const auto& tagValue:tags)total+=unscale(tagWidth(dc,tagValue.first))+6;
-            int x=(contentLeft+split)/2+total/2;
-            for(const auto& tagValue:tags){tag(dc,p(x),p(y+40),tagValue.first,tagValue.second);x-=unscale(tagWidth(dc,tagValue.first))+6;}
-        }
-        const int badgeY=y+(tags.empty() ? 40 : 66);
-        paintBadges(dc,profileBadges(shown,viewedPlayer,name),(contentLeft+split)/2,badgeY,split-contentLeft-48);
-        paintLevel(dc,shown,contentLeft+24,badgeY+20,columnWidth);
+        const int badgeY=paintBadges(dc,tags,cx,y+40,columnWidth);
+        const int levelY=paintBadges(dc,profileBadges(shown,viewedPlayer,name),cx,badgeY,columnWidth);
+        paintLevel(dc,shown,contentLeft+24,levelY+8,columnWidth);
         heading(dc,L"About",side,144,width);
         if(!shown.shared)
             text(dc,own ? L"Your card is kept on this PC. Choose what to share on your Profile page." : L"This player has not shared a player card.",side,180,width,60,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
         else
             text(dc,shown.card.about.empty() ? std::wstring(own ? L"Add a few words about yourself on your Profile page." : L"No about text yet.") : wide(shown.card.about),
                  side,180,width,96,fonts.body,shown.card.about.empty() ? muted : ink,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX|DT_EDITCONTROL);
-        heading(dc,L"Details",side,300,width);
+        heading(dc,L"Player details",side,310,width);
         const auto row=[&](int index,const std::wstring& label,const std::wstring& value){
             const int top=340+index*38;
-            text(dc,label,side,top,width/2,24,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
+            text(dc,label,side,top,width/3,24,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             text(dc,value,side+width/3,top,width-width/3-8,24,fonts.strong,ink,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             if(index<7)fill(dc,{p(side),p(top+30),p(side+width),p(top+31)},mix(panel,border,140));
         };
@@ -3747,10 +3886,11 @@ struct Window {
         row(1,L"Playstyle",shown.shared ? pick(shown.card.playstyle,playstyle_names) : L"Not shown");
         row(2,L"Online matches",shown.shared ? std::to_wstring(shown.card.matches) : L"Not shown");
         row(3,L"Member since",shown.shared && shown.card.since>0 ? dateText(shown.card.since) : L"Not shown");
-        row(4,L"Matches together",own ? std::wstring(L"\u2014") : recentSeen(viewedPlayer) ? playedText(recentSeen(viewedPlayer)) : std::wstring(L"Not yet"));
+        row(4,L"Last match together",own ? std::wstring(L"—") : recentSeen(viewedPlayer) ? playedText(recentSeen(viewedPlayer)) : std::wstring(L"Not yet"));
         row(5,L"OpenKai2 version",!player ? std::wstring(L"Offline") : player->version.empty() ? std::wstring(L"Unknown") : wide(player->version));
         row(6,L"Profile ID",wide(viewedPlayer.substr(0,16))+L"\u2026");
-        text(dc,L"Right-click a name in Players, Friends or Rooms to open a profile. Ctrl+K finds players by name or profile ID.",side,630,width,40,fonts.caption,faint,DT_WORDBREAK|DT_NOPREFIX);
+        const auto hosted=player && !player->impostor ? roomHostedBy(player->name) : std::nullopt;
+        row(7,L"Public room",hosted ? wide(hosted->name.empty() ? hosted->host : hosted->name) : L"No listing");
     }
     enum MenuKind {menuHeader,menuSeparator,menuAction,menuProfile,menuInvite,menuJoin,menuFriend,menuUnfriend,menuCopy,menuId,menuBlock,menuChannel};
     struct MenuEntry {UINT command=0;std::wstring label,detail;MenuKind kind=menuProfile;bool danger=false,disabled=false;};
@@ -3977,12 +4117,48 @@ struct Window {
         }
         return out.empty() ? std::wstring(L"?") : out;
     }
-    void paintRoundPhoto(HDC dc,const speedrun::SplitImage& image,int cx,int cy,int radius,unsigned mode) {
+    struct PortraitImage {
+        const speedrun::SplitImage* image=nullptr;
+        std::string source;
+        uint64_t revision=0;
+        size_t frame=0;
+        int radius=0;
+        unsigned mode=0;
+        std::vector<unsigned char> pixels;
+    };
+    std::array<PortraitImage,6> portraitImages;
+    size_t nextPortraitImage=0;
+    void paintRoundPhoto(HDC dc,const speedrun::SplitImage& image,int cx,int cy,int radius,unsigned mode,
+                         std::string_view source={},uint64_t revision=0) {
         const int side=std::max(2,radius*2);
-        const auto& frame=image.frames[image.frame_at(imageTicks())].rgba;
+        const auto frameIndex=image.frame_at(imageTicks());
+        const auto found=std::find_if(portraitImages.begin(),portraitImages.end(),[&](const auto& portrait){
+            return portrait.image==&image && portrait.source==source && portrait.revision==revision &&
+                   portrait.frame==frameIndex && portrait.mode==mode && portrait.radius==radius;
+        });
+        PortraitImage temporary;
+        auto* portrait=&temporary;
+        if (!source.empty())
+            portrait=found!=portraitImages.end() ? &*found : &portraitImages[nextPortraitImage++%portraitImages.size()];
+        if (source.empty() || found==portraitImages.end()) {
+            portrait->image=&image;
+            portrait->source=source;
+            portrait->revision=revision;
+            portrait->frame=frameIndex;
+            portrait->radius=radius;
+            portrait->mode=mode;
+            portrait->pixels.assign(size_t(side)*side*4,0);
+            rasterizePortrait(image,image.frames[frameIndex].rgba,radius,side,mode,portrait->pixels);
+        }
+        Gdiplus::Bitmap bitmap(side,side,side*4,PixelFormat32bppPARGB,portrait->pixels.data());
+        Gdiplus::Graphics graphics(dc);smoothDrawing(graphics);
+        graphics.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);
+        graphics.DrawImage(&bitmap,cx-radius,cy-radius,side,side);
+    }
+    static void rasterizePortrait(const speedrun::SplitImage& image,const std::vector<unsigned char>& frame,
+                                  int radius,int side,unsigned mode,std::vector<unsigned char>& pixels) {
         const auto framing=speedrun::picture_framing(image.width,image.height,unsigned(side),mode);
         const bool fit=framing.fit;const double scale=framing.scale;
-        std::vector<unsigned char> pixels(size_t(side)*side*4);
         for(int y=0;y<side;++y)for(int x=0;x<side;++x) {
             const double coverage=std::clamp(radius+.5-std::hypot(x+.5-radius,y+.5-radius),0.0,1.0);
             if(coverage<=0)continue;
@@ -4006,10 +4182,6 @@ struct Window {
             pixels[target+2]=static_cast<unsigned char>(std::lround(rgba[0]*coverage));
             pixels[target+3]=static_cast<unsigned char>(std::lround(rgba[3]*coverage));
         }
-        Gdiplus::Bitmap bitmap(side,side,side*4,PixelFormat32bppPARGB,pixels.data());
-        Gdiplus::Graphics graphics(dc);smoothDrawing(graphics);
-        graphics.SetInterpolationMode(Gdiplus::InterpolationModeNearestNeighbor);
-        graphics.DrawImage(&bitmap,cx-radius,cy-radius,side,side);
     }
     void paintFrame(HDC dc,int cx,int cy,int radius,unsigned frame,COLORREF tone,COLORREF tint=CLR_INVALID,bool track=true) {
         if(frame>=frame_count || radius<6)return;
@@ -4031,191 +4203,147 @@ struct Window {
             return RGB(channel(GetRValue(tint)),channel(GetGValue(tint)),channel(GetBValue(tint)));
         };
         const auto color=[&](COLORREF c,int a){c=recolor(c);return Gdiplus::Color(BYTE(std::clamp(a,0,255)),GetRValue(c),GetGValue(c),GetBValue(c));};
-        const float r=float(radius),x=float(cx),y=float(cy),w=std::max(1.5f,r*0.09f),inkWidth=std::max(1.2f,w*0.55f);
-        const float pi=3.14159265f;
-        const auto lighter=[](COLORREF c){return RGB((GetRValue(c)+255)/2,(GetGValue(c)+255)/2,(GetBValue(c)+255)/2);};
-        const auto darker=[](COLORREF c){return RGB(GetRValue(c)*3/5,GetGValue(c)*3/5,GetBValue(c)*3/5);};
-        const auto ring=[&](float at,COLORREF c,int a,float width){Gdiplus::Pen pen(color(c,a),width);g.DrawEllipse(&pen,x-at,y-at,at*2,at*2);};
-        const auto arc=[&](float at,COLORREF c,int a,float width,float from,float sweep){Gdiplus::Pen pen(color(c,a),width);pen.SetStartCap(Gdiplus::LineCapRound);pen.SetEndCap(Gdiplus::LineCapRound);g.DrawArc(&pen,x-at,y-at,at*2,at*2,from,sweep);};
-        const auto polar=[&](float angle,float at){return Gdiplus::PointF(x+std::cos(angle)*at,y+std::sin(angle)*at);};
-        const auto glow=[&](float at,COLORREF c,int a,float width,float spread){for(int i=4;i>=1;--i)ring(at,c,a*(5-i)/14,width+spread*float(i));ring(at,c,a,width);};
-        const auto glowArc=[&](float at,COLORREF c,int a,float width,float spread,float from,float sweep){for(int i=4;i>=1;--i)arc(at,c,a*(5-i)/14,width+spread*float(i),from,sweep);arc(at,c,a,width,from,sweep);};
-        const auto gloss=[&](float at,float width,COLORREF top,COLORREF bottom) {
-            Gdiplus::GraphicsPath band(Gdiplus::FillModeAlternate);
-            const float outer=at+width/2,inner=at-width/2;
-            band.AddEllipse(x-outer,y-outer,outer*2,outer*2);band.AddEllipse(x-inner,y-inner,inner*2,inner*2);
-            Gdiplus::LinearGradientBrush fill(Gdiplus::PointF(x-outer*0.3f,y-outer),Gdiplus::PointF(x+outer*0.3f,y+outer),color(top,255),color(bottom,255));
-            const COLORREF mid=RGB((GetRValue(top)+GetRValue(bottom))/2,(GetGValue(top)+GetGValue(bottom))/2,(GetBValue(top)+GetBValue(bottom))/2);
-            Gdiplus::Color stops[]={color(lighter(top),255),color(top,255),color(mid,255),color(bottom,255),color(mid,255),color(lighter(mid),255)};
-            Gdiplus::REAL positions[]={0.f,0.18f,0.42f,0.62f,0.86f,1.f};
-            fill.SetInterpolationColors(stops,positions,6);
-            g.FillPath(&fill,&band);
-            Gdiplus::Pen edge(color(RGB(0,0,0),170),std::max(1.f,inkWidth*0.6f));g.DrawEllipse(&edge,x-outer,y-outer,outer*2,outer*2);g.DrawEllipse(&edge,x-inner,y-inner,inner*2,inner*2);
-            arc(outer-std::max(1.f,inkWidth*0.5f),RGB(255,255,255),170,std::max(1.f,inkWidth*0.55f),195.f,110.f);
-            arc(inner+std::max(1.f,inkWidth*0.5f),RGB(255,255,255),90,std::max(1.f,inkWidth*0.45f),15.f,80.f);
-            arc(at+width*0.12f,RGB(255,255,255),110,width*0.2f,205.f,70.f);
+        using namespace Gdiplus;
+        constexpr float rad=3.14159265f/180.f;
+        const float x=float(cx),y=float(cy),scale=float(radius)/64.f;
+        struct FrameFinish { COLORREF edge,light; float speed; };
+        static constexpr std::array<FrameFinish,frame_count> finishes{{
+            {RGB(166,187,213),RGB(241,250,255),19},{RGB(89,145,214),RGB(172,220,255),30},
+            {RGB(156,165,181),RGB(249,250,255),-14},{RGB(106,75,122),RGB(255,199,149),18},
+            {RGB(141,110,205),RGB(214,184,255),-27},{RGB(154,112,63),RGB(255,224,160),13},
+            {RGB(161,64,126),RGB(255,183,232),-15},{RGB(99,139,197),RGB(237,248,255),17},
+            {RGB(90,118,229),RGB(177,215,255),-23},{RGB(129,66,68),RGB(255,172,116),-19},
+            {RGB(45,126,112),RGB(160,255,213),16},{RGB(105,144,202),RGB(208,240,255),35},
+            {RGB(115,99,179),RGB(224,209,255),25},{RGB(44,78,169),RGB(165,217,255),21},
+            {RGB(149,105,58),RGB(255,219,138),-21},{RGB(112,128,172),RGB(229,239,255),28}
+        }};
+        const auto& finish=finishes[frame];
+        const float turn=float(std::fmod(profileClock()*finish.speed/1000,360.0));
+        const auto arc=[&](float radius,COLORREF hue,int alpha,float width,float start,float sweep) {
+            const float r=radius*scale;
+            Pen pen(color(hue,alpha),std::max(.65f,width*scale));
+            pen.SetStartCap(LineCapRound);pen.SetEndCap(LineCapRound);
+            g.DrawArc(&pen,x-r,y-r,r*2,r*2,start,sweep);
         };
-        const auto sparkle=[&](float sx,float sy,float size,COLORREF c,int a) {
-            Gdiplus::PointF points[8];
-            for(int i=0;i<8;++i){const float angle=-pi/2+i*pi/4,rr=i%2 ? size*0.22f : size;points[i]={sx+std::cos(angle)*rr,sy+std::sin(angle)*rr};}
-            Gdiplus::GraphicsPath halo;halo.AddEllipse(sx-size*0.9f,sy-size*0.9f,size*1.8f,size*1.8f);
-            Gdiplus::PathGradientBrush soft(&halo);soft.SetCenterColor(color(c,a/2));Gdiplus::Color clear=color(c,0);int one=1;soft.SetSurroundColors(&clear,&one);g.FillPath(&soft,&halo);
-            Gdiplus::SolidBrush b(color(c,a));g.FillPolygon(&b,points,8);
+        const auto point=[&](float radius,float angle) {
+            return PointF(x+scale*radius*std::cos(angle*rad),y+scale*radius*std::sin(angle*rad));
         };
-        const auto planet=[&](float px,float py,float size,COLORREF base) {
-            Gdiplus::GraphicsPath body;body.AddEllipse(px-size,py-size,size*2,size*2);
-            Gdiplus::PathGradientBrush shade(&body);shade.SetCenterPoint(Gdiplus::PointF(px-size*0.35f,py-size*0.4f));
-            shade.SetCenterColor(color(lighter(base),255));Gdiplus::Color rim=color(darker(base),255);int one=1;shade.SetSurroundColors(&rim,&one);
-            g.FillPath(&shade,&body);
+        const auto facet=[&](float radius,float angle,float size,COLORREF hue,int alpha) {
+            const auto centre=point(radius,angle);
+            const float r=size*scale;
+            const PointF diamond[]={{centre.X,centre.Y-r},{centre.X+r*.52f,centre.Y},
+                {centre.X,centre.Y+r},{centre.X-r*.52f,centre.Y}};
+            SolidBrush brush(color(hue,alpha));
+            g.FillPolygon(&brush,diamond,4);
+            const PointF reflection[]={diamond[0],diamond[1],{centre.X,centre.Y}};
+            SolidBrush shine(color(RGB(255,255,255),alpha*3/4));
+            g.FillPolygon(&shine,reflection,3);
         };
-        const auto ellipseArc=[&](float rx,float ry,float tilt,COLORREF c,int a,float width,float from,float sweep) {
-            const auto state=g.Save();g.TranslateTransform(x,y);g.RotateTransform(tilt);
-            Gdiplus::Pen pen(color(c,a),width);g.DrawArc(&pen,-rx,-ry,rx*2,ry*2,from,sweep);g.Restore(state);
+        const auto orbit=[&](float width,float height,float tilt,float start,float sweep,int alpha,float weight) {
+            const auto state=g.Save();
+            g.TranslateTransform(x,y);
+            g.RotateTransform(tilt);
+            Pen pen(color(finish.light,alpha),std::max(.65f,weight*scale));
+            g.DrawArc(&pen,-width*scale,-height*scale,width*scale*2,height*scale*2,start,sweep);
+            g.Restore(state);
         };
-        const float s=r/64.f;
-        const auto at=[&](float dx,float dy){return Gdiplus::PointF(x+dx*s,y+dy*s);};
-        const auto glass=[&](COLORREF c,float glowAmount,float width) {
-            for(int i=8;i>=1;--i)ring(66.f*s,c,int(glowAmount*255.f*0.12f*float(9-i)/9.f),(width+1.6f*float(i))*s);
-            ring(66.f*s,c,242,width*s);
-            ring(62.5f*s,RGB(255,255,255),90,std::max(1.f,0.8f*s));
-            arc(66.f*s,RGB(255,255,255),190,std::max(1.f,1.6f*s),200.f,90.f);
-        };
-        const auto softRing=[&](float radius,COLORREF c,int alpha,float width){for(int i=8;i>=1;--i)ring(radius*s,c,alpha*(9-i)/24,(width+float(i)*width*0.3f)*s);};
-        const auto softArc=[&](float radius,COLORREF c,int alpha,float width,float from,float sweep){for(int i=8;i>=1;--i)arc(radius*s,c,alpha*(9-i)/24,(width+float(i)*width*0.3f)*s,from,sweep);};
-        const auto star=[&](float dx,float dy,float size,COLORREF c=RGB(255,255,255),int a=255){const auto q=at(dx,dy);sparkle(q.X,q.Y,size*s,c,a);};
-        if (frame) {
-            Gdiplus::Pen shadow(Gdiplus::Color(48,0,0,0),4.f*s);
-            g.DrawEllipse(&shadow,x-68.f*s,y-67.f*s,136.f*s,136.f*s);
-        }
-        switch(frame) {
-        case 1: {
-            glass(RGB(143,182,255),0.7f,3.f);
-            ellipseArc(88.f*s,30.f*s,-24.f,RGB(169,198,255),150,std::max(1.f,1.2f*s),0.f,360.f);
-            const auto planetAt=at(68.f,-28.f);planet(planetAt.X,planetAt.Y,7.f*s,RGB(120,160,240));
-            star(-60.f,38.f,5.f,RGB(207,224,255),230);
+        const auto& light=finish.light;
+        const auto edge=mix(tone,finish.edge,188);
+        arc(66,RGB(0,0,0),172,8,0,360);
+        arc(66,edge,215,5.4f,0,360);
+        arc(63.1f,light,155,1.25f,0,360);
+        arc(69.3f,light,89,1,0,360);
+        arc(66.8f,light,146,1.8f,218,76);
+        arc(67,light,37,5.2f,turn,78);
+        arc(67,light,231,1.8f,turn+20,42);
+
+        switch (frame) {
+        case 1:
+            orbit(90,36,-25,0,360,106,1);
+            orbit(90,36,-25,turn,108,224,2.4f);
+            facet(81,-42,7,light,244);facet(82,142,4,light,194);
             break;
-        }
-        case 2: {
-            Gdiplus::GraphicsPath band(Gdiplus::FillModeAlternate);
-            band.AddEllipse(x-71.5f*s,y-71.5f*s,143.f*s,143.f*s);band.AddEllipse(x-64.5f*s,y-64.5f*s,129.f*s,129.f*s);
-            Gdiplus::LinearGradientBrush silver(Gdiplus::PointF(x,y-72.f*s),Gdiplus::PointF(x,y+72.f*s),color(RGB(255,255,255),255),color(RGB(214,219,230),255));
-            Gdiplus::Color stops[]={color(RGB(255,255,255),255),color(RGB(185,192,208),255),color(RGB(106,113,132),255),color(RGB(214,219,230),255)};Gdiplus::REAL places[]={0.f,0.45f,0.6f,1.f};
-            silver.SetInterpolationColors(stops,places,4);g.FillPath(&silver,&band);
-            ring(64.2f*s,RGB(255,255,255),128,std::max(1.f,0.8f*s));
-            for(const auto& [dx,dy,size]:{std::tuple{-42.f,-42.f,3.f},{48.f,28.f,2.4f},{-28.f,60.f,2.f}}){const auto c=at(dx,dy);Gdiplus::SolidBrush pit(color(RGB(141,148,168),255));g.FillEllipse(&pit,c.X-size*s,c.Y-size*s,size*2*s,size*2*s);}
-            star(50.f,-52.f,6.f);
+        case 2:
+            for (const float angle:{-155.f,-65.f,25.f,115.f})
+                arc(71,light,171,2.7f,angle,29);
+            facet(72,-68,6,light,235);
             break;
-        }
         case 3:
-            ring(67.f*s,RGB(17,21,34),255,7.f*s);
-            softArc(67.f,RGB(255,213,154),110,8.f,40.f,100.f);
-            arc(67.f*s,RGB(255,242,214),255,2.5f*s,50.f,80.f);
-            star(0.f,67.f,9.f,RGB(255,244,218),255);
+            arc(73,light,56,10,23,135);arc(73,light,241,2.8f,28,124);
+            arc(76,light,159,1.2f,51,76);facet(77,90,8,light,249);
             break;
-        case 4: {
-            glass(RGB(198,168,255),0.7f,3.f);
-            ellipseArc(90.f*s,38.f*s,-25.f,RGB(198,168,255),115,std::max(1.f,s),0.f,360.f);
-            const auto gold=at(78.f,-32.f),blue=at(-78.f,32.f);
-            sparkle(gold.X,gold.Y,10.f*s,RGB(255,196,106),210);planet(gold.X,gold.Y,5.5f*s,RGB(255,220,150));
-            sparkle(blue.X,blue.Y,8.f*s,RGB(127,180,255),210);planet(blue.X,blue.Y,4.f*s,RGB(200,225,255));
+        case 4:
+            orbit(88,39,-32,turn,312,178,1.8f);
+            orbit(86,46,27,-turn,302,108,1.2f);
+            facet(85,-30,8,RGB(255,206,158),240);facet(85,150,8,light,240);
             break;
-        }
         case 5:
-            glass(RGB(240,211,160),0.6f,2.5f);
-            ellipseArc(92.f*s,26.f*s,-14.f,RGB(240,211,160),77,3.f*s,180.f,180.f);
-            ellipseArc(92.f*s,26.f*s,-14.f,RGB(255,226,168),235,6.f*s,15.f,150.f);
-            ellipseArc(92.f*s,26.f*s,-14.f,RGB(184,130,58),110,6.f*s,0.f,15.f);ellipseArc(92.f*s,26.f*s,-14.f,RGB(184,130,58),110,6.f*s,165.f,15.f);
+            orbit(93,28,-15,186,171,103,2);
+            orbit(93,28,-15,10,162,247,5);
+            orbit(86,34,-15,18,152,167,1.5f);
             break;
         case 6:
-            softRing(74.f,RGB(210,123,255),110,9.f);
-            softRing(68.f,RGB(255,154,216),110,5.f);
-            glass(RGB(255,192,234),0.4f,2.2f);
-            star(60.f,-44.f,5.f,RGB(255,224,246));star(-52.f,50.f,4.f,RGB(255,224,246),205);
+            for (int layer=0;layer<3;++layer)
+                arc(73+layer*4.f,light,168-layer*38,3.8f-layer*.9f,turn+layer*43.f,91);
+            facet(78,-34,6,light,223);facet(76,144,5,light,218);
             break;
         case 7:
-            glass(RGB(228,236,255),0.6f,2.4f);
-            star(0.f,-78.f,9.f);star(-36.f,-68.f,5.f);star(36.f,-68.f,5.f);star(-62.f,-42.f,3.5f);star(62.f,-42.f,3.5f);
+            arc(77,light,191,2,-145,110);arc(81,light,133,1,-132,84);
+            for (int tile=-2;tile<=2;++tile) facet(79,-90+tile*22.f,tile ? 5.f : 10.f,light,244);
             break;
         case 8:
-            glass(RGB(184,210,255),0.5f,1.6f);
-            for(int band=0;band<3;++band) {
-                Gdiplus::PointF wave[48];
-                const float phase=float(std::sin(profileClock()*0.0012))*0.35f;
-                for(int i=0;i<48;++i) {
-                    const float a=float(i)*pi/24.f;
-                    const float rr=(75.f+band*3.f+4.f*std::sin(a*3.f+band*0.8f+phase))*s;
-                    wave[i]=polar(a,rr);
+            for (int band=0;band<3;++band) {
+                PointF curve[26];
+                for (size_t i=0;i<std::size(curve);++i) {
+                    const float angle=float(i)*360.f/float(std::size(curve));
+                    curve[i]=point(74+band*4.f+3.5f*std::sin((angle*3.f+turn+band*48.f)*rad),angle);
                 }
-                Gdiplus::Pen pen(color(RGB(200,226,255),190-band*44),(1.7f-band*0.24f)*s);
-                g.DrawClosedCurve(&pen,wave,48);
+                Pen beam(color(light,174-band*40),(1.65f-band*.2f)*scale);
+                g.DrawClosedCurve(&beam,curve,int(std::size(curve)));
             }
             break;
         case 9:
-            ring(66.f*s,RGB(5,6,12),255,9.f*s);
-            softArc(74.f,RGB(255,138,50),130,6.f,-30.f,230.f);
-            arc(73.f*s,RGB(255,180,106),255,2.4f*s,-20.f,210.f);
-            arc(73.f*s,RGB(255,241,220),255,2.4f*s,100.f,70.f);
+            arc(74,light,73,8,-27,225);arc(75,light,248,2.5f,-18,200);
+            arc(79,light,123,1,11,158);facet(75,turn+60,4,light,195);
             break;
         case 10:
-            glass(RGB(142,240,214),0.5f,2.f);
-            softArc(76.f,RGB(79,227,181),150,3.5f,190.f,160.f);
-            softArc(84.f,RGB(106,184,255),120,2.5f,205.f,130.f);
-            softArc(91.f,RGB(176,140,255),110,1.6f,220.f,100.f);
+            orbit(81,69,-33,turn+165,156,131,1.6f);
+            orbit(86,73,-28,turn+170,130,178,2.5f);
+            orbit(92,78,-23,turn+181,105,98,1.1f);
             break;
-        case 11: {
-            glass(RGB(188,214,255),0.5f,2.2f);
-            for(int i=0;i<24;++i){const float t2=float(i)/23.f;arc(80.f*s,RGB(159,200,255),int(20+215*t2),(1.f+4.f*t2)*s,200.f+t2*111.f,6.f);}
-            const float head=316.f*pi/180.f;star(80.f*std::cos(head),80.f*std::sin(head),9.f,RGB(242,248,255));
+        case 11:
+            for (int streak=0;streak<6;++streak)
+                arc(80,light,44+streak*32,1+streak*.44f,turn+streak*12.f,17);
+            facet(80,turn+77,8,light,255);
             break;
-        }
         case 12: {
-            glass(RGB(201,216,255),0.4f,1.6f);
-            const std::array<Gdiplus::PointF,6> stars{at(-70.f,-30.f),at(-48.f,-62.f),at(-12.f,-74.f),at(20.f,-70.f),at(50.f,-56.f),at(72.f,-28.f)};
-            Gdiplus::Pen link(color(RGB(201,216,255),150),std::max(1.f,s));g.DrawLines(&link,stars.data(),6);
-            for(size_t i=0;i<stars.size();++i)sparkle(stars[i].X,stars[i].Y,(i%2 ? 3.5f : 5.f)*s,RGB(240,245,255),245);
+            PointF stars[6];
+            for (size_t i=0;i<std::size(stars);++i) stars[i]=point(i%2 ? 81.f : 74.f,-155+26.f*float(i));
+            Pen thread(color(light,144),std::max(.65f,scale));
+            g.DrawLines(&thread,stars,int(std::size(stars)));
+            for (size_t i=0;i<std::size(stars);++i) facet(i%2 ? 81.f : 74.f,-155+26.f*float(i),4+float(i%3),light,225);
             break;
         }
-        case 13: {
-            softRing(68.f,RGB(58,125,255),110,8.f);
-            Gdiplus::GraphicsPath band(Gdiplus::FillModeAlternate);
-            band.AddEllipse(x-70.f*s,y-70.f*s,140.f*s,140.f*s);band.AddEllipse(x-64.f*s,y-64.f*s,128.f*s,128.f*s);
-            Gdiplus::LinearGradientBrush blue(Gdiplus::PointF(x,y-70.f*s),Gdiplus::PointF(x,y+70.f*s),color(RGB(191,224,255),255),color(RGB(27,47,154),255));
-            Gdiplus::Color stops[]={color(RGB(191,224,255),255),color(RGB(63,125,255),255),color(RGB(27,47,154),255)};Gdiplus::REAL places[]={0.f,0.5f,1.f};
-            blue.SetInterpolationColors(stops,places,3);g.FillPath(&blue,&band);
-            ring(63.8f*s,RGB(255,255,255),115,std::max(1.f,0.8f*s));
-            star(-54.f,-54.f,7.f,RGB(226,238,255));
+        case 13:
+            arc(76,light,178,4,-148,92);arc(76,light,178,4,32,92);
+            arc(79,light,103,1,-160,140);arc(79,light,103,1,20,140);
+            facet(78,turn,7,light,247);facet(78,turn+180,5,light,209);
             break;
-        }
         case 14:
-            for(int i=0;i<24;++i){const float a=float(i)*15.f*pi/180.f,length=i%2 ? 80.f : 88.f;
-                Gdiplus::Pen ray(color(RGB(255,217,138),i%2 ? 128 : 217),(i%2 ? 1.f : 1.6f)*s);ray.SetStartCap(Gdiplus::LineCapRound);ray.SetEndCap(Gdiplus::LineCapRound);
-                g.DrawLine(&ray,polar(a,70.f*s),polar(a,length*s));}
-            glass(RGB(255,217,138),0.7f,2.6f);
+            for (unsigned tick=0;tick<12;++tick) {
+                const float angle=turn+float(tick)*30.f;
+                const float r=tick%3 ? 79.f : 85.f;
+                Pen beam(color(light,tick%3 ? 132 : 232),std::max(.7f,1.6f*scale));
+                g.DrawLine(&beam,point(73,angle),point(r,angle));
+                if (tick%3==0) facet(r,angle,5,light,220);
+            }
             break;
         case 15:
-            glass(RGB(238,243,255),0.55f,2.2f);
-            star(0.f,-68.f,8.f);
-            for(int i=0;i<14;++i){const float a=float(i*26+10)*pi/180.f,rr=74.f+float((i*7)%9),size=(0.8f+0.5f*float(i%3))*s;const auto q=polar(a,rr*s);
-                Gdiplus::SolidBrush dot(color(RGB(238,243,255),int(255.f*(0.4f+0.15f*float(i%4)))));g.FillEllipse(&dot,q.X-size,q.Y-size,size*2,size*2);}
+            for (unsigned speck=0;speck<11;++speck)
+                facet(74+float(speck%3)*4,turn+float(speck)*32.7f,2+float(speck%4),light,92+int(speck%4)*38);
             break;
-        default: break;
-        }
-        // The highlight travels along the glass edge while the frame keeps its silhouette.
-        struct Sweep { float rate, width, radius; unsigned strands; };
-        static constexpr std::array<Sweep,frame_count> sweeps{{
-            {19,48,65,1}, {28,40,77,2}, {-14,84,66,1}, {18,56,69,1},
-            {-28,20,76,2}, {20,62,76,2}, {-13,94,69,2}, {17,23,72,3},
-            {-23,42,77,3}, {-18,34,74,1}, {16,72,77,3}, {53,28,78,1},
-            {25,17,76,3}, {21,81,76,2}, {-24,45,80,3}, {34,15,74,3}
-        }};
-        const auto& motion=sweeps[frame];
-        const float rotation=float(std::fmod(profileClock()*motion.rate/1000,360.0));
-        const COLORREF glint=mix(tone,RGB(232,244,255),175);
-        for (unsigned strand=0;strand<motion.strands;++strand) {
-            const float start=rotation+float(strand)*360.f/float(motion.strands);
-            const float path=(motion.radius+strand*1.8f)*s;
-            arc(path,glint,42,3.6f*s,start,motion.width);
-            arc(path,glint,160-int(strand)*24,1.35f*s,start+motion.width*0.43f,motion.width*0.52f);
+        default:
+            break;
         }
     }
     static COLORREF lighterTone(COLORREF c) {return RGB((GetRValue(c)+255)/2,(GetGValue(c)+255)/2,(GetBValue(c)+255)/2);}
@@ -4379,7 +4507,8 @@ struct Window {
         const auto style=profileStyle(key);
         const auto own=style ? std::optional<online::Profile>{} : activeProfile();
         const auto remote=style || (own && own->id==key) ? nullptr : remoteCard(key);
-        const unsigned accentIndex=style ? style->accent : remote && remote->card.accent<accent_count ? remote->card.accent : 0u;
+        const unsigned accentIndex=frameOverride>=0 ? unsigned(std::max(0,selected(ProfileAccent))) :
+            style ? style->accent : remote && remote->card.accent<accent_count ? remote->card.accent : 0u;
         if((style || remote) && accentIndex==rgb_accent)keepProfileMotion();
         const auto* photo=style ? profileImage(style->image) : remote && !remote->image.frames.empty() ? &remote->image : nullptr;
         const bool animatedPhoto=photo && photo->frames.size()>1 && radius>=p(16);
@@ -4396,7 +4525,7 @@ struct Window {
                 recordingMotion=recording;
             });
         }
-        const auto accent=style || remote ? (accentIndex==rgb_accent ? colorOf(cycling_accent(uint64_t(profileClock()))) : accentIndex ? colorOf(accents[accentIndex].color) : orange) : own && own->id==key ? orange : avatarTone(key);
+        const auto accent=style || remote || frameOverride>=0 ? (accentIndex==rgb_accent ? colorOf(cycling_accent(uint64_t(profileClock()))) : accentIndex ? colorOf(accents[accentIndex].color) : orange) : own && own->id==key ? orange : avatarTone(key);
         const COLORREF tone = dim ? mix(accent, panel, 150) : accent;
         if (const unsigned effect = effectOf(key)) {
             keepProfileMotion();
@@ -4416,9 +4545,9 @@ struct Window {
         } else
             ellipse(dc, cx, cy, radius + std::max(1, radius / 8), ring);
         ellipse(dc, cx, cy, radius, tone);
-        const auto image=style ? profileImage(style->image) : remote && !remote->image.frames.empty() ? &remote->image : nullptr;
-        if(image) {
-            paintRoundPhoto(dc,*image,cx,cy,std::max(1,radius-std::max(1,p(2))),style ? style->pictureFit : 0u);
+        if (photo) {
+            paintRoundPhoto(dc,*photo,cx,cy,std::max(1,radius-std::max(1,p(2))),style ? style->pictureFit : 0u,
+                           style ? style->image : key,remote ? remote->revision : 0u);
         } else {
         auto old = SelectObject(dc, radius >= p(18) ? fonts.strong : fonts.label);
         SetBkMode(dc, TRANSPARENT);
@@ -4871,11 +5000,12 @@ struct Window {
                 {NoticePlayer,L"Player card"},
                                                           {PlayerChannel,L"Open channel"},
                                                           {ProfileSave, L"Save profile"},
-                                                          {ProfileReset, L"Use defaults"},
+                                                          {ProfileReset, L"Reset look"}, {UndoProfileLook,L"Undo look"},
                                                           {ProfileCopyId, L"Copy profile ID"},
                                                           {ProfileImageChoose, L"Choose picture…"},
                                                           {ProfileImageRemove, L"Remove picture"},
                                                           {ClearOnlineSearch, L"Clear"},
+                                                          {RoomCopyDetails,L"Copy room details"},
                                                           {OpenColors, L"Colors…"},
                                                           {ColorPick, L"Change color…"},
                                                           {ColorReset, L"Use theme color"},
@@ -5004,6 +5134,7 @@ struct Window {
         combo(LauncherHints,{L"On",L"Off"},settings.helpHints ? 0 : 1);
         combo(LauncherInterface,{L"Classic",L"Wave home (PS3 inspired)"},int(settings.launcherInterface));
         combo(RaHardcore,{L"Softcore: save states allowed",L"Hardcore: no save states, mods or CPU changes"},settings.raHardcore ? 1 : 0);
+        combo(ProfileLookPreset,std::vector<std::wstring>(lookNames.begin(),lookNames.end()),0);
         {std::vector<std::wstring> names;for(const char* name:frame_names)names.emplace_back(wide(name));combo(ProfileFrame,names,0);}
         {std::vector<std::wstring> names;for(const char* name:backdrop_names)names.emplace_back(wide(name));combo(ProfileBackdrop,names,0);}
         {std::vector<std::wstring> names;for(const auto& title:title_choices)names.emplace_back(wide(title.name));combo(ProfileTitle,names,0);}
@@ -5226,8 +5357,11 @@ struct Window {
         const auto roomRow=SendMessageW(controls[RoomList],LB_GETCURSEL,0,0);
         const bool joinable=roomRow>=0 && size_t(roomRow)<roomRows.size() && roomRows[size_t(roomRow)].version==application_version && roomRows[size_t(roomRow)].id!=hostingRoom;
         if(!room)EnableWindow(controls[JoinRoom],active && joinable);
-        const auto livePlayer=online && !player.empty() ? directory->player(player) : std::nullopt;
-        EnableWindow(controls[InvitePlayer],disc && !busy() && livePlayer && !isBlocked(player) && livePlayer->version==application_version);
+        EnableWindow(controls[RoomCopyDetails],roomRow>=0 && size_t(roomRow)<roomRows.size());
+        const auto match=playerMatch(player);
+        const std::wstring matchLabel=match==PlayerMatch::join ? L"Join room" : L"Invite";
+        if (textOf(InvitePlayer)!=matchLabel) SetWindowTextW(controls[InvitePlayer],matchLabel.c_str());
+        EnableWindow(controls[InvitePlayer],match!=PlayerMatch::unavailable);
         EnableWindow(controls[AddFriend], online && !player.empty() && !isBlocked(player) &&
                      (isFriend(player) || !requestedFriends.count(player)));
         EnableWindow(controls[PlayerProfile], !player.empty());
@@ -5471,13 +5605,16 @@ struct Window {
                 for(const int id:{RaRefresh,RaCopyHash,RaOpenSet,RaSignOut}){position(id,x,row,150,40);x+=150+gap;}
             }
         } else if(page==playerPage) {
-            const int split=contentLeft+std::clamp(content/3,260,340),buttonWidth=split-contentLeft-48;
-            const auto profile=activeProfile();const bool own=profile && profile->id==viewedPlayer;
-            position(PlayerAction,contentLeft+24,536,buttonWidth,36);
-            if(!own)position(PlayerFriend,contentLeft+24,580,buttonWidth,36);
-            position(PlayerCopyId,contentLeft+24,own ? 580 : 624,buttonWidth,36);
-            if(!own)position(PlayerBlock,contentLeft+24,668,buttonWidth,36);
-            if(!channelOf(viewedPlayer).empty())position(PlayerChannel,contentLeft+24,own ? 624 : 712,buttonWidth,36);
+            const int side=contentLeft+std::clamp(content/3,260,340)+44,width=right-side-24;
+            const auto profile=activeProfile();
+            const bool own=profile && profile->id==viewedPlayer;
+            const bool channel=!channelOf(viewedPlayer).empty();
+            const int actions[]={PlayerAction,PlayerCopyId,own && channel ? PlayerChannel : PlayerFriend,PlayerBlock,PlayerChannel};
+            const int count=own ? (channel ? 3 : 2) : (channel ? 5 : 4);
+            for (int i=0;i<count;++i) {
+                const auto cell=ui::actionCell(side,width,652+(i/2)*43,i%2,2,36);
+                position(actions[i],cell.x,cell.y,cell.width,cell.height);
+            }
         } else if (page == 0) {
             const LoungeLayout g(content,h,contentLeft);
             position(HomeFriendScope,g.friendsLeft+16,154,g.friendsWidth-32,32);
@@ -5543,7 +5680,9 @@ struct Window {
                 switch(profileView()) {
                 case 0: {
                     const int look[]={ProfileFrame,ProfileFrameColor,ProfileBackdrop,ProfileTitle,ProfileFeatured,ProfileAccent,ProfileNameColor};
-                    for(int i=0;i<7;++i)row(look[i],i);
+                    position(ProfileLookPreset,valueLeft,g.rowY(g.editTop,0)+8,half,40);
+                    position(UndoProfileLook,valueLeft+half+10,g.rowY(g.editTop,0)+8,valueWidth-half-10,40);
+                    for(int i=0;i<7;++i)row(look[i],i+1);
                     break;
                 }
                 case 1:
@@ -5596,9 +5735,11 @@ struct Window {
             position(ProfileNotifications,second,730,half,40);
             position(ProfileSharing,side,810,half,40);
             position(ProfileFriendAlerts,second,810,half,40);
-            position(ProfileSave,side,872,160,40);
-            position(ProfileReset,side+174,872,130,40);
-            position(ProfilePreview,side+318,872,170,40);
+            const int actions[]={ProfileSave,ProfileReset,ProfilePreview};
+            for (int i=0;i<3;++i) {
+                const auto cell=ui::actionCell(side,width,872,i,3,40);
+                position(actions[i],cell.x,cell.y,cell.width,cell.height);
+            }
             position(ProfileCopyId,contentLeft+24,480,split-contentLeft-48,36);
             position(ProfileImageChoose,contentLeft+24,532,split-contentLeft-48,36);
             position(ProfileImageRemove,contentLeft+24,580,split-contentLeft-48,36);
@@ -5614,6 +5755,8 @@ struct Window {
                 position(ProfileTitle,contentLeft+24+2*(third+16),1196+70,third,40);
                 position(ProfileFrameColor,contentLeft+24,1196+150,third,40);
                 position(ProfileFeatured,contentLeft+24+third+16,1196+150,2*third+16,40);
+                position(ProfileLookPreset,contentLeft+24,1196+230,2*third+16,40);
+                position(UndoProfileLook,contentLeft+24+2*(third+16),1196+230,third,40);
             }
         } else if (page == savesPage) {
             SetWindowTextW(controls[BackToPlay], waveStyle() ? L"Back to Home" : L"Back to Play");
@@ -5750,11 +5893,13 @@ struct Window {
                         placeCell(InvitePlayer,hub.action(hub.peopleActions,2,3));
                     } else {
                         if (roomRows.empty()) conceal(RoomList);
-                        if (selectedRoomLocked()) {
-                            const auto cell=hub.action(hub.roomActions,0,2);
+                        const bool locked=selectedRoomLocked();
+                        if (locked) {
+                            const auto cell=hub.action(hub.roomActions,0,3);
                             position(JoinPassword,cell.x+10,cell.y+7,cell.width-20,22);
-                            placeCell(JoinRoom,hub.action(hub.roomActions,1,2));
-                        } else placeCell(JoinRoom,hub.action(hub.roomActions,0,1));
+                        }
+                        placeCell(JoinRoom,hub.action(hub.roomActions,locked ? 1 : 0,locked ? 3 : 2));
+                        placeCell(RoomCopyDetails,hub.action(hub.roomActions,locked ? 2 : 1,locked ? 3 : 2));
                     }
                 } else {
                     position(HostGame,right-20-std::min(160,hub.inner/3),hub.top+12,std::min(160,hub.inner/3),34);
@@ -5787,14 +5932,16 @@ struct Window {
             position(PlayerFilter,playersLeft+20,onlineListsTop+44,playersWidth,32);
             position(RefreshRooms, roomsRight - 20 - 100, onlineListsTop + 8, 100, 30);
             position(RoomList, contentLeft + 20, listTop, roomsRight - contentLeft - 40, std::max(50, bottom - 110 - listTop));
-            const int fieldWidth = (roomsRight - contentLeft - 40 - 10) / 2;
-            if (selectedRoomLocked()) {
-                position(JoinPassword,contentLeft+30,bottom-88,fieldWidth-20,22);
-                position(JoinRoom, contentLeft + 30 + fieldWidth, bottom - 94, fieldWidth, 34);
-            } else {
-                position(JoinRoom, contentLeft + 20, bottom - 94, roomsRight - contentLeft - 40, 34);
-                conceal(JoinPassword);
+            const bool locked=selectedRoomLocked();
+            const int columns=locked ? 3 : 2;
+            if (locked) {
+                const auto field=ui::actionCell(contentLeft+20,roomWidth,bottom-94,0,columns,34);
+                position(JoinPassword,field.x+10,field.y+6,field.width-20,22);
             }
+            const auto join=ui::actionCell(contentLeft+20,roomWidth,bottom-94,locked ? 1 : 0,columns,34);
+            const auto copy=ui::actionCell(contentLeft+20,roomWidth,bottom-94,locked ? 2 : 1,columns,34);
+            position(JoinRoom,join.x,join.y,join.width,join.height);
+            position(RoomCopyDetails,copy.x,copy.y,copy.width,copy.height);
             const int directWidth=roomWidth/3;
             position(OnlineAddress,contentLeft+30,bottom-42,directWidth-20,22);
             position(DirectPassword,contentLeft+30+directWidth,bottom-42,directWidth-20,22);
@@ -7108,14 +7255,14 @@ struct Window {
                 }
                 text(dc,level>=99 ? std::wstring(L"Max level") : std::to_wstring(5u-face.matches%5u)+L" matches to level "+std::to_wstring(level+1),g.left,394,226,18,fonts.caption,muted,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
             }
-            caps(dc,L"AS PLAYERS SEE YOU",g.area+24,g.cardTop+14,240);
+            caps(dc,L"CARD PREVIEW",g.area+24,g.cardTop+14,240);
             paintCardFace(dc,{g.area+14,g.cardTop+36,g.right-14,g.cardBottom-14},face);
         } else {
             waveEmpty(dc,g.area,g.right,g.cardTop,g.cardBottom,L"Create your player profile",
                       L"Choose a name under Users to see your card here.",false);
         }
         static const wchar_t* titles[]={L"Player card",L"Picture",L"About me",L"Privacy",L"Users"};
-        static const wchar_t* notes[]={L"Frame, design, title and colours shown on your card online.",
+        static const wchar_t* notes[]={L"Try a preset, then tune the frame and colours before you save.",
             L"Your picture, how it is framed and the initials shown without one.",
             L"Your main fighter, tagline and where you play.",
             L"Who can find you, invite you and see your card.",
@@ -7127,7 +7274,7 @@ struct Window {
         const int label=g.label(g.right-g.area);
         std::vector<std::wstring> rows;
         switch(section) {
-        case 0:rows={L"Frame",L"Frame colour",L"Card design",L"Title",L"Featured achievement",L"Avatar accent",L"Name colour"};break;
+        case 0:rows={L"Style preset",L"Frame",L"Frame colour",L"Card design",L"Title",L"Featured achievement",L"Avatar accent",L"Name colour"};break;
         case 1:rows={L"Picture",L"Framing",L"Initials"};break;
         case 2:rows={L"Main fighter",L"Tagline",L"About me",L"Region",L"Playstyle"};if(perks)rows.push_back(wide(identity::tag_label(*heldTag()))+L" channel link");break;
         case 3:rows={L"Availability",L"Invites & requests",L"Player card online",L"Friends coming online"};break;
@@ -7190,7 +7337,7 @@ struct Window {
         }
         {
             const int top=1196,third=(content-48-32)/3;
-            panelBox(dc,contentLeft,top,right,1400);
+            panelBox(dc,contentLeft,top,right,1480);
             heading(dc,L"Card style",contentLeft+24,top+14,content-48);
             text(dc,L"Frame, card design and title. Players online see them on your card.",contentLeft+150,top+17,content-174,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             caps(dc,L"FRAME",contentLeft+24,top+48,third);
@@ -7198,6 +7345,7 @@ struct Window {
             caps(dc,L"TITLE",contentLeft+24+2*(third+16),top+48,third);
             caps(dc,L"FRAME COLOR",contentLeft+24,top+128,third);
             caps(dc,L"FEATURED ACHIEVEMENT",contentLeft+24+third+16,top+128,2*third+16);
+            caps(dc,L"STYLE PRESET",contentLeft+24,top+208,third);
         }
         heading(dc,L"Appearance & notifications",side,266,width);
         if(waveStyle()) {
@@ -8102,21 +8250,25 @@ struct Window {
                 online ? L"Try a different filter or open Host & direct join." : L"Reconnect to see room listings. Direct join is also available.",true);
         }
         if (!people) {
-            line(dc,p(hub.left+20),p(hub.detail-8),p(hub.inner),mix(border,panel,120));
+            box(dc,{p(hub.left+20),p(hub.detail-5),p(hub.right-20),p(hub.detail+49)},
+                mix(panel,raised,52),mix(border,orange,32),9);
             const auto row=SendMessageW(controls[RoomList],LB_GETCURSEL,0,0);
             if (row>=0 && size_t(row)<roomRows.size()) {
                 const auto& chosen=roomRows[size_t(row)];
                 const auto ping=roomPings.find(chosen.id);
                 const std::wstring latency=ping==roomPings.end() ? L"Measuring latency" :
                     ping->second<0 ? L"Relay connection" : std::to_wstring(ping->second)+L" ms";
+                const bool compatible=chosen.version==application_version;
+                const std::wstring access=chosen.id==hostingRoom ? L"YOUR ROOM" :
+                    !compatible ? L"VERSION MISMATCH" : chosen.locked ? L"PASSWORD" : L"OPEN ROOM";
+                tag(dc,p(hub.right-31),p(hub.detail+22),access,!compatible ? red : chosen.locked ? gold : green);
+                const int textWidth=hub.inner-24-unscale(tagWidth(dc,access));
                 text(dc,chosen.name.empty() ? wide(chosen.host)+L"'s room" : wide(chosen.name),
-                     hub.left+20,hub.detail,hub.inner,22,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-                text(dc,L"Host "+wide(chosen.host)+L"  \u00b7  "+
-                     (chosen.version==application_version ? latency : L"Requires OpenKai2 "+wide(chosen.version))+
-                     (chosen.locked ? L"  \u00b7  Password required" : L"  \u00b7  Open room"),
-                     hub.left+20,hub.detail+25,hub.inner,20,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                     hub.left+33,hub.detail+1,textWidth,22,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                text(dc,wide(chosen.host)+L"  ·  "+(compatible ? latency : L"Requires OpenKai2 "+wide(chosen.version)),
+                     hub.left+33,hub.detail+24,textWidth,20,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             } else text(dc,room ? L"Your room session is active." : L"Select a room to join.",
-                        hub.left+20,hub.detail+10,hub.inner,20,fonts.caption,muted);
+                        hub.left+33,hub.detail+12,hub.inner-26,20,fonts.caption,muted);
         }
     }
     void paintOnline(HDC dc, int h, int content) {
@@ -11885,59 +12037,96 @@ struct Window {
     LRESULT selectedFriendWindowRow() const {
         return SendMessageW(GetDlgItem(friendsWindow,FriendsRows),LB_GETCURSEL,0,0);
     }
+    const FriendListEntry* selectedFriendInPopout() const {
+        const auto row=selectedFriendWindowRow();
+        return row>=0 && size_t(row)<friendsWindowRows.size() ? &friendsWindowRows[size_t(row)] : nullptr;
+    }
+    static bool availableFriend(const std::string& presence) {
+        return presence=="online" || presence=="hosting";
+    }
+    void refreshFriendsActions() {
+        if (!friendsWindow) return;
+        const auto selected=selectedFriendInPopout();
+        const auto match=selected ? playerMatch(selected->id) : PlayerMatch::unavailable;
+        const auto query=utf8(searchText(friendsQuery()));
+        const auto profile=activeProfile();
+        EnableWindow(GetDlgItem(friendsWindow,FriendsClear),GetWindowTextLengthW(GetDlgItem(friendsWindow,FriendsQuery))>0);
+        EnableWindow(GetDlgItem(friendsWindow,FriendsCard),selected!=nullptr);
+        EnableWindow(GetDlgItem(friendsWindow,FriendsCopy),selected!=nullptr);
+        const auto matchButton=GetDlgItem(friendsWindow,FriendsMatch);
+        const std::wstring matchLabel=match==PlayerMatch::join ? L"Join room" : L"Invite";
+        wchar_t existing[32]{};
+        GetWindowTextW(matchButton,existing,int(std::size(existing)));
+        if (matchLabel!=existing) SetWindowTextW(matchButton,matchLabel.c_str());
+        EnableWindow(matchButton,match!=PlayerMatch::unavailable);
+        EnableWindow(GetDlgItem(friendsWindow,FriendsSend),profile && directory && directory->connected() &&
+                     query.size()==64 && online::valid_id(query) && query!=profile->id &&
+                     !isFriend(query) && !isBlocked(query) && !requestedFriends.count(query));
+    }
     void refreshFriendsWindow() {
         if (!friendsWindow) return;
-        const auto query=utf8(friendsQuery());
+        const auto search=friendsQuery();
+        const auto query=utf8(search), exactId=utf8(searchText(search));
         const auto list=GetDlgItem(friendsWindow,FriendsRows);
-        const auto selected=selectedFriendWindowRow();
-        const std::string prior=selected>=0 && size_t(selected)<friendsWindowRows.size() ? friendsWindowRows[size_t(selected)].id : std::string{};
+        const auto selected=selectedFriendInPopout();
+        const std::string prior=selected ? selected->id : std::string{};
         std::vector<FriendListEntry> rows;
+        size_t available=0;
         if (const auto profile=activeProfile()) {
             for (const auto& entry : settings.onlineFriends) {
-                if (entry.owner!=profile->id || isBlocked(entry.id) ||
-                    (!matches_online_search(entry.name,query) && (query.empty() || entry.id.find(query)==std::string::npos))) continue;
-                const auto player=directory ? directory->player(entry.id) : std::nullopt;
-                rows.push_back({entry.id,entry.name,player ? (player->status.empty() ? "online" : player->status) : "offline"});
+                if (entry.owner!=profile->id || isBlocked(entry.id)) continue;
+                const auto player=directory && directory->connected() ? directory->player(entry.id) : std::nullopt;
+                auto presence=player && !player->impostor ? (player->status.empty() ? "online" : player->status) : "offline";
+                available+=availableFriend(presence);
+                if ((friendsAvailableOnly && !availableFriend(presence)) ||
+                    (!matches_online_search(entry.name,query) && (exactId.empty() || entry.id.find(exactId)==std::string::npos))) continue;
+                rows.push_back({entry.id,entry.name,std::move(presence)});
             }
         }
         std::stable_sort(rows.begin(),rows.end(),[](const auto& a,const auto& b) {
-            return std::pair(a.presence=="offline",searchText(wide(a.name))) <
-                   std::pair(b.presence=="offline",searchText(wide(b.name)));
+            const auto rank=[](const std::string& presence){return availableFriend(presence) ? 0 : presence=="offline" ? 2 : 1;};
+            return std::pair(rank(a.presence),searchText(wide(a.name))) <
+                   std::pair(rank(b.presence),searchText(wide(b.name)));
         });
         if (rows!=friendsWindowRows) {
             const auto top=SendMessageW(list,LB_GETTOPINDEX,0,0);
+            const auto topId=top>=0 && size_t(top)<friendsWindowRows.size() ? friendsWindowRows[size_t(top)].id : std::string{};
             SendMessageW(list,WM_SETREDRAW,FALSE,0);
             SendMessageW(list,LB_RESETCONTENT,0,0);
             friendsWindowRows=std::move(rows);
-            int next=0;
+            int next=0, nextTop=std::clamp<int>(int(top),0,std::max(0,int(friendsWindowRows.size())-1));
             for (size_t i=0;i<friendsWindowRows.size();++i) {
                 const auto& row=friendsWindowRows[i];
                 const auto label=wide(row.name)+L"  ·  "+statusLabel(row.presence);
                 SendMessageW(list,LB_ADDSTRING,0,LPARAM(label.c_str()));
                 if (row.id==prior) next=int(i);
+                if (row.id==topId) nextTop=int(i);
             }
-            if (!friendsWindowRows.empty()) SendMessageW(list,LB_SETCURSEL,next,0);
-            SendMessageW(list,LB_SETTOPINDEX,std::clamp<int>(int(top),0,std::max(0,int(friendsWindowRows.size())-1)),0);
+            if (!friendsWindowRows.empty()) {
+                SendMessageW(list,LB_SETCURSEL,next,0);
+                SendMessageW(list,LB_SETTOPINDEX,nextTop,0);
+            }
             SendMessageW(list,WM_SETREDRAW,TRUE,0);
-            InvalidateRect(list,nullptr,TRUE);
+            InvalidateRect(list,nullptr,FALSE);
         }
-        EnableWindow(GetDlgItem(friendsWindow,FriendsClear),GetWindowTextLengthW(GetDlgItem(friendsWindow,FriendsQuery))>0);
-        EnableWindow(GetDlgItem(friendsWindow,FriendsCard),!friendsWindowRows.empty());
-        EnableWindow(GetDlgItem(friendsWindow,FriendsSend),query.size()==64 && online::valid_id(utf8(searchText(wide(query)))));
+        friendsAvailableCount=available;
+        refreshFriendsActions();
         InvalidateRect(friendsWindow,nullptr,FALSE);
     }
     void showFriendsWindow() {
+        if (fromFriendsPopout()) closePlayerCard(false);
         if (friendsWindow) {
             ShowWindow(friendsWindow,SW_SHOWNORMAL);
             SetForegroundWindow(friendsWindow);
             return;
         }
         RECT owner{};GetWindowRect(hwnd,&owner);
-        const int width=p(460),height=p(520);
+        const int width=p(490),height=p(550);
         const auto bounds=fitWindowToMonitor({owner.right-width-p(18),owner.top+p(52),
                                               owner.right-p(18),owner.top+p(52)+height});
         friendsWindowStatus.clear();
         friendsWindowRows.clear();
+        friendsDpi=dpi;
         friendsWindow=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,friendsClass,L"Friends",
             WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_CLIPCHILDREN,
             bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,hwnd,nullptr,
@@ -11948,18 +12137,36 @@ struct Window {
         SetFocus(GetDlgItem(friendsWindow,FriendsQuery));
     }
     void friendsWindowAction(int action) {
+        if (action==FriendsAvailable) {
+            friendsAvailableOnly=!friendsAvailableOnly;
+            SetWindowTextW(GetDlgItem(friendsWindow,FriendsAvailable),friendsAvailableOnly ? L"Available only" : L"All friends");
+            friendsWindowStatus.clear();
+            refreshFriendsWindow();
+            return;
+        }
         if (action==FriendsBrowse) {
             DestroyWindow(friendsWindow);
             openOnlineSection(1,OnlinePeopleSearch);
             return;
         }
-        if (action==FriendsCard) {
-            const auto row=selectedFriendWindowRow();
-            if (row>=0 && size_t(row)<friendsWindowRows.size()) {
-                const auto selected=friendsWindowRows[size_t(row)];
+        if (action==FriendsCard || action==FriendsCopy || action==FriendsMatch) {
+            const auto selected=selectedFriendInPopout();
+            if (!selected) return;
+            const auto id=selected->id, name=selected->name;
+            if (action==FriendsCard) {
                 ShowWindow(friendsWindow,SW_HIDE);
                 SetForegroundWindow(hwnd);
-                openPlayerCard(selected.id,nullptr,selected.name);
+                openPlayerCard(id,GetDlgItem(friendsWindow,FriendsRows),name);
+            } else if (action==FriendsCopy) {
+                friendsWindowStatus=copyText(wide(id)) ? L"Profile ID copied." : L"Could not access the clipboard.";
+                InvalidateRect(friendsWindow,nullptr,FALSE);
+            } else {
+                const auto match=playerMatch(id);
+                if (match==PlayerMatch::unavailable) {refreshFriendsActions();return;}
+                ShowWindow(friendsWindow,SW_HIDE);
+                SetForegroundWindow(hwnd);
+                startPlayerMatch(id,match);
+                pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
             }
             return;
         }
@@ -11975,6 +12182,7 @@ struct Window {
                 requestedFriends.insert(id);
                 friendsWindowStatus=L"Friend request sent.";
             } else friendsWindowStatus=L"Request failed. Check your connection and try again.";
+            refreshFriendsActions();
             InvalidateRect(friendsWindow,nullptr,FALSE);
         }
     }
@@ -12381,7 +12589,8 @@ struct Window {
         switch (page) {
         case 0: add({{ChooseIso,L"Choose game ISO…"},{VerifySelectedIso,L"Verify selected ISO"},
                      {HomeSaves,L"Saves & backups"},{HomeControls,L"Controls"},{OpenAchievements,L"Achievements"}});break;
-        case onlinePage: case hostPage: break;
+        case onlinePage: add({{FocusOnlineSearch,L"Focus room search"}});break;
+        case hostPage: break;
         case playersPage: case friendsPage: add({{FocusOnlineSearch,L"Focus player search"}});break;
         case speedrunPage: add({{OpenOverlay,L"Customize speedrun overlay"},{OpenHelp,L"Keyboard shortcuts"}});break;
         case modsPage: add({{ModInstall,L"Install a mod package…"},{ModFolder,L"Open mods folder"},
@@ -12483,6 +12692,7 @@ struct Window {
             wchar_t kind[16]{};const auto focus=GetFocus();if(focus)GetClassNameW(focus,kind,16);
             if(_wcsicmp(kind,L"Edit")==0)SendMessageW(focus,EM_UNDO,0,0);
             else if(isSettingsPage(page) && previousSettings)command(UndoSettings,BN_CLICKED);
+            else if(isProfilePage(page) && previousLook)previewProfileLook(UndoProfileLook);
             return;
         }
         if(id==ToggleLauncher && notification==BN_CLICKED) {toggleFullscreen();return;}
@@ -12692,35 +12902,42 @@ struct Window {
             crypto::Seed seed{};if(!crypto::from_hex(settings.onlineKeys[size_t(index)],seed.data(),seed.size()))return;
             const auto source=online::make_profile(seed,settings.onlineProfiles[size_t(index)]);
             if(source.id==target->id){status=L"Choose a different profile to copy from.";error=false;return;}
-            const auto from=profileStyle(source.id),own=profileStyle(target->id);
-            auto copied=from ? *from : Settings::ProfileStyle{};copied.id=target->id;
-            copied.notifications=own ? own->notifications : true;copied.availability=own ? own->availability : 0;copied.friendAlerts=own ? own->friendAlerts : true;
-            copied.matches=own ? own->matches : 0;copied.since=own ? own->since : 0;
+            const auto from=profileStyle(source.id), own=profileStyle(target->id);
+            auto copied=own ? *own : Settings::ProfileStyle{};
+            copied.id=target->id;
+            const Settings::ProfileStyle defaults{};
+            const auto& look=from ? *from : defaults;
+            copied.frame=look.frame;copied.frameColor=look.frameColor;copied.backdrop=look.backdrop;
+            copied.accent=look.accent;copied.nameColor=look.nameColor;copied.nameEffect=0;
+            const bool pictureAllowed=copied.sharing>=look.sharing;
+            const bool privatePicture=!pictureAllowed && !look.image.empty();
+            if (pictureAllowed) {
+                copied.image=look.image;copied.imageName=look.imageName;copied.pictureFit=look.pictureFit;
+            }
             Settings next=settings;
-            next.profileStyles.erase(std::remove_if(next.profileStyles.begin(),next.profileStyles.end(),[&](const auto& style){return style.id==target->id;}),next.profileStyles.end());
-            next.profileStyles.push_back(std::move(copied));write_settings(settings_path(),next);settings=std::move(next);
-            cycleTimer();openProfile();publishCard();status=L"Appearance copied from "+wide(source.name)+L".";error=false;return;
+            next.profileStyles.erase(std::remove_if(next.profileStyles.begin(),next.profileStyles.end(),
+                [&](const auto& style){return style.id==copied.id;}),next.profileStyles.end());
+            next.profileStyles.push_back(std::move(copied));
+            write_settings(settings_path(),next);settings=std::move(next);
+            cycleTimer();openProfile();publishCard();
+            status=L"Appearance copied from "+wide(source.name)+
+                (privatePicture ? L". Their picture is private." : L".");
+            error=false;return;
         }
-        if (notification==BN_CLICKED && (id==ProfileSave || id==ProfileReset || id==ProfileCopyId)) {
+        if ((notification==BN_CLICKED && (id==ProfileReset || id==UndoProfileLook)) ||
+            (notification==CBN_SELCHANGE && id==ProfileLookPreset)) {
+            previewProfileLook(id);
+            return;
+        }
+        if (notification==BN_CLICKED && (id==ProfileSave || id==ProfileCopyId)) {
             const auto profile=activeProfile();if(!profile)return;
             if(id==ProfileCopyId) {
-                const auto value=wide(profile->id);bool copied=false;
-                if(OpenClipboard(hwnd)) {
-                    const size_t bytes=(value.size()+1)*sizeof(wchar_t);
-                    if(auto memory=GlobalAlloc(GMEM_MOVEABLE,bytes)) {
-                        if(auto target=GlobalLock(memory)) {
-                            std::memcpy(target,value.c_str(),bytes);GlobalUnlock(memory);EmptyClipboard();
-                            copied=SetClipboardData(CF_UNICODETEXT,memory)!=nullptr;
-                        }
-                        if(!copied)GlobalFree(memory);
-                    }
-                    CloseClipboard();
-                }
+                const bool copied=copyText(wide(profile->id));
                 status=copied ? L"Public profile ID copied." : L"Could not access the clipboard.";error=!copied;
             } else {
                 Settings next=settings;
                 next.profileStyles.erase(std::remove_if(next.profileStyles.begin(),next.profileStyles.end(),[&](const auto& s){return s.id==profile->id;}),next.profileStyles.end());
-                if(id==ProfileSave) {
+                {
                     const auto old=profileStyle(profile->id);
                     Settings::ProfileStyle updated=old ? *old : Settings::ProfileStyle{};
                     updated.id=profile->id;updated.initials=utf8(trimmed(textOf(ProfileInitials)));updated.tagline=utf8(trimmed(textOf(ProfileTagline)));
@@ -12740,13 +12957,10 @@ struct Window {
                     updated.about=utf8(trimmed(textOf(ProfileAbout)));updated.region=unsigned(std::max(0,selected(ProfileRegion)));updated.playstyle=unsigned(std::max(0,selected(ProfilePlaystyle)));
                     applyCardLook(updated);
                     next.profileStyles.push_back(std::move(updated));
-                } else if (const auto old=profileStyle(profile->id)) {
-                    Settings::ProfileStyle kept{};kept.id=profile->id;kept.matches=old->matches;kept.since=old->since;
-                    next.profileStyles.push_back(std::move(kept));
                 }
                 write_settings(settings_path(),next);settings=std::move(next);cycleTimer();openProfile();publishCard();
                 const auto saved=profileStyle(profile->id);
-                status=id!=ProfileSave ? L"Profile appearance reset." : saved && saved->sharing==2 ? L"Profile saved. Your card stays on this PC." :
+                status=saved && saved->sharing==2 ? L"Profile saved. Your card stays on this PC." :
                        directory && directory->connected() ? L"Profile saved. Players online now see your card." : L"Profile saved. Players will see your card when you go online.";
                 error=false;
             }
@@ -13005,7 +13219,7 @@ struct Window {
             toggleFriend();
             return;
         }
-        if (((id>=CardClose && id<=CardMatch) || (id>=CardOverview && id<=CardNext) || id==CardFriend) && notification==BN_CLICKED) {
+        if (((id>=CardClose && id<=CardMatch) || (id>=CardOverview && id<=CardNext) || id==CardFriend || id==CardActivity) && notification==BN_CLICKED) {
             playerCardCommand(id);return;
         }
         if ((id==PlayerProfile || id==OpenSelectedCard) && notification==BN_CLICKED) {
@@ -13013,7 +13227,7 @@ struct Window {
             return;
         }
         if (notification == BN_CLICKED && id == ProfilePreview) {
-            if (const auto profile = activeProfile()) openPlayer(profile->id, profile->name);
+            if (const auto profile = activeProfile()) openPlayerCard(profile->id,controls[ProfilePreview],profile->name,true);
             return;
         }
         if (notification == BN_CLICKED && id == PlayerChannel && page == playerPage) {
@@ -13029,14 +13243,24 @@ struct Window {
             const auto profile = activeProfile();
             const bool own = profile && profile->id == viewedPlayer;
             if (id == PlayerAction) {
-                const auto player = directory ? directory->player(viewedPlayer) : std::nullopt;
                 if (own) openProfile();
-                else if (const auto hosted = player ? roomHostedBy(player->name) : std::nullopt) joinRoom(*hosted);
-                else invitePlayer();
+                else startPlayerMatch(viewedPlayer,playerMatch(viewedPlayer));
             } else if (id == PlayerFriend) toggleFriend();
             else if (id == PlayerBlock) setBlocked(viewedPlayer, viewedName, !isBlocked(viewedPlayer));
             else {status = copyText(wide(viewedPlayer)) ? L"Profile ID copied." : L"Could not access the clipboard.";error = false;}
             refreshPlayerButtons();refreshEnabled();(pageDirty = true), InvalidateRect(hwnd, nullptr, FALSE);
+            return;
+        }
+        if (id==RoomCopyDetails && notification==BN_CLICKED) {
+            const auto row=SendMessageW(controls[RoomList],LB_GETCURSEL,0,0);
+            if (row<0 || size_t(row)>=roomRows.size()) return;
+            const auto& chosen=roomRows[size_t(row)];
+            const auto title=chosen.name.empty() ? wide(chosen.host)+L"'s room" : wide(chosen.name);
+            const auto details=title+L" · Hosted by "+wide(chosen.host)+L" · OpenKai2 "+wide(chosen.version)+
+                (chosen.locked ? L" · Password required" : L" · Open room");
+            error=!copyText(details);
+            status=error ? L"Could not access the clipboard." : L"Room details copied.";
+            pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if (id == RoomList && notification == LBN_SELCHANGE) {
@@ -13664,8 +13888,10 @@ struct Window {
             startOnline(id == HostGame);
         else if (((id == JoinRoom && notification == BN_CLICKED) || (id == RoomList && notification == LBN_DBLCLK)) && disc && !room)
             joinRoom();
-        else if (id == InvitePlayer && notification == BN_CLICKED && disc)
-            invitePlayer();
+        else if (id == InvitePlayer && notification == BN_CLICKED && disc) {
+            const auto player=selectedPlayerId();
+            startPlayerMatch(player,playerMatch(player));
+        }
         else if (id == ImportFolder && disc) {
             auto p = choose(true);
             if (!p.empty())
@@ -13922,7 +14148,7 @@ LRESULT CALLBACK player_card_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM l
         const bool prior=std::exchange(window->drawingRow,true);
         try {
             window->playerCardBuffer.make(client.right,client.bottom);
-            const bool headerOnly=paint.rcPaint.bottom<=window->p(120);
+            const bool headerOnly=paint.rcPaint.bottom<=window->p(cardHeaderHeight);
             window->paintPlayerCard(window->playerCardBuffer.dc,client,headerOnly);
             const RECT dirty=paint.rcPaint;
             BitBlt(dc,dirty.left,dirty.top,dirty.right-dirty.left,dirty.bottom-dirty.top,
@@ -13936,7 +14162,7 @@ LRESULT CALLBACK player_card_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM l
     case WM_DRAWITEM: {
         const auto& item=*reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
         const bool enabled=!(item.itemState&ODS_DISABLED), focused=(item.itemState&ODS_FOCUS)!=0;
-        const bool selected=item.CtlID==UINT(CardOverview+window->playerCardSection);
+        const bool selected=item.CtlID==UINT(playerCardTabs[size_t(window->playerCardSection)]);
         const auto face=!enabled ? panel : item.itemState&ODS_SELECTED ? hover : selected || focused ? mix(raised,orange,38) : raised;
         fill(item.hDC,item.rcItem,mix(panel,background,42));
         window->box(item.hDC,item.rcItem,face,focused || selected ? orange : border,8);
@@ -13960,16 +14186,17 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
     }
     const auto window=reinterpret_cast<Window*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
     if (!window) return DefWindowProcW(hwnd,message,wp,lp);
-    const auto scale=[&](int size){return window->p(size);};
+    const auto scale=[&](int size){return MulDiv(size,int(window->friendsDpi),96);};
     const auto* design=window->launcherLayout();
     const auto base=design ? window->layoutColor(design->background) : background;
     const auto accent=design ? window->designAccent(*design) : orange;
     switch(message) {
     case WM_CREATE: {
+        window->friendsFonts.make(window->friendsDpi);
         const auto add=[&](int id,const wchar_t* kind,const wchar_t* name,DWORD style) {
             const auto child=CreateWindowExW(0,kind,name,WS_CHILD|WS_VISIBLE|WS_TABSTOP|style,0,0,0,0,hwnd,
                                                reinterpret_cast<HMENU>(intptr_t(id)),GetModuleHandleW(nullptr),nullptr);
-            if (child) SendMessageW(child,WM_SETFONT,WPARAM(window->fonts.body),FALSE);
+            if (child) SendMessageW(child,WM_SETFONT,WPARAM(window->friendsFonts.body),FALSE);
             return child;
         };
         const auto query=add(FriendsQuery,L"EDIT",L"",ES_AUTOHSCROLL|WS_BORDER);
@@ -13981,24 +14208,41 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         add(FriendsBrowse,L"BUTTON",L"Find players",BS_OWNERDRAW);
         add(FriendsSend,L"BUTTON",L"Add by ID",BS_OWNERDRAW);
         add(FriendsClear,L"BUTTON",L"Clear",BS_OWNERDRAW);
+        add(FriendsAvailable,L"BUTTON",window->friendsAvailableOnly ? L"Available only" : L"All friends",BS_OWNERDRAW);
+        add(FriendsCopy,L"BUTTON",L"Copy ID",BS_OWNERDRAW);
+        add(FriendsMatch,L"BUTTON",L"Invite",BS_OWNERDRAW);
         return 0;
     }
     case WM_GETMINMAXINFO: {
         auto& limits=*reinterpret_cast<MINMAXINFO*>(lp);
-        limits.ptMinTrackSize={scale(340),scale(310)};
+        limits.ptMinTrackSize={scale(380),scale(370)};
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        if (HIWORD(wp)) window->friendsDpi=HIWORD(wp);
+        window->friendsFonts.make(window->friendsDpi);
+        for (int id=FriendsQuery;id<=FriendsMatch;++id)
+            SendMessageW(GetDlgItem(hwnd,id),WM_SETFONT,WPARAM(window->friendsFonts.body),TRUE);
+        SendMessageW(GetDlgItem(hwnd,FriendsRows),LB_SETITEMHEIGHT,0,scale(43));
+        const auto& bounds=*reinterpret_cast<const RECT*>(lp);
+        SetWindowPos(hwnd,nullptr,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,
+                     SWP_NOZORDER|SWP_NOACTIVATE);
         return 0;
     }
     case WM_SIZE: {
         RECT client{};GetClientRect(hwnd,&client);
         const int width=int(client.right),height=int(client.bottom),margin=scale(16),inner=std::max(0,width-2*margin);
-        const int clearWidth=scale(66),gap=scale(8);
-        MoveWindow(GetDlgItem(hwnd,FriendsQuery),margin,scale(59),std::max(0,inner-clearWidth-gap),scale(32),TRUE);
-        MoveWindow(GetDlgItem(hwnd,FriendsClear),margin+inner-clearWidth,scale(59),clearWidth,scale(32),TRUE);
-        MoveWindow(GetDlgItem(hwnd,FriendsRows),margin,scale(101),inner,std::max(0,height-scale(188)),TRUE);
-        for (int i=0;i<3;++i) {
-            const auto cell=ui::actionCell(margin,inner,height-scale(49),i,3,scale(32),scale(8));
-            MoveWindow(GetDlgItem(hwnd,FriendsCard+i),cell.x,cell.y,cell.width,cell.height,TRUE);
+        MoveWindow(GetDlgItem(hwnd,FriendsQuery),margin,scale(59),inner,scale(32),TRUE);
+        MoveWindow(GetDlgItem(hwnd,FriendsAvailable),margin,scale(102),scale(132),scale(32),TRUE);
+        MoveWindow(GetDlgItem(hwnd,FriendsRows),margin,scale(146),inner,std::max(0,height-scale(278)),TRUE);
+        const int actions[][3]={{FriendsCard,FriendsMatch,FriendsCopy},{FriendsBrowse,FriendsSend,FriendsClear}};
+        for (int row=0;row<2;++row) {
+            for (int column=0;column<3;++column) {
+                const auto cell=ui::actionCell(margin,inner,height-scale(94-row*41),column,3,scale(34),scale(8));
+                MoveWindow(GetDlgItem(hwnd,actions[row][column]),cell.x,cell.y,cell.width,cell.height,TRUE);
+            }
         }
+        InvalidateRect(hwnd,nullptr,FALSE);
         return 0;
     }
     case WM_COMMAND:
@@ -14011,12 +14255,19 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             SetWindowTextW(query,L"");
         } else if (LOWORD(wp)==FriendsRows && HIWORD(wp)==LBN_DBLCLK) {
             window->friendsWindowAction(FriendsCard);
-        } else if (LOWORD(wp)>=FriendsCard && LOWORD(wp)<=FriendsSend && HIWORD(wp)==BN_CLICKED) {
+        } else if (LOWORD(wp)==FriendsRows && HIWORD(wp)==LBN_SELCHANGE) {
+            window->refreshFriendsActions();
+        } else if (LOWORD(wp)>=FriendsCard && LOWORD(wp)<=FriendsMatch && HIWORD(wp)==BN_CLICKED) {
             window->friendsWindowAction(LOWORD(wp));
         }
         return 0;
     case WM_CLOSE: DestroyWindow(hwnd);return 0;
-    case WM_DESTROY: window->friendsWindow=nullptr;window->friendsWindowRows.clear();return 0;
+    case WM_DESTROY:
+        window->friendsWindow=nullptr;
+        window->friendsWindowRows.clear();
+        window->friendsBuffer.release();
+        window->friendsFonts.clear();
+        return 0;
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORLISTBOX: {
         const auto dc=reinterpret_cast<HDC>(wp);
@@ -14032,17 +14283,17 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             fill(item.hDC,rect,selected ? mix(field,accent,53) : field);
             if (item.itemID<window->friendsWindowRows.size()) {
                 const auto& row=window->friendsWindowRows[item.itemID];
-                const auto tone=row.presence=="offline" ? muted : row.presence=="playing" ? gold : green;
+                const auto tone=row.presence=="offline" ? muted : row.presence=="in a match" ? gold : Window::availableFriend(row.presence) ? green : muted;
                 ellipse(item.hDC,rect.left+scale(14),(rect.top+rect.bottom)/2,scale(3),tone);
                 line(item.hDC,rect.left+scale(24),rect.bottom-1,int(rect.right-rect.left)-scale(38),border);
                 RECT name=rect;
                 name.left+=scale(27);name.right-=scale(12);name.bottom=name.top+scale(25);
-                const auto font=SelectObject(item.hDC,window->fonts.strong);
+                const auto font=SelectObject(item.hDC,window->friendsFonts.strong);
                 SetTextColor(item.hDC,ink);SetBkMode(item.hDC,TRANSPARENT);
                 const auto label=wide(row.name);
                 DrawTextW(item.hDC,label.c_str(),-1,&name,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
                 RECT status=name;status.top=name.bottom-scale(4);status.bottom=rect.bottom-scale(2);
-                SelectObject(item.hDC,window->fonts.caption);
+                SelectObject(item.hDC,window->friendsFonts.caption);
                 SetTextColor(item.hDC,tone);
                 DrawTextW(item.hDC,window->statusLabel(row.presence).c_str(),-1,&status,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
                 SelectObject(item.hDC,font);
@@ -14050,9 +14301,9 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         } else {
             const bool disabled=(item.itemState&ODS_DISABLED)!=0;
             fill(item.hDC,rect,base);
-            window->box(item.hDC,rect,selected ? mix(raised,accent,62) : raised,focused ? accent : border,6);
+            smoothBox(item.hDC,rect,selected ? mix(raised,accent,62) : raised,focused ? accent : border,float(scale(6)));
             wchar_t label[96]{};GetWindowTextW(item.hwndItem,label,int(std::size(label)));
-            const auto font=SelectObject(item.hDC,window->fonts.body);
+            const auto font=SelectObject(item.hDC,window->friendsFonts.body);
             SetTextColor(item.hDC,disabled ? faint : ink);SetBkMode(item.hDC,TRANSPARENT);
             DrawTextW(item.hDC,label,-1,&rect,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
             SelectObject(item.hDC,font);
@@ -14061,18 +14312,34 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         return TRUE;
     }
     case WM_PAINT: {
-        PAINTSTRUCT paint{};const auto dc=BeginPaint(hwnd,&paint);
+        PAINTSTRUCT paint{};const auto target=BeginPaint(hwnd,&paint);
         RECT client{};GetClientRect(hwnd,&client);
-        fill(dc,client,base);
-        const int width=window->unscale(client.right),height=window->unscale(client.bottom);
-        line(dc,scale(16),scale(51),std::max(0,int(client.right)-scale(32)),accent);
-        window->text(dc,L"Friends",16,13,width/2,36,window->fonts.title,ink);
-        window->text(dc,std::to_wstring(window->friendsWindowRows.size())+L" shown",width/2,22,width/2-16,22,
-                     window->fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
-        const auto footer=window->friendsWindowStatus.empty() ?
-            (window->friendsWindowRows.empty() ? L"No matching friends. Find players or paste a profile ID." : L"Enter opens the selected player card.") :
-            window->friendsWindowStatus;
-        window->text(dc,footer,16,height-82,width-32,26,window->fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        try {
+            window->friendsBuffer.make(std::max(1L,client.right),std::max(1L,client.bottom));
+            const auto dc=window->friendsBuffer.dc;
+            fill(dc,client,base);
+            const auto text=[&](const std::wstring& value,RECT area,HFONT font,COLORREF tone,UINT flags) {
+                const auto previous=SelectObject(dc,font);
+                SetBkMode(dc,TRANSPARENT);SetTextColor(dc,tone);
+                DrawTextW(dc,value.c_str(),-1,&area,flags|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                SelectObject(dc,previous);
+            };
+            smoothBox(dc,{scale(10),scale(8),client.right-scale(10),scale(48)},mix(base,accent,24),mix(border,accent,38),float(scale(10)));
+            text(L"Friends",{scale(22),scale(8),client.right/2,scale(48)},window->friendsFonts.brand,ink,DT_LEFT);
+            text(std::to_wstring(window->friendsAvailableCount)+L" available",
+                 {client.right/2,scale(8),client.right-scale(23),scale(48)},window->friendsFonts.caption,green,DT_RIGHT);
+            text(std::to_wstring(window->friendsWindowRows.size())+L" shown",
+                 {scale(156),scale(102),client.right-scale(16),scale(134)},window->friendsFonts.caption,muted,DT_RIGHT);
+            const auto footer=window->friendsWindowStatus.empty() ?
+                (window->friendsWindowRows.empty() ? L"No matching friends. Search or add by profile ID." :
+                 L"Enter  Open card    ·    Ctrl+C  Copy ID    ·    Ctrl+F  Search") : window->friendsWindowStatus;
+            text(footer,{scale(16),client.bottom-scale(125),client.right-scale(16),client.bottom-scale(98)},
+                 window->friendsFonts.caption,muted,DT_LEFT);
+            const auto& r=paint.rcPaint;
+            BitBlt(target,r.left,r.top,r.right-r.left,r.bottom-r.top,dc,r.left,r.top,SRCCOPY);
+        } catch (const std::exception& failure) {
+            std::cerr<<"[launcher:friends] "<<failure.what()<<std::endl;
+        }
         EndPaint(hwnd,&paint);
         return 0;
     }
@@ -14400,7 +14667,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
                 if (!self->playerCardId.empty() && self->animateAmbient()) {
                     RECT header{};
                     GetClientRect(self->playerCard,&header);
-                    header.bottom=self->p(120);
+                    header.bottom=self->p(cardHeaderHeight);
                     InvalidateRect(self->playerCard,&header,FALSE);
                 }
             }
@@ -14553,7 +14820,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             for (auto [id, c] : self->controls)
                 SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.body), TRUE);
             SendMessageW(self->controls[TimingRules], WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.caption), TRUE);
-            if (self->playerCard) for (int id : {CardClose,CardProfile,CardCopyId,CardMatch,CardOverview,CardAbout,CardPrevious,CardNext,CardFriend})
+            if (self->playerCard) for (int id : {CardClose,CardProfile,CardCopyId,CardMatch,CardOverview,CardAbout,CardActivity,CardPrevious,CardNext,CardFriend})
                 SendMessageW(GetDlgItem(self->playerCard,id),WM_SETFONT,WPARAM(self->fonts.body),TRUE);
             if (self->fullscreen)
                 self->coverMonitor();
@@ -14794,6 +15061,18 @@ int run_window(const std::filesystem::path &initialIso) {
                 DestroyWindow(state.friendsWindow);
                 continue;
             }
+            if (message.message==WM_KEYDOWN && (GetKeyState(VK_CONTROL)&0x8000)) {
+                if (message.wParam=='F') {
+                    const auto query=GetDlgItem(state.friendsWindow,FriendsQuery);
+                    SetFocus(query);
+                    SendMessageW(query,EM_SETSEL,0,-1);
+                    continue;
+                }
+                if (message.wParam=='C' && message.hwnd==GetDlgItem(state.friendsWindow,FriendsRows)) {
+                    state.friendsWindowAction(FriendsCopy);
+                    continue;
+                }
+            }
             if (message.message==WM_KEYDOWN && message.wParam==VK_RETURN &&
                 (message.hwnd==GetDlgItem(state.friendsWindow,FriendsQuery) || message.hwnd==GetDlgItem(state.friendsWindow,FriendsRows))) {
                 const auto send=GetDlgItem(state.friendsWindow,FriendsSend);
@@ -14879,6 +15158,11 @@ int run_window(const std::filesystem::path &initialIso) {
             state.playerCardId.empty() && state.capturing<0 && !state.dropdownOpen() &&
             GetKeyState(VK_CONTROL)>=0 && GetKeyState(VK_MENU)>=0) {
             state.focusNextWaveControl(GetKeyState(VK_SHIFT)<0);
+            continue;
+        }
+        if (keyDown && message.wParam=='C' && GetKeyState(VK_CONTROL)<0 &&
+            message.hwnd==state.controls[RoomList] && IsWindowEnabled(state.controls[RoomCopyDetails])) {
+            SendMessageW(hwnd,WM_COMMAND,MAKEWPARAM(RoomCopyDetails,BN_CLICKED),0);
             continue;
         }
         if (keyDown && message.wParam==VK_RETURN && message.hwnd==state.controls[RoomList]) {

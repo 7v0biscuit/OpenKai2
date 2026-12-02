@@ -370,7 +370,7 @@ template<class Predicate> void wait_until(Predicate ready, const char *failure) 
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 }
-void keyboard_choice(HWND combo,int index) {
+void keyboard_choice(HWND combo,int index,int after=-1) {
     open_dropdown(combo);
     key_press(VK_HOME);
     wait_until([&]{return SendMessageW(combo,CB_GETCURSEL,0,0)==0;},"Home did not select the first option");
@@ -384,8 +384,9 @@ void keyboard_choice(HWND combo,int index) {
     key_press(VK_RETURN);
     wait_until([&]{return !SendMessageW(combo,CB_GETDROPPEDSTATE,0,0);},"Confirm did not close the popup");
     const auto actual=SendMessageW(combo,CB_GETCURSEL,0,0);
-    if(actual!=index)throw std::runtime_error("Native keyboard selection: control="+
-        std::to_string(GetDlgCtrlID(combo))+" expected="+std::to_string(index)+
+    const int expected=after>=0 ? after : index;
+    if(actual!=expected)throw std::runtime_error("Native keyboard selection: control="+
+        std::to_string(GetDlgCtrlID(combo))+" expected="+std::to_string(expected)+
         " actual="+std::to_string(actual));
 }
 LRESULT CALLBACK focus_target_procedure(HWND window,UINT message,WPARAM wp,LPARAM lp) {
@@ -516,6 +517,7 @@ int main(int argc,char** argv) {
                     constexpr int roomList=254,joinPassword=255,players=257;
                     constexpr int rooms=1400,people=1401,hostView=1402,peopleSearch=1403,directPassword=1405,friends=1407,friendScope=1409,popout=1463;
                     constexpr int fullProfile=1451,cardMatch=1453,cardAbout=1458,cardNext=1460,noticePlayer=1461;
+                    constexpr int cardActivity=1476,copyRoom=1479;
                     const auto ctl=[&](int id){return GetDlgItem(window,id);};
                     const auto waitForUi=[&] {
                         wait_until([&]{return !GetPropW(window,L"OpenKai2.PendingUi");},"Online action stayed queued after painting");
@@ -553,6 +555,18 @@ int main(int argc,char** argv) {
                     SetWindowTextW(ctl(joinPassword),L"room secret");
                     command(253); // Refresh preserves the current room and its password.
                     require(GetWindowTextLengthW(ctl(joinPassword))==11,"Refreshing the current room cleared its password");
+                    require(IsWindowEnabled(ctl(copyRoom)),"The selected room had no share action");
+                    command(copyRoom);
+                    require(OpenClipboard(nullptr),"Could not read copied room details");
+                    const auto detailsHandle=GetClipboardData(CF_UNICODETEXT);
+                    const auto data=detailsHandle ? static_cast<const wchar_t*>(GlobalLock(detailsHandle)) : nullptr;
+                    const std::wstring details=data ? data : L"";
+                    if (data) GlobalUnlock(detailsHandle);
+                    CloseClipboard();
+                    require(details.find(L"Locked Arena")!=std::wstring::npos &&
+                            details.find(L"Password required")!=std::wstring::npos &&
+                            details.find(L"room secret")==std::wstring::npos,
+                            "Copied room details omitted the room or included its password");
                     selectRoom(L"Open Arena");
                     require(GetWindowTextLengthW(ctl(joinPassword))==0 && !IsWindowVisible(ctl(joinPassword)),
                             "Changing rooms retained the first room's password");
@@ -569,13 +583,37 @@ int main(int argc,char** argv) {
                     require(IsWindowVisible(ctl(directPassword)) && GetWindow(popup,GW_OWNER)==window,
                             "The Friends window changed its owner's destination");
                     const auto popupRows=GetDlgItem(popup,2);
-                    require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==2,"The pop-out lost saved offline friends");
+                    RECT popupBounds{};
+                    GetWindowRect(popup,&popupBounds);
+                    const auto initialRowHeight=SendMessageW(popupRows,LB_GETITEMHEIGHT,0,0);
+                    SendMessageW(popup,WM_DPICHANGED,MAKEWPARAM(144,144),LPARAM(&popupBounds));
+                    require(SendMessageW(popupRows,LB_GETITEMHEIGHT,0,0)==MulDiv(43,144,96),
+                            "The pop-out did not rescale its rows on a higher-DPI monitor");
+                    const auto dpiForWindow=reinterpret_cast<UINT(WINAPI*)(HWND)>(
+                        GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow"));
+                    const auto originalDpi=dpiForWindow ? dpiForWindow(window) : 96u;
+                    SendMessageW(popup,WM_DPICHANGED,MAKEWPARAM(originalDpi,originalDpi),LPARAM(&popupBounds));
+                    require(SendMessageW(popupRows,LB_GETITEMHEIGHT,0,0)==initialRowHeight &&
+                            SendMessageW(popupRows,LB_GETCOUNT,0,0)==2,"Rescaling the pop-out changed its friends list");
                     SetWindowTextW(GetDlgItem(popup,1),L"saved friend");
                     require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==1,"Pop-out search did not filter independently");
                     const auto clearPopupSearch=GetDlgItem(popup,6);
                     SendMessageW(clearPopupSearch,BM_CLICK,0,0);
                     require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==2 && !IsWindowEnabled(clearPopupSearch),
                             "Clearing the Friends filter did not restore both rows");
+                    const auto availableFilter=GetDlgItem(popup,7);
+                    SendMessageW(availableFilter,BM_CLICK,0,0);
+                    require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==0 && !IsWindowEnabled(GetDlgItem(popup,8)),
+                            "Available only included offline friends or allowed copying an empty selection");
+                    SendMessageW(availableFilter,BM_CLICK,0,0);
+                    SendMessageW(GetDlgItem(popup,3),BM_CLICK,0,0);
+                    wait_until([&]{return IsWindowVisible(card()) && !IsWindowVisible(popup);},
+                               "The pop-out could not hand off to a player card");
+                    SendMessageW(GetDlgItem(card(),cardNext),BM_CLICK,0,0);
+                    SendMessageW(GetDlgItem(card(),1450),BM_CLICK,0,0);
+                    wait_until([&]{return IsWindowVisible(popup) && !IsWindowVisible(card());},
+                               "Closing the player card did not return to the pop-out");
+                    require(SendMessageW(popupRows,LB_GETCURSEL,0,0)==1,"Returning from a card lost the pop-out selection");
                     const std::wstring recipientId(recipient.id.begin(),recipient.id.end());
                     SetWindowTextW(GetDlgItem(popup,1),recipientId.c_str());
                     const auto addById=GetDlgItem(popup,5);
@@ -635,6 +673,11 @@ int main(int argc,char** argv) {
                     require(SendMessageW(ctl(players),LB_GETCURSEL,0,0)==1,"Browsing the next card did not select the next friend");
                     SendMessageW(GetDlgItem(card(),cardAbout),BM_CLICK,0,0);
                     require(IsWindowVisible(GetDlgItem(card(),cardAbout)),"The About tab was unavailable");
+                    const RECT cardBody{16,cardClient.bottom/2,cardClient.right-16,cardClient.bottom*4/5};
+                    const auto aboutPixels=window_pixels(card(),cardBody);
+                    SendMessageW(GetDlgItem(card(),cardActivity),BM_CLICK,0,0);
+                    wait_until([&]{return window_pixels(card(),cardBody)!=aboutPixels;},
+                               "The card's Activity tab did not draw its own content");
                     require(hostDirectory.send_friend(owner.id,online::FriendKind::request),"The test friend request could not be sent");
                     const auto toast=[&]{return FindWindowExW(window,nullptr,L"OpenKai2.Notification",nullptr);};
                     wait_until([&]{return IsWindowVisible(toast());},"The friend request did not pop out");
@@ -1110,6 +1153,23 @@ int main(int argc,char** argv) {
                 picture=read_settings(settings_path());
                 require(picture.profileStyles[0].pictureFit==1 && !picture.profileStyles[0].notifications && picture.profileStyles[0].availability==2,
                         "Profile picture framing or quiet mode was not saved");
+                keyboard_choice(GetDlgItem(w,1231),2);click(w,1010);
+                const auto privateStyle=read_settings(settings_path()).profileStyles[0];
+                SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
+                keyboard_choice(GetDlgItem(w,1477),3,0);
+                require(SendMessageW(GetDlgItem(w,1328),CB_GETCURSEL,0,0)==8 &&
+                        read_settings(settings_path()).profileStyles[0].frame==privateStyle.frame,
+                        "A profile preset did not preview its frame or saved before confirmation");
+                click(w,1478);
+                require(SendMessageW(GetDlgItem(w,1328),CB_GETCURSEL,0,0)==privateStyle.frame,
+                        "Undo did not restore the old profile look");
+                SendMessageW(w,WM_VSCROLL,SB_TOP,0);
+                click(w,1011);click(w,1010);
+                const auto resetLook=read_settings(settings_path()).profileStyles[0];
+                require(resetLook.sharing==2 && resetLook.image==privateStyle.image &&
+                        resetLook.tagline==privateStyle.tagline && !resetLook.notifications && resetLook.availability==2,
+                        "Resetting and saving a look changed the profile's privacy, picture, or bio");
+                keyboard_choice(GetDlgItem(w,1231),0);click(w,1010);
                 Settings recovered;recovered.onlineName="Recovered profile";recovered.onlineProfiles={recovered.onlineName};recovered.onlineKeys={std::string(64,'c')};
                 const auto recoveryPath=settings_path().parent_path()/"profiles"/"recovery"/"last-removed.ini";
                 std::filesystem::create_directories(recoveryPath.parent_path());write_settings(recoveryPath,recovered);
