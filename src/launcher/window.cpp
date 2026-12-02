@@ -1370,9 +1370,14 @@ struct Window {
         scrollTickAt=now;
         scrollAt+=(scrollGoal-scrollAt)*(1.0-std::exp(-elapsed/0.075));
         const bool settled=std::abs(scrollGoal-scrollAt)<0.5;
-        if (settled) {scrollAt=scrollGoal;scrollGliding=false;glideActive=false;}
-        scrollPageNow(int(std::lround(scrollAt)));
-        if (pageScroll!=int(std::lround(scrollAt))) {scrollGliding=false;glideActive=false;}
+        if (settled) scrollAt=scrollGoal;
+        const int next=int(std::lround(scrollAt));
+        scrollPageNow(next);
+        if (settled || pageScroll!=next) {
+            redrawScrollViewport(true);
+            scrollGliding=false;
+            glideActive=false;
+        }
         SetPropW(hwnd,L"OpenKai2.ScrollPos",reinterpret_cast<HANDLE>(intptr_t(scrollReported())));
     }
     std::atomic<unsigned> frameTasks{0};
@@ -1472,10 +1477,13 @@ struct Window {
         frames(12);
         if(!scrollControls())layout();
         dropStaleHover();
+        redrawScrollViewport(!scrollGliding);
+    }
+    void redrawScrollViewport(bool immediate) {
         RECT area{};GetClientRect(hwnd,&area);
         area.top=p(shellHeader);area.bottom=p(shellHeader+pageVisibleHeight());
         if (launcherLayout()) {area.left=p(contentLeft-8);area.right-=p(margin-18);}
-        RedrawWindow(hwnd,&area,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|(scrollGliding ? 0 : RDW_UPDATENOW));
+        RedrawWindow(hwnd,&area,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|(immediate ? RDW_UPDATENOW : 0));
     }
     double scrollIndicatorActivity() const {
         if(scrollGliding || draggingScrollRail)return 1.0;
