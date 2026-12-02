@@ -313,7 +313,7 @@ void service_format() {
     card.frame = 15;
     card.backdrop = 14;
     card.title = 31;
-    card.frame_color = 11;
+    card.frame_color = 15;
     card.featured = 29;
     card.achievements = 0x3ff1c002c11ull;
     const auto payload = on::format_card(owner, card);
@@ -322,7 +322,7 @@ void service_format() {
                 parsed->initials == "BU" && parsed->tagline == "Capsule Corp" && parsed->picture == card.picture &&
                 parsed->about == "Builds a time machine on weekends. Likes rematches." && parsed->region == 4 &&
                 parsed->playstyle == 2 && parsed->matches == 1234 && parsed->since == 1763337600 && parsed->frame == 15 &&
-                parsed->backdrop == 14 && parsed->title == 31 && parsed->frame_color == 11 && parsed->featured == 29 &&
+                parsed->backdrop == 14 && parsed->title == 31 && parsed->frame_color == 15 && parsed->featured == 29 &&
                 parsed->achievements == 0x3ff1c002c11ull && payload.rfind("4\t", 0) == 0,
             "profile cards round trip");
     require(!on::parse_card(owner.id, "1\t5\t\tBU\tx\t27\t\tsig"), "first-format cards are refused");
@@ -339,7 +339,13 @@ void service_format() {
                 on::effect_tag(27) == openkai2::identity::Tag::developer && on::effect_tag(28) == openkai2::identity::Tag::twitch &&
                 on::effect_tag(29) == openkai2::identity::Tag::youtube && on::effect_tag(30) == openkai2::identity::Tag::tob &&
                 on::effect_tag(31) == openkai2::identity::Tag::developer && on::effect_tag(34) == openkai2::identity::Tag::developer &&
-                !on::effect_tag(35) && !on::effect_tag(0) &&
+                on::effect_tag(35) == openkai2::identity::Tag::developer &&
+                on::effect_tag(37) == openkai2::identity::Tag::twitch &&
+                on::effect_tag(39) == openkai2::identity::Tag::youtube &&
+                on::effect_tag(41) == openkai2::identity::Tag::tob &&
+                !on::effect_tag(43) && !on::effect_tag(0) &&
+                !on::tag_allows(openkai2::identity::Tag::twitch,35) &&
+                !on::tag_allows(openkai2::identity::Tag::youtube,41) &&
                 on::tag_allows(openkai2::identity::Tag::developer, 30) && on::tag_allows(openkai2::identity::Tag::developer, 6) &&
                 !on::tag_allows(openkai2::identity::Tag::twitch, 1) && !on::tag_allows(openkai2::identity::Tag::youtube, 28) &&
                 !on::tag_allows(openkai2::identity::Tag::twitch, 31) &&

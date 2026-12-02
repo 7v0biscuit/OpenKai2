@@ -5,7 +5,7 @@ import argparse
 import hashlib
 import json
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import struct
 import subprocess
@@ -13,6 +13,8 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
+COMPANION_RUNNERS = ('OpenKai2-Budokai1.exe', 'OpenKai2-Budokai3.exe')
+COMPANION_DIR = 'companions'
 SYSTEM_DLLS = set('''advapi32 avicap32 bcrypt cfgmgr32 comctl32 comdlg32 crypt32
     d3d11 d3d12 d3dcompiler_47 dbghelp dnsapi dsound dwmapi dxgi gdi32 gdiplus glu32
     imm32 iphlpapi kernel32 kernelbase mf mfplat mfreadwrite mfuuid mpr msacm32
@@ -124,15 +126,60 @@ def dependency_files(binary, directories):
     return found
 
 
+def reuse_companion_runners(bundle, expected_hash, root):
+    if hashlib.sha256(bundle.read_bytes()).hexdigest() != expected_hash:
+        raise ValueError('Previous bundle hash does not match the pinned SHA-256')
+    with zipfile.ZipFile(bundle) as archive:
+        manifest = json.loads(archive.read('OpenKai2/manifest.json'))
+        if manifest['architecture'] != 'windows-x64':
+            raise ValueError('Expected a Windows x64 companion bundle')
+        hashes = manifest['files_sha256']
+        source_dir = PurePosixPath(COMPANION_DIR) if manifest.get('reused_runners') else PurePosixPath('.')
+        target_dir = root / COMPANION_DIR
+        target_dir.mkdir()
+        runners = {}
+        for entry, expected in hashes.items():
+            path = PurePosixPath(entry)
+            name = path.name
+            if path.parent != source_dir or any(c in name for c in '\\:\r\n'):
+                continue
+            if name not in COMPANION_RUNNERS and path.suffix.lower() != '.dll':
+                continue
+            content = archive.read(f'OpenKai2/{entry}')
+            if hashlib.sha256(content).hexdigest() != expected:
+                raise ValueError(f'Previous bundle payload hash mismatch: {name}')
+            target = target_dir / name
+            target.write_bytes(content)
+            if name in COMPANION_RUNNERS:
+                reused = manifest.get('reused_runners', {}).get(entry, {})
+                revision = reused.get('source_revision', manifest['source_revision'])
+                if binary_source_revision(target) != revision:
+                    raise ValueError(f'Previous bundle source revision mismatch: {name}')
+                runners[target.relative_to(root).as_posix()] = {
+                    'source_revision': revision, 'version': reused.get('version', manifest['version'])}
+        if {PurePosixPath(name).name for name in runners} != set(COMPANION_RUNNERS):
+            raise ValueError('The previous bundle must contain both companion game runners')
+        return runners
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--runtime-dir', action='append', default=[], type=Path)
     parser.add_argument('--budokai3-binary', type=Path, help='Budokai 3 executable for Budokai 2.5 gameplay')
     parser.add_argument('--budokai1-binary', type=Path, help='Budokai executable for Budokai 1 gameplay')
+    parser.add_argument('--reuse-companions', type=Path, help='Reuse the verified Budokai 1 and 3 runners from a previous bundle')
+    parser.add_argument('--previous-bundle-sha256', help='Pinned SHA-256 of the bundle passed to --reuse-companions')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--strip-tool', help='Optional compiler strip tool; the original binary is preserved')
     args = parser.parse_args()
+    if args.reuse_companions:
+        if args.budokai1_binary or args.budokai3_binary:
+            parser.error('--reuse-companions replaces both companion binary arguments')
+        if not re.fullmatch(r'[0-9a-f]{64}', args.previous_bundle_sha256 or ''):
+            parser.error('--reuse-companions requires --previous-bundle-sha256')
+    elif args.previous_bundle_sha256:
+        parser.error('--previous-bundle-sha256 requires --reuse-companions')
     source_revision = binary_source_revision(args.binary)
     revision = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT,
                               capture_output=True, text=True, check=False)
@@ -151,7 +198,6 @@ def main():
             if name in files and path != binary and files[name].read_bytes() != path.read_bytes():
                 raise ValueError(f'Both executables need {name} but their copies differ; build them with one toolchain')
         companions[product] = (binary, needed)
-    extra = bool(args.budokai3_binary)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='openkai2-bundle-') as temporary:
         root = Path(temporary) / 'OpenKai2'
@@ -163,12 +209,16 @@ def main():
                 target = root / (product if path == binary else path.name)
                 if not target.exists():
                     shutil.copy2(path, target)
-        executables = ['OpenKai2.exe'] + list(companions)
+        reused_runners = reuse_companion_runners(args.reuse_companions, args.previous_bundle_sha256, root) if args.reuse_companions else {}
+        executables = ['OpenKai2.exe', *companions, *reused_runners]
+        games = {PurePosixPath(path).name for path in executables}
         for executable in executables:
-            if args.strip_tool:
-                subprocess.run([args.strip_tool, '--strip-debug', str(root / executable)], check=True)
-            dependency_files(root / executable, [root])
-            if binary_source_revision(root / executable) != source_revision:
+            runner = root / executable
+            if args.strip_tool and executable not in reused_runners:
+                subprocess.run([args.strip_tool, '--strip-debug', str(runner)], check=True)
+            dependency_files(runner, [runner.parent])
+            expected_revision = reused_runners.get(executable, {}).get('source_revision', source_revision)
+            if binary_source_revision(runner) != expected_revision:
                 raise ValueError('Stripped native build revision changed')
         for name in ('LICENSE', 'NOTICE'):
             shutil.copy2(ROOT / name, root / name)
@@ -180,9 +230,9 @@ def main():
             'Extract the entire ZIP, then double-click OpenKai2.exe and select your\n'
             'original Budokai 2 USA ISO. Keep the DLL files beside the executable.\n'
             + ('For Budokai 2.5 gameplay, choose your Budokai 3 USA ISO under Import\n'
-               'and set Gameplay to Budokai 2.5 in Game settings.\n' if extra else '') +
-            ('For Budokai 1, set Gameplay to Budokai 1 in Game settings and press\n'
-             'Play; it asks for your Budokai USA ISO the first time.\n' if args.budokai1_binary else '') +
+               'and select Budokai 2.5 on the launcher home screen.\n' if 'OpenKai2-Budokai3.exe' in games else '') +
+            ('For Budokai 1, select it on the launcher home screen and choose your\n'
+             'Budokai USA ISO the first time.\n' if 'OpenKai2-Budokai1.exe' in games else '') +
             'No Python or compiler is needed to launch this bundle.\n\n'
             'Command line: OpenKai2.exe "D:\\Games\\Budokai 2 USA.iso"\n'
             'The ISO must be present at every launch. Its files are verified before\n'
@@ -206,8 +256,10 @@ def main():
                     'completion_status': 'reported_complete',
                     'completion_reference': 'https://github.com/7v0biscuit/OpenKai2/blob/main/docs/dragon-world-validation.md',
                     'automated_full_playthrough': False, 'files_sha256': payload,
-                    'imports': {path.name: pe_imports(path) for path in root.iterdir()
-                                if path.suffix.lower() in ('.exe', '.dll')}}
+                    'imports': {name: pe_imports(root / name) for name in payload
+                                if Path(name).suffix.lower() in ('.exe', '.dll')}}
+        if reused_runners:
+            manifest['reused_runners'] = reused_runners
         (root / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         with zipfile.ZipFile(args.output, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
             for path in sorted(root.rglob('*')):
@@ -217,8 +269,7 @@ def main():
     args.output.with_suffix(args.output.suffix + '.sha256').write_text(
         f'{digest}  {args.output.name}\n', encoding='ascii')
     print(f'Bundle: {args.output} ({args.output.stat().st_size:,} bytes)')
-    names = set(files) | {name for _, needed in companions.values() for name in needed}
-    print(f'Checked {1 + len(companions)} executable(s) and {len(names) - 1 - len(companions)} runtime DLLs; SHA-256: {digest}')
+    print(f'Checked {len(executables)} executable(s) and {sum(name.endswith(".dll") for name in payload)} runtime DLLs; SHA-256: {digest}')
 
 
 if __name__ == '__main__':

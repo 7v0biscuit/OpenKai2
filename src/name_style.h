@@ -130,6 +130,14 @@ inline Rgb effect_color(unsigned effect, size_t index, size_t count, double ms, 
     case 32: return blend3(rgb(220, 106, 78), rgb(255, 174, 103), rgb(255, 231, 184), sweep(t, index, count, 0.35, 2.4));
     case 33: return blend3(rgb(130, 142, 220), rgb(185, 202, 255), rgb(239, 232, 255), smooth(wave(t * 1.15 - i * 0.48)));
     case 34: return blend3(rgb(88, 201, 169), rgb(142, 234, 197), rgb(243, 255, 214), sweep(t, index, count, 0.33, 2.8));
+    case 35: return blend3(rgb(101,174,253),rgb(217,239,255),rgb(255,209,131),smooth(wave(t*1.06-i*.32)));
+    case 36: return blend3(rgb(161,207,255),rgb(186,163,255),rgb(255,244,219),sweep(t,index,count,.24,2.8));
+    case 37: return blend3(rgb(163,141,250),rgb(220,177,254),rgb(249,227,255),smooth(wave(t*.99-i*.42)));
+    case 38: return blend3(rgb(126,155,245),rgb(186,166,252),rgb(238,241,255),sweep(t,index,count,.28,2.3));
+    case 39: return blend3(rgb(246,116,125),rgb(252,175,159),rgb(255,239,232),smooth(wave(t*1.12-i*.40)));
+    case 40: return blend3(rgb(216,113,139),rgb(255,163,133),rgb(255,224,165),sweep(t,index,count,.32,2.5));
+    case 41: return blend3(rgb(71,204,180),rgb(143,228,192),rgb(230,250,213),smooth(wave(t*.9-i*.36)));
+    case 42: return blend3(rgb(82,183,217),rgb(138,230,232),rgb(218,255,242),sweep(t,index,count,.27,2.4));
     default: return fallback;
     }
 }
@@ -155,13 +163,13 @@ struct TagTheme {
 inline TagTheme tag_theme(identity::Tag tag) {
     switch (tag) {
     case identity::Tag::developer:
-        return {rgb(64, 30, 8), rgb(26, 12, 6), rgb(255, 150, 40), rgb(255, 196, 64), rgb(255, 140, 40), L"SAIYAN ELITE THEME"};
+        return {rgb(52, 35, 22), rgb(17, 20, 29), rgb(255, 177, 94), rgb(255, 214, 147), rgb(255, 192, 120), L"DEVELOPER"};
     case identity::Tag::twitch:
-        return {rgb(44, 22, 78), rgb(18, 10, 36), rgb(170, 116, 255), rgb(196, 160, 255), rgb(178, 128, 255), L"TWITCH THEME"};
+        return {rgb(49, 34, 80), rgb(18, 16, 38), rgb(182, 139, 255), rgb(218, 185, 255), rgb(207, 167, 255), L"TWITCH CREATOR"};
     case identity::Tag::youtube:
-        return {rgb(70, 14, 20), rgb(28, 8, 10), rgb(255, 72, 80), rgb(255, 150, 140), rgb(255, 86, 86), L"YOUTUBE THEME"};
+        return {rgb(72, 31, 40), rgb(29, 14, 25), rgb(255, 110, 130), rgb(255, 166, 150), rgb(255, 140, 150), L"YOUTUBE CREATOR"};
     case identity::Tag::tob:
-        return {rgb(10, 56, 56), rgb(6, 22, 26), rgb(60, 214, 186), rgb(150, 255, 226), rgb(76, 226, 196), L"TOB THEME"};
+        return {rgb(20, 53, 60), rgb(10, 23, 33), rgb(83, 219, 198), rgb(162, 249, 228), rgb(118, 232, 206), L"TOB MEMBER"};
     }
     return {rgb(64, 30, 8), rgb(26, 12, 6), rgb(255, 150, 40), rgb(255, 196, 64), rgb(255, 140, 40), L""};
 }
@@ -179,13 +187,7 @@ inline Rgb tag_color(identity::Tag tag, size_t index, size_t count, double ms) {
 }
 
 inline Rgb plain_tag_color(identity::Tag tag) {
-    switch (tag) {
-    case identity::Tag::developer: return rgb(255, 140, 40);
-    case identity::Tag::twitch: return rgb(178, 128, 255);
-    case identity::Tag::youtube: return rgb(255, 86, 86);
-    case identity::Tag::tob: return rgb(76, 226, 196);
-    }
-    return rgb(255, 140, 40);
+    return tag_theme(tag).label;
 }
 
 struct NameColor {
@@ -226,6 +228,11 @@ inline constexpr NameColor name_colors[] = {
     {L"Sea glass", {76, 190, 173}, {182, 244, 226}},
     {L"Honey amber", {230, 159, 81}, {255, 224, 170}},
     {L"Blush quartz", {239, 162, 177}, {255, 228, 215}},
+    {L"Wave ice", {151,210,248}, {226,248,255}},
+    {L"Prism lilac", {174,151,239}, {238,226,255}},
+    {L"Orbit copper", {230,157,119}, {255,224,189}},
+    {L"Strata jade", {125,190,156}, {210,251,224}},
+    {L"Console periwinkle", {143,168,247}, {220,232,255}},
 };
 inline constexpr size_t name_color_count = sizeof(name_colors) / sizeof(name_colors[0]);
 

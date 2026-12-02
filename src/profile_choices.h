@@ -50,10 +50,12 @@ struct FrameColor {
     const char *name;
     unsigned char r, g, b;
 };
-inline constexpr std::array<FrameColor, 12> frame_colors = {{
+inline constexpr std::array<FrameColor, 16> frame_colors = {{
     {"Frame's own colors", 0, 0, 0}, {"Gold", 255, 204, 64}, {"Silver", 214, 222, 236}, {"Super Saiyan Blue", 40, 180, 250},
     {"Namek green", 90, 210, 110}, {"Kaio-ken red", 250, 70, 50}, {"Rose", 255, 90, 170}, {"Frieza purple", 170, 100, 240},
     {"Ki white", 250, 250, 255}, {"Capsule blue", 70, 120, 230}, {"Majin pink", 255, 130, 200}, {"Ember orange", 255, 140, 40},
+    {"Wave ice", 151, 210, 248}, {"Prism lilac", 174, 151, 239},
+    {"Orbit copper", 230, 157, 119}, {"Strata jade", 125, 190, 156},
 }};
 inline constexpr unsigned frame_color_count = unsigned(frame_colors.size());
 

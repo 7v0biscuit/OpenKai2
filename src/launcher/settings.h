@@ -93,6 +93,7 @@ struct Settings {
     bool onlineListed = true;
     unsigned launcherTheme = 0, launcherAccent = 0, startPage = 0, lastPage = 0, launcherInterface = 1, waveSky = 0;
     bool waveEmblem = true;
+    unsigned waveBallStars = 4;
     unsigned launcherClock = 0, waveRibbons = 0, waveTemplate = 0;
     std::string raUser, raToken, gameCover;
     bool raHardcore = false, achievementsPaused = false;

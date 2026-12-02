@@ -44,14 +44,23 @@ def extract_verified_bundle(bundle, destination):
     for name, digest in expected.items():
         if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest:
             raise ValueError(f'Bundle hash mismatch: {name}')
-    PACKAGE.dependency_files(root / 'OpenKai2.exe', [root])
-    for required in ('LICENSE', 'NOTICE', 'README.txt'):
+    for required in ('OpenKai2.exe', 'LICENSE', 'NOTICE', 'README.txt'):
         if required not in actual:
             raise ValueError(f'Bundle is missing {required}')
     if manifest.get('architecture') != 'windows-x64':
         raise ValueError('Expected a Windows x64 bundle')
-    if PACKAGE.binary_source_revision(root / 'OpenKai2.exe') != manifest.get('source_revision'):
-        raise ValueError('Bundle native build revision does not match its manifest')
+    reused = manifest.get('reused_runners', {})
+    allowed_reuse = {f'{PACKAGE.COMPANION_DIR}/{name}' for name in PACKAGE.COMPANION_RUNNERS}
+    if any(name not in allowed_reuse or name not in actual for name in reused):
+        raise ValueError('Unexpected reused game runner')
+    for name in ('OpenKai2.exe', *PACKAGE.COMPANION_RUNNERS, *reused):
+        if name not in actual:
+            continue
+        runner = root / name
+        PACKAGE.dependency_files(runner, [runner.parent])
+        revision = reused.get(name, manifest)['source_revision']
+        if PACKAGE.binary_source_revision(runner) != revision:
+            raise ValueError(f'Native build revision does not match its manifest: {name}')
     return root, manifest
 
 

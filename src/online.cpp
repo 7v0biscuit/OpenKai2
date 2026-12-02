@@ -304,13 +304,13 @@ std::optional<Card> parse_card(const std::string &id, const std::string &payload
 std::vector<unsigned> own_effects(identity::Tag tag) {
     switch (tag) {
     case identity::Tag::developer:
-        return {1u, 2u, 3u, 4u, 5u, 15u, 16u, 17u, 27u, 31u, 32u, 33u, 34u};
+        return {1u, 2u, 3u, 4u, 5u, 15u, 16u, 17u, 27u, 31u, 32u, 33u, 34u, 35u, 36u};
     case identity::Tag::twitch:
-        return {6u, 7u, 8u, 18u, 19u, 20u, 28u};
+        return {6u, 7u, 8u, 18u, 19u, 20u, 28u, 37u, 38u};
     case identity::Tag::youtube:
-        return {9u, 10u, 11u, 21u, 22u, 23u, 29u};
+        return {9u, 10u, 11u, 21u, 22u, 23u, 29u, 39u, 40u};
     case identity::Tag::tob:
-        return {12u, 13u, 14u, 24u, 25u, 26u, 30u};
+        return {12u, 13u, 14u, 24u, 25u, 26u, 30u, 41u, 42u};
     }
     return {};
 }
