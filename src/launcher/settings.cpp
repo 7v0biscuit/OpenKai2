@@ -66,7 +66,7 @@ void validate_settings(const Settings &s) {
         s.onlineAddress.size() > 255 || s.onlineRoom.size() > 64 || s.onlinePassword.size() > 64 ||
         s.onlineLobby.size() > 255 || s.onlineProfiles.size() > 32 || s.onlineRoomFilter > 2 || s.onlinePlayerFilter > 3 || s.homeFriendScope > 3)
         throw std::runtime_error("Invalid online settings");
-    if (s.launcherTheme >= theme_count || s.launcherAccent >= accent_count || s.startPage > 1 || s.lastPage >= tab_count || s.launcherInterface > 1 || s.waveSky > 11 || s.launcherClock > 3 || s.waveRibbons > 4 || s.waveTemplate >= ui::waveTemplates.size() ||
+    if (s.launcherTheme >= theme_count || s.launcherAccent >= accent_count || s.startPage > 1 || s.lastPage >= tab_count || s.launcherInterface > 1 || s.waveSky > 11 || s.waveBallStars < 1 || s.waveBallStars > 7 || s.launcherClock > 3 || s.waveRibbons > 4 || s.waveTemplate >= ui::waveTemplates.size() ||
         !valid_tab_order(s.tabOrder, s.hiddenTabs) || !valid_custom_colors(s.launcherColors))
         throw std::runtime_error("Invalid launcher appearance settings");
     std::set<std::string> profileIds;
@@ -158,6 +158,11 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> s.waveSky >> s.waveEmblem;
             if (!row.fail() && (row >> std::ws, !row.eof()))
                 row >> s.launcherClock >> s.waveRibbons;
+        }
+        else if (key == "wave_ball_stars") {
+            unsigned stars = 0;
+            if (row >> stars && stars >= 1 && stars <= 7)
+                s.waveBallStars = stars;
         }
         else if (key == "wave_template") {
             unsigned choice = 0;
@@ -510,6 +515,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         << "\nlauncher_window " << s.windowLeft << ' ' << s.windowTop << ' ' << s.windowWidth << ' '
         << s.windowHeight << ' ' << s.windowMaximized << "\nlauncher_skin " << s.launcherTheme << ' ' << s.launcherAccent << ' ' << s.startPage << ' ' << s.lastPage
         << "\nlauncher_motion 0 " << s.helpHints << "\nlauncher_interface " << s.launcherInterface << "\nlauncher_wave_default 1\nlauncher_wave " << s.waveSky << ' ' << s.waveEmblem << ' ' << s.launcherClock << ' ' << s.waveRibbons
+        << "\nwave_ball_stars " << s.waveBallStars
         << "\nwave_template " << s.waveTemplate
         << "\ngame_cover " << std::quoted(s.gameCover)
         << "\nretroachievements " << std::quoted(s.raUser) << ' ' << std::quoted(s.raToken) << ' ' << s.raHardcore

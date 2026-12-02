@@ -184,13 +184,13 @@ Each tag has its own set, and a profile can only use its own tag's effects. The
 
 - **[DEV]:** Shenron wish, Fusion dance, Super Saiyan, Ki blast, Frost demon,
   Super Saiyan 2, Dragon Balls, Spirit Bomb, Powering up, Aurora drift,
-  Solar ember, Lunar silk, Jade shimmer.
+  Solar ember, Lunar silk, Jade shimmer, Founder spectrum and Dev glass.
 - **[TTV]:** Galick Gun, Majin Buu, Death Ball, Majin magic, Candy beam,
-  Instant Transmission, Ginyu Force.
+  Instant Transmission, Ginyu Force, Creator orchid and Broadcast violet.
 - **[YT]:** Kaio-ken, Kaio-ken x20, Red Ribbon, Champion belt, Cell Games,
-  Dragon Fist, Dynamite Kick.
+  Dragon Fist, Dynamite Kick, Premiere coral and Studio sunset.
 - **[ToB]:** Namek inferno, Kamehameha, Perfect Cell, Planet Vegeta, Big Bang
-  Attack, Piccolo, Kid Buu rampage.
+  Attack, Piccolo, Kid Buu rampage, Club aurora and Tidal glass.
 
 In Powering up, Ginyu Force, Dynamite Kick and Kid Buu rampage the letters of
 the name move as well as change color. The **Name color** list previews every
@@ -214,7 +214,15 @@ drawn with their name color, tag colors and name effect.
 Tagged profiles can also add a **Channel link** (a Twitch, YouTube or Kick
 `https://` address). It is signed with the tag's key, and other players see an
 **Open channel** button on the player's profile. Right-click the player's name
-for **Open channel** and **Copy channel link**.
+for **Open channel** and **Copy channel link**. **Copy creator card** in the
+Profile actions or Ctrl+K copies your name, profile ID, and approved channel
+link for sharing.
+
+**[DEV]** profiles also have **Copy developer render report** and **Copy
+developer style report**. The render report includes the display and launcher
+size, DPI, animation target, renderer and frame cap. The style report includes
+the layout, theme, background, Dragon Ball, frame and name effect. Both are
+copied locally and omit disc paths and account credentials.
 
 Name colors come in Dragon Ball Z presets (Super Saiyan gold, Kamehameha blue,
 Namekian green, Frieza purple, Kaio-ken red, Goku gi orange, Majin pink, Kami
@@ -254,12 +262,11 @@ left (Player card, Picture, About me, Privacy and Users) with your card shown
 above the options. Users holds switching, adding, renaming and removing
 profiles.
 
-- **Frame**: sixteen space-themed picture frames, thin glass rings with a soft
-  glow, from Orbit and Lunar silver to Binary stars, Event horizon and
-  Stardust.
+- **Frame**: sixteen picture frames with moving reflections, from Accent ring and
+  Orbit to Gravity wave and Stardust.
 - **Frame color**: keep the frame's own colors or tint it gold, silver, Super
   Saiyan Blue, Namek green and more.
-- **Card design**: sixteen space backdrops with starfields and shooting stars,
+- **Card design**: sixteen card designs with their own animated ribbon colors and motion,
   such as Midnight sky, Andromeda, Rose nebula, Emerald nebula, Milky Way, Twin
   suns, Supernova, Ringed planet, Starfall and Black hole.
 - **Title**: forty-one titles. Most unlock with your level; some need an

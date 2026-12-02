@@ -6,6 +6,7 @@
 #include "launcher/online_browser.h"
 #include "speedrun.h"
 #include "launcher/update.h"
+#include "profile_choices.h"
 #include "disc_image.h"
 #include "simulation_pacing.h"
 #include <algorithm>
@@ -226,6 +227,15 @@ int main() {
             std::ofstream(legacy)<<"version 1\nlauncher_wave 5 1 2 0\n";
             const auto older=read_settings(legacy);
             require(older.waveTemplate==0 && older.waveSky==5,"Older settings did not keep the original Wave layout");
+            require(older.waveEmblem && older.waveBallStars==4,"An old settings file did not keep the four-star emblem");
+            for (unsigned stars=1;stars<=7;++stars) {
+                appearance.waveTemplate=0;
+                appearance.waveBallStars=stars;
+                write_settings(file,appearance);
+                require(read_settings(file).waveBallStars==stars,"Dragon Ball selection did not persist");
+            }
+            std::ofstream(legacy,std::ios::app)<<"wave_ball_stars 99\n";
+            require(read_settings(legacy).waveBallStars==4,"Invalid star count did not restore the default");
             std::ofstream(legacy,std::ios::app)<<"wave_template 99\n";
             require(read_settings(legacy).waveTemplate==0,"An unknown Wave template did not fall back to Original Wave");
         }
@@ -233,7 +243,7 @@ int main() {
                 read.profileStyles[0].frameColor==11 && read.profileStyles[0].featured==29 &&
                 read.profileStyles[1].frame==0 && read.profileStyles[1].title==0 && read.profileStyles[1].frameColor==0,"Profile frames, card designs or titles did not round-trip");
         auto badFrame=s;badFrame.profileStyles[0].frame=16;rejects([&]{validate_settings(badFrame);});
-        auto badFrameColor=s;badFrameColor.profileStyles[0].frameColor=12;rejects([&]{validate_settings(badFrameColor);});
+        auto badFrameColor=s;badFrameColor.profileStyles[0].frameColor=openkai2::frame_color_count;rejects([&]{validate_settings(badFrameColor);});
         require(read.raUser=="Goku Son" && read.raToken=="tok\"en" && read.raHardcore && read.achievementsPaused,
                 "RetroAchievements sign-in or the achievement pause did not round-trip");
         auto badToken=s;badToken.raToken="a\nb";rejects([&]{validate_settings(badToken);});

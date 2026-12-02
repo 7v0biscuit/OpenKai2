@@ -95,6 +95,7 @@ A message in the corner names your new character when a fight starts.
   saved Reduced motion values do not disable launcher motion. The game
   frame-rate setting is separate.
 - **Clock:** the Windows time format, 12-hour, 24-hour, or hidden.
+- **Dragon Ball emblem:** choose any of the seven numbered Dragon Balls, or hide the emblem. The selection applies across the Wave home layouts.
 - **Wave background:** an animated space scene behind the Wave home: Spiral
   galaxy (a slowly turning galaxy), Nebula drift (colored clouds drifting
   past), Milky Way (a shimmering band across the sky), Star voyage (stars
