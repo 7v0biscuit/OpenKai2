@@ -320,7 +320,8 @@ Cumulative `[runtime:work]` log records separate guest execution, DMA, and
 vector-unit work. `path1-submit` measures graphics submission inside vector
 execution. These are inclusive host timings, not a game-FPS counter; nested
 stages must not be added together.
-OpenKai2 selects the OpenGL 4.3 compute renderer automatically when available.
+With the renderer set to **Automatic**, OpenKai2 uses the Vulkan compute
+renderer when the graphics card supports it, then OpenGL 4.3, then the CPU.
 It rasterizes game primitives on the GPU, with a software compatibility path
 for unsupported or overlapping buffer states. Stable 60 game FPS remains
 unverified. See [GPU rendering](graphics.md) for renderer selection, requirements,
