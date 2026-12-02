@@ -610,6 +610,13 @@ int main(int argc,char** argv) {
                     wait_until([&]{return card() && IsWindowVisible(card());},"Enter did not open the selected friend card");
                     require(IsWindowVisible(ctl(players)) && !IsWindowEnabled(GetDlgItem(card(),cardMatch)),
                             "The card replaced the list or allowed an invite to an offline friend");
+                    RECT cardClient{};
+                    GetClientRect(card(),&cardClient);
+                    const RECT cardArt{cardClient.right/2,cardClient.bottom/6,cardClient.right-6,cardClient.bottom/3};
+                    const auto firstCardArt=window_pixels(card(),cardArt);
+                    require(!firstCardArt.empty(),"Could not sample the profile card artwork");
+                    wait_until([&]{return window_pixels(card(),cardArt)!=firstCardArt;},
+                               "The online profile card stopped animating");
                     PostMessageW(GetDlgItem(card(),fullProfile),WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return !IsWindowVisible(card());},"Escape did not close the friend card");
                     command(players,LBN_DBLCLK);
@@ -678,7 +685,7 @@ int main(int argc,char** argv) {
             return 0;
         }
         if (argc==2 && std::string(argv[1])=="--wave-templates") {
-            constexpr int templatePicker=1335, preview=1336, launcher=1204;
+            constexpr int templatePicker=1335, preview=1336, launcher=1204, emblem=1315;
             constexpr int finder=1100, finderSearch=1101, finderList=1102, settingsSearch=1110;
             constexpr int focusSearch=1046, firstBinding=410;
             Settings wave;
@@ -710,6 +717,9 @@ int main(int argc,char** argv) {
                     wait_until([&]{return focused(finderSearch);},"Wave finder did not receive focus after its transition");
                     SetWindowTextW(GetDlgItem(w,finderSearch),L"no matching entry at all");
                     wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderList));},"Finder showed an empty result list");
+                    SetWindowTextW(GetDlgItem(w,finderSearch),L"developer render report");
+                    require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==0,
+                            "Developer tools appeared without a verified developer profile");
                     SetWindowTextW(GetDlgItem(w,finderSearch),L"home layout templates");
                     wait_until([&]{return IsWindowVisible(GetDlgItem(w,finderList));},"Finder results stayed hidden after clearing a failed search");
                     require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==1,"Home layouts and Launcher settings still appear as separate destinations");
@@ -723,6 +733,15 @@ int main(int argc,char** argv) {
                         for (size_t other=0;other<settingFields.size();++other)
                             if (other!=section) require(!IsWindowVisible(GetDlgItem(w,settingFields[other])),
                                                        "Settings destinations shared another section's controls");
+                    }
+                    const auto emblemPicker=GetDlgItem(w,emblem);
+                    require(SendMessageW(emblemPicker,CB_GETCOUNT,0,0)==8,"The emblem picker is missing a Dragon Ball");
+                    for (const int choice : {1,2,3,5,6,7,0,4}) {
+                        SendMessageW(emblemPicker,CB_SETCURSEL,choice,0);
+                        command(emblem,CBN_SELCHANGE);
+                        const auto look=read_settings(settings_path());
+                        require(look.waveEmblem==(choice!=0) && (!choice || look.waveBallStars==unsigned(choice)),
+                                "The selected home emblem was not saved");
                     }
                     for (unsigned choice=0;choice<ui::waveTemplates.size();++choice) {
                         command(launcher);
