@@ -21,9 +21,10 @@ Budokai 1 reads the launcher's display, graphics and game settings: window
 mode, resolution, aspect ratio, frame rate cap, vsync, renderer,
 anti-aliasing, texture filtering, upscaling, internal resolution, image effect,
 brightness, game audio and volume, controller bindings, Discord activity, PS2
-load times, high frame rate and the FPS counter (F7 hides it). High frame rate
-draws battles at up to 240 frames per second while the game logic stays at 60;
-menus and cutscenes stay at 60. The keyboard direction keys also
+load times and the FPS counter (F7 hides it). Budokai 1 always runs at its
+original 60 frames per second: its high frame rate mode redrew whole battle
+frames, which slowed battles down and made fighters flash, so the high frame
+rate setting does not apply to it. The keyboard direction keys also
 steer the left stick. The Budokai 2 mod tools, HD texture packs, CPU difficulty
 levels, randomizer, run-ahead, speedrun splits and save states are Budokai 2
 features.

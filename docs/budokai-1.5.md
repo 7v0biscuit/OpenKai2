@@ -13,7 +13,8 @@ sounds. No Budokai 3 data is needed.
 2. The first time, the launcher asks for your Budokai USA ISO
    and remembers it; Budokai 1 and Budokai 1.5 share it.
 
-Every Budokai 1 setting and enhancement applies, including high frame rate.
+Every Budokai 1 setting and enhancement applies. Like Budokai 1, it runs at the
+original 60 frames per second.
 
 ## Mechanics
 
