@@ -53,7 +53,7 @@ void initialize_window_gpu(){
     if(preference=="cpu"){std::cout<<"[renderer] selected=cpu reason=requested\n";return;}
     if(preference!="auto" && preference!="gpu" && preference!="vulkan")throw std::runtime_error("OPENKAI2_RENDERER must be auto, gpu, vulkan, or cpu");
     std::string error;
-    if(preference=="vulkan"){
+    if(preference=="vulkan" || preference=="auto"){
         if(gpu::initialize_vulkan(error)){std::cout<<"[renderer] selected=vulkan-compute device="<<gpu::current_device()->description()<<"\n";cap_automatic_scale(gpu::current_device()->description());return;}
         std::cerr<<"[renderer] vulkan unavailable reason="<<error<<", trying OpenGL\n";error.clear();
     }
