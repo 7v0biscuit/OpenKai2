@@ -61,7 +61,7 @@ The Discord integration in newer source builds shows your current game mode and 
 
 Choose widescreen, upscaling or a display cap up to 240 FPS. Game simulation keeps its original timing. OpenGL 4.3 and Vulkan support higher internal resolutions and optional HD textures. The CPU renderer draws at native PS2 resolution. **Auto** can lower the internal resolution when the GPU falls behind. [Graphics settings](docs/graphics.md) · [Display frame limit](docs/windows.md#display-frame-limit)
 
-**High frame rate** shows fights at 120, 180 or 240 FPS while the game logic stays at 60, blending fighter and camera movement between game frames. It applies to Budokai 2, Budokai 2.5, Budokai 1 and Budokai 1.5. [High frame rate](docs/windows.md#high-frame-rate)
+**High frame rate** shows fights at 120, 180 or 240 FPS while the game logic stays at 60, blending fighter and camera movement between game frames. It applies to Budokai 2 and Budokai 2.5; Budokai 1 and Budokai 1.5 run at their original 60 FPS. [High frame rate](docs/windows.md#high-frame-rate)
 
 **Run-ahead** can reduce input latency in regular offline play by simulating extra frames. It scales back when the PC can't keep up. [Run-ahead settings](docs/windows.md#loading-times)
 
@@ -90,7 +90,7 @@ Choose widescreen, upscaling or a display cap up to 240 FPS. Game simulation kee
 
 | Project | Direction |
 | --- | --- |
-| **Dragon Ball Z: Budokai** | **Playable in testing.** Menus, Story Mode, Duel and saves run from your own Budokai USA ISO, with high frame rate and the launcher's settings. Practice and Edit Skills work too. Next: fixing reported mid-fight crashes, fighters and the camera flying away, and crackling audio (logs from v0.8.1 or later record these), and World Tournament stopping at its first VS screen. [Development notes](docs/budokai-1.md) |
+| **Dragon Ball Z: Budokai** | **Playable in testing.** Menus, Story Mode, Duel and saves run from your own Budokai USA ISO at the original 60 FPS, with the launcher's settings. Practice and Edit Skills work too. Next: fixing reported mid-fight crashes, fighters and the camera flying away, and crackling audio (logs from v0.8.1 or later record these), and World Tournament stopping at its first VS screen. [Development notes](docs/budokai-1.md) |
 | **Budokai 1.5** | **In development.** Budokai with Budokai 3 battle mechanics rebuilt on its own moves: ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, used by the computer too. Dragon Rush exchanges play Budokai's own strike for each button. Next: longer playtesting of the mechanics in Duel and Story Mode. [Development notes](docs/budokai-1.5.md) |
 | **Dragon Ball Z: Budokai 3** | **In testing.** Choose **Budokai 3 (original)** to run the third game through OpenKai2 at its original 60 FPS, including Dragon Universe, Dueling, World Tournament, and Practice. Longer Dragon Universe playthroughs are still being tested. [Development notes](docs/budokai-2.5.md) |
 | **Budokai 2.5** | **In development.** Budokai 3’s engine with OpenKai2 enhancements, including high frame rate fights. Next: bringing Budokai 2’s Dragon World and roster onto it. [Development notes](docs/budokai-2.5.md) |

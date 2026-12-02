@@ -3,8 +3,6 @@
 #include "companion_game.h"
 #include "disc_image.h"
 #include "ps2_runtime.h"
-#include <algorithm>
-#include <cctype>
 #include <cstring>
 #include <cmath>
 #include <iostream>
@@ -116,17 +114,5 @@ int main(int argc, char *argv[]) {
     game.variantMode = "Budokai 1.5 gameplay";
     game.prepareVariant = openkai2::install_budokai15;
     game.variantOverlay = openkai2::draw_budokai15;
-    game.highFrameRate.scheduler = 0x1533f0u;
-    game.highFrameRate.taskHead = 0x4e8fd8u;
-    game.highFrameRate.taskSentinel = 0x4e9030u;
-    game.highFrameRate.battlePointer = 0x35e154u;
-    game.highFrameRate.battleBytes = 0xe4e0u;
-    game.highFrameRate.battleTask = "BTL MAIN";
-    game.highFrameRate.drawTask = [](const char *name, uint32_t) {
-        std::string lower(name);
-        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-        return lower.find("draw") != std::string::npos || lower.find("disp") != std::string::npos || lower == "btbaftscr" ||
-               lower == "buf efct";
-    };
     return openkai2::run_companion_game(argc, argv, std::move(game));
 }
