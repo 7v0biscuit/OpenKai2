@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Windows development prerelease.** [v0.8.2](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.2) runs Budokai 2 and adds Budokai 1, Budokai 1.5 and the original Budokai 3, each playable from the home screen. Budokai 1.5 teleport counters now keep fighters in the arena. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
+> **Windows development prerelease.** [v0.8.3](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.3) runs Budokai 2 and adds Budokai 1, Budokai 1.5 and the original Budokai 3, each playable from the home screen. Budokai 1 and 1.5 now run at a steady 60 FPS, and the Automatic renderer prefers Vulkan. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
 
 ## Quick start
 
