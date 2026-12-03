@@ -1205,7 +1205,15 @@ int main(int argc,char** argv) {
                 const auto portrait=root/L"My profile animation.gif";
                 {std::ofstream out(portrait,std::ios::binary);out.write(reinterpret_cast<const char*>(openkai2::test_images::gif),sizeof(openkai2::test_images::gif));}
                 SetWindowTextW(GetDlgItem(w,1008),L"Draft tagline");
-                keyboard_choice(GetDlgItem(w,1231),2);
+                const auto sharing=GetDlgItem(w,1231);
+                reveal_control(sharing);
+                SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
+                SendMessageW(w,WM_VSCROLL,SB_TOP,0);
+                RECT sharingBounds{};
+                GetWindowRect(sharing,&sharingBounds);
+                MapWindowPoints(nullptr,w,reinterpret_cast<POINT*>(&sharingBounds),2);
+                require(sharingBounds.top>0,"Profile sharing retained its out-of-date off-screen bounds");
+                keyboard_choice(sharing,2);
                 choose_image(w,portrait,1040,L"Choose a profile picture");
                 auto picture=read_settings(settings_path());
                 require(picture.profileStyles[0].image.empty() && picture.profileStyles[0].sharing==0 &&
