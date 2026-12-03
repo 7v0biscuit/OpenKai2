@@ -355,7 +355,7 @@ enum Id {
     OnlineFriends=1407, OnlinePlayerScope, OnlineFriendScope, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
     OpenOnlinePeople, OpenOnlineHost, CardOverview, CardAbout, CardPrevious, CardNext, NoticePlayer, OpenOnlineFriends, FriendsPopout,
     PageBackAction = 1470, PageTools, CardFriend, DevRenderReport, DevStyleReport, CopyCreatorCard, CardActivity, ProfileLookPreset, UndoProfileLook, RoomCopyDetails,
-    PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original,
+    PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear,
     FirstToast = 1500
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
@@ -836,7 +836,7 @@ LRESULT CALLBACK player_card_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK friends_procedure(HWND, UINT, WPARAM, LPARAM);
 constexpr wchar_t friendsClass[]=L"OpenKai2.FriendsWindow";
 enum FriendsControl { FriendsQuery=1, FriendsRows, FriendsCard, FriendsBrowse, FriendsSend, FriendsClear,
-                      FriendsAvailable, FriendsCopy, FriendsMatch };
+                      FriendsAvailable, FriendsCopy, FriendsMatch, FriendsPaste };
 
 constexpr wchar_t playerCardClass[]=L"OpenKai2.PlayerCard";
 constexpr wchar_t toastClass[]=L"OpenKai2.Notification";
@@ -851,6 +851,9 @@ struct Window {
     };
     std::vector<FriendListEntry> friendsWindowRows;
     std::wstring friendsWindowStatus;
+    std::wstring friendsSearchDraft;
+    std::string friendsPreferenceOwner,friendsSelectedId;
+    std::optional<RECT> friendsWindowBounds;
     size_t friendsAvailableCount=0;
     unsigned friendsDpi=96;
     bool friendsAvailableOnly=false;
@@ -1204,7 +1207,7 @@ struct Window {
         {OpenAchievements,L"Achievements",L"trophies retroachievements points unlocks hardcore"},
         {OpenWaveHome,L"Wave home",L"home menu ps3 wave bar categories"}
     };
-    std::vector<size_t> actionRows;
+    std::vector<size_t> actionRows,recentActions;
     std::wstring lastFinderQuery;
     std::array<std::wstring,settingsDestinations.size()> settingsQueries;
     bool restoringSettingsQuery=false;
@@ -1248,7 +1251,9 @@ struct Window {
             const auto title=searchText(actions[i].name);
             const auto haystack=title+L" "+actions[i].keywords;
             if (!matchesSearch(haystack,query)) continue;
-            const int priority=title==query ? 0 : title.find(query)==0 ? 1 : matchesSearch(title,query) ? 2 : 3;
+            const auto recent=std::find(recentActions.begin(),recentActions.end(),i);
+            const int priority=query.empty() ? int(recent-recentActions.begin()) :
+                title==query ? 0 : title.find(query)==0 ? 1 : matchesSearch(title,query) ? 2 : 3;
             ranked.emplace_back(priority,i);
         }
         std::sort(ranked.begin(),ranked.end());
@@ -1293,7 +1298,8 @@ struct Window {
             SendMessageW(list,WM_SETREDRAW,TRUE,0);
             InvalidateRect(list,nullptr,FALSE);
         }
-        EnableWindow(controls[ActionOpen], !actionRows.empty());
+        EnableWindow(controls[ActionOpen],!actionRows.empty());
+        EnableWindow(controls[ActionClear],GetWindowTextLengthW(controls[ActionSearch])>0);
         if (page==finderPage && wasEmpty!=actionRows.empty()) layout();
         (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
     }
@@ -1315,6 +1321,9 @@ struct Window {
             openPlayer(chosen.first, chosen.second);
             return;
         }
+        recentActions.erase(std::remove(recentActions.begin(),recentActions.end(),index),recentActions.end());
+        recentActions.insert(recentActions.begin(),index);
+        if (recentActions.size()>6) recentActions.pop_back();
         const int id = actions[index].id;
         page = finderReturnPage;
         layout();
@@ -2744,6 +2753,84 @@ struct Window {
         const auto found=std::find_if(settings.profileStyles.begin(),settings.profileStyles.end(),[&](const auto& s){return s.id==id;});
         return found==settings.profileStyles.end() ? nullptr : &*found;
     }
+    std::string profileEditorId,profileEditorImage,profileEditorImageName;
+    bool loadingProfileEditor=false;
+    std::map<std::string,Settings::ProfileStyle> profileDrafts;
+    static auto profileFields(const Settings::ProfileStyle& style) {
+        return std::tie(style.initials,style.tagline,style.about,style.link,style.image,style.imageName,
+            style.accent,style.pictureFit,style.availability,style.notifications,style.nameColor,style.nameEffect,
+            style.fighter,style.sharing,style.friendAlerts,style.region,style.playstyle,
+            style.frame,style.backdrop,style.title,style.frameColor,style.featured);
+    }
+    Settings::ProfileStyle readProfileEditor() {
+        const auto saved=profileStyle(profileEditorId);
+        auto draft=saved ? *saved : Settings::ProfileStyle{};
+        draft.id=profileEditorId;
+        draft.initials=utf8(trimmed(textOf(ProfileInitials)));
+        draft.tagline=utf8(trimmed(textOf(ProfileTagline)));
+        draft.about=utf8(trimmed(textOf(ProfileAbout)));
+        if (heldTag()) draft.link=utf8(trimmed(textOf(ProfileLink)));
+        draft.image=profileEditorImage;
+        draft.imageName=profileEditorImageName;
+        draft.accent=unsigned(std::max(0,selected(ProfileAccent)));
+        draft.pictureFit=unsigned(std::max(0,selected(ProfileFit)));
+        draft.availability=unsigned(std::max(0,selected(ProfileAvailability)));
+        draft.notifications=selected(ProfileNotifications)!=1;
+        draft.nameColor=chosenNameColor();
+        draft.nameEffect=chosenEffect();
+        draft.fighter=unsigned(std::max(0,selected(ProfileFighter)));
+        draft.sharing=unsigned(std::max(0,selected(ProfileSharing)));
+        draft.friendAlerts=selected(ProfileFriendAlerts)!=1;
+        draft.region=unsigned(std::max(0,selected(ProfileRegion)));
+        draft.playstyle=unsigned(std::max(0,selected(ProfilePlaystyle)));
+        draft.frame=unsigned(std::max(0,selected(ProfileFrame)));
+        draft.backdrop=unsigned(std::max(0,selected(ProfileBackdrop)));
+        draft.frameColor=unsigned(std::max(0,selected(ProfileFrameColor)));
+        draft.title=unsigned(std::max(0,selected(ProfileTitle)));
+        draft.featured=unsigned(std::max(0,selected(ProfileFeatured)));
+        return draft;
+    }
+    void refreshProfileDraft() {
+        if (loadingProfileEditor || profileEditorId.empty()) return;
+        const auto saved=profileStyle(profileEditorId);
+        const Settings::ProfileStyle defaults{};
+        auto draft=readProfileEditor();
+        if (profileFields(draft)==profileFields(saved ? *saved : defaults)) profileDrafts.erase(profileEditorId);
+        else profileDrafts.insert_or_assign(profileEditorId,std::move(draft));
+        EnableWindow(controls[ProfileDiscard],profileDrafts.count(profileEditorId)!=0);
+        EnableWindow(controls[ProfileImageRemove],!profileEditorImage.empty());
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
+    }
+    void loadProfileEditor(const std::string& id) {
+        loadingProfileEditor=true;
+        profileEditorId=id;
+        const Settings::ProfileStyle defaults{};
+        const auto saved=profileStyle(id);
+        const auto draft=profileDrafts.find(id);
+        const auto& style=draft!=profileDrafts.end() ? draft->second : saved ? *saved : defaults;
+        profileEditorImage=style.image;
+        profileEditorImageName=style.imageName;
+        SetWindowTextW(controls[ProfileInitials],wide(style.initials).c_str());
+        SetWindowTextW(controls[ProfileTagline],wide(style.tagline).c_str());
+        SetWindowTextW(controls[ProfileAbout],wide(style.about).c_str());
+        SetWindowTextW(controls[ProfileLink],wide(style.link).c_str());
+        const std::pair<int,unsigned> choices[]={
+            {ProfileAccent,style.accent},{ProfileFit,style.pictureFit},{ProfileAvailability,style.availability},
+            {ProfileNotifications,!style.notifications},{ProfileFighter,style.fighter},{ProfileSharing,style.sharing},
+            {ProfileFriendAlerts,!style.friendAlerts},{ProfileRegion,style.region},{ProfilePlaystyle,style.playstyle},
+            {ProfileFrame,style.frame},{ProfileBackdrop,style.backdrop},{ProfileTitle,style.title},
+            {ProfileFrameColor,style.frameColor},{ProfileFeatured,style.featured},{ProfileLookPreset,0}
+        };
+        labelTitles(saved ? saved->matches : 0u);
+        for (const auto& [id,value]:choices) SendMessageW(controls[id],CB_SETCURSEL,value,0);
+        selectNameColor(style.nameColor);
+        refreshEffectChoices(&style);
+        previousLook.reset();
+        EnableWindow(controls[UndoProfileLook],FALSE);
+        EnableWindow(controls[ProfileDiscard],draft!=profileDrafts.end());
+        loadingProfileEditor=false;
+    }
     void openProfile(int destination=-1) {
         const auto profile=activeProfile();
         const bool editing=isProfilePage(page);
@@ -2751,35 +2838,22 @@ struct Window {
             profileReturnPage=page==finderPage ? finderReturnPage : page;
             profileNavigation=navigationPage();
         }
-        if(!profile){page=waveStyle() ? profileUsersPage : profilePage;layout();focusControl(OnlineName);(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;}
-        const auto style=profileStyle(profile->id);
-        SetWindowTextW(controls[ProfileInitials],style ? wide(style->initials).c_str() : L"");
-        SetWindowTextW(controls[ProfileTagline],style ? wide(style->tagline).c_str() : L"");
-        SendMessageW(controls[ProfileAccent],CB_SETCURSEL,style ? style->accent : 0,0);
-        SendMessageW(controls[ProfileFit],CB_SETCURSEL,style ? style->pictureFit : 0,0);
-        SendMessageW(controls[ProfileAvailability],CB_SETCURSEL,style ? style->availability : 0,0);
-        SendMessageW(controls[ProfileNotifications],CB_SETCURSEL,style && !style->notifications ? 1 : 0,0);
-        SendMessageW(controls[ProfileFighter],CB_SETCURSEL,style ? style->fighter : 0,0);
-        SendMessageW(controls[ProfileSharing],CB_SETCURSEL,style ? style->sharing : 0,0);
-        SendMessageW(controls[ProfileFriendAlerts],CB_SETCURSEL,style && !style->friendAlerts ? 1 : 0,0);
-        SendMessageW(controls[ProfileRegion],CB_SETCURSEL,style ? style->region : 0,0);
-        SendMessageW(controls[ProfilePlaystyle],CB_SETCURSEL,style ? style->playstyle : 0,0);
-        SetWindowTextW(controls[ProfileAbout],style ? wide(style->about).c_str() : L"");
-        SetWindowTextW(controls[ProfileLink],style ? wide(style->link).c_str() : L"");
-        selectNameColor(style ? style->nameColor : 0);
-        labelTitles(style ? style->matches : 0u);
-        SendMessageW(controls[ProfileFrame],CB_SETCURSEL,style ? style->frame : 0u,0);
-        SendMessageW(controls[ProfileBackdrop],CB_SETCURSEL,style ? style->backdrop : 0u,0);
-        SendMessageW(controls[ProfileTitle],CB_SETCURSEL,style ? style->title : 0u,0);
-        SendMessageW(controls[ProfileFrameColor],CB_SETCURSEL,style ? style->frameColor : 0u,0);
-        SendMessageW(controls[ProfileFeatured],CB_SETCURSEL,style ? style->featured : 0u,0);
-        refreshEffectChoices(style);
-        previousLook.reset();
-        EnableWindow(controls[UndoProfileLook],FALSE);
-        SendMessageW(controls[ProfileLookPreset],CB_SETCURSEL,0,0);
+        if (!profile) {
+            profileEditorId.clear();
+            profileEditorImage.clear();
+            profileEditorImageName.clear();
+            page=waveStyle() ? profileUsersPage : profilePage;
+            layout();focusControl(OnlineName);pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        if (profileEditorId!=profile->id) loadProfileEditor(profile->id);
+        else if (!editing) {
+            const auto saved=profileStyle(profile->id);
+            labelTitles(saved ? saved->matches : 0u);
+        }
         if (destination>=0) page=destination;
         else if (!editing) page=profilePage;
-        layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+        layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
     }
     struct ProfileLook {
         unsigned frame,frameColor,backdrop,accent;
@@ -2828,6 +2902,7 @@ struct Window {
         }
         EnableWindow(controls[UndoProfileLook],previousLook.has_value());
         SendMessageW(controls[ProfileLookPreset],CB_SETCURSEL,0,0);
+        refreshProfileDraft();
         error=false;
     }
     void applyCardLook(Settings::ProfileStyle& style) {
@@ -2835,39 +2910,25 @@ struct Window {
         style.backdrop=unsigned(std::clamp(selected(ProfileBackdrop),0,int(backdrop_count)-1));
         style.frameColor=unsigned(std::clamp(selected(ProfileFrameColor),0,int(frame_color_count)-1));
         const unsigned title=unsigned(std::clamp(selected(ProfileTitle),0,int(title_count)-1));
-        if(titleUnlocked(title,style.matches,achievementMask(),holdsDevKey()))style.title=title;
+        style.title=titleUnlocked(title,style.matches,achievementMask(),holdsDevKey()) ? title : 0;
         const unsigned featured=unsigned(std::max(0,selected(ProfileFeatured)));
         style.featured=featuredUnlocked(featured,achievementMask(),holdsDevKey()) ? featured : 0u;
     }
     std::filesystem::path profileImageDirectory() const {return settings_path().parent_path()/"profiles"/"images";}
-    void saveProfileImage(const std::string& file,const std::string& name) {
-        const auto profile=activeProfile();if(!profile)return;
-        Settings next=settings;
-        auto found=std::find_if(next.profileStyles.begin(),next.profileStyles.end(),[&](const auto& style){return style.id==profile->id;});
-        if(found==next.profileStyles.end()) {
-            next.profileStyles.push_back({profile->id,{},{},0,{},{}});found=std::prev(next.profileStyles.end());
-        }
-        found->initials=utf8(trimmed(textOf(ProfileInitials)));
-        found->tagline=utf8(trimmed(textOf(ProfileTagline)));
-        found->accent=unsigned(std::max(0,selected(ProfileAccent)));
-        found->image=file;found->imageName=name;
-        found->pictureFit=unsigned(std::max(0,selected(ProfileFit)));
-        found->availability=unsigned(std::max(0,selected(ProfileAvailability)));
-        found->notifications=selected(ProfileNotifications)!=1;
-        found->nameColor=chosenNameColor();found->fighter=unsigned(std::max(0,selected(ProfileFighter)));found->sharing=unsigned(std::max(0,selected(ProfileSharing)));
-        found->friendAlerts=selected(ProfileFriendAlerts)!=1;found->nameEffect=chosenEffect();
-        applyCardLook(*found);
-        found->about=utf8(trimmed(textOf(ProfileAbout)));if(heldTag())found->link=utf8(trimmed(textOf(ProfileLink)));found->region=unsigned(std::max(0,selected(ProfileRegion)));found->playstyle=unsigned(std::max(0,selected(ProfilePlaystyle)));
-        const unsigned sharing=found->sharing;
-        write_settings(settings_path(),next);settings=std::move(next);cycleTimer();openProfile();publishCard();
-        status=file.empty() ? L"Profile picture removed. Your original file was kept." : sharing==0 ? L"Profile picture saved. Players online see it on your card." : L"Profile picture saved on this PC.";
+    void previewProfileImage(std::string file,std::string name) {
+        if (profileEditorId.empty()) return;
+        profileEditorImage=std::move(file);
+        profileEditorImageName=std::move(name);
+        status=profileEditorImage.empty() ? L"Picture removed from the draft. Save profile to apply." :
+            L"Picture added to the draft. Save profile to apply.";
         error=false;
+        refreshProfileDraft();
     }
     void attachProfileImage(const std::filesystem::path& source) {
-        if(source.empty() || !activeProfile())return;
+        if (source.empty() || profileEditorId.empty()) return;
         auto imported=speedrun::import_split_image(source,profileImageDirectory());
         profileImages[imported.file]=std::move(imported.image);
-        saveProfileImage(imported.file,imported.name);
+        previewProfileImage(std::move(imported.file),std::move(imported.name));
     }
     const speedrun::SplitImage* profileImage(const std::string& file) {
         if(file.empty())return nullptr;
@@ -2926,13 +2987,13 @@ struct Window {
     static_assert(std::size(name_effect_names)==online::name_effect_count+1);
     bool effectPainted=false,pageEffectPainted=false,drawingRow=false,recordingMotion=false;
     struct Motion {RECT rect;std::vector<uint32_t> under;std::function<void(HDC)> draw;double clock=0.0;ULONGLONG ticks=0;std::vector<uint32_t> overlay;std::vector<uint8_t> mask;};
-    void applyOverlay(const Motion& motion,LONG shift) {
+    void applyOverlay(const Motion& motion,LONG shift,LONG top=0,LONG bottom=LONG_MAX) {
         if(motion.mask.empty())return;
         GdiFlush();
         const size_t width=size_t(motion.rect.right-motion.rect.left);
         for(LONG y=motion.rect.top;y<motion.rect.bottom;++y) {
             const LONG row=y+shift;
-            if(row<0 || row>=buffer.frame.height)continue;
+            if(row<top || row>=bottom || row>=buffer.frame.height)continue;
             uint32_t* target=buffer.frame.pixels+size_t(row)*size_t(buffer.frame.width)+size_t(motion.rect.left);
             const size_t base=size_t(y-motion.rect.top)*width;
             for(size_t x=0;x<width;++x)if(motion.mask[base+x])target[x]=motion.overlay[base+x];
@@ -2972,34 +3033,36 @@ struct Window {
            paintedSize!=std::pair<int,int>{client.right,client.bottom} || !buffer.dc || !buffer.frame.pixels)return false;
         const int visibleHeight=std::max(1,unscale(client.bottom)-shellHeader-dockReserve());
         const LONG top=p(shellHeader),bottom=p(shellHeader+visibleHeight),shift=top-p(pageScroll);
-        RECT bounds{};bool any=false;
-        for(const auto& motion:motions) {
-            const RECT shown{motion.rect.left,motion.rect.top+shift,motion.rect.right,motion.rect.bottom+shift};
-            if(shown.bottom<=top || shown.top>=bottom)continue;
-            if(shown.top<top || shown.bottom>bottom || shown.bottom>buffer.frame.height)return false;
-            if(!any)bounds=shown;else UnionRect(&bounds,&bounds,&shown);
-            any=true;
+        const auto visible=[&](const Motion& motion) {
+            return RECT{motion.rect.left,std::max(top,motion.rect.top+shift),motion.rect.right,
+                        std::min({bottom,motion.rect.bottom+shift,LONG(buffer.frame.height)})};
+        };
+        RECT bounds{};
+        for (const auto& motion:motions) {
+            const auto shown=visible(motion);
+            if (shown.top<shown.bottom) UnionRect(&bounds,&bounds,&shown);
         }
-        if(!any || update.left<bounds.left || update.top<bounds.top || update.right>bounds.right || update.bottom>bounds.bottom)return false;
+        if (IsRectEmpty(&bounds) || update.left<bounds.left || update.top<bounds.top ||
+            update.right>bounds.right || update.bottom>bounds.bottom) return false;
         GdiFlush();
-        for(const auto& motion:motions) {
-            const RECT shown{motion.rect.left,motion.rect.top+shift,motion.rect.right,motion.rect.bottom+shift};
-            if(shown.bottom<=top || shown.top>=bottom)continue;
+        for (const auto& motion:motions) {
+            const auto shown=visible(motion);
             const size_t width=size_t(motion.rect.right-motion.rect.left);
-            for(LONG y=shown.top;y<shown.bottom;++y)
-                std::copy_n(motion.under.begin()+ptrdiff_t(size_t(y-shown.top)*width),width,
+            for (LONG y=shown.top;y<shown.bottom;++y) {
+                const size_t source=size_t(y-shift-motion.rect.top)*width;
+                std::copy_n(motion.under.begin()+ptrdiff_t(source),width,
                             buffer.frame.pixels+size_t(y)*size_t(buffer.frame.width)+size_t(shown.left));
+            }
         }
-        for(const auto& motion:motions) {
-            if(motion.rect.bottom+shift<=top || motion.rect.top+shift>=bottom)continue;
-            const int saved=SaveDC(buffer.dc);
+        for (const auto& motion:motions) {
+            const auto shown=visible(motion);
+            if (shown.top>=shown.bottom) continue;
+            SavedDc clip(buffer.dc);
             SetViewportOrgEx(buffer.dc,0,shift,nullptr);
-            IntersectClipRect(buffer.dc,motion.rect.left,motion.rect.top,motion.rect.right,motion.rect.bottom);
+            IntersectClipRect(buffer.dc,shown.left,shown.top-shift,shown.right,shown.bottom-shift);
             motion.draw(buffer.dc);
-            RestoreDC(buffer.dc,saved);
         }
-        for(const auto& motion:motions)
-            if(!(motion.rect.bottom+shift<=top || motion.rect.top+shift>=bottom))applyOverlay(motion,shift);
+        for (const auto& motion:motions) applyOverlay(motion,shift,top,bottom);
         return true;
     }
     void recordMotion(HDC dc,RECT r,std::function<void(HDC)> draw) {
@@ -3824,21 +3887,32 @@ struct Window {
         paintProfileRibbon(dc,{p(contentLeft+16),p(235),p(split-16),p(307)},trim,backdrop);
         const int cx=(contentLeft+split)/2,cy=221,radius=55;
         const unsigned accentIndex=shown.shared && shown.card.accent<accent_count ? shown.card.accent : 0u;
-        if(shown.shared && accentIndex==rgb_accent)keepProfileMotion();
         const COLORREF tone=!shown.shared ? avatarTone(viewedPlayer) : accentIndex==rgb_accent ? colorOf(cycling_accent(uint64_t(profileClock()))) : accentIndex ? colorOf(accents[accentIndex].color) : orange;
         buffer.frame.halo({p(cx),p(cy),p(cx+1),p(cy+1)},0,p(84),tone,player ? 70 : 30);
-        if(cardTag)ellipse(dc,p(cx),p(cy),p(radius+9),styleColor(name_style::tag_theme(*cardTag).edge));
-        ellipse(dc,p(cx),p(cy),p(radius+6),panel);ellipse(dc,p(cx),p(cy),p(radius),tone);
-        if(shown.shared)paintFrame(dc,p(cx),p(cy),p(radius+6),shown.card.frame,tone,frameTint(shown.card.frame_color));
-        if (shown.image) {
-            const auto style=own ? profileStyle(viewedPlayer) : nullptr;
-            const auto remote=own ? nullptr : remoteCard(viewedPlayer);
-            paintRoundPhoto(dc,*shown.image,p(cx),p(cy),p(radius-2),shown.fit,
-                           style ? style->image : viewedPlayer,remote ? remote->revision : 0u);
-        } else {
-            const auto letters=shown.shared && !shown.card.initials.empty() ? wide(shown.card.initials) : initials(name);
-            text(dc,letters,cx-radius,cy-24,radius*2,48,fonts.title,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+        const auto id=viewedPlayer;
+        const auto portrait=[this,cx,cy,radius,id,own,cardTag,tone,accentIndex,
+                             shared=shown.shared,frame=shown.card.frame,tint=shown.card.frame_color,
+                             fit=shown.fit,letters=shown.shared && !shown.card.initials.empty() ? wide(shown.card.initials) : initials(name)](HDC target) {
+            const auto color=accentIndex==rgb_accent ? colorOf(cycling_accent(uint64_t(profileClock()))) : tone;
+            if (cardTag) ellipse(target,p(cx),p(cy),p(radius+9),styleColor(name_style::tag_theme(*cardTag).edge));
+            ellipse(target,p(cx),p(cy),p(radius+6),panel);
+            ellipse(target,p(cx),p(cy),p(radius),color);
+            if (shared) paintFrame(target,p(cx),p(cy),p(radius+6),frame,color,frameTint(tint),false);
+            const auto local=own ? profileStyle(id) : nullptr;
+            const auto remote=own ? nullptr : remoteCard(id);
+            const auto image=local && local->sharing==0 ? profileImage(local->image) :
+                remote && !remote->image.frames.empty() ? &remote->image : nullptr;
+            if (image) paintRoundPhoto(target,*image,p(cx),p(cy),p(radius-2),fit,
+                                       local ? local->image : id,remote ? remote->revision : 0u);
+            else text(target,letters,cx-radius,cy-24,radius*2,48,fonts.title,RGB(255,255,255),
+                      DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+        };
+        if (shown.shared) {
+            const int outer=(radius+6)*3/2+3;
+            keepProfileMotion();
+            recordMotion(dc,{p(cx-outer),p(cy-outer),p(cx+outer),p(cy+outer)},portrait);
         }
+        portrait(dc);
         const bool busyPlayer=player && (player->status=="in a match" || player->status=="hosting" || player->status=="joining" || player->status=="away" || player->status=="do not disturb");
         ellipse(dc,p(cx+44),p(cy+44),p(12),panel);ellipse(dc,p(cx+44),p(cy+44),p(9),player ? (busyPlayer ? gold : green) : faint);
         const int columnWidth=split-contentLeft-48;
@@ -4510,7 +4584,9 @@ struct Window {
         const unsigned accentIndex=frameOverride>=0 ? unsigned(std::max(0,selected(ProfileAccent))) :
             style ? style->accent : remote && remote->card.accent<accent_count ? remote->card.accent : 0u;
         if((style || remote) && accentIndex==rgb_accent)keepProfileMotion();
-        const auto* photo=style ? profileImage(style->image) : remote && !remote->image.frames.empty() ? &remote->image : nullptr;
+        const bool draft=frameOverride>=0 && profileEditorId==key;
+        const auto* photo=draft ? profileImage(profileEditorImage) : style ? profileImage(style->image) :
+            remote && !remote->image.frames.empty() ? &remote->image : nullptr;
         const bool animatedPhoto=photo && photo->frames.size()>1 && radius>=p(16);
         if(animatedPhoto)keepProfileMotion();
         const unsigned shownFrame=frameOverride>=0 ? unsigned(frameOverride) : style ? style->frame : remote ? remote->card.frame : 0u;
@@ -4546,13 +4622,15 @@ struct Window {
             ellipse(dc, cx, cy, radius + std::max(1, radius / 8), ring);
         ellipse(dc, cx, cy, radius, tone);
         if (photo) {
-            paintRoundPhoto(dc,*photo,cx,cy,std::max(1,radius-std::max(1,p(2))),style ? style->pictureFit : 0u,
-                           style ? style->image : key,remote ? remote->revision : 0u);
+            const auto fit=draft ? unsigned(std::max(0,selected(ProfileFit))) : style ? style->pictureFit : 0u;
+            paintRoundPhoto(dc,*photo,cx,cy,std::max(1,radius-std::max(1,p(2))),fit,
+                           draft ? profileEditorImage : style ? style->image : key,remote ? remote->revision : 0u);
         } else {
         auto old = SelectObject(dc, radius >= p(18) ? fonts.strong : fonts.label);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, dim ? mix(RGB(255, 255, 255), panel, 110) : RGB(255, 255, 255));
-        const auto letters = style && !style->initials.empty() ? wide(style->initials) : remote && !remote->card.initials.empty() ? wide(remote->card.initials) : initials(name);
+        const auto entered=draft ? trimmed(textOf(ProfileInitials)) : style ? wide(style->initials) : remote ? wide(remote->card.initials) : std::wstring();
+        const auto letters=entered.empty() ? initials(name) : entered;
         RECT r{cx - radius, cy - radius, cx + radius + 1, cy + radius + 1};
         DrawTextW(dc, letters.c_str(), int(letters.size()), &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, old);
@@ -4855,7 +4933,8 @@ struct Window {
         hint(HomeInvite,L"Invite the selected online friend. You can also double-click a friend to join or invite them.");
         hint(HomeCreateRoom,L"Choose a room name, visibility and password on Online before hosting.");
         hint(ProfileImageChoose,L"Choose your own PNG, JPEG or animated GIF, up to 16 MB. You can also drop a picture onto your Profile page.");
-        hint(ProfileImageRemove,L"Return to initials. Your original picture is kept.");
+        hint(ProfileImageRemove,L"Return to initials when you save your profile.");
+        hint(ProfileDiscard,L"Restore the saved profile and clear your draft.");
         hint(ProfileNameColor,L"Color your name in player lists. Very dark or very light colors are adjusted so everyone can read them.");
         hint(ProfileFighter,L"Show your main fighter on your player card.");
         hint(ProfileSharing,L"Choose what players online see: your picture, accent, initials, tagline, name color and main fighter.");
@@ -4866,7 +4945,7 @@ struct Window {
         hint(FriendList,L"Press Enter or double-click a friend for their player card.");
         hint(FriendsPopout,L"Open a separate Friends window and keep this page in place.");
         hint(PlayerList,L"Press Enter or double-click a player for their card.");
-        hint(ProfilePreview,L"See your player card the way other players see it.");
+        hint(ProfilePreview,L"Preview your current profile draft.");
         hint(ProfileAbout,L"Up to 160 characters. Shown on your player profile.");
         hint(PlayerBlock,L"Blocked players cannot send you invites or friend requests, and are listed last.");
         hint(ProfileFriendAlerts,L"Show a desktop alert when a friend comes online. Quiet mode and Do not disturb silence it.");
@@ -4999,7 +5078,7 @@ struct Window {
                                                           {ClearPeopleSearch,L"Clear"},
                 {NoticePlayer,L"Player card"},
                                                           {PlayerChannel,L"Open channel"},
-                                                          {ProfileSave, L"Save profile"},
+                                                          {ProfileSave, L"Save profile"}, {ProfileDiscard,L"Discard edits"},
                                                           {ProfileReset, L"Reset look"}, {UndoProfileLook,L"Undo look"},
                                                           {ProfileCopyId, L"Copy profile ID"},
                                                           {ProfileImageChoose, L"Choose picture…"},
@@ -5033,7 +5112,7 @@ struct Window {
                                                           {ProfileSectionUsers, L"Users"},
                                                           {ChooseIso, L"Choose ISO…"},
                                                           {FindAction, L"Find"},
-                                                          {ActionOpen, L"Open"},
+                                                          {ActionOpen, L"Open"}, {ActionClear,L"Clear"},
                                                           {ActionClose, L"Back"},
                                                           {BackToPlay, L"Back to Play"},
                                                           {ClearSaveSearch, L"Clear"},
@@ -5423,9 +5502,12 @@ struct Window {
                          (id != InstallUpdate || (!busy() && !running() &&
                           (release.has_value() || staged.has_value()))));
         const auto profile=activeProfile();
-        const auto appearance=profile ? profileStyle(profile->id) : nullptr;
-        EnableWindow(controls[ProfileImageChoose],profile.has_value());
-        EnableWindow(controls[ProfileImageRemove],appearance && !appearance->image.empty());
+        const bool editingProfile=profile && profileEditorId==profile->id;
+        EnableWindow(controls[ProfileImageChoose],editingProfile);
+        EnableWindow(controls[ProfileImageRemove],editingProfile && !profileEditorImage.empty());
+        EnableWindow(controls[ProfileDiscard],editingProfile && profileDrafts.count(profileEditorId)!=0);
+        for (const int id:{ProfileSave,ProfileReset,ProfilePreview,ProfileLookPreset})
+            EnableWindow(controls[id],editingProfile);
         EnableWindow(controls[ProfileCopyId],profile.has_value());
         EnableWindow(controls[ClearOnlineSearch],!textOf(OnlineSearch).empty());
         const bool editingSplit = settings.speedrun != 0;
@@ -5586,7 +5668,8 @@ struct Window {
                 position(diagnostics[i],cell.x,cell.y,cell.width,cell.height);
             }
         } else if (page == finderPage) {
-            position(ActionSearch, contentLeft + 30, 212, content - 60, 24);
+            position(ActionSearch,contentLeft+30,212,content-144,24);
+            position(ActionClear,right-94,207,74,34);
             position(ActionList, contentLeft + 20, 258, content - 40, h - 366);
             if (actionRows.empty()) conceal(ActionList);
             position(ActionOpen, right - 160, h - 94, 140, 38);
@@ -5715,9 +5798,9 @@ struct Window {
                 }
                 if(profileView()<4) {
                     const int actionY=g.editBottom-62;
-                    const int actions[]={ProfileSave,ProfileReset,ProfilePreview};
-                    for (int i=0;i<3;++i) {
-                        const auto cell=ui::actionCell(g.area+24,g.right-g.area-48,actionY,i,3,40);
+                    const int actions[]={ProfileSave,ProfilePreview,ProfileReset,ProfileDiscard};
+                    for (int i=0;i<int(std::size(actions));++i) {
+                        const auto cell=ui::actionCell(g.area+24,g.right-g.area-48,actionY,i,int(std::size(actions)),40);
                         position(actions[i],cell.x,cell.y,cell.width,cell.height);
                     }
                 }
@@ -5735,9 +5818,9 @@ struct Window {
             position(ProfileNotifications,second,730,half,40);
             position(ProfileSharing,side,810,half,40);
             position(ProfileFriendAlerts,second,810,half,40);
-            const int actions[]={ProfileSave,ProfileReset,ProfilePreview};
-            for (int i=0;i<3;++i) {
-                const auto cell=ui::actionCell(side,width,872,i,3,40);
+            const int actions[]={ProfileSave,ProfilePreview,ProfileReset,ProfileDiscard};
+            for (int i=0;i<int(std::size(actions));++i) {
+                const auto cell=ui::actionCell(side,width,872,i,int(std::size(actions)),40);
                 position(actions[i],cell.x,cell.y,cell.width,cell.height);
             }
             position(ProfileCopyId,contentLeft+24,480,split-contentLeft-48,36);
@@ -7202,7 +7285,8 @@ struct Window {
         if (page==wavePage || !animateAmbient()) {setSkyInterval(0);return;}
         if(dropdownOpen() || transitionAt)return;
         const bool shooting=shootingAt>=0 || waveSeconds()>=shootingNext-0.05;
-        const UINT interval=shooting ? 16 : 33;
+        const UINT displayInterval=std::max(1u,1000u/frameRate.load());
+        const UINT interval=std::max(displayInterval,shooting ? 8u : subGalaxyReady() ? 25u : 16u);
         const auto now=motionTicks();
         if (now-lastSkyPaint<interval-2) return;
         lastSkyPaint=now;
@@ -7255,7 +7339,8 @@ struct Window {
                 }
                 text(dc,level>=99 ? std::wstring(L"Max level") : std::to_wstring(5u-face.matches%5u)+L" matches to level "+std::to_wstring(level+1),g.left,394,226,18,fonts.caption,muted,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
             }
-            caps(dc,L"CARD PREVIEW",g.area+24,g.cardTop+14,240);
+            const bool edited=profileDrafts.count(profile->id)!=0;
+            caps(dc,edited ? L"PREVIEW · UNSAVED EDITS" : L"CARD PREVIEW",g.area+24,g.cardTop+14,240,edited ? gold : muted);
             paintCardFace(dc,{g.area+14,g.cardTop+36,g.right-14,g.cardBottom-14},face);
         } else {
             waveEmpty(dc,g.area,g.right,g.cardTop,g.cardBottom,L"Create your player profile",
@@ -7281,13 +7366,13 @@ struct Window {
         default:rows={L"Active user",L"Profile name",L"Manage profiles",L"Copy look from",L"Profile ID"};break;
         }
         for(size_t i=0;i<rows.size();++i)waveRow(dc,g.area+24,g.right-24,g.rowY(g.editTop,int(i)),label,rows[i],ink);
-        if(section==1)text(dc,style && !style->imageName.empty() ? wide(style->imageName)+L"  \u00b7  PNG, JPEG or animated GIF up to 16 MB" : std::wstring(L"PNG, JPEG or animated GIF up to 16 MB. You can also drop a picture here."),g.area+24,g.rowY(g.editTop,3)+12,g.right-g.area-48,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        if(section==1)text(dc,!profileEditorImageName.empty() ? wide(profileEditorImageName)+L"  \u00b7  PNG, JPEG or animated GIF up to 16 MB" : std::wstring(L"PNG, JPEG or animated GIF up to 16 MB. You can also drop a picture here."),g.area+24,g.rowY(g.editTop,3)+12,g.right-g.area-48,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     void paintProfile(HDC dc,int h,int content) {
         if(waveStyle()){paintProfileWave(dc,content);return;}
         const int right=contentLeft+content,split=contentLeft+std::clamp(content/3,260,340),side=split+44,width=right-side-24;
         panelBox(dc,contentLeft,124,right,226);
-        heading(dc,L"Active profile",contentLeft+24,136,content-48);
+        heading(dc,profileDrafts.count(profileEditorId) ? L"Active profile · Unsaved edits" : L"Active profile",contentLeft+24,136,content-48);
         const bool perks=heldTag().has_value();
         panelBox(dc,contentLeft,246,split,1176);panelBox(dc,split+20,246,right,perks || waveStyle() ? 1176 : 1076);
         if(perks && !waveStyle()) {
@@ -7307,11 +7392,12 @@ struct Window {
         const int chosenTitle=std::max(0,selected(ProfileTitle));
         if(chosenTitle>0 && unsigned(chosenTitle)<title_count)
             text(dc,wide(title_choices[size_t(chosenTitle)].name),contentLeft+24,422,split-contentLeft-48,18,fonts.label,gold,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        text(dc,style && !style->tagline.empty() ? L"\u201c"+wide(style->tagline)+L"\u201d" : L"Add a tagline to your player card.",contentLeft+24,442,split-contentLeft-48,22,fonts.caption,muted,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const auto tagline=trimmed(textOf(ProfileTagline));
+        text(dc,!tagline.empty() ? L"\u201c"+tagline+L"\u201d" : L"Add a tagline to your player card.",contentLeft+24,442,split-contentLeft-48,22,fonts.caption,muted,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if(const int fighter=selected(ProfileFighter);fighter>0 && unsigned(fighter)<=fighter_count)
             text(dc,L"MAINS "+wide(fighter_names[size_t(fighter-1)]),contentLeft+24,464,split-contentLeft-48,18,fonts.label,orange,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         caps(dc,L"PICTURE FRAMING",contentLeft+24,640,split-contentLeft-48);
-        text(dc,style && !style->imageName.empty() ? wide(style->imageName) : L"PNG, JPEG or animated GIF",contentLeft+24,728,split-contentLeft-48,40,fonts.caption,muted,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,!profileEditorImageName.empty() ? wide(profileEditorImageName) : L"PNG, JPEG or animated GIF",contentLeft+24,728,split-contentLeft-48,40,fonts.caption,muted,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
         const int sharing=selected(ProfileSharing);
         text(dc,sharing==2 ? L"Up to 16 MB. Your original picture is kept. Your picture and card stay on this PC." :
                 sharing==1 ? L"Up to 16 MB. Your original picture is kept. Your picture stays on this PC; players online see the rest of your card." :
@@ -7640,12 +7726,17 @@ struct Window {
             for (const int list : {PlayerList, FriendList}) {
                 if (!controls.count(list) || !IsWindowVisible(controls[list])) continue;
                 const auto& rows = list == PlayerList ? playerRows : friendRows;
-                const auto top = SendMessageW(controls[list], LB_GETTOPINDEX, 0, 0);
-                for (size_t row = size_t(std::max<LRESULT>(0, top)); row < rows.size() && row < size_t(std::max<LRESULT>(0, top)) + 24; ++row) {
+                RECT visible{};
+                GetClientRect(controls[list],&visible);
+                const auto top=SendMessageW(controls[list],LB_GETTOPINDEX,0,0);
+                for (size_t row=size_t(std::max<LRESULT>(0,top));row<rows.size();++row) {
                     RECT item{};
-                    if (SendMessageW(controls[list], LB_GETITEMRECT, row, reinterpret_cast<LPARAM>(&item)) != LB_ERR &&
-                        (effectOf(rows[row].first) || movingTag(rows[row].first) || [&] { const auto remote = remoteCard(rows[row].first); return remote && remote->card.accent == rgb_accent; }()))
-                        InvalidateRect(controls[list], &item, FALSE);
+                    if (SendMessageW(controls[list],LB_GETITEMRECT,row,reinterpret_cast<LPARAM>(&item))==LB_ERR ||
+                        item.top>=visible.bottom) break;
+                    const auto& id=rows[row].first;
+                    const auto remote=remoteCard(id);
+                    if (effectOf(id) || movingTag(id) || (remote && remote->card.accent==rgb_accent))
+                        InvalidateRect(controls[list],&item,FALSE);
                 }
             }
         const int id = page == overlayPage ? SplitStyleList : SplitList;
@@ -8681,11 +8772,13 @@ struct Window {
             if (page == finderPage) {
                 panelBox(memory, contentLeft, 112, contentLeft + content, pageHeight - 40);
                 heading(memory, L"Quick access", contentLeft + 20, 128, content - 220);
-                text(memory, L"Type a page, setting, tool or player name. Use the arrow keys to choose, then press Enter.",
-                     contentLeft + 20, 168, content - 40, 24, fonts.caption, muted);
-
-                if (actionRows.empty()) text(memory, L"No matching actions. Try another search.",
-                    contentLeft + 40, 278, content - 80, 48, fonts.body, muted);
+                const auto* hint=lastFinderQuery.empty() && !recentActions.empty()
+                    ? L"Recently used tools appear first. Type a page, tool, setting, or player name to search."
+                    : L"Search for a page, setting, tool, or player. Use the arrow keys and Enter to open a result.";
+                text(memory,hint,contentLeft+20,168,content-40,24,fonts.caption,muted,
+                     DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                if (actionRows.empty()) text(memory,L"No matching results. Try a shorter name or a profile ID.",
+                    contentLeft+40,278,content-80,48,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
             } else if(page==helpPage) {
                 paintHelp(memory,pageHeight,content);
             } else if(page==notificationsPage) {
@@ -10570,8 +10663,7 @@ struct Window {
         ShowWindow(hwnd, SW_MINIMIZE);
     }
     void cycleTimer() {
-        const bool want = settings.launcherAccent == rgb_accent ||
-            std::any_of(settings.profileStyles.begin(),settings.profileStyles.end(),[](const auto& style){return style.accent==rgb_accent;});
+        const bool want=settings.launcherAccent==rgb_accent;
         if (want != cycling) {
             cycling = want;
             if (want)
@@ -10580,9 +10672,11 @@ struct Window {
                 endFrames(2);
         }
     }
+    COLORREF lastRainbowFrame=CLR_INVALID;
     void cycleFrame() {
-        if (!cycling || dropdownOpen() || IsIconic(hwnd) || !appActive)
-            return;
+        if (!cycling || dropdownOpen() || IsIconic(hwnd) || !appActive) return;
+        const auto accent=colorOf(cycling_accent(motionTicks()));
+        if (std::exchange(lastRainbowFrame,accent)==accent) return;
         applyLauncherPalette();
         const auto now = motionTicks();
         if (now - ambientAt >= 500u) {
@@ -11410,7 +11504,9 @@ struct Window {
         InvalidateRect(hwnd,nullptr,FALSE);
     }
     void refreshOnlineLists() {
-        std::string selectedRoom, selectedPlayer, roomAnchor, playerAnchor;
+        std::string selectedRoom, selectedPlayer, roomAnchor, playerAnchor, friendAnchor;
+        const auto oldFriendTop=SendMessageW(controls[FriendList],LB_GETTOPINDEX,0,0);
+        if (oldFriendTop>=0 && size_t(oldFriendTop)<friendRows.size()) friendAnchor=friendRows[size_t(oldFriendTop)].first;
         const auto oldRoomTop=SendMessageW(controls[RoomList],LB_GETTOPINDEX,0,0);
         const auto oldPlayerTop=SendMessageW(controls[PlayerList],LB_GETTOPINDEX,0,0);
         if(oldRoomTop>=0 && size_t(oldRoomTop)<roomRows.size())roomAnchor=roomRows[size_t(oldRoomTop)].id;
@@ -11554,8 +11650,11 @@ struct Window {
                 if (friendRows[i].first == selectedFriend)
                     SendMessageW(controls[FriendList], LB_SETCURSEL, WPARAM(i), 0);
             }
-            if (top > 0 && size_t(top) < friendRows.size())
-                SendMessageW(controls[FriendList], LB_SETTOPINDEX, WPARAM(top), 0);
+            const auto anchored=std::find_if(friendRows.begin(),friendRows.end(),
+                [&](const auto& row){return row.first==friendAnchor;});
+            const auto nextTop=anchored==friendRows.end() ? top : LRESULT(anchored-friendRows.begin());
+            if (nextTop>=0 && size_t(nextTop)<friendRows.size())
+                SendMessageW(controls[FriendList],LB_SETTOPINDEX,WPARAM(nextTop),0);
             if (visible) SendMessageW(controls[FriendList], WM_SETREDRAW, TRUE, 0);
         }
         InvalidateRect(controls[FriendList], nullptr, FALSE);
@@ -12044,12 +12143,21 @@ struct Window {
     static bool availableFriend(const std::string& presence) {
         return presence=="online" || presence=="hosting";
     }
+    const wchar_t* friendRequestProblem(const std::string& id) const {
+        if (id.size()!=64 || !online::valid_id(id)) return L"Paste a full 64-character profile ID.";
+        const auto profile=activeProfile();
+        if (!profile || !directory || !directory->connected()) return L"Connect with a profile to send a request.";
+        if (id==profile->id) return L"This is your profile ID.";
+        if (isBlocked(id)) return L"This profile is blocked.";
+        if (isFriend(id)) return L"This profile is already in your friends list.";
+        if (requestedFriends.count(id)) return L"A request is already pending.";
+        return nullptr;
+    }
     void refreshFriendsActions() {
         if (!friendsWindow) return;
         const auto selected=selectedFriendInPopout();
         const auto match=selected ? playerMatch(selected->id) : PlayerMatch::unavailable;
         const auto query=utf8(searchText(friendsQuery()));
-        const auto profile=activeProfile();
         EnableWindow(GetDlgItem(friendsWindow,FriendsClear),GetWindowTextLengthW(GetDlgItem(friendsWindow,FriendsQuery))>0);
         EnableWindow(GetDlgItem(friendsWindow,FriendsCard),selected!=nullptr);
         EnableWindow(GetDlgItem(friendsWindow,FriendsCopy),selected!=nullptr);
@@ -12059,28 +12167,40 @@ struct Window {
         GetWindowTextW(matchButton,existing,int(std::size(existing)));
         if (matchLabel!=existing) SetWindowTextW(matchButton,matchLabel.c_str());
         EnableWindow(matchButton,match!=PlayerMatch::unavailable);
-        EnableWindow(GetDlgItem(friendsWindow,FriendsSend),profile && directory && directory->connected() &&
-                     query.size()==64 && online::valid_id(query) && query!=profile->id &&
-                     !isFriend(query) && !isBlocked(query) && !requestedFriends.count(query));
+        EnableWindow(GetDlgItem(friendsWindow,FriendsSend),!friendRequestProblem(query));
     }
     void refreshFriendsWindow() {
         if (!friendsWindow) return;
+        const auto profile=activeProfile();
+        const auto owner=profile ? profile->id : std::string{};
+        if (owner!=friendsPreferenceOwner) {
+            friendsPreferenceOwner=owner;
+            friendsSearchDraft.clear();
+            friendsSelectedId.clear();
+            friendsWindowStatus.clear();
+            if (GetWindowTextLengthW(GetDlgItem(friendsWindow,FriendsQuery))>0) {
+                SetWindowTextW(GetDlgItem(friendsWindow,FriendsQuery),L"");
+                return;
+            }
+        }
         const auto search=friendsQuery();
         const auto query=utf8(search), exactId=utf8(searchText(search));
         const auto list=GetDlgItem(friendsWindow,FriendsRows);
         const auto selected=selectedFriendInPopout();
-        const std::string prior=selected ? selected->id : std::string{};
+        const std::string prior=selected ? selected->id : friendsSelectedId;
         std::vector<FriendListEntry> rows;
         size_t available=0;
-        if (const auto profile=activeProfile()) {
+        if (profile) {
             for (const auto& entry : settings.onlineFriends) {
                 if (entry.owner!=profile->id || isBlocked(entry.id)) continue;
                 const auto player=directory && directory->connected() ? directory->player(entry.id) : std::nullopt;
-                auto presence=player && !player->impostor ? (player->status.empty() ? "online" : player->status) : "offline";
+                const bool verified=player && !player->impostor;
+                const auto& name=verified ? player->name : entry.name;
+                auto presence=verified ? (player->status.empty() ? "online" : player->status) : "offline";
                 available+=availableFriend(presence);
                 if ((friendsAvailableOnly && !availableFriend(presence)) ||
-                    (!matches_online_search(entry.name,query) && (exactId.empty() || entry.id.find(exactId)==std::string::npos))) continue;
-                rows.push_back({entry.id,entry.name,std::move(presence)});
+                    (!matches_online_search(name,query) && (exactId.empty() || entry.id.find(exactId)==std::string::npos))) continue;
+                rows.push_back({entry.id,name,std::move(presence)});
             }
         }
         std::stable_sort(rows.begin(),rows.end(),[](const auto& a,const auto& b) {
@@ -12088,7 +12208,8 @@ struct Window {
             return std::pair(rank(a.presence),searchText(wide(a.name))) <
                    std::pair(rank(b.presence),searchText(wide(b.name)));
         });
-        if (rows!=friendsWindowRows) {
+        const bool changed=rows!=friendsWindowRows;
+        if (changed) {
             const auto top=SendMessageW(list,LB_GETTOPINDEX,0,0);
             const auto topId=top>=0 && size_t(top)<friendsWindowRows.size() ? friendsWindowRows[size_t(top)].id : std::string{};
             SendMessageW(list,WM_SETREDRAW,FALSE,0);
@@ -12109,9 +12230,9 @@ struct Window {
             SendMessageW(list,WM_SETREDRAW,TRUE,0);
             InvalidateRect(list,nullptr,FALSE);
         }
-        friendsAvailableCount=available;
+        const bool countChanged=std::exchange(friendsAvailableCount,available)!=available;
         refreshFriendsActions();
-        InvalidateRect(friendsWindow,nullptr,FALSE);
+        if (changed || countChanged) InvalidateRect(friendsWindow,nullptr,FALSE);
     }
     void showFriendsWindow() {
         if (fromFriendsPopout()) closePlayerCard(false);
@@ -12122,8 +12243,9 @@ struct Window {
         }
         RECT owner{};GetWindowRect(hwnd,&owner);
         const int width=p(490),height=p(550);
-        const auto bounds=fitWindowToMonitor({owner.right-width-p(18),owner.top+p(52),
-                                              owner.right-p(18),owner.top+p(52)+height});
+        const RECT fallback{owner.right-width-p(18),owner.top+p(52),
+                            owner.right-p(18),owner.top+p(52)+height};
+        const auto bounds=fitWindowToMonitor(friendsWindowBounds.value_or(fallback));
         friendsWindowStatus.clear();
         friendsWindowRows.clear();
         friendsDpi=dpi;
@@ -12132,16 +12254,45 @@ struct Window {
             bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,hwnd,nullptr,
             GetModuleHandleW(nullptr),this);
         if (!friendsWindow) return;
+        const auto profile=activeProfile();
+        if (profile && profile->id==friendsPreferenceOwner && !friendsSearchDraft.empty())
+            SetWindowTextW(GetDlgItem(friendsWindow,FriendsQuery),friendsSearchDraft.c_str());
         refreshFriendsWindow();
         ShowWindow(friendsWindow,SW_SHOWNORMAL);
         SetFocus(GetDlgItem(friendsWindow,FriendsQuery));
     }
     void friendsWindowAction(int action) {
+        if (action==FriendsPaste) {
+            std::wstring id;
+            if (OpenClipboard(friendsWindow)) {
+                if (const auto memory=GetClipboardData(CF_UNICODETEXT)) {
+                    const auto text=static_cast<const wchar_t*>(GlobalLock(memory));
+                    if (text) {
+                        const size_t count=std::min<size_t>(128,GlobalSize(memory)/sizeof(wchar_t));
+                        id.assign(text,std::find(text,text+count,L'\0'));
+                        GlobalUnlock(memory);
+                    }
+                }
+                CloseClipboard();
+            }
+            id=searchText(trimmed(id));
+            if (id.size()==64 && online::valid_id(utf8(id))) {
+                const auto query=GetDlgItem(friendsWindow,FriendsQuery);
+                SetWindowTextW(query,id.c_str());
+                SetFocus(query);
+                SendMessageW(query,EM_SETSEL,0,-1);
+                const auto problem=friendRequestProblem(utf8(id));
+                friendsWindowStatus=problem ? problem : L"Profile ID pasted. Choose Add by ID to send a request.";
+            } else friendsWindowStatus=L"Copy a full profile ID before using Paste ID.";
+            InvalidateRect(friendsWindow,nullptr,FALSE);
+            return;
+        }
         if (action==FriendsAvailable) {
             friendsAvailableOnly=!friendsAvailableOnly;
             SetWindowTextW(GetDlgItem(friendsWindow,FriendsAvailable),friendsAvailableOnly ? L"Available only" : L"All friends");
             friendsWindowStatus.clear();
             refreshFriendsWindow();
+            InvalidateRect(friendsWindow,nullptr,FALSE);
             return;
         }
         if (action==FriendsBrowse) {
@@ -12172,12 +12323,7 @@ struct Window {
         }
         if (action==FriendsSend) {
             const auto id=utf8(searchText(friendsQuery()));
-            const auto profile=activeProfile();
-            if (!profile || !directory || !directory->connected()) friendsWindowStatus=L"Connect with a profile to send a request.";
-            else if (id.size()!=64 || !online::valid_id(id)) friendsWindowStatus=L"Paste a full 64-character profile ID.";
-            else if (id==profile->id || isBlocked(id)) friendsWindowStatus=L"This profile cannot receive a request.";
-            else if (isFriend(id)) friendsWindowStatus=L"This profile is already in your friends list.";
-            else if (requestedFriends.count(id)) friendsWindowStatus=L"A request is already pending.";
+            if (const auto problem=friendRequestProblem(id)) friendsWindowStatus=problem;
             else if (directory->send_friend(id,online::FriendKind::request)) {
                 requestedFriends.insert(id);
                 friendsWindowStatus=L"Friend request sent.";
@@ -12604,7 +12750,7 @@ struct Window {
         case tabsPage: break;
         case colorsPage: add({{ColorCopy,L"Copy color preset"},{ColorPaste,L"Paste color preset"}});break;
         case profilePage: case profilePicturePage: case profileAboutPage: case profilePrivacyPage: case profileUsersPage:
-            add({{ProfileCopyId,L"Copy profile ID"},{ProfilePreview,L"Preview player card"},{SaveCurrent,L"Save profile"}});
+            add({{ProfileCopyId,L"Copy profile ID"},{ProfilePreview,L"Preview player card"},{SaveCurrent,L"Save profile"},{ProfileDiscard,L"Discard profile edits"}});
             if (heldTag()) add({{CopyCreatorCard,L"Copy creator card"}});
             if (holdsDevKey()) add({{DevRenderReport,L"Copy developer render report"},{DevStyleReport,L"Copy developer style report"}});
             break;
@@ -12697,6 +12843,11 @@ struct Window {
         }
         if(id==ToggleLauncher && notification==BN_CLICKED) {toggleFullscreen();return;}
         if (id == FindAction && notification == BN_CLICKED) { openActionFinder(); return; }
+        if (id==ActionClear && notification==BN_CLICKED) {
+            SetWindowTextW(controls[ActionSearch],L"");
+            focusControl(ActionSearch);
+            return;
+        }
         if (id==OpenNotifications && notification==BN_CLICKED) {
             if (page!=notificationsPage) notificationsReturnPage=page;
             page=notificationsPage;
@@ -12847,11 +12998,13 @@ struct Window {
             attachProfileImage(choose(false,false,L"Choose a profile picture",true));return;
         }
         if (notification==BN_CLICKED && id==ProfileImageRemove) {
-            saveProfileImage({},{});return;
+            previewProfileImage({},{});return;
         }
         if (notification==BN_CLICKED && id==HomeProfile) {openProfile();return;}
-        if (id==ProfileTagline && notification==EN_CHANGE && isProfilePage(page)) {
-            pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);return;
+        if (notification==EN_CHANGE && isProfilePage(page) &&
+            (id==ProfileTagline || id==ProfileInitials || id==ProfileAbout || id==ProfileLink)) {
+            refreshProfileDraft();
+            return;
         }
         if((id==ProfileFrame || id==ProfileBackdrop || id==ProfileTitle || id==ProfileFrameColor || id==ProfileFeatured) && notification==CBN_SELCHANGE) {
             if(id==ProfileFeatured && !featuredUnlocked(unsigned(std::max(0,selected(ProfileFeatured))),achievementMask(),holdsDevKey())) {
@@ -12869,7 +13022,8 @@ struct Window {
                     SendMessageW(controls[ProfileTitle],CB_SETCURSEL,style ? style->title : 0u,0);
                 } else {status=L"Save your profile to show it on your card.";error=false;}
             } else {status=L"Save your profile to show it on your card.";error=false;}
-            (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;
+            refreshProfileDraft();
+            return;
         }
         if(id==ProfileNameColor && notification==CBN_SELCHANGE) {
             int index=selected(ProfileNameColor);
@@ -12881,18 +13035,24 @@ struct Window {
                 else index=nameColorSelection;
                 labelCustomColor(index);SendMessageW(controls[ProfileNameColor],CB_SETCURSEL,index,0);
             }
-            nameColorSelection=index;(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;
+            nameColorSelection=index;
+            refreshProfileDraft();
+            return;
         }
-        if((id==ProfileFighter || id==ProfileSharing) && notification==CBN_SELCHANGE) {(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;}
-        if(id==ProfileFit && notification==CBN_SELCHANGE) {
-            const auto profile=activeProfile();if(!profile)return;
-            Settings next=settings;
-            auto found=std::find_if(next.profileStyles.begin(),next.profileStyles.end(),[&](const auto& style){return style.id==profile->id;});
-            if(found==next.profileStyles.end()){next.profileStyles.push_back({profile->id,{},{},0,{},{}});found=std::prev(next.profileStyles.end());}
-            found->pictureFit=unsigned(std::clamp(selected(ProfileFit),0,int(speedrun::framing_modes)-1));
-            try{write_settings(settings_path(),next);settings=std::move(next);}catch(const std::exception& problem){status=wide(problem.what());error=true;return;}
-            publishCard();status=L"Picture framing updated.";error=false;
-            (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;
+        if (notification==CBN_SELCHANGE && isProfilePage(page) &&
+            (id==ProfileFighter || id==ProfileSharing || id==ProfileFit || id==ProfileAccent ||
+             id==ProfileAvailability || id==ProfileNotifications || id==ProfileFriendAlerts ||
+             id==ProfileRegion || id==ProfilePlaystyle)) {
+            refreshProfileDraft();
+            return;
+        }
+        if (id==ProfileDiscard && notification==BN_CLICKED && profileDrafts.erase(profileEditorId)) {
+            loadProfileEditor(profileEditorId);
+            refreshEnabled();
+            status=L"Profile edits discarded.";
+            error=false;
+            pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            return;
         }
         if(notification==BN_CLICKED && id==ProfileManage) {openProfile();focusControl(OnlineName);return;}
         if(notification==BN_CLICKED && id==ProfileRecover) {recoverProfile();return;}
@@ -12902,26 +13062,22 @@ struct Window {
             crypto::Seed seed{};if(!crypto::from_hex(settings.onlineKeys[size_t(index)],seed.data(),seed.size()))return;
             const auto source=online::make_profile(seed,settings.onlineProfiles[size_t(index)]);
             if(source.id==target->id){status=L"Choose a different profile to copy from.";error=false;return;}
-            const auto from=profileStyle(source.id), own=profileStyle(target->id);
-            auto copied=own ? *own : Settings::ProfileStyle{};
-            copied.id=target->id;
+            const auto from=profileStyle(source.id);
             const Settings::ProfileStyle defaults{};
             const auto& look=from ? *from : defaults;
-            copied.frame=look.frame;copied.frameColor=look.frameColor;copied.backdrop=look.backdrop;
-            copied.accent=look.accent;copied.nameColor=look.nameColor;copied.nameEffect=0;
-            const bool pictureAllowed=copied.sharing>=look.sharing;
-            const bool privatePicture=!pictureAllowed && !look.image.empty();
+            previousLook=std::pair(target->id,currentLook());
+            setProfileLook({look.frame,look.frameColor,look.backdrop,look.accent,look.nameColor,0});
+            const bool pictureAllowed=unsigned(std::max(0,selected(ProfileSharing)))>=look.sharing;
             if (pictureAllowed) {
-                copied.image=look.image;copied.imageName=look.imageName;copied.pictureFit=look.pictureFit;
+                profileEditorImage=look.image;
+                profileEditorImageName=look.imageName;
+                SendMessageW(controls[ProfileFit],CB_SETCURSEL,look.pictureFit,0);
             }
-            Settings next=settings;
-            next.profileStyles.erase(std::remove_if(next.profileStyles.begin(),next.profileStyles.end(),
-                [&](const auto& style){return style.id==copied.id;}),next.profileStyles.end());
-            next.profileStyles.push_back(std::move(copied));
-            write_settings(settings_path(),next);settings=std::move(next);
-            cycleTimer();openProfile();publishCard();
-            status=L"Appearance copied from "+wide(source.name)+
-                (privatePicture ? L". Their picture is private." : L".");
+            EnableWindow(controls[UndoProfileLook],TRUE);
+            refreshProfileDraft();
+            if (waveStyle()) {page=profilePage;layout();}
+            status=L"Appearance copied to the draft. Save profile to apply.";
+            if (!pictureAllowed && !look.image.empty()) status=L"Style copied. The source picture is private.";
             error=false;return;
         }
         if ((notification==BN_CLICKED && (id==ProfileReset || id==UndoProfileLook)) ||
@@ -12935,30 +13091,26 @@ struct Window {
                 const bool copied=copyText(wide(profile->id));
                 status=copied ? L"Public profile ID copied." : L"Could not access the clipboard.";error=!copied;
             } else {
-                Settings next=settings;
-                next.profileStyles.erase(std::remove_if(next.profileStyles.begin(),next.profileStyles.end(),[&](const auto& s){return s.id==profile->id;}),next.profileStyles.end());
-                {
-                    const auto old=profileStyle(profile->id);
-                    Settings::ProfileStyle updated=old ? *old : Settings::ProfileStyle{};
-                    updated.id=profile->id;updated.initials=utf8(trimmed(textOf(ProfileInitials)));updated.tagline=utf8(trimmed(textOf(ProfileTagline)));
-                    updated.accent=unsigned(std::max(0,selected(ProfileAccent)));
-                    updated.availability=unsigned(std::max(0,selected(ProfileAvailability)));
-                    updated.pictureFit=unsigned(std::max(0,selected(ProfileFit)));updated.notifications=selected(ProfileNotifications)!=1;
-                    updated.nameColor=chosenNameColor();updated.fighter=unsigned(std::max(0,selected(ProfileFighter)));updated.sharing=unsigned(std::max(0,selected(ProfileSharing)));
-                    updated.friendAlerts=selected(ProfileFriendAlerts)!=1;updated.nameEffect=chosenEffect();
-                    if(heldTag()) {
-                        const auto link=utf8(trimmed(textOf(ProfileLink)));
-                        if(!link.empty() && !online::valid_channel_link(link)) {
-                            status=L"Channel links must start with https://www.twitch.tv/, https://www.youtube.com/, https://youtu.be/ or https://kick.com/.";
-                            error=true;return;
-                        }
-                        updated.link=link;
-                    }
-                    updated.about=utf8(trimmed(textOf(ProfileAbout)));updated.region=unsigned(std::max(0,selected(ProfileRegion)));updated.playstyle=unsigned(std::max(0,selected(ProfilePlaystyle)));
-                    applyCardLook(updated);
-                    next.profileStyles.push_back(std::move(updated));
+                if (profileEditorId!=profile->id) return;
+                auto updated=readProfileEditor();
+                if (heldTag() && !updated.link.empty() && !online::valid_channel_link(updated.link)) {
+                    status=L"Use a Twitch, YouTube, or Kick channel link.";
+                    error=true;
+                    pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+                    return;
                 }
-                write_settings(settings_path(),next);settings=std::move(next);cycleTimer();openProfile();publishCard();
+                applyCardLook(updated);
+                Settings next=settings;
+                const auto existing=std::find_if(next.profileStyles.begin(),next.profileStyles.end(),
+                    [&](const auto& style){return style.id==profile->id;});
+                if (existing==next.profileStyles.end()) next.profileStyles.push_back(std::move(updated));
+                else *existing=std::move(updated);
+                write_settings(settings_path(),next);
+                settings=std::move(next);
+                profileDrafts.erase(profile->id);
+                loadProfileEditor(profile->id);
+                refreshEnabled();
+                publishCard();
                 const auto saved=profileStyle(profile->id);
                 status=saved && saved->sharing==2 ? L"Profile saved. Your card stays on this PC." :
                        directory && directory->connected() ? L"Profile saved. Players online now see your card." : L"Profile saved. Players will see your card when you go online.";
@@ -13133,17 +13285,15 @@ struct Window {
             const int search=id==ClearPeopleSearch ? OnlinePeopleSearch : OnlineSearch;
             SetWindowTextW(controls[search],L"");focusControl(search);return;
         }
-        if(id==FocusOnlineSearch && notification==BN_CLICKED) {
-            if(isSettingsPage(page)) {focusControl(SettingsSearch);return;}
-            if(page==savesPage) {focusControl(SaveSearch);return;}
-            if(page==finderPage) {focusControl(ActionSearch);return;}
-            if (networkPage(page)) {
-                if (page==hostPage) openOnlineSection(0,OnlineSearch);
-                else focusControl(peoplePage() ? OnlinePeopleSearch : OnlineSearch);
-                return;
-            }
-            if (page==0) {focusControl(OnlineSearch);return;}
-            openActionFinder();return;
+        if (id==FocusOnlineSearch && notification==BN_CLICKED) {
+            const int search=isSettingsPage(page) ? SettingsSearch : page==savesPage ? SaveSearch :
+                page==finderPage ? ActionSearch : peoplePage() ? OnlinePeopleSearch : page==hostPage ? OnlineAddress :
+                page==0 || page==onlinePage ? OnlineSearch : 0;
+            if (search) {
+                focusControl(search);
+                SendMessageW(controls[search],EM_SETSEL,0,-1);
+            } else openActionFinder();
+            return;
         }
         if((id==RoomFilter || id==PlayerFilter) && notification==CBN_SELCHANGE) {
             auto next=settings;next.onlineRoomFilter=unsigned(std::max(0,selected(RoomFilter)));
@@ -14192,6 +14342,9 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
     const auto accent=design ? window->designAccent(*design) : orange;
     switch(message) {
     case WM_CREATE: {
+        static const auto dpiForWindow=reinterpret_cast<UINT(WINAPI*)(HWND)>(
+            GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow"));
+        if (const auto dpi=dpiForWindow ? dpiForWindow(hwnd) : 0u) window->friendsDpi=dpi;
         window->friendsFonts.make(window->friendsDpi);
         const auto add=[&](int id,const wchar_t* kind,const wchar_t* name,DWORD style) {
             const auto child=CreateWindowExW(0,kind,name,WS_CHILD|WS_VISIBLE|WS_TABSTOP|style,0,0,0,0,hwnd,
@@ -14211,6 +14364,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         add(FriendsAvailable,L"BUTTON",window->friendsAvailableOnly ? L"Available only" : L"All friends",BS_OWNERDRAW);
         add(FriendsCopy,L"BUTTON",L"Copy ID",BS_OWNERDRAW);
         add(FriendsMatch,L"BUTTON",L"Invite",BS_OWNERDRAW);
+        add(FriendsPaste,L"BUTTON",L"Paste ID",BS_OWNERDRAW);
         return 0;
     }
     case WM_GETMINMAXINFO: {
@@ -14221,7 +14375,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
     case WM_DPICHANGED: {
         if (HIWORD(wp)) window->friendsDpi=HIWORD(wp);
         window->friendsFonts.make(window->friendsDpi);
-        for (int id=FriendsQuery;id<=FriendsMatch;++id)
+        for (int id=FriendsQuery;id<=FriendsPaste;++id)
             SendMessageW(GetDlgItem(hwnd,id),WM_SETFONT,WPARAM(window->friendsFonts.body),TRUE);
         SendMessageW(GetDlgItem(hwnd,FriendsRows),LB_SETITEMHEIGHT,0,scale(43));
         const auto& bounds=*reinterpret_cast<const RECT*>(lp);
@@ -14234,6 +14388,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         const int width=int(client.right),height=int(client.bottom),margin=scale(16),inner=std::max(0,width-2*margin);
         MoveWindow(GetDlgItem(hwnd,FriendsQuery),margin,scale(59),inner,scale(32),TRUE);
         MoveWindow(GetDlgItem(hwnd,FriendsAvailable),margin,scale(102),scale(132),scale(32),TRUE);
+        MoveWindow(GetDlgItem(hwnd,FriendsPaste),scale(156),scale(102),scale(86),scale(32),TRUE);
         MoveWindow(GetDlgItem(hwnd,FriendsRows),margin,scale(146),inner,std::max(0,height-scale(278)),TRUE);
         const int actions[][3]={{FriendsCard,FriendsMatch,FriendsCopy},{FriendsBrowse,FriendsSend,FriendsClear}};
         for (int row=0;row<2;++row) {
@@ -14249,6 +14404,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         if (LOWORD(wp)==FriendsQuery && HIWORD(wp)==EN_CHANGE) {
             window->friendsWindowStatus.clear();
             window->refreshFriendsWindow();
+            InvalidateRect(hwnd,nullptr,FALSE);
         } else if (LOWORD(wp)==FriendsClear && HIWORD(wp)==BN_CLICKED) {
             const auto query=GetDlgItem(hwnd,FriendsQuery);
             SetFocus(query);
@@ -14257,17 +14413,22 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             window->friendsWindowAction(FriendsCard);
         } else if (LOWORD(wp)==FriendsRows && HIWORD(wp)==LBN_SELCHANGE) {
             window->refreshFriendsActions();
-        } else if (LOWORD(wp)>=FriendsCard && LOWORD(wp)<=FriendsMatch && HIWORD(wp)==BN_CLICKED) {
+        } else if (LOWORD(wp)>=FriendsCard && LOWORD(wp)<=FriendsPaste && HIWORD(wp)==BN_CLICKED) {
             window->friendsWindowAction(LOWORD(wp));
         }
         return 0;
     case WM_CLOSE: DestroyWindow(hwnd);return 0;
-    case WM_DESTROY:
+    case WM_DESTROY: {
+        RECT bounds{};
+        if (GetWindowRect(hwnd,&bounds) && !IsIconic(hwnd)) window->friendsWindowBounds=bounds;
+        window->friendsSearchDraft=window->friendsQuery();
+        if (const auto selected=window->selectedFriendInPopout()) window->friendsSelectedId=selected->id;
         window->friendsWindow=nullptr;
         window->friendsWindowRows.clear();
         window->friendsBuffer.release();
         window->friendsFonts.clear();
         return 0;
+    }
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORLISTBOX: {
         const auto dc=reinterpret_cast<HDC>(wp);
@@ -14295,13 +14456,17 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 RECT status=name;status.top=name.bottom-scale(4);status.bottom=rect.bottom-scale(2);
                 SelectObject(item.hDC,window->friendsFonts.caption);
                 SetTextColor(item.hDC,tone);
-                DrawTextW(item.hDC,window->statusLabel(row.presence).c_str(),-1,&status,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+                const auto summary=row.presence=="offline" ? window->seenText(window->friendSeen(row.id)) :
+                    window->statusLabel(row.presence);
+                DrawTextW(item.hDC,summary.c_str(),-1,&status,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
                 SelectObject(item.hDC,font);
             }
         } else {
             const bool disabled=(item.itemState&ODS_DISABLED)!=0;
+            const bool filter=item.CtlID==FriendsAvailable && window->friendsAvailableOnly;
             fill(item.hDC,rect,base);
-            smoothBox(item.hDC,rect,selected ? mix(raised,accent,62) : raised,focused ? accent : border,float(scale(6)));
+            smoothBox(item.hDC,rect,selected || filter ? mix(raised,accent,62) : raised,
+                      focused || filter ? accent : border,float(scale(6)));
             wchar_t label[96]{};GetWindowTextW(item.hwndItem,label,int(std::size(label)));
             const auto font=SelectObject(item.hDC,window->friendsFonts.body);
             SetTextColor(item.hDC,disabled ? faint : ink);SetBkMode(item.hDC,TRANSPARENT);
@@ -14329,9 +14494,11 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             text(std::to_wstring(window->friendsAvailableCount)+L" available",
                  {client.right/2,scale(8),client.right-scale(23),scale(48)},window->friendsFonts.caption,green,DT_RIGHT);
             text(std::to_wstring(window->friendsWindowRows.size())+L" shown",
-                 {scale(156),scale(102),client.right-scale(16),scale(134)},window->friendsFonts.caption,muted,DT_RIGHT);
+                 {scale(252),scale(102),client.right-scale(16),scale(134)},window->friendsFonts.caption,muted,DT_RIGHT);
             const auto footer=window->friendsWindowStatus.empty() ?
-                (window->friendsWindowRows.empty() ? L"No matching friends. Search or add by profile ID." :
+                (window->friendsWindowRows.empty() ? (window->friendsAvailableOnly ?
+                 L"No available friends match. Switch to All friends to see saved profiles." :
+                 L"No matching friends. Search or add by profile ID.") :
                  L"Enter  Open card    ·    Ctrl+C  Copy ID    ·    Ctrl+F  Search") : window->friendsWindowStatus;
             text(footer,{scale(16),client.bottom-scale(125),client.right-scale(16),client.bottom-scale(98)},
                  window->friendsFonts.caption,muted,DT_LEFT);
