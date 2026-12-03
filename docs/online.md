@@ -105,8 +105,9 @@ freezes the match for a moment.
   online or hosting. Double-click a row to open its card. Closing it returns
   to your selected friend. **Copy ID**, **Join room**, and **Invite** are
   available from the window when they apply. Press **Ctrl+F** to search or
-  **Ctrl+C** to copy the selected profile ID. Paste a full profile ID and
-  choose **Add by ID** to send a request.
+  **Ctrl+C** to copy the selected profile ID. **Paste ID** fills the search
+  from your clipboard. Choose **Add by ID** to send a request. The pop-out
+  remembers its size, position, and current search when you reopen it.
 - **Add friend:** look up a player by name or full profile ID. Open their
   card and choose **Add friend** to send a request. A request sent while they are offline waits until they come
   online. Saved profiles are available from **Friends** and quick access on Play.
@@ -331,8 +332,9 @@ select a PNG, JPEG or animated GIF from your PC. You can also drop a picture
 onto the Profile page. GIFs animate on Profile, Play and Online. Pictures are
 displayed in a circle. **Picture framing** chooses **Fill the circle** (crop to
 the center), **Fit the whole picture** (keep its edges), **Fill, keep the top**
-(crop but keep the top, good for faces) or **Zoom in**. Changing it saves right
-away and also updates the shared card. Initials are used when no picture is set.
+(crop but keep the top, good for faces) or **Zoom in**. Use **Preview my card**
+to check the crop, then choose **Save profile**. Initials are used when no
+picture is set.
 
 Pictures may be up to 16 MB, with up to 300 GIF frames. The launcher copies
 files to `%LOCALAPPDATA%\OpenKai2\profiles\images`. Removing or replacing a
@@ -402,10 +404,11 @@ The Profile page has an **Active profile** switcher. **Manage online profiles**
 opens name creation and removal on Online. Switching and removal are disabled
 while a game or room is active so a match keeps the identity it started with.
 
-Use **Copy appearance** to reuse another local profile’s picture, framing,
-initials, accent and tagline. It keeps the destination profile’s identity,
-friends and notification preference. **Save profile** saves the text, framing,
-accent and alert settings; choosing or removing a picture also saves them.
+Use **Copy appearance** to preview another local profile’s frame, colors,
+and picture when its sharing settings allow it. The editor keeps drafts while
+you visit other pages or switch profiles during the same launcher session.
+**Save profile** applies appearance, picture, and privacy edits together.
+**Discard edits** restores the last saved profile.
 
 **Online availability** lets each profile appear as Available, Away or Do not
 disturb. Hosting, joining and active matches take priority automatically. Do
@@ -423,7 +426,6 @@ other profiles. This recovery file stores a private identity key, just like the
 local settings file. It stays on this PC and is replaced on the next removal.
 The original picture files and game saves are kept.
 
-Launcher motion and hover hints can be changed under **Settings → Launcher**.
-Reduced motion keeps the dock, animated pictures and cycling profile accents
-still. Smooth mode also respects Windows’ animation preference. Ctrl+K, Ctrl+F
-and the dock shortcuts keep working when hover hints are off.
+Foreground animations follow the display refresh rate up to 240 FPS. Hover
+hints can be turned off under **Settings → Launcher**. Ctrl+K, Ctrl+F and the
+dock shortcuts remain available.

@@ -615,13 +615,34 @@ int main(int argc,char** argv) {
                                "Closing the player card did not return to the pop-out");
                     require(SendMessageW(popupRows,LB_GETCURSEL,0,0)==1,"Returning from a card lost the pop-out selection");
                     const std::wstring recipientId(recipient.id.begin(),recipient.id.end());
-                    SetWindowTextW(GetDlgItem(popup,1),recipientId.c_str());
+                    require(OpenClipboard(window),"Could not open the clipboard for Paste ID");
+                    EmptyClipboard();
+                    const size_t bytes=(recipientId.size()+1)*sizeof(wchar_t);
+                    const auto clipboard=GlobalAlloc(GMEM_MOVEABLE,bytes);
+                    const auto payload=clipboard ? GlobalLock(clipboard) : nullptr;
+                    if (payload) {
+                        std::memcpy(payload,recipientId.c_str(),bytes);
+                        GlobalUnlock(clipboard);
+                    }
+                    const bool copied=payload && SetClipboardData(CF_UNICODETEXT,clipboard);
+                    if (clipboard && !copied) GlobalFree(clipboard);
+                    CloseClipboard();
+                    require(copied,"Could not copy a test profile ID");
+                    SendMessageW(GetDlgItem(popup,10),BM_CLICK,0,0);
                     const auto addById=GetDlgItem(popup,5);
                     require(IsWindowEnabled(addById),"The pop-out did not recognize a full profile ID");
                     SendMessageW(addById,BM_CLICK,0,0);
                     wait_until([&]{return receivedRequest.load();},"The pop-out did not send a friend request by ID");
                     PostMessageW(popup,WM_CLOSE,0,0);
                     wait_until([&]{return !IsWindow(popup);},"Closing the Friends window did not dismiss it");
+                    command(popout);
+                    wait_until([&]{popup=FindWindowW(L"OpenKai2.FriendsWindow",nullptr);return IsWindowVisible(popup);},
+                               "Friends pop-out did not reopen");
+                    wchar_t lastQuery[128]{};
+                    GetWindowTextW(GetDlgItem(popup,1),lastQuery,int(std::size(lastQuery)));
+                    require(lastQuery==recipientId,"Reopening Friends cleared its search");
+                    PostMessageW(popup,WM_CLOSE,0,0);
+                    wait_until([&]{return !IsWindow(popup);},"The reopened Friends window did not close");
                     command(people);
                     require(!IsWindowVisible(ctl(directPassword)) && !IsWindowVisible(ctl(friendScope)),
                             "Online Players showed the Host or Friends interface");
@@ -1078,6 +1099,17 @@ int main(int argc,char** argv) {
                 key_press(VK_RETURN);
                 wait_until([&]{return IsWindowVisible(GetDlgItem(w,1470)) && IsWindowVisible(GetDlgItem(w,410));},
                            "The action finder did not open Controls");
+                key_press('K',VK_CONTROL);
+                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1102));},"Finder did not reopen from Controls");
+                wchar_t recent[128]{};
+                SendMessageW(GetDlgItem(w,1102),LB_GETTEXT,0,LPARAM(recent));
+                require(std::wstring(recent)==L"Controls","Finder did not put the recently used tool first");
+                SetWindowTextW(GetDlgItem(w,1101),L"graphics");
+                click(w,1486);
+                require(GetWindowTextLengthW(GetDlgItem(w,1101))==0 && !IsWindowEnabled(GetDlgItem(w,1486)),
+                        "Finder did not clear its search");
+                key_press(VK_ESCAPE);
+                wait_until([&]{return IsWindowVisible(GetDlgItem(w,410));},"Finder Escape did not return to Controls");
                 const auto beforeCancel=read_settings(settings_path()).controls;
                 click(w,410);key_press(VK_ESCAPE);
                 wait_until([&]{wchar_t label[100]{};GetWindowTextW(GetDlgItem(w,410),label,100);return std::wstring(label).find(L"Press a key")==std::wstring::npos;},"Escape did not cancel binding capture");
@@ -1134,8 +1166,25 @@ int main(int argc,char** argv) {
                 std::cout<<"[ui:stage] profile image selection"<<std::endl;
                 const auto portrait=root/L"My profile animation.gif";
                 {std::ofstream out(portrait,std::ios::binary);out.write(reinterpret_cast<const char*>(openkai2::test_images::gif),sizeof(openkai2::test_images::gif));}
+                SetWindowTextW(GetDlgItem(w,1008),L"Draft tagline");
+                keyboard_choice(GetDlgItem(w,1231),2);
                 choose_image(w,portrait,1040,L"Choose a profile picture");
                 auto picture=read_settings(settings_path());
+                require(picture.profileStyles[0].image.empty() && picture.profileStyles[0].sharing==0 &&
+                        picture.profileStyles[0].tagline=="Local appearance","Choosing a picture saved unrelated profile edits");
+                click(w,101);click(w,1000);
+                wchar_t tagline[64]{};
+                GetWindowTextW(GetDlgItem(w,1008),tagline,int(std::size(tagline)));
+                require(std::wstring(tagline)==L"Draft tagline" && SendMessageW(GetDlgItem(w,1231),CB_GETCURSEL,0,0)==2 &&
+                        IsWindowEnabled(GetDlgItem(w,1041)) && IsWindowEnabled(GetDlgItem(w,1485)),
+                        "Navigating away lost the profile draft");
+                click(w,1485);
+                GetWindowTextW(GetDlgItem(w,1008),tagline,int(std::size(tagline)));
+                require(std::wstring(tagline)==L"Local appearance" && !IsWindowEnabled(GetDlgItem(w,1041)) &&
+                        !IsWindowEnabled(GetDlgItem(w,1485)),"Discard did not restore the saved profile");
+                drop_file(w,portrait);
+                click(w,1010);
+                picture=read_settings(settings_path());
                 require(picture.profileStyles.size()==1 && !picture.profileStyles[0].image.empty() &&
                         picture.profileStyles[0].imageName=="My profile animation.gif" && std::filesystem::exists(portrait),
                         "Choosing a profile picture failed or removed the original");
@@ -1145,10 +1194,14 @@ int main(int argc,char** argv) {
                 require(read_settings(settings_path()).profileStyles[0].image==picture.profileStyles[0].image,
                         "Saving profile text discarded its picture");
                 click(w,1041);
+                require(read_settings(settings_path()).profileStyles[0].image==picture.profileStyles[0].image,
+                        "Removing a picture published the edit before Save");
+                click(w,1010);
                 require(read_settings(settings_path()).profileStyles[0].image.empty() && std::filesystem::exists(portrait) &&
                         !IsWindowEnabled(GetDlgItem(w,1041)),"Removing a profile picture deleted the original or stayed enabled");
                 drop_file(w,portrait);
-                require(!read_settings(settings_path()).profileStyles[0].image.empty(),"Dropping a profile picture did not work");
+                require(IsWindowEnabled(GetDlgItem(w,1041)) && IsWindowEnabled(GetDlgItem(w,1485)),
+                        "Dropping a picture did not update the profile draft");
                 keyboard_choice(GetDlgItem(w,1220),1);keyboard_choice(GetDlgItem(w,1221),1);keyboard_choice(GetDlgItem(w,1228),2);click(w,1010);
                 picture=read_settings(settings_path());
                 require(picture.profileStyles[0].pictureFit==1 && !picture.profileStyles[0].notifications && picture.profileStyles[0].availability==2,
@@ -1178,6 +1231,8 @@ int main(int argc,char** argv) {
                 require(restored.onlineName=="Recovered profile" && restored.onlineKeys.back()==std::string(64,'c') && !std::filesystem::exists(recoveryPath),
                         "Profile recovery did not restore the original identity");
                 keyboard_choice(GetDlgItem(w,1222),0);click(w,1223);
+                require(read_settings(settings_path()).profileStyles.size()==1,"Copying a look saved it before confirmation");
+                click(w,1010);
                 restored=read_settings(settings_path());
                 require(restored.profileStyles.size()==2 && restored.profileStyles.back().image==picture.profileStyles[0].image && restored.profileStyles.back().notifications && restored.profileStyles.back().availability==0,
                         "Copying appearance lost its picture or overwrote notification preferences");
