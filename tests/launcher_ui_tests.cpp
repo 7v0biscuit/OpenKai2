@@ -816,6 +816,12 @@ int main(int argc,char** argv) {
                     SetWindowTextW(GetDlgItem(w,finderSearch),L"developer render report");
                     require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==0,
                             "Developer tools appeared without a verified developer profile");
+                    SetWindowTextW(GetDlgItem(w,finderSearch),L"Developer Studio");
+                    require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==0,
+                            "Developer Studio appeared in search for an unverified profile");
+                    command(1560);
+                    require(IsWindowVisible(GetDlgItem(w,finderSearch)) && !IsWindowVisible(GetDlgItem(w,1561)),
+                            "An unverified profile opened Developer Studio directly");
                     SetWindowTextW(GetDlgItem(w,finderSearch),L"home layout templates");
                     wait_until([&]{return IsWindowVisible(GetDlgItem(w,finderList));},"Finder results stayed hidden after clearing a failed search");
                     require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==1,"Home layouts and Launcher settings still appear as separate destinations");

@@ -204,7 +204,8 @@ Each tag has its own set, and a profile can only use its own tag's effects. The
 
 - **[DEV]:** Shenron wish, Fusion dance, Super Saiyan, Ki blast, Frost demon,
   Super Saiyan 2, Dragon Balls, Spirit Bomb, Powering up, Aurora drift,
-  Solar ember, Lunar silk, Jade shimmer, Founder spectrum and Dev glass.
+  Solar ember, Lunar silk, Jade shimmer, Founder spectrum, Dev glass,
+  Aurora Developer, Blueprint Pulse and Solar Circuit.
 - **[TTV]:** Galick Gun, Majin Buu, Death Ball, Majin magic, Candy beam,
   Instant Transmission, Ginyu Force, Creator orchid and Broadcast violet.
 - **[YT]:** Kaio-ken, Kaio-ken x20, Red Ribbon, Champion belt, Cell Games,
@@ -230,6 +231,20 @@ their player card. Verified tag labels shimmer in their tag colors. With
 **Theme default**, a verified developer name uses the same golden sweep. A verified tag holder is recognized by other players even without
 a name effect. In online matches the opponent's name on the in-game banner is
 drawn with their name color, tag colors and name effect.
+
+### Developer Studio
+
+With a verified **[DEV]** profile active, open **Developer Studio** from Profile actions,
+Ctrl+Shift+D, or the Finder. Start a sample and move between pages to check
+launcher paint cost and spacing. Copy timing reports the 95th percentile over
+up to 480 recent paints. It records launcher paint activity, while GPU and
+display timing require a separate capture.
+
+Show guides outlines the scrollable content on launcher pages. Preview social,
+match, or system alerts without adding an inbox entry. The render and appearance
+reports are copied to the clipboard. Choose Aurora Developer, Blueprint Pulse,
+or Solar Circuit to stage its frame, card backdrop, accent, and animated name
+effect in your profile. Use **Undo look** to revert or **Save profile** to keep it.
 
 Tagged profiles can also add a **Channel link** (a Twitch, YouTube or Kick
 `https://` address). It is signed with the tag's key, and other players see an

@@ -2,5 +2,5 @@
 #pragma once
 namespace openkai2::launcher {
 inline constexpr char application_version[] = "0.8.6";
-inline constexpr wchar_t application_highlights[] = L"Controller navigation, a searchable mod library and more control over notifications.";
+inline constexpr wchar_t application_highlights[] = L"Developer Studio, controller navigation, searchable mods and notification filters.";
 }
