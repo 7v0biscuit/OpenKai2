@@ -362,13 +362,13 @@ enum Id {
     PageBackAction = 1470, PageTools, CardFriend, DevRenderReport, DevStyleReport, CopyCreatorCard, CardActivity, ProfileLookPreset, UndoProfileLook, RoomCopyDetails,
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
-    OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook
+    OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
               profilePage = 12, finderPage = 13, notificationsPage=14, helpPage=15, playerPage=16, wavePage=17, achievementsPage=18, playersPage=19, hostPage=20, friendsPage=21,
               displaySettingsPage=22, graphicsSettingsPage=23, gameSettingsPage=24, launcherSettingsPage=25,
-              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30;
+              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30, profileSetupPage=31;
 constexpr std::array settingsDestinations{settingsPage,displaySettingsPage,graphicsSettingsPage,gameSettingsPage,launcherSettingsPage};
 constexpr std::array profileDestinations{profilePage,profilePicturePage,profileAboutPage,profilePrivacyPage,profileUsersPage};
 bool isSettingsPage(int value) {return value==settingsPage || (value>=displaySettingsPage && value<=launcherSettingsPage);}
@@ -1031,7 +1031,8 @@ struct Window {
     std::unique_ptr<online::Directory> directory;
     std::future<std::pair<std::unique_ptr<online::Directory>, std::string>> connecting;
     std::chrono::steady_clock::time_point lastConnect{};
-    std::string connectedProfile, onlineProblem;
+    std::string connectedProfile, onlineProblem, inboxOwner;
+    unsigned connectionGeneration=0, connectingGeneration=0;
     int onlineView() const {
         const auto found=std::find(onlineDestinations.begin(),onlineDestinations.end(),page);
         return found==onlineDestinations.end() ? 0 : int(found-onlineDestinations.begin());
@@ -1062,6 +1063,8 @@ struct Window {
         bool done = false;
         std::optional<online::NameState> state;
         std::string name, renameFrom;
+        int starterLook=-1;
+        unsigned sharing=1;
         crypto::Seed seed{};
         std::chrono::steady_clock::time_point started;
     };
@@ -1074,7 +1077,7 @@ struct Window {
     unsigned launchState = 0;
     int pageScroll=0, laidOutPage=-1, wheelRemainder=0;
     int contentLeft=defaultContentInset, margin=defaultContentInset, shellHeader=defaultHeader;
-    std::array<int,developerPage+1> pageScrollPositions{};
+    std::array<int,profileSetupPage+1> pageScrollPositions{};
     ULONGLONG scrollActiveAt=0;
     int scrollDragOffset=0;
     bool draggingScrollRail=false;
@@ -1170,6 +1173,8 @@ struct Window {
     }
     std::vector<int> pageHistory;
     bool usingPageHistory=false;
+    int setupOrigin=0,setupReturnPage=0;
+    std::wstring setupMessage;
     int developerOrigin=0,developerReturnPage=0;
     std::string developerOwner;
     ui::FrameTrace developerTrace;
@@ -1363,7 +1368,7 @@ struct Window {
             settingsHeight=grid.height();
         }
         if (page == wavePage) return pageVisibleHeight();
-        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 816 : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 816 : page == profileSetupPage ? 698 : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 820 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -1836,7 +1841,7 @@ struct Window {
     int p(int n) const { return MulDiv(n, int(dpi), 96); }
     int unscale(int n) const { return MulDiv(n, 96, int(dpi)); }
     int navigationPage() const {
-        return page == wavePage || page == achievementsPage ? 0 : page == helpPage ? helpOrigin : page==developerPage ? developerOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
+        return page == wavePage || page == achievementsPage ? 0 : page == helpPage ? helpOrigin : page==developerPage ? developerOrigin : page==profileSetupPage ? setupOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
                isProfilePage(page) ? profileNavigation : page == playerPage ? playerNavigation : page == importPage ? modsPage : page == overlayPage ? speedrunPage : page == tabsPage || page == colorsPage || isSettingsPage(page) ? settingsPage : page;
     }
     std::vector<int> visibleTabs() const {
@@ -1944,8 +1949,8 @@ struct Window {
     static constexpr const wchar_t* pageTitles[]={L"Play",L"Online",L"Speedrun",L"Mods",L"Saves & backups",L"Settings",
         L"Updates",L"Controls",L"Import tool",L"Speedrun overlay",L"Arrange tabs",L"Theme colors",L"Profile",L"Find an action",L"Notifications",L"Help & shortcuts",L"Player profile",L"Home",L"Achievements",L"Online Players",L"Host & Direct Join",L"Friends",
         L"Display settings",L"Graphics settings",L"Game settings",L"Launcher settings",
-        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio"};
-    static_assert(std::size(pageTitles)==developerPage+1);
+        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio",L"Create a profile"};
+    static_assert(std::size(pageTitles)==profileSetupPage+1);
     const wchar_t* pageTitle(int index) const {
         if (index==onlinePage && waveStyle()) return L"Rooms";
         return index>=0 && index<int(std::size(pageTitles)) ? pageTitles[index] : L"";
@@ -1979,7 +1984,7 @@ struct Window {
     void waveBack() {
         if (networkPage(page) && room) {
             closeRoom(roomHost ? L"Room closed." : L"Stopped joining.");
-        } else if (page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage ||
+        } else if (page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage || page==profileSetupPage ||
                    isProfilePage(page) || page==importPage || page==overlayPage || page==tabsPage) navigateBack();
         else if(page==colorsPage)command(CloseColors,BN_CLICKED);
         else openWaveHome();
@@ -2241,6 +2246,7 @@ struct Window {
         const auto& category=waveCategories[size_t(waveCategory)];
         const auto& item=category.items[size_t(waveItem[size_t(category.icon-PlayTab)])];
         const int control=item.action>=PlayBudokai2 && item.action<=PlayBudokai3Original ? int(Play) : item.action;
+        if ((control==Play || control==LoadState) && !profileReady()) return;
         if ((control==Play || control==LoadState || control==VerifyIso || control==ChooseIso) &&
             !IsWindowEnabled(controls.at(control))) {
             status=item.action==VerifyIso && candidateIso.empty() ? L"Choose an ISO before verifying it."
@@ -3031,11 +3037,7 @@ struct Window {
             profileNavigation=navigationPage();
         }
         if (!profile) {
-            profileEditorId.clear();
-            profileEditorImage.clear();
-            profileEditorImageName.clear();
-            page=waveStyle() ? profileUsersPage : profilePage;
-            layout();focusControl(OnlineName);pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            openProfileSetup();
             return;
         }
         if (profileEditorId!=profile->id) loadProfileEditor(profile->id);
@@ -3891,13 +3893,14 @@ struct Window {
         if (!remote && !headerOnly) local=shownCard(playerCardId);
         const auto* style=profileStyle(playerCardId);
         const auto* shared=remote ? &remote->card : local.shared ? &local.card : nullptr;
+        const bool styleShared=style && style->sharing!=2;
         const unsigned design=playerCardPreview ? unsigned(std::max(0,selected(ProfileBackdrop))) :
-            remote ? remote->card.backdrop : style ? style->backdrop : 0u;
+            remote ? remote->card.backdrop : styleShared ? style->backdrop : 0u;
         const int width=unscale(client.right);
         const auto tagKey=verifiedTag(playerCardId,live ? live->name : playerCardName);
         const auto base=mix(panel,background,112);
         const auto accentIndex=playerCardPreview ? unsigned(std::max(0,selected(ProfileAccent))) :
-            remote ? remote->card.accent : style ? style->accent : 0u;
+            remote ? remote->card.accent : styleShared ? style->accent : 0u;
         const auto accent=tagKey ? tagColor(*tagKey) : accentIndex && accentIndex<accent_count && accentIndex!=rgb_accent
             ? colorOf(accents[accentIndex].color) : readableName(storedColor(avatarTone(playerCardId)),ink);
         {
@@ -3962,7 +3965,8 @@ struct Window {
         };
         if (playerCardSection==1) {
             const auto about=playerCardPreview ? trimmed(textOf(ProfileAbout)) : shared ? wide(shared->about) : std::wstring();
-            text(dc,about.empty() ? std::wstring(L"No shared bio.") : about,
+            text(dc,about.empty() ? std::wstring(playerCardPreview ? L"Add a bio on your About me page." :
+                shared ? L"This player hasn’t added a bio." : L"This player hasn’t shared a card.") : about,
                  30,210,width-60,67,fonts.body,ink,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
             const auto region=playerCardPreview ? unsigned(std::max(0,selected(ProfileRegion))) : shared ? shared->region : 0u;
             const auto playstyle=playerCardPreview ? unsigned(std::max(0,selected(ProfilePlaystyle))) : shared ? shared->playstyle : 0u;
@@ -3972,7 +3976,7 @@ struct Window {
             const auto lastMatch=recentSeen(playerCardId);
             value(L"Game version",playerCardPreview ? wide(application_version) :
                   live && !live->version.empty() ? wide(live->version) : L"Unavailable",211);
-            value(L"Room",hosted ? wide(hosted->name.empty() ? hosted->host : hosted->name) : L"No public room",240);
+            value(L"Room",hosted ? wide(hosted->name.empty() ? hosted->host : hosted->name) : live ? L"No public room" : L"Offline",240);
             if (!playerCardPreview)
                 value(L"Last played",lastMatch ? playedText(lastMatch) : L"No recent match with you",269);
             if (shared && shared->since>0) value(L"Member since",dateText(shared->since),298);
@@ -4099,7 +4103,7 @@ struct Window {
             const auto image=local && local->sharing==0 ? profileImage(local->image) :
                 remote && !remote->image.frames.empty() ? &remote->image : nullptr;
             if (image) paintRoundPhoto(target,*image,p(cx),p(cy),p(radius-2),fit,
-                                       local ? local->image : id,remote ? remote->revision : 0u);
+                                       local ? local->image : id,remote ? remote->revision : 0u,own);
             else text(target,letters,cx-radius,cy-24,radius*2,48,fonts.title,RGB(255,255,255),
                       DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
         };
@@ -4139,6 +4143,8 @@ struct Window {
         const int levelY=paintBadges(dc,profileBadges(shown,viewedPlayer,name),cx,badgeY,columnWidth);
         paintLevel(dc,shown,contentLeft+24,levelY+8,columnWidth);
         heading(dc,L"About",side,144,width);
+        if (own)
+            text(dc,L"SAVED PUBLIC VIEW",side,146,width,20,fonts.label,trim,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if(!shown.shared)
             text(dc,own ? L"Your card is kept on this PC. Choose what to share on your Profile page." : L"This player has not shared a player card.",side,180,width,60,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
         else
@@ -4399,9 +4405,9 @@ struct Window {
     std::array<PortraitImage,6> portraitImages;
     size_t nextPortraitImage=0;
     void paintRoundPhoto(HDC dc,const speedrun::SplitImage& image,int cx,int cy,int radius,unsigned mode,
-                         std::string_view source={},uint64_t revision=0) {
+                         std::string_view source={},uint64_t revision=0,bool firstFrame=false) {
         const int side=std::max(2,radius*2);
-        const auto frameIndex=image.frame_at(imageTicks());
+        const auto frameIndex=firstFrame ? 0u : image.frame_at(imageTicks());
         const auto found=std::find_if(portraitImages.begin(),portraitImages.end(),[&](const auto& portrait){
             return portrait.image==&image && portrait.source==source && portrait.revision==revision &&
                    portrait.frame==frameIndex && portrait.mode==mode && portrait.radius==radius;
@@ -5164,7 +5170,7 @@ struct Window {
         if (page < pageCount && page != savesPage && page != controlsPage)
             return false;
         navigatingBack = true;
-        page=page==helpPage ? helpReturnPage : page==developerPage ? developerReturnPage : page==finderPage ? finderReturnPage :
+        page=page==helpPage ? helpReturnPage : page==developerPage ? developerReturnPage : page==profileSetupPage ? setupReturnPage : page==finderPage ? finderReturnPage :
              isProfilePage(page) ? profileReturnPage : page==playerPage ? playerReturnPage :
              page==notificationsPage ? notificationsReturnPage : navigationPage();
         if (waveStyle() && page == 0) { page = wavePage; waveEnter = 0.0; }
@@ -5308,6 +5314,7 @@ struct Window {
                                                           {ProfileSectionPicture, L"Picture"},
                                                           {ProfileSectionAbout, L"About me"},
                                                           {ProfileSectionPrivacy, L"Privacy"},
+                                                          {ProfilePublicView, L"View shared profile"},
                                                           {ProfileSectionUsers, L"Users"},
                                                           {ChooseIso, L"Choose ISO…"},
                                                           {FindAction, L"Find"},
@@ -5406,6 +5413,8 @@ struct Window {
         edit(SaveSearch, L"Search saves or backup filenames");
         edit(SettingsSearch, L"Find a settings section");
         list(ActionList, L"Actions", 42, false);
+        combo(SetupLook,std::vector<std::wstring>(lookNames.begin()+1,lookNames.end()),0);
+        combo(SetupPrivacy,{L"Share card only",L"Keep card on this PC"},0);
         combo(DevToastKind,{L"Social alert",L"Match alert",L"System alert"},0);
         combo(DevLookChoice,{L"Aurora Developer",L"Blueprint Pulse",L"Solar Circuit"},0);
         combo(NotificationFilter,{L"All alerts",L"Social",L"Game & trophies",L"System & tools"},0);
@@ -5619,7 +5628,7 @@ struct Window {
         EnableWindow(controls[Play], !busy() && !running() && !room);
         SetWindowTextW(controls[ChooseIso], L"Choose ISO…");
         SetWindowTextW(controls[VerifyIso], L"Verify ISO");
-        SetWindowTextW(controls[Play], disc ? L"Play game" : L"Choose ISO");
+        SetWindowTextW(controls[Play], !active_profile_index(settings) ? L"Create profile" : disc ? L"Play game" : L"Choose ISO");
         SetWindowTextW(controls[HostGame], room && roomHost ? L"Close room" : L"Host room");
         SetWindowTextW(controls[JoinRoom], room && !roomHost && !directJoin ? L"Cancel" : L"Join room");
         SetWindowTextW(controls[JoinGame], room && !roomHost && directJoin ? L"Cancel" : L"Join address");
@@ -5639,7 +5648,8 @@ struct Window {
         EnableWindow(controls[NoticeDecline],pending.has_value());
         EnableWindow(controls[NoticeNext],pending && pending->waiting>0);
         EnableWindow(controls[ClearNotifications],visibleNotificationCount()>0);
-        SetWindowTextW(controls[ProfileAdd], nameCheck ? L"Checking\u2026" : L"Add");
+        SetWindowTextW(controls[ProfileAdd], nameCheck ? L"Checking\u2026" : page==profileSetupPage ? L"Create profile" : L"Add");
+        for (const int field : {SetupLook,SetupPrivacy}) EnableWindow(controls[field],profileEditable);
         const bool online = directory && directory->connected();
         const auto player=selectedPlayerId();
         const auto roomRow=SendMessageW(controls[RoomList],LB_GETCURSEL,0,0);
@@ -5721,6 +5731,7 @@ struct Window {
         for (const int id:{ProfileSave,ProfileReset,ProfilePreview,ProfileLookPreset})
             EnableWindow(controls[id],editingProfile);
         EnableWindow(controls[ProfileCopyId],profile.has_value());
+        EnableWindow(controls[ProfilePublicView],profile.has_value());
         EnableWindow(controls[ClearOnlineSearch],!textOf(OnlineSearch).empty());
         const bool editingSplit = settings.speedrun != 0;
         for (int id : {SplitStyleList,SplitNameField,SplitNameSave,SplitStyleAdd,SplitImageChoose,SplitImageRemove,SplitStyleReset})
@@ -5732,6 +5743,7 @@ struct Window {
     void layout() {
         if (layingOut) {layoutAgain=true;return;}
         if (page==developerPage && !hasDeveloperSession()) page=developerReturnPage;
+        if (page==profileSetupPage && active_profile_index(settings)) page=setupReturnPage;
         if (IsIconic(hwnd)) return;
         layingOut=true;
         struct FinishLayout {
@@ -5786,7 +5798,7 @@ struct Window {
             closePlayerCard(false);
             if (navigatingBack && !usingPageHistory && !pageHistory.empty() && pageHistory.back()==page)
                 pageHistory.pop_back();
-            if (laidOutPage>=0 && laidOutPage!=finderPage && !usingPageHistory && !navigatingBack &&
+            if (laidOutPage>=0 && laidOutPage!=finderPage && laidOutPage!=profileSetupPage && !usingPageHistory && !navigatingBack &&
                 (pageHistory.empty() || pageHistory.back()!=laidOutPage)) {
                 if (pageHistory.size()==32) pageHistory.erase(pageHistory.begin());
                 pageHistory.push_back(laidOutPage);
@@ -5877,7 +5889,17 @@ struct Window {
             position(NotificationFilter,right-345,recentTop()+18,180,36);
             position(ClearNotifications,right-156,recentTop()+18,132,36);
         }
-        if (page==developerPage) {
+        if (page==profileSetupPage) {
+            const int left=contentLeft+28,width=content-56;
+            position(OnlineName,left+10,196,width-20,34);
+            const auto look=ui::actionCell(left,width,266,0,2,40,16);
+            const auto privacy=ui::actionCell(left,width,266,1,2,40,16);
+            position(SetupLook,look.x,look.y,look.width,look.height);
+            position(SetupPrivacy,privacy.x,privacy.y,privacy.width,privacy.height);
+            position(ProfileAdd,left,328,std::min(186,width/2-8),42);
+            if (std::filesystem::exists(profileRecoveryPath()))
+                position(ProfileRecover,left+204,329,std::min(156,width/2-8),40);
+        } else if (page==developerPage) {
             const int left=contentLeft+24,width=content-48;
             const auto row=[&](std::initializer_list<int> actions,int y) {
                 int index=0;
@@ -6029,7 +6051,7 @@ struct Window {
                 }
                 if(profileView()<4) {
                     const int actionY=g.editBottom-62;
-                    const int actions[]={ProfileSave,ProfilePreview,ProfileReset,ProfileDiscard};
+                    const int actions[]={ProfileSave,profileView()==3 ? ProfilePublicView : ProfilePreview,ProfileReset,ProfileDiscard};
                     for (int i=0;i<int(std::size(actions));++i) {
                         const auto cell=ui::actionCell(g.area+24,g.right-g.area-48,actionY,i,int(std::size(actions)),40);
                         position(actions[i],cell.x,cell.y,cell.width,cell.height);
@@ -6695,6 +6717,7 @@ struct Window {
         case finderPage: return {counted(actionRows.size(),L"result",L"results"),orange};
         case notificationsPage: return {counted(noticeCount(),L"pending request",L"pending requests"),orange};
         case developerPage: return {L"Verified developer",gold};
+        case profileSetupPage: return {L"Required to play",gold};
         case helpPage: return {L"F1 · Help",muted};
         case achievementsPage: return {counted(achievementProgress.unlocked.size(),L"trophy earned",L"trophies earned"),gold};
         case launcherSettingsPage: return {L"Preview changes live",muted};
@@ -6729,10 +6752,11 @@ struct Window {
             L"Gameplay, speed and texture preferences.",L"Layout, appearance, shortcuts and motion.",
             L"Choose a photo and crop for your player card.",L"Edit your public bio and profile details.",
             L"Control invitations, visibility and alerts.",L"Create, switch and recover your local profiles.",
-            L"Inspect launcher motion and preview exclusive profile looks."};
+            L"Inspect launcher motion and preview exclusive profile looks.",
+            L"Choose the name and player card you’ll use across OpenKai2."};
         static_assert(std::size(subtitles)==std::size(pageTitles));
         const RECT tile{p(contentLeft),p(28),p(contentLeft+40),p(68)};
-        const int icon=page==achievementsPage ? OpenAchievements : page==helpPage ? OpenHelp : page==developerPage ? SettingsTab : isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
+        const int icon=page==achievementsPage ? OpenAchievements : page==helpPage ? OpenHelp : page==developerPage ? SettingsTab : page==profileSetupPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
             PlayTab+(page==controlsPage || page==savesPage ? page : navigationPage());
         const double enter=waveStyle() ? pageEnter() : 1.0,later=waveStyle() ? pageEnter(90.0) : 1.0;
         if(waveStyle()) {
@@ -7252,6 +7276,7 @@ struct Window {
         uint32_t previewColor=0;
         unsigned effect=0,matches=0,friends=0,backdrop=0;
         int frame=-1;
+        std::optional<unsigned> starterFrameColor;
         std::vector<std::pair<std::wstring,COLORREF>> badges;
         std::optional<identity::Tag> tag;
     };
@@ -7301,12 +7326,27 @@ struct Window {
          Gdiplus::Color lineStops[]={rgba(RGB(255,255,255),0),rgba(RGB(255,255,255),90),rgba(RGB(255,255,255),0)};Gdiplus::REAL linePlaces[]={0.f,0.3f,1.f};topLine.SetInterpolationColors(lineStops,linePlaces,3);
          g.FillRectangle(&topLine,P(cl+20),P(ct)+0.5f,P(cw-40),std::max(1.f,P(1)));}
         paintProfileRibbon(dc,{p(cl+16),p(ct+3),p(cr-16),p(ct+15)},light,face.backdrop);
-        const double radius=std::clamp(ch*0.27,28.0,68.0);
-        const int ax=int(cl+30+radius*1.32),ay=ct+ch/2;
-        avatar(dc,p(ax),p(ay),p(int(radius)),face.name,face.id,panel,-1,false,face.frame);
-        const int tx=int(ax+radius*1.32+22);
+        const bool showLevel=cw>=530 && !face.starterFrameColor;
+        const double radius=std::clamp(ch*(cw<480 ? 0.23 : 0.27),25.0,68.0);
+        const int ax=int(cl+24+radius*1.32),ay=ct+ch/2;
+        if (face.starterFrameColor) {
+            const int r=int(radius);
+            ellipse(dc,p(ax),p(ay),p(r+5),mix(panel,face.accent,92));
+            ellipse(dc,p(ax),p(ay),p(r),mix(panel,face.accent,118));
+            const auto frame=[this,ax,ay,r,design=unsigned(face.frame),tone=face.accent,tint=*face.starterFrameColor,letters=initials(face.name)](HDC target) {
+                paintFrame(target,p(ax),p(ay),p(r+4),design,tone,frameTint(tint),false);
+                text(target,letters,ax-r,ay-25,2*r,50,fonts.mark,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+            };
+            const int outer=r*2;
+            keepProfileMotion();
+            recordMotion(dc,{p(ax-outer),p(ay-outer),p(ax+outer),p(ay+outer)},frame);
+            frame(dc);
+        } else {
+            avatar(dc,p(ax),p(ay),p(int(radius)),face.name,face.id,panel,-1,false,face.frame);
+        }
+        const int tx=int(ax+radius*1.32+16);
         const int ringR=std::clamp(ch/6,26,46),ringX=cr-28-ringR,ringY=ct+22+ringR;
-        const int textRight=ringX-ringR-16,textWidth=std::max(1,textRight-tx);
+        const int textRight=showLevel ? ringX-ringR-16 : cr-24,textWidth=std::max(1,textRight-tx);
         const int namePixels=std::clamp(ch*21/100,26,56);
         const auto nameFont=fonts.cardFace(p(namePixels));
         int y=ct+std::max(12,ch/9);
@@ -7335,19 +7375,19 @@ struct Window {
         if(y+20<cb-70)text(dc,face.tagline,tx,y,textWidth,22,fonts.body,RGB(222,229,248),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         const unsigned level=profileLevel(face.matches);
         const double progress=level>=99 ? 1.0 : double(face.matches%5u)/5.0;
-        {
+        if (showLevel) {
             const float rx=P(ringX),ry=P(ringY),rr=P(ringR);
             for(int i=3;i>=1;--i){Gdiplus::SolidBrush halo(rgba(light,10*(4-i)));const float hr=rr+P(i*4);g.FillEllipse(&halo,rx-hr,ry-hr,hr*2,hr*2);}
             Gdiplus::SolidBrush disc(rgba(RGB(12,18,56),245));g.FillEllipse(&disc,rx-rr,ry-rr,rr*2,rr*2);
             Gdiplus::Pen track(rgba(RGB(255,255,255),36),P(5));g.DrawEllipse(&track,rx-rr+P(3),ry-rr+P(3),rr*2-P(6),rr*2-P(6));
             Gdiplus::Pen lit(rgba(light,255),P(5));lit.SetStartCap(Gdiplus::LineCapRound);lit.SetEndCap(Gdiplus::LineCapRound);
             g.DrawArc(&lit,rx-rr+P(3),ry-rr+P(3),rr*2-P(6),rr*2-P(6),-90.f,float(std::max(0.04,progress)*360.0));
+            text(dc,L"LV",ringX-ringR,ringY-ringR*6/10,ringR*2,14,fonts.label,RGB(176,184,224),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
+            text(dc,std::to_wstring(level),ringX-ringR,ringY-ringR*25/100,ringR*2,ringR,fonts.mark,RGB(255,255,255),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
+            text(dc,level>=99 ? std::wstring(L"Max level") : std::to_wstring(5u-face.matches%5u)+L" matches to level "+std::to_wstring(level+1),ringX-ringR-40,ringY+ringR+8,ringR*2+80,18,fonts.caption,RGB(190,198,230),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
         }
-        text(dc,L"LV",ringX-ringR,ringY-ringR*6/10,ringR*2,14,fonts.label,RGB(176,184,224),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
-        text(dc,std::to_wstring(level),ringX-ringR,ringY-ringR*25/100,ringR*2,ringR,fonts.mark,RGB(255,255,255),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
-        text(dc,level>=99 ? std::wstring(L"Max level") : std::to_wstring(5u-face.matches%5u)+L" matches to level "+std::to_wstring(level+1),ringX-ringR-40,ringY+ringR+8,ringR*2+80,18,fonts.caption,RGB(190,198,230),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
         const int tileH=std::clamp(ch/4,50,60),tileY=cb-18-tileH;
-        if(tileY>y+18) {
+        if(!face.starterFrameColor && tileY>y+18) {
             int sx=tx;
             const std::array<std::pair<const wchar_t*,std::wstring>,4> stats{{{L"MATCHES",std::to_wstring(face.matches)},{L"FRIENDS",std::to_wstring(face.friends)},{L"MAIN",face.fighter.empty() ? std::wstring(L"None") : face.fighter},{L"SINCE",face.since}}};
             for(const auto& [label,value]:stats) {
@@ -7717,6 +7757,41 @@ struct Window {
         RECT area{};GetClientRect(hwnd,&area);area.top=subGalaxyReady() ? 0 : p(shellHeader);area.bottom=std::max(area.top,area.bottom-p(dockReserve()));
         InvalidateRect(hwnd,&area,FALSE);
     }
+    void paintProfileSetup(HDC dc,int content) {
+        const int left=contentLeft+28,right=contentLeft+content,width=content-56;
+        panelBox(dc,contentLeft,120,right,430);
+        heading(dc,L"Your OpenKai2 identity",left,134,width);
+        text(dc,L"Use this profile for offline play, friends, and online matches.",left,167,width,23,fonts.caption,muted,
+             DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        box(dc,{p(left),p(193),p(right-28),p(230)},field,border,8);
+        const int half=(width-16)/2;
+        caps(dc,L"STARTER LOOK",left,246,half);
+        caps(dc,L"CARD VISIBILITY",left+half+16,246,half);
+        const auto message=setupMessage.empty() ? L"Play offline after setup. The online service checks your name when available." : setupMessage;
+        text(dc,message,left,382,width,36,fonts.caption,setupMessage.empty() ? muted : error ? red : gold,DT_WORDBREAK|DT_NOPREFIX);
+        panelBox(dc,contentLeft,448,right,668);
+        caps(dc,L"PLAYER CARD PREVIEW",left,465,width);
+        const auto& look=looks[size_t(std::clamp(selected(SetupLook),0,int(looks.size())-1))];
+        CardFace face;
+        face.name=trimmed(textOf(OnlineName));
+        if (face.name.empty()) face.name=L"Your player name";
+        face.nameColor=readableName(look.nameColor,ink);
+        face.previewColor=look.nameColor;
+        face.accent=colorOf(accents[look.accent].color);
+        face.backdrop=look.backdrop;
+        face.frame=int(look.frame);
+        face.starterFrameColor=look.frameColor;
+        face.tagline=selected(SetupPrivacy)==1 ? L"Card stays on this PC" : L"Card visible online · picture private";
+        paintCardFace(dc,{contentLeft+14,491,right-14,654},face);
+    }
+    std::pair<std::wstring,COLORREF> profileConnection() const {
+        if (directory && directory->connected()) {
+            if (directory->name_taken()) return {L"NAME TAKEN ONLINE · RENAME IN USERS",red};
+            return {L"ONLINE",green};
+        }
+        if (connecting.valid()) return {L"CONNECTING",gold};
+        return {L"OFFLINE PLAY AVAILABLE",muted};
+    }
     void paintProfileWave(HDC dc,int content) {
         const bool perks=heldTag().has_value();
         const auto g=profileWave(content,perks);
@@ -7745,6 +7820,8 @@ struct Window {
             const int accentIndex=std::max(0,selected(ProfileAccent));
             face.accent=accentIndex>0 && unsigned(accentIndex)<accent_count && unsigned(accentIndex)!=rgb_accent ? colorOf(accents[accentIndex].color) : orange;
             face.tag=heldTag();
+            const auto [connection,tone]=profileConnection();
+            const auto sharing=selected(ProfileSharing);
             if (!g.compact) {
                 const int centre=g.left+113;
                 avatar(dc,p(centre),p(214),p(64),face.name,face.id,panel,-1,false,face.frame);
@@ -7763,8 +7840,13 @@ struct Window {
                 text(dc,level>=99 ? std::wstring(L"Max level") : std::to_wstring(5u-face.matches%5u)+L" matches to level "+std::to_wstring(level+1),g.left,394,226,18,fonts.caption,muted,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
             }
             const bool edited=profileDrafts.count(profile->id)!=0;
-            caps(dc,edited ? L"PREVIEW · UNSAVED EDITS" : L"CARD PREVIEW",g.area+24,g.cardTop+14,240,edited ? gold : muted);
-            paintCardFace(dc,{g.area+14,g.cardTop+36,g.right-14,g.cardBottom-14},face);
+            const int titleWidth=std::min(230,(g.right-g.area-48)/2);
+            caps(dc,edited ? L"PREVIEW · UNSAVED EDITS" : L"CARD PREVIEW",g.area+24,g.cardTop+14,titleWidth,edited ? gold : muted);
+            text(dc,connection,g.area+24+titleWidth,g.cardTop+13,g.right-g.area-48-titleWidth,20,
+                 fonts.label,tone,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            paintCardFace(dc,{g.area+14,g.cardTop+36,g.right-14,g.cardBottom-36},face);
+            text(dc,sharing==2 ? L"Card kept on this PC" : sharing==1 ? L"Card shared · picture private" : L"Card and picture shared",
+                 g.area+24,g.cardBottom-30,g.right-g.area-48,22,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         } else {
             waveEmpty(dc,g.area,g.right,g.cardTop,g.cardBottom,L"Create your player profile",
                       L"Choose a name under Users to see your card here.",false);
@@ -7805,6 +7887,8 @@ struct Window {
         }
         const auto profile=activeProfile();if(!profile)return;
         const auto style=profileStyle(profile->id);
+        const auto [connection,tone]=profileConnection();
+        text(dc,connection,contentLeft+24,216,content-48,20,fonts.label,tone,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if(perks)paintTagTheme(dc,*heldTag(),contentLeft,246,split,1176);
         const unsigned design=unsigned(std::max(0,selected(ProfileBackdrop)));
         paintBackdrop(dc,{p(contentLeft),p(246),p(split),p(1176)},design,orange);
@@ -9205,6 +9289,8 @@ struct Window {
                      DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 if (actionRows.empty()) text(memory,L"No matching results. Try a shorter name or a profile ID.",
                     contentLeft+40,278,content-80,48,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
+            } else if (page==profileSetupPage) {
+                paintProfileSetup(memory,content);
             } else if (page==developerPage) {
                 paintDeveloperStudio(memory,content);
             } else if(page==helpPage) {
@@ -11019,6 +11105,7 @@ struct Window {
     void start(Job kind, std::filesystem::path source = {}) {
         const bool background = kind == Job::checkUpdate || kind == Job::downloadUpdate;
         if (background ? updating() : (busy() || child)) return;
+        if (kind==Job::launch && !profileReady()) return;
         if (background) activeUpdateJob = kind; else activeJob = kind;
         if (kind == Job::verify || kind == Job::launch)
             candidateIso = source.empty() ? settings.iso : source;
@@ -11103,6 +11190,8 @@ struct Window {
         refreshEnabled();
     }
     void launch() {
+        if (!active_profile_index(settings))
+            throw std::runtime_error(profile_required);
         wchar_t exe[32768]{};
         const auto n = GetModuleFileNameW(nullptr, exe, 32768);
         if (!n || n >= 32768)
@@ -11525,19 +11614,16 @@ struct Window {
     mutable ULONGLONG heldTagTime=0;
     mutable std::optional<identity::Tag> heldTagValue;
     std::optional<online::Profile> activeProfile() const {
-        for (size_t i = 0; i < settings.onlineProfiles.size() && i < settings.onlineKeys.size(); ++i)
-            if (settings.onlineProfiles[i] == settings.onlineName) {
-                if (activeValue && activeName == settings.onlineName && activeKey == settings.onlineKeys[i])
-                    return activeValue;
-                crypto::Seed seed{};
-                if (!crypto::from_hex(settings.onlineKeys[i], seed.data(), seed.size()))
-                    return std::nullopt;
-                activeValue = online::make_profile(seed, settings.onlineName);
-                activeName = settings.onlineName;
-                activeKey = settings.onlineKeys[i];
-                return activeValue;
-            }
-        return std::nullopt;
+        const auto index=active_profile_index(settings);
+        if (!index) return std::nullopt;
+        const auto& key=settings.onlineKeys[*index];
+        if (activeValue && activeName==settings.onlineName && activeKey==key) return activeValue;
+        crypto::Seed seed{};
+        if (!crypto::from_hex(key,seed.data(),seed.size())) return std::nullopt;
+        activeValue=online::make_profile(seed,settings.onlineName);
+        activeName=settings.onlineName;
+        activeKey=key;
+        return activeValue;
     }
     void tidyProfiles() {
         Settings next = settings;
@@ -11567,6 +11653,10 @@ struct Window {
         next.onlineName = name;
         next.onlineProfiles = names;
         next.onlineKeys = keys;
+        if (!next.onlineProfiles.empty() && !active_profile_index(next)) {
+            next.onlineName=next.onlineProfiles.front();
+            changed=true;
+        }
         if (!changed)
             return;
         try {
@@ -11618,24 +11708,44 @@ struct Window {
         error = false;
         return true;
     }
+    void openProfileSetup() {
+        if (page!=profileSetupPage) {
+            setupReturnPage=page==finderPage ? finderReturnPage : page;
+            if (isProfilePage(setupReturnPage)) setupReturnPage=profileReturnPage;
+            setupOrigin=navigationPage();
+            setupMessage.clear();
+            page=profileSetupPage;
+            layout();
+        }
+        focusControl(OnlineName);
+    }
     bool profileReady() {
-        if (activeProfile())
-            return true;
-        status = L"Add a profile on the Profile page before playing online.";
-        error = true;
-        openProfile();
+        if (active_profile_index(settings)) return true;
+        openProfileSetup();
         return false;
+    }
+    void finishProfileSetup() {
+        if (page!=profileSetupPage) return;
+        page=setupReturnPage;
+        openProfile(profilePage);
     }
     void addProfile() {
         auto name = utf8(trimmed(textOf(OnlineName)));
-        if (name.empty() || name.size() > 24) {
-            status = L"Type a profile name of up to 24 characters.";
-            error = true;
+        if (name.empty() || name.size()>24 || online::name_key(name).empty()) {
+            status=L"Choose a name with letters or numbers, up to 24 bytes.";
+            if (page==profileSetupPage) setupMessage=status;
+            error=true;
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if (const auto tag = identity::claimed_tag(name)) {
-            if (!identity::tag_seed(*tag) && !installTagKey(*tag))
+            if (!identity::tag_seed(*tag) && !installTagKey(*tag)) {
+                if (page==profileSetupPage) setupMessage=status;
+                pageDirty=true;
+                InvalidateRect(hwnd,nullptr,FALSE);
                 return;
+            }
             name = identity::held_name(name);
         }
         if (settings.onlineProfiles.size() >= 32) {
@@ -11661,6 +11771,11 @@ struct Window {
             auto check = std::make_shared<NameCheck>();
             check->name = name;
             check->seed = seed;
+            if (page==profileSetupPage) {
+                check->starterLook=std::clamp(selected(SetupLook),0,int(looks.size())-1);
+                check->sharing=selected(SetupPrivacy)==1 ? 2u : 1u;
+                setupMessage=L"Checking this name with the online service…";
+            }
             check->started = std::chrono::steady_clock::now();
             nameCheck = check;
             std::thread([check, owner, server = settings.onlineLobby, window = hwnd] {
@@ -11677,7 +11792,8 @@ struct Window {
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
-        useProfile(next, name);
+        useProfile(next,name);
+        finishProfileSetup();
     }
     bool installTagKey(identity::Tag tag) {
         const auto label = wide(identity::tag_label(tag));
@@ -11773,14 +11889,19 @@ struct Window {
         nameCheck.reset();
         refreshEnabled();
         (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
-        if (!state) {
+        if (!state && !check->renameFrom.empty()) {
             status = L"Could not reach the online service to check the name. Connect to the internet and try again.";
             error = true;
             return;
         }
-        if (*state == online::NameState::taken) {
-            status = wide(check->name) + L" is already used by another OpenKai2 profile. Profile names must be unique.";
-            error = true;
+        if (state==online::NameState::taken) {
+            status=wide(check->name)+L" is taken online. Choose another name.";
+            if (page==profileSetupPage) {
+                setupMessage=status;
+                focusControl(OnlineName);
+                SendMessageW(controls[OnlineName],EM_SETSEL,0,-1);
+            }
+            error=true;
             return;
         }
         Settings next = settings;
@@ -11814,7 +11935,31 @@ struct Window {
         next.onlineProfiles.push_back(check->name);
         next.onlineKeys.resize(next.onlineProfiles.size() - 1);
         next.onlineKeys.push_back(crypto::to_hex(check->seed.data(), check->seed.size()));
-        useProfile(next, check->name);
+        if (check->starterLook>=0) {
+            const auto& look=looks[size_t(check->starterLook)];
+            Settings::ProfileStyle style;
+            style.id=online::make_profile(check->seed,check->name).id;
+            style.frame=look.frame;
+            style.frameColor=look.frameColor;
+            style.backdrop=look.backdrop;
+            style.accent=look.accent;
+            style.nameColor=look.nameColor;
+            style.sharing=check->sharing;
+            style.since=int64_t(std::time(nullptr));
+            next.profileStyles.push_back(std::move(style));
+        }
+        try {
+            useProfile(next,check->name);
+        } catch (const std::exception& failure) {
+            status=wide(failure.what());
+            if (page==profileSetupPage) setupMessage=status;
+            error=true;
+            return;
+        }
+        if (!state) status=L"Profile saved. Play offline now. Your name will be checked when you connect.";
+        finishProfileSetup();
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
     }
     void useProfile(Settings &next, const std::string &name) {
         next.onlineName = name;
@@ -11823,7 +11968,7 @@ struct Window {
         SetWindowTextW(controls[OnlineName], L"");
         fillProfiles();
         reconnect();
-        status = L"Profile " + wide(name) + L" is ready for online play.";
+        status=L"Profile "+wide(name)+L" is ready to play.";
         error = false;
         refreshEnabled();
     }
@@ -11832,7 +11977,10 @@ struct Window {
         auto next=settings;restore_profile(next,read_settings(profileRecoveryPath()));
         const auto name=next.onlineName;useProfile(next,name);
         std::error_code ignored;std::filesystem::remove(profileRecoveryPath(),ignored);
-        status=L"Profile restored with its identity, friends and appearance.";if(isProfilePage(page))openProfile();layout();refreshEnabled();
+        status=L"Profile restored with its identity, friends and appearance.";
+        if (page==profileSetupPage) finishProfileSetup();
+        else if (isProfilePage(page)) openProfile();
+        layout();refreshEnabled();
     }
     void removeProfile() {
         if (settings.onlineProfiles.empty())
@@ -11864,11 +12012,44 @@ struct Window {
         fillProfiles();
         reconnect();
         status = L"Profile " + wide(name) + L" removed. Undo removal restores it.";
-        layout();
+        if (!active_profile_index(settings) && isProfilePage(page)) openProfileSetup();
+        else layout();
         error = false;
         refreshEnabled();
     }
+    void syncProfileInbox() {
+        const auto profile=activeProfile();
+        const auto owner=profile ? profile->id : std::string();
+        if (inboxOwner==owner) return;
+        if (!inboxOwner.empty()) {
+            auto& previous=profileInboxes[inboxOwner];
+            previous.history=std::move(toastHistory);
+            previous.outgoing=std::move(requestedFriends);
+            previous.unread=unreadToasts;
+        }
+        toastHistory.clear();
+        requestedFriends.clear();
+        unreadToasts=0;
+        if (const auto existing=profileInboxes.find(owner);existing!=profileInboxes.end()) {
+            toastHistory=std::move(existing->second.history);
+            requestedFriends=std::move(existing->second.outgoing);
+            unreadToasts=existing->second.unread;
+            profileInboxes.erase(existing);
+        }
+        inboxOwner=owner;
+        clearVisibleToasts();
+        removeTray();
+        {
+            std::lock_guard lock(onlineShared->mutex);
+            onlineShared->window=nullptr;
+        }
+        onlineShared=std::make_shared<OnlineShared>();
+        onlineShared->window=hwnd;
+        InvalidateRect(controls[OpenNotifications],nullptr,FALSE);
+    }
     void reconnect() {
+        ++connectionGeneration;
+        syncProfileInbox();
         closePlayerCard();
         if (directory)
             directory->close();
@@ -11880,10 +12061,12 @@ struct Window {
         refreshOnlineLists();
     }
     void ensureOnline() {
+        syncProfileInbox();
         if (connecting.valid()) {
             if (connecting.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
                 return;
             auto [opened, problem] = connecting.get();
+            if (connectingGeneration!=connectionGeneration) return;
             onlineProblem = problem;
             if (opened) {
                 directory = std::move(opened);
@@ -11911,9 +12094,11 @@ struct Window {
         directory.reset();
         connectedProfile = profile->id;
         auto shared = onlineShared;
+        connectingGeneration=connectionGeneration;
         connecting = std::async(std::launch::async, [shared, profile = *profile, server = settings.onlineLobby]() {
             auto opened = std::make_unique<online::Directory>();
             opened->on_change([shared] {
+                std::lock_guard lock(shared->mutex);
                 if (shared->window)
                     PostMessageW(shared->window, onlineChanged, 0, 0);
             });
@@ -12297,6 +12482,12 @@ struct Window {
     enum class ToastKind { info, online, friendship, invite, game, achievement, update, mods };
     struct Toast { ToastKind kind; std::wstring title,text; UINT_PTR id; double age=0,closeFrom=-1,y=-1; bool preview=false; };
     struct ToastRecord { ToastKind kind; std::wstring title,text; std::chrono::steady_clock::time_point when; };
+    struct ProfileInbox {
+        std::deque<ToastRecord> history;
+        std::set<std::string> outgoing;
+        int unread=0;
+    };
+    std::map<std::string,ProfileInbox> profileInboxes;
     std::vector<Toast> toasts;
     std::deque<Toast> waitingToasts;
     std::deque<ToastRecord> toastHistory;
@@ -12980,8 +13171,14 @@ struct Window {
     }
     void launchOnline(bool host, const std::wstring &target, const std::wstring &password) {
         launchState = 0;
-        if (!saveOnline() || !profileReady() || room)
+        if (!profileReady() || !saveOnline() || room) return;
+        if (directory && directory->connected() && directory->name_taken()) {
+            openProfile(waveStyle() ? profileUsersPage : profilePage);
+            status=L"This name is already in use online. Rename your profile to play online.";
+            error=true;
+            focusControl(OnlineName);
             return;
+        }
         netplay::RoomOptions options;
         options.host = host;
         options.name = settings.onlineName;
@@ -13202,7 +13399,8 @@ struct Window {
         return false;
     }
     void goBackFromPage() {
-        while (!pageHistory.empty() && pageHistory.back()==page) pageHistory.pop_back();
+        while (!pageHistory.empty() && (pageHistory.back()==page ||
+            (pageHistory.back()==profileSetupPage && active_profile_index(settings)))) pageHistory.pop_back();
         if (pageHistory.empty()) {
             if (!navigateBack() && waveStyle()) openWaveHome();
             return;
@@ -13236,7 +13434,7 @@ struct Window {
                 if (item.command==VerifySelectedIso) enabled=enabled && !candidateIso.empty() && !busy() && !running();
                 if (item.command==UndoSettings) enabled=previousSettings.has_value();
                 if (item.command==OpenSelectedCard) enabled=!selectedPlayerId().empty();
-                if (item.command==ProfilePreview || item.command==SaveCurrent) enabled=activeProfile().has_value();
+                if (item.command==ProfilePreview || item.command==ProfilePublicView || item.command==SaveCurrent) enabled=activeProfile().has_value();
                 if (item.command==PageTop || item.command==PageBottom) enabled=pageCanvasHeight()>pageVisibleHeight();
                 menuEntries.push_back({UINT(item.command),item.label,{},menuAction,false,!enabled});
             }
@@ -13259,7 +13457,7 @@ struct Window {
         case tabsPage: break;
         case colorsPage: add({{ColorCopy,L"Copy color preset"},{ColorPaste,L"Paste color preset"}});break;
         case profilePage: case profilePicturePage: case profileAboutPage: case profilePrivacyPage: case profileUsersPage:
-            add({{ProfileCopyId,L"Copy profile ID"},{ProfilePreview,L"Preview player card"},{SaveCurrent,L"Save profile"},{ProfileDiscard,L"Discard profile edits"}});
+            add({{ProfileCopyId,L"Copy profile ID"},{ProfilePreview,L"Preview edits"},{ProfilePublicView,L"View shared profile"},{SaveCurrent,L"Save profile"},{ProfileDiscard,L"Discard profile edits"}});
             if (heldTag()) add({{CopyCreatorCard,L"Copy creator card"}});
             if (holdsDevKey()) add({{OpenDeveloperStudio,L"Developer Studio"}});
             break;
@@ -13284,6 +13482,7 @@ struct Window {
         } else if (choice) command(choice,BN_CLICKED);
     }
     void playGame(int id) {
+        if (!profileReady()) return;
         static constexpr unsigned modes[]={0u,1u,2u,4u,3u};
         const unsigned mode=modes[id-PlayBudokai2];
         if (mode!=0u && settings.speedrun) {
@@ -13581,6 +13780,10 @@ struct Window {
              id==ProfileAvailability || id==ProfileNotifications || id==ProfileFriendAlerts ||
              id==ProfileRegion || id==ProfilePlaystyle)) {
             refreshProfileDraft();
+            return;
+        }
+        if (id==ProfilePublicView && notification==BN_CLICKED && isProfilePage(page)) {
+            if (const auto profile=activeProfile()) openPlayer(profile->id,profile->name);
             return;
         }
         if (id==ProfileDiscard && notification==BN_CLICKED && profileDrafts.erase(profileEditorId)) {
@@ -13901,6 +14104,14 @@ struct Window {
         if ((id == OnlineAddress || id == OnlineRoom || id == OnlinePassword) &&
             notification == EN_KILLFOCUS) {
             saveOnline();
+            return;
+        }
+        if (page==profileSetupPage &&
+            ((id==OnlineName && notification==EN_CHANGE) ||
+             ((id==SetupLook || id==SetupPrivacy) && notification==CBN_SELCHANGE))) {
+            if (id==OnlineName) setupMessage.clear();
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if (id == ProfileAdd && notification == BN_CLICKED) {
@@ -14603,6 +14814,7 @@ struct Window {
             layout();
             return;
         }
+        if ((id==Play || id==LoadState) && !profileReady()) return;
         if (id == InstallUpdate) {
             if (staged) { installRequested = true; refreshEnabled(); }
             else if (release) start(Job::downloadUpdate);

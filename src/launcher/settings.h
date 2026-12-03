@@ -2,6 +2,7 @@
 #pragma once
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 #include "input_bindings.h"
@@ -115,6 +116,9 @@ std::filesystem::path settings_path();
 std::filesystem::path textures_directory();
 Settings read_settings(const std::filesystem::path &file);
 void write_settings(const std::filesystem::path &file, const Settings &settings);
+std::optional<size_t> active_profile_index(const Settings& settings);
+void create_first_profile(Settings& settings, const std::string& name);
+inline constexpr char profile_required[]="Create a profile in the OpenKai2 launcher or use --create-profile NAME before playing.";
 void validate_settings(const Settings &settings);
 Settings profile_recovery(const Settings& settings, size_t index, const std::string& id);
 void restore_profile(Settings& settings, const Settings& recovery);

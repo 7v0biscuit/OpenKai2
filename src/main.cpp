@@ -102,10 +102,18 @@ void requestBattle(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) 
     originalBattleRequest(memory, context, runtime);
 }
 
+int createProfile(openkai2::launcher::Settings& preferences,const std::string& name) {
+    openkai2::launcher::create_first_profile(preferences,name);
+    openkai2::launcher::write_settings(openkai2::launcher::settings_path(),preferences);
+    std::cout<<"Local profile created. The name will be checked when you connect to the online service.\n";
+    return 0;
+}
+
 void usage() {
     std::cout << "Usage: OpenKai2 [--renderer=auto|gpu|vulkan|cpu] [--fps-limit=0..240] <path-to-Budokai-2-USA.iso>\n"
               << "Host display limit defaults to 240; 0 is unlimited. Game timing stays at its original rate.\n"
-              << "The original game ISO is required on every boot.\n"
+              << "The original game ISO is required on every boot. A local profile is also required to play.\n"
+              << "OpenKai2 --create-profile NAME creates the first local profile without a network connection.\n"
               << "OpenKai2 --self-test checks compiled callback dispatch without booting the game.\n"
               << "OpenKai2 --gpu-self-test checks GPU rendering without a game ISO.\n"
               << "OpenKai2 --display-self-test checks display filters without a game ISO.\n"
@@ -167,6 +175,10 @@ int main(int argc, char* argv[]) {
         if (count==2 && argument==L"--self-test") return openkai2::run_runtime_checks();
         if (count==2 && argument==L"--gpu-self-test") {log.open("gpu-test.log");return openkai2::run_gpu_checks(true);}
         if (count==2 && argument==L"--display-self-test") {log.open("display-test.log");return openkai2::test_presentation_filters();}
+        if (positional.size()==2 && positional[0]==L"--create-profile") {
+            const auto name=std::filesystem::path(positional[1]).u8string();
+            return createProfile(preferences,std::string(name.begin(),name.end()));
+        }
         if (count>2) { usage(); return 2; }
         interactive=count==1;
         if(interactive) {log.open("launcher.log");FreeConsole();return openkai2::launcher::run_window();}
@@ -189,9 +201,15 @@ int main(int argc, char* argv[]) {
         if(positional.size()==1u && positional[0]=="--self-test")return openkai2::run_runtime_checks();
         if(positional.size()==1u && positional[0]=="--gpu-self-test"){log.open("gpu-test.log");return openkai2::run_gpu_checks(true);}
         if(positional.size()==1u && positional[0]=="--display-self-test"){log.open("display-test.log");return openkai2::test_presentation_filters();}
+        if(positional.size()==2 && positional[0]=="--create-profile")
+            return createProfile(preferences,positional[1]);
         if(positional.size()!=1u){usage();return 2;}
         image=positional[0];
 #endif
+        if (!openkai2::launcher::active_profile_index(preferences)) {
+            log.open();
+            throw std::runtime_error(openkai2::launcher::profile_required);
+        }
         openkai2::GraphicsSettings display;
         display.width=preferences.width;display.height=preferences.height;
         display.textureFilter=preferences.textureFilter;display.upscaler=preferences.upscaler;

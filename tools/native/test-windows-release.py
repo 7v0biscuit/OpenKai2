@@ -10,8 +10,8 @@ import subprocess
 import tempfile
 
 
-def run(command, expected=0, capture=True):
-    result = subprocess.run(command, check=False, timeout=180, text=True,
+def run(command, expected=0, capture=True, env=None):
+    result = subprocess.run(command, check=False, timeout=180, text=True, env=env,
                             stdout=subprocess.PIPE if capture else None,
                             stderr=subprocess.STDOUT if capture else None)
     if result.returncode != expected:
@@ -141,12 +141,18 @@ def main():
         if 'Runtime scratchpad DMA regression passed' not in self_test:
             raise RuntimeError('Compiled scratchpad DMA regression did not pass.')
         missing = root / 'missing-game.iso'
-        run([str(executable), str(missing)], expected=1)
-        log = Path(os.environ['LOCALAPPDATA']) / 'OpenKai2/logs/startup.log'
+        profile_root = root / 'Fresh profile'
+        env = dict(os.environ, LOCALAPPDATA=str(profile_root))
+        run([str(executable), str(missing)], expected=1, env=env)
+        log = profile_root / 'OpenKai2/logs/startup.log'
+        if 'before playing' not in log.read_text(errors='replace'):
+            raise RuntimeError('A fresh installation did not require a profile.')
+        run([str(executable), '--create-profile', 'Release check'], env=env)
+        run([str(executable), str(missing)], expected=1, env=env)
         if 'Game ISO is required' not in log.read_text(errors='replace'):
-            raise RuntimeError('Installed executable did not retain its startup failure.')
+            raise RuntimeError('The executable did not continue to disc verification with an active profile.')
         run([str(assets / 'OpenKai2.exe'), '--help'])
-        run([str(assets / 'OpenKai2.exe'), str(missing)], expected=1)
+        run([str(assets / 'OpenKai2.exe'), str(missing)], expected=1, env=env)
         preserved = installed / 'user-note.txt'
         preserved.write_text('Keep this file.', encoding='utf-8')
         uninstaller = root / 'RunUninstall.exe'
