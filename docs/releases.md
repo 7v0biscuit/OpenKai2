@@ -17,7 +17,8 @@ a portable launcher and a per-user installer.
 For launcher-only updates, `package-windows.py --reuse-companions <previous.zip>
 --previous-bundle-sha256 <checksum>` can retain a verified Budokai 1 and 3
 build. It keeps the companion executables and their DLLs together and records
-the version and source revision of each executable in the new manifest.
+the version and source revision of each executable in the new manifest. Rebuild
+companions that predate the direct-launch profile check.
 
 With NSIS 3.11 installed, run:
 
@@ -32,8 +33,9 @@ python tools/native/test-windows-release.py dist
 ```
 
 This installs to a temporary path containing spaces, tests the installed
-application and single-file launcher, checks ISO rejection and startup logs,
-and uninstalls while preserving a user-created file. It refuses to run over an
+application and single-file launcher, checks the profile requirement for every
+bundled runner and game variant, checks ISO rejection and startup logs, and
+uninstalls while preserving a user-created file. It refuses to run over an
 existing OpenKai2 uninstall registration.
 
 `packaging/windows/release-input.json` pins the runtime-input commit, ZIP hash,

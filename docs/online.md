@@ -15,8 +15,9 @@ PC. Friends and stats follow that key when you rename the profile.
 The launcher checks the name against the online service when available. You can
 create a local profile and play offline during a service outage. If the name is
 already claimed when you connect, **Fix profile name** on Online opens the
-existing profile for rename. Its key, friends, and local appearance carry over. Case, spaces and symbols do not count, so "Joint", "joint" and
-"J-O-I-N-T" are the same name.
+existing profile for rename. Its key, friends, and local appearance carry over.
+Case, spaces and symbols do not count, so "Joint", "joint" and "J-O-I-N-T" are
+the same name.
 Players whose name does not match its holder are marked "(name not verified)" in
 the Players list, invites and friend requests.
 

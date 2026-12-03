@@ -147,6 +147,11 @@ def main():
         log = profile_root / 'OpenKai2/logs/startup.log'
         if 'before playing' not in log.read_text(errors='replace'):
             raise RuntimeError('A fresh installation did not require a profile.')
+        portable = assets / 'OpenKai2.exe'
+        portable_root = root / 'Fresh portable profile'
+        run([str(portable), str(missing)], expected=1, env=dict(os.environ, LOCALAPPDATA=str(portable_root)))
+        if 'before playing' not in (portable_root / 'OpenKai2/logs/startup.log').read_text(errors='replace'):
+            raise RuntimeError('The portable launcher did not require an active profile.')
         variants = {
             'OpenKai2-Budokai1.exe': ((), ('--budokai1.5',)),
             'OpenKai2-Budokai3.exe': ((), ('--original',)),
@@ -161,8 +166,8 @@ def main():
         run([str(executable), str(missing)], expected=1, env=env)
         if 'Game ISO is required' not in log.read_text(errors='replace'):
             raise RuntimeError('The executable did not continue to disc verification with an active profile.')
-        run([str(assets / 'OpenKai2.exe'), '--help'])
-        run([str(assets / 'OpenKai2.exe'), str(missing)], expected=1, env=env)
+        run([str(portable), '--help'])
+        run([str(portable), str(missing)], expected=1, env=env)
         preserved = installed / 'user-note.txt'
         preserved.write_text('Keep this file.', encoding='utf-8')
         uninstaller = root / 'RunUninstall.exe'
