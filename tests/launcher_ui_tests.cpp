@@ -839,7 +839,9 @@ int main(int argc,char** argv) {
                     command(247);
                     require(!active_profile_index(read_settings(settings_path())),"Setup accepted a blank name claim");
                     SetWindowTextW(GetDlgItem(w,240),L"First player");
-                    SendMessageW(GetDlgItem(w,1569),CB_SETCURSEL,2,0);
+                    require(SendMessageW(GetDlgItem(w,1569),CB_GETCOUNT,0,0)==8,
+                            "First-run setup is missing a starter look");
+                    SendMessageW(GetDlgItem(w,1569),CB_SETCURSEL,7,0);
                     command(1569,CBN_SELCHANGE);
                     SendMessageW(GetDlgItem(w,1570),CB_SETCURSEL,1,0);
                     command(1570,CBN_SELCHANGE);
@@ -851,9 +853,15 @@ int main(int argc,char** argv) {
                         GetWindowTextW(w,title,int(std::size(title)));
                         return std::wstring(title).find(L" — Profile")!=std::wstring::npos;
                     },"Setup did not open the new profile");
+                    command(1571);
+                    wait_until([&]{
+                        wchar_t title[128]{};
+                        GetWindowTextW(w,title,int(std::size(title)));
+                        return std::wstring(title).find(L"Player profile")!=std::wstring::npos;
+                    },"The saved public view did not open its own page");
                     const auto created=read_settings(settings_path());
                     require(created.onlineName=="First player" && created.profileStyles.size()==1 &&
-                            created.profileStyles[0].frame==8 && created.profileStyles[0].sharing==2,
+                            created.profileStyles[0].frame==13 && created.profileStyles[0].backdrop==13 && created.profileStyles[0].sharing==2,
                             "Setup did not save the chosen starter look and privacy");
                     command(finder);
                     wait_until([&]{return focused(finderSearch);},"Wave finder did not receive focus after its transition");
