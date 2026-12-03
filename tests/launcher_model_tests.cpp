@@ -50,6 +50,20 @@ void word(std::vector<uint8_t> &b, size_t at, uint32_t v) {
 int main() {
     try {
         {
+            Settings settings;
+            require(!active_profile_index(settings),"The default player name counted as a profile");
+            rejects([&]{create_first_profile(settings,"...");});
+            rejects([&]{create_first_profile(settings,"[DEV] Name");});
+            create_first_profile(settings,"Offline Player");
+            require(active_profile_index(settings)==0 && settings.onlineName=="Offline Player",
+                    "Creating a local profile did not select it");
+            const auto original=settings.onlineKeys;
+            rejects([&]{create_first_profile(settings,"Another player");});
+            require(settings.onlineKeys==original,"Profile setup replaced an existing key");
+            settings.onlineKeys[0][0]='x';
+            require(!active_profile_index(settings),"An invalid profile key unlocked play");
+        }
+        {
             using namespace std::chrono;
             ui::FrameTrace trace;
             const ui::FrameTrace::Clock::time_point start{seconds(1)};

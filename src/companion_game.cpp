@@ -126,6 +126,8 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         launcher::Settings preferences;
         try { preferences = launcher::read_settings(launcher::settings_path()); }
         catch (const std::exception &error) { std::cerr << "[settings] " << error.what() << "; using defaults\n"; }
+        if (!launcher::active_profile_index(preferences))
+            throw std::runtime_error(launcher::profile_required);
         if (original) {
             preferences.highFrameRate = 1u;
             preferences.fpsCounter = false;

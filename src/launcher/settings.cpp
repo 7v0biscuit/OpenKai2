@@ -18,6 +18,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <chrono>
+#include <random>
 #include <thread>
 #ifdef _WIN32
 #include <windows.h>
@@ -52,6 +53,39 @@ std::filesystem::path textures_directory() {
 std::filesystem::path settings_path() {
     return default_cache_directory().parent_path() / "settings.ini";
 }
+std::optional<size_t> active_profile_index(const Settings& settings) {
+    const auto count=std::min(settings.onlineProfiles.size(),settings.onlineKeys.size());
+    if (settings.onlineName.empty()) return std::nullopt;
+    for (size_t i=0;i<count;++i) {
+        if (settings.onlineProfiles[i]!=settings.onlineName) continue;
+        const auto& key=settings.onlineKeys[i];
+        if (key.size()==64 && std::all_of(key.begin(),key.end(),[](unsigned char c){return std::isxdigit(c)!=0;}))
+            return i;
+    }
+    return std::nullopt;
+}
+
+void create_first_profile(Settings& settings,const std::string& name) {
+    if (!settings.onlineProfiles.empty())
+        throw std::runtime_error("A local profile already exists. Use Manage profiles in the launcher to make changes.");
+    if (name.empty() || name.size()>24 || name.front()==' ' || name.back()==' ' ||
+        std::any_of(name.begin(),name.end(),[](unsigned char c){return c<32 || c==127 || c=='[' || c==']';}) ||
+        !std::any_of(name.begin(),name.end(),[](unsigned char c){return std::isalnum(c) || c>=128;}))
+        throw std::runtime_error("Choose a profile name of up to 24 UTF-8 bytes with at least one letter or number.");
+    std::random_device entropy;
+    constexpr char digits[]="0123456789abcdef";
+    std::string key;
+    key.reserve(64);
+    for (int i=0;i<32;++i) {
+        const auto byte=entropy()&255u;
+        key.push_back(digits[byte>>4]);
+        key.push_back(digits[byte&15u]);
+    }
+    settings.onlineProfiles={name};
+    settings.onlineKeys={std::move(key)};
+    settings.onlineName=name;
+}
+
 void validate_settings(const Settings &s) {
     if (s.fps > 240 || s.width < 640 || s.width > 7680 || s.height < 448 || s.height > 4320 ||
         s.windowMode > 1 || s.antialiasing > 5 || s.textureFilter > 2 || s.upscaler > 7 ||

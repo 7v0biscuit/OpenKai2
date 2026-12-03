@@ -4,19 +4,17 @@ Play versus against other players from the launcher's **Online** page (Ctrl+2).
 
 ## Profiles
 
-Profiles are managed on the **Profile** page. Type a name in **Name for a new
-profile** and press **Add**. The Online page only shows your active profile with
-**Customize profile** and **Copy profile ID**. You need a profile to play
-online, and you can keep several. Each profile has its own key, created on your
-PC, which proves to other players that you are you. Friends and invites are tied
-to the profile, not to the name.
+Create a local profile before your first offline or online game. The setup page
+lets you preview a starter look and choose whether to share the card. A shared
+starter card keeps your picture private. Open **Profile → Users** to add another
+profile or manage one you already use. Each profile has a key created on your
+PC. Friends and stats follow that key when you rename the profile.
 
-Profile names are unique across OpenKai2. When you add a profile the launcher
-checks the online service, and a name another profile already holds is refused.
-Case, spaces and symbols do not count, so "Joint", "joint" and "J-O-I-N-T" are
-the same name. The first profile to go online with a name keeps it. If a
-profile's name is already held by someone else, the Online page shows
-**Name taken** and the profile stays hidden until you add one with a free name.
+The launcher checks the name against the online service when available. You can
+create a local profile and play offline during a service outage. If the name is
+already claimed when you connect, **Users** lets you rename the same profile for
+online play. Case, spaces and symbols do not count, so "Joint", "joint" and
+"J-O-I-N-T" are the same name.
 Players whose name does not match its holder are marked "(name not verified)" in
 the Players list, invites and friend requests.
 
@@ -318,7 +316,8 @@ badge and experience bar,
 with **Card look**, **About you**, **Privacy & alerts** and the save buttons
 below. Launchers older than v0.6.2 don't show cards from v0.6.2 or later.
 
-**Preview my card** opens your player profile exactly as other players see it.
+**Preview edits** opens the current draft. **View shared profile** in Profile
+actions opens the saved public view with your sharing preferences applied.
 Online matches and the member-since date are counted automatically. **Copy
 profile ID** copies the public ID for sharing. **Use defaults** resets
 appearance without deleting the profile, its friends or its stats.

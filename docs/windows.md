@@ -16,6 +16,9 @@ their relative order when the two Play tools move out of the dock.
 Use the arrow keys and Enter to open a result; Esc returns to the previous page.
 Hover over a dock tab to see its keyboard shortcut. **Ctrl+O** selects an ISO,
 **F5** starts the game after verification, and **Ctrl+L** opens logs.
+On the first Play action, create a local profile. If you launch from a terminal,
+`OpenKai2 --create-profile "Player name"` sets up the first profile.
+Profile setup works without an internet connection.
 **Alt+Left** or **Esc** returns from a detail page. In dropdowns, Enter confirms
 a choice and Esc cancels it; browsing the list does not change saved settings.
 

@@ -519,8 +519,10 @@ int main(int argc,char** argv) {
             Settings wave;
             wave.autoUpdates=false;wave.discordPresence=false;wave.onlineLobby=service;
             wave.windowWidth=1060;wave.windowHeight=680;
-            wave.onlineName=owner.name;wave.onlineProfiles={owner.name};
-            wave.onlineKeys={openkai2::crypto::to_hex(owner.seed.data(),owner.seed.size())};
+            const auto secondary=online::make_profile(online::new_seed(),"Second Local Player");
+            wave.onlineName=owner.name;wave.onlineProfiles={owner.name,secondary.name};
+            wave.onlineKeys={openkai2::crypto::to_hex(owner.seed.data(),owner.seed.size()),
+                             openkai2::crypto::to_hex(secondary.seed.data(),secondary.seed.size())};
             wave.onlineFriends.push_back({owner.id,friendProfile.id,friendProfile.name});
             wave.onlineFriends.push_back({owner.id,otherFriend.id,otherFriend.name});
             write_settings(settings_path(),wave);
@@ -771,6 +773,23 @@ int main(int argc,char** argv) {
                     require(IsWindowEnabled(removeFriend),"The offline friend could not be removed from their card");
                     SendMessageW(removeFriend,BM_CLICK,0,0);
                     wait_until([&]{return SendMessageW(ctl(players),LB_GETCOUNT,0,0)==1;},"Removing a friend did not refresh the list");
+                    command(1210);
+                    SendMessageW(ctl(1492),CB_SETCURSEL,0,0);
+                    command(1492,CBN_SELCHANGE);
+                    require(IsWindowEnabled(ctl(1344)),"Original profile had no notification history for the switch test");
+                    const auto switchProfile=[&](int index,const std::string& name) {
+                        command(1343); // Users
+                        SendMessageW(ctl(246),CB_SETCURSEL,index,0);
+                        command(246,CBN_SELCHANGE);
+                        wait_until([&]{return read_settings(settings_path()).onlineName==name;},
+                                   "Selecting a local profile did not activate it");
+                        command(1210);
+                    };
+                    switchProfile(1,secondary.name);
+                    require(!IsWindowEnabled(ctl(1344)) && !IsWindowVisible(ctl(noticePlayer)),
+                            "Another local profile could see the original profile's notification data");
+                    switchProfile(0,owner.name);
+                    require(IsWindowEnabled(ctl(1344)),"Switching back discarded the original profile's history");
                 } catch (...) {failure=std::current_exception();}
                 if (window) PostMessageW(window,WM_CLOSE,0,0);
             });
@@ -786,6 +805,7 @@ int main(int argc,char** argv) {
             constexpr int focusSearch=1046, firstBinding=410;
             Settings wave;
             wave.autoUpdates=false;
+            wave.onlineLobby="127.0.0.1:9";
             wave.discordPresence=false;
             wave.waveRibbons=2;
             wave.homeItems[0]=7;
@@ -809,6 +829,32 @@ int main(int argc,char** argv) {
                     wait_until([&]{return focused(240);},"A new user could not reach the name field on the Wave profile page");
                     PostMessageW(GetDlgItem(w,240),WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return !IsWindowVisible(GetDlgItem(w,240));},"Escape did not return from the empty profile");
+                    for (const int play:{112,113,1480,1481,1482,1483,1484}) {
+                        command(play);
+                        wait_until([&]{return focused(240);},"A Play action skipped profile setup");
+                        require(!active_profile_index(read_settings(settings_path())),
+                                "Opening setup quietly created a profile");
+                    }
+                    SetWindowTextW(GetDlgItem(w,240),L"...");
+                    command(247);
+                    require(!active_profile_index(read_settings(settings_path())),"Setup accepted a blank name claim");
+                    SetWindowTextW(GetDlgItem(w,240),L"First player");
+                    SendMessageW(GetDlgItem(w,1569),CB_SETCURSEL,2,0);
+                    command(1569,CBN_SELCHANGE);
+                    SendMessageW(GetDlgItem(w,1570),CB_SETCURSEL,1,0);
+                    command(1570,CBN_SELCHANGE);
+                    command(247);
+                    wait_until([&]{return active_profile_index(read_settings(settings_path())).has_value();},
+                               "The unreachable lobby blocked local profile creation");
+                    wait_until([&]{
+                        wchar_t title[128]{};
+                        GetWindowTextW(w,title,int(std::size(title)));
+                        return std::wstring(title).find(L" — Profile")!=std::wstring::npos;
+                    },"Setup did not open the new profile");
+                    const auto created=read_settings(settings_path());
+                    require(created.onlineName=="First player" && created.profileStyles.size()==1 &&
+                            created.profileStyles[0].frame==8 && created.profileStyles[0].sharing==2,
+                            "Setup did not save the chosen starter look and privacy");
                     command(finder);
                     wait_until([&]{return focused(finderSearch);},"Wave finder did not receive focus after its transition");
                     SetWindowTextW(GetDlgItem(w,finderSearch),L"no matching entry at all");
