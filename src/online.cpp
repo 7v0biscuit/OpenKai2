@@ -726,6 +726,7 @@ void Directory::set_status(const std::string &status) {
 }
 
 bool Directory::invite(const std::string &player_id, const std::string &room_id, const std::string &token) {
+    if (nameTaken_) return false;
     Invite invite;
     invite.from_id = profile_.id;
     invite.from_name = profile_.name;
@@ -737,7 +738,7 @@ bool Directory::invite(const std::string &player_id, const std::string &room_id,
 }
 
 bool Directory::send_friend(const std::string &player_id, FriendKind kind) {
-    if (!valid_id(player_id) || player_id == profile_.id)
+    if (nameTaken_ || !valid_id(player_id) || player_id == profile_.id)
         return false;
     FriendMessage message;
     message.from_id = profile_.id;

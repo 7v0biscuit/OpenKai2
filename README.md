@@ -53,7 +53,7 @@ Play the Dragon World campaign, share a PC for local versus, or enter World Tour
 
 **Original Wave** is the animated XMB-style home. Preview five alternate layouts in **Settings → Launcher** or press **Ctrl+K** to find a page or tool. Use an XInput-compatible controller to navigate, open the Finder, or check Notifications. Animations pause when the launcher is inactive or minimized. [Layouts and themes](docs/windows.md#making-the-launcher-your-own)
 
-Choose from eight presets, 16 animated frames, and four card compositions. Compare covers in the design gallery before saving. Player cards separate the overview, bio, and activity, including public rooms and recent matches. The Friends pop-out lets you filter by availability, add friends by ID, and join or invite a friend. [Profile appearance](docs/online.md#profile-appearance) · [Friends and notifications](docs/online.md#friends-and-invites)
+Choose from eleven presets, 16 animated frames, and four card compositions. Compare covers in the design gallery and preview them in the friends pop-out before saving. Player cards separate the overview, bio, and activity, including public rooms and recent matches. The Friends pop-out lets you filter by availability, add friends by ID, and join or invite a friend. [Profile appearance](docs/online.md#profile-appearance) · [Friends and notifications](docs/online.md#friends-and-invites)
 
 The Discord integration in newer source builds shows your current game mode and lets you share game activity only. The companion bot offers setup links and match cards for Discord servers. [Discord integration](docs/discord.md)
 

@@ -147,6 +147,16 @@ def main():
         log = profile_root / 'OpenKai2/logs/startup.log'
         if 'before playing' not in log.read_text(errors='replace'):
             raise RuntimeError('A fresh installation did not require a profile.')
+        variants = {
+            'OpenKai2-Budokai1.exe': ((), ('--budokai1.5',)),
+            'OpenKai2-Budokai3.exe': ((), ('--original',)),
+        }
+        for name, modes in variants.items():
+            for runner in installed.rglob(name):
+                for mode in modes:
+                    failure = run([str(runner), *mode, str(missing)], expected=1, env=env)
+                    if 'before playing' not in failure:
+                        raise RuntimeError(f'{name} did not require an active profile on direct launch.')
         run([str(executable), '--create-profile', 'Release check'], env=env)
         run([str(executable), str(missing)], expected=1, env=env)
         if 'Game ISO is required' not in log.read_text(errors='replace'):

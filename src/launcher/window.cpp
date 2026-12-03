@@ -362,7 +362,7 @@ enum Id {
     PageBackAction = 1470, PageTools, CardFriend, DevRenderReport, DevStyleReport, CopyCreatorCard, CardActivity, ProfileLookPreset, UndoProfileLook, RoomCopyDetails,
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
-    OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply
+    OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -1032,6 +1032,7 @@ struct Window {
     std::future<std::pair<std::unique_ptr<online::Directory>, std::string>> connecting;
     std::chrono::steady_clock::time_point lastConnect{};
     std::string connectedProfile, onlineProblem, inboxOwner;
+    bool profileNameConflict() const { return directory && directory->connected() && directory->name_taken(); }
     unsigned connectionGeneration=0, connectingGeneration=0;
     int onlineView() const {
         const auto found=std::find(onlineDestinations.begin(),onlineDestinations.end(),page);
@@ -1174,6 +1175,7 @@ struct Window {
     std::vector<int> pageHistory;
     bool usingPageHistory=false;
     int setupOrigin=0,setupReturnPage=0,galleryReturnPage=profilePage;
+    int setupPlayAction=0,profileContinueAction=0;
     std::wstring setupMessage;
     int developerOrigin=0,developerReturnPage=0;
     std::string developerOwner;
@@ -1191,6 +1193,7 @@ struct Window {
     unsigned playerCardDpi=0;
     int playerCardSection=0;
     bool playerCardPreview=false;
+    std::optional<unsigned> playerCardPreviewBackdrop;
     std::tuple<unsigned,COLORREF,COLORREF> playerCardArtKey{};
     ui::Cell playerCardBounds{};
     struct Action { int id; const wchar_t *name; const wchar_t *keywords; };
@@ -2247,7 +2250,7 @@ struct Window {
         const auto& category=waveCategories[size_t(waveCategory)];
         const auto& item=category.items[size_t(waveItem[size_t(category.icon-PlayTab)])];
         const int control=item.action>=PlayBudokai2 && item.action<=PlayBudokai3Original ? int(Play) : item.action;
-        if ((control==Play || control==LoadState) && !profileReady()) return;
+        if ((control==Play || control==LoadState) && !profileReady(item.action)) return;
         if ((control==Play || control==LoadState || control==VerifyIso || control==ChooseIso) &&
             !IsWindowEnabled(controls.at(control))) {
             status=item.action==VerifyIso && candidateIso.empty() ? L"Choose an ISO before verifying it."
@@ -3055,13 +3058,14 @@ struct Window {
         uint32_t nameColor;
         unsigned nameEffect;
     };
-    static constexpr std::array<const wchar_t*,9> lookNames{
+    static constexpr std::array<const wchar_t*,12> lookNames{
         L"Choose a preset",L"Ice Glass",L"Sunset Orbit",L"Prism Night",L"Strata Jade",L"Midnight Console",
-        L"Glacier Trace",L"Crimson Arc",L"Starlight Relay"};
-    static constexpr std::array<ProfileLook,8> looks{{
+        L"Glacier Trace",L"Crimson Arc",L"Starlight Relay",L"Emerald Horizon",L"Violet Eclipse",L"Amber Nova"};
+    static constexpr std::array<ProfileLook,11> looks{{
         {7,13,7,23,0x1c7efffu,0}, {3,12,10,1,0x1ffe0a7u,0}, {8,15,8,16,0x1dcc1ffu,0},
         {4,14,4,19,0x1a6efcdu,0}, {14,13,14,20,0x1c5d7f4u,0},
-        {2,13,1,20,0x1d4edffu,0}, {6,12,6,6,0x1ffbabdu,0}, {13,15,13,21,0x1ffe8beu,0}
+        {2,13,1,20,0x1d4edffu,0}, {6,12,6,6,0x1ffbabdu,0}, {13,15,13,21,0x1ffe8beu,0},
+        {10,14,11,19,0x1b6ffe4u,0}, {9,15,15,16,0x1ebd3ffu,0}, {15,12,12,1,0x1ffdca3u,0}
     }};
     static_assert(lookNames.size()==looks.size()+1);
     static constexpr std::array<ProfileLook,3> developerLooks{{
@@ -3722,6 +3726,7 @@ struct Window {
         playerCardId.clear();
         playerCardName.clear();
         playerCardPreview=false;
+        playerCardPreviewBackdrop.reset();
         playerCardArt.release();
         playerCardOpened=0;
         endFrames(14);
@@ -3778,7 +3783,7 @@ struct Window {
         if (id.empty()) return PlayerMatch::unavailable;
         const auto profile=activeProfile();
         const auto live=directory && directory->connected() ? directory->player(id) : std::nullopt;
-        if (!profile || profile->id==id || !disc || busy() || running() || !live ||
+        if (!profile || profile->id==id || !disc || busy() || running() || !live || profileNameConflict() ||
             live->impostor || live->version!=application_version || isBlocked(id)) return PlayerMatch::unavailable;
         if (!room && roomHostedBy(live->name)) return PlayerMatch::join;
         if ((!room || roomHost) && (live->status.empty() || live->status=="online" || live->status=="hosting"))
@@ -3812,14 +3817,15 @@ struct Window {
         const bool saved=isFriend(playerCardId);
         changeLabel(CardFriend,saved ? L"Remove friend" : requestedFriends.count(playerCardId) ? L"Request sent" : L"Add friend");
         EnableWindow(friendButton,profile && !own && !isBlocked(playerCardId) &&
-                     (saved || (directory && directory->connected() && !requestedFriends.count(playerCardId) &&
+                     (saved || (directory && directory->connected() && !profileNameConflict() && !requestedFriends.count(playerCardId) &&
                                 !(live && live->impostor))));
         const auto match=playerMatch(playerCardId);
-        changeLabel(CardMatch,playerCardPreview ? L"Back to editor" : own ? L"Edit profile" : match==PlayerMatch::join ? L"Join room" : L"Invite");
+        changeLabel(CardMatch,playerCardPreview ? (playerCardPreviewBackdrop ? L"Back to gallery" : L"Back to editor") : own ? L"Edit profile" : match==PlayerMatch::join ? L"Join room" : L"Invite");
         EnableWindow(GetDlgItem(playerCard,CardMatch),own || match!=PlayerMatch::unavailable);
         InvalidateRect(playerCard,nullptr,FALSE);
     }
-    void openPlayerCard(const std::string& id,HWND source,const std::string& name={},bool preview=false) {
+    void openPlayerCard(const std::string& id,HWND source,const std::string& name={},bool preview=false,
+                        std::optional<unsigned> previewBackdrop=std::nullopt) {
         if (id.empty()) return;
         if (!playerCard) {
             playerCard=CreateWindowExW(WS_EX_CONTROLPARENT,playerCardClass,L"Player card",WS_CHILD|WS_CLIPSIBLINGS|WS_CLIPCHILDREN,
@@ -3837,6 +3843,7 @@ struct Window {
         cardReturnFocus=source;
         playerCardSection=0;
         playerCardPreview=preview;
+        playerCardPreviewBackdrop=previewBackdrop;
         SetWindowTextW(GetDlgItem(playerCard,CardCopyId),L"Copy ID");
         playerCardOpened=animateAmbient() ? motionTicks() : 0;
         playerCardId=id;
@@ -3987,7 +3994,8 @@ struct Window {
         const auto* style=profileStyle(playerCardId);
         const auto* shared=remote ? &remote->card : local.shared ? &local.card : nullptr;
         const bool styleShared=style && style->sharing!=2;
-        const unsigned design=playerCardPreview ? unsigned(std::max(0,selected(ProfileBackdrop))) :
+        const unsigned design=playerCardPreview ?
+            playerCardPreviewBackdrop.value_or(unsigned(std::max(0,selected(ProfileBackdrop)))) :
             remote ? remote->card.backdrop : styleShared ? style->backdrop : 0u;
         const int width=unscale(client.right);
         const ui::ProfileIdentityLayout identity({8,36,width-16,102},ui::profileComposition(design));
@@ -4021,9 +4029,7 @@ struct Window {
                  18,18,width-178,mix(accent,ink,105));
             const int presenceCode=!live || live->impostor ? 0 : live->status.empty() || live->status=="online" ? 1 : 2;
             if (style && !styleShared && !playerCardPreview) {
-                ellipse(dc,p(cx),p(cy),p(radius),mix(base,accent,116));
-                text(dc,initials(display),cx-radius,cy-18,2*radius,36,fonts.strong,ink,
-                     DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+                paintProfileMonogram(dc,p(cx),p(cy),p(radius),initials(display),mix(base,accent,116));
             } else {
                 avatar(dc,p(cx),p(cy),p(radius),display,playerCardId,base,-1,false,
                        playerCardPreview ? std::max(0,selected(ProfileFrame)) : -1,
@@ -4160,7 +4166,7 @@ struct Window {
         SetWindowTextW(controls[PlayerAction],own ? L"Edit my profile" : match==PlayerMatch::join ? L"Join their room" : L"Invite to play");
         SetWindowTextW(controls[PlayerFriend],isFriend(viewedPlayer) ? L"Remove friend" : requestedFriends.count(viewedPlayer) ? L"Friend request sent" : L"Add friend");
         SetWindowTextW(controls[PlayerBlock],isBlocked(viewedPlayer) ? L"Unblock" : L"Block");
-        const bool online=directory && directory->connected();
+        const bool online=directory && directory->connected() && !profileNameConflict();
         EnableWindow(controls[PlayerAction],own || match!=PlayerMatch::unavailable);
         EnableWindow(controls[PlayerFriend],profile && !own && !isBlocked(viewedPlayer) &&
                      (isFriend(viewedPlayer) || (online && !requestedFriends.count(viewedPlayer) && !(player && player->impostor))));
@@ -4213,8 +4219,7 @@ struct Window {
                 remote && !remote->image.frames.empty() ? &remote->image : nullptr;
             if (image) paintRoundPhoto(target,*image,p(cx),p(cy),p(radius-2),fit,
                                       local ? local->image : id,remote ? remote->revision : 0u,own);
-            else text(target,letters,cx-radius,cy-24,radius*2,48,fonts.mark,ink,
-                      DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+            else paintProfileMonogram(target,p(cx),p(cy),p(radius),letters,color);
         };
         if (shown.shared) {
             const int outer=radius*8/5+10;
@@ -4467,7 +4472,7 @@ struct Window {
         refreshEnabled();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
     }
     void publishCard() {
-        if(!directory || !directory->connected())return;
+        if(!directory || !directory->connected() || profileNameConflict())return;
         const auto profile=activeProfile();if(!profile || profile->id!=connectedProfile)return;
         if(const auto existing=profileStyle(profile->id);!existing || !existing->since) {
             Settings next=settings;
@@ -4910,6 +4915,39 @@ struct Window {
         (void)tone;
         g.ResetClip();
     }
+    void paintProfileMonogram(HDC dc,int cx,int cy,int radius,const std::wstring& letters,COLORREF tone,bool dim=false) {
+        if (radius>=p(23)) {
+            const float x=float(cx-radius),y=float(cy-radius),diameter=float(radius*2);
+            const auto light=mix(tone,RGB(233,245,255),65),dark=mix(tone,RGB(4,10,28),178);
+            Gdiplus::Graphics graphics(dc);
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            Gdiplus::LinearGradientBrush glaze(Gdiplus::PointF(x,y),Gdiplus::PointF(x+diameter,y+diameter),
+                drawingColor(light),drawingColor(dark));
+            graphics.FillEllipse(&glaze,x,y,diameter,diameter);
+            const float inset=float(std::max(1,p(4)));
+            Gdiplus::Pen rim(Gdiplus::Color(126,218,239,255),float(std::max(1,p(1))));
+            graphics.DrawArc(&rim,x+inset,y+inset,diameter-2*inset,diameter-2*inset,196.f,132.f);
+            Gdiplus::Pen lower(Gdiplus::Color(96,9,13,25),float(std::max(1,p(2))));
+            graphics.DrawArc(&lower,x+inset,y+inset,diameter-2*inset,diameter-2*inset,15.f,145.f);
+        } else {
+            ellipse(dc,cx,cy,radius,tone);
+        }
+        SavedDc guard(dc);
+        const auto font=radius>=p(23) ? fonts.cardFace(std::clamp(radius*62/100,p(15),p(42))) : fonts.label;
+        SelectObject(dc,font);
+        SetBkMode(dc,TRANSPARENT);
+        const UINT flags=DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX;
+        const RECT bounds{cx-radius,cy-radius,cx+radius+1,cy+radius+1};
+        if (radius>=p(23)) {
+            RECT shadow=bounds;
+            OffsetRect(&shadow,0,p(2));
+            SetTextColor(dc,RGB(12,18,31));
+            DrawTextW(dc,letters.c_str(),int(letters.size()),&shadow,flags);
+        }
+        RECT textBounds=bounds;
+        SetTextColor(dc,dim ? mix(ink,panel,76) : RGB(245,249,255));
+        DrawTextW(dc,letters.c_str(),int(letters.size()),&textBounds,flags);
+    }
     void avatar(HDC dc, int cx, int cy, int radius, const std::wstring &name, const std::string &key, COLORREF ring,
                 int presence = -1, bool dim = false, int frameOverride = -1,bool showPicture=true) {
         const auto style=profileStyle(key);
@@ -4954,20 +4992,15 @@ struct Window {
             ellipse(dc, cx, cy, radius + band, readableName(storedColor(glow(0.0)), ink));
         } else
             ellipse(dc, cx, cy, radius + std::max(1, radius / 8), ring);
-        ellipse(dc, cx, cy, radius, tone);
         if (photo) {
+            ellipse(dc,cx,cy,radius,tone);
             const auto fit=draft ? unsigned(std::max(0,selected(ProfileFit))) : style ? style->pictureFit : 0u;
             paintRoundPhoto(dc,*photo,cx,cy,std::max(1,radius-std::max(1,p(2))),fit,
                            draft ? profileEditorImage : style ? style->image : key,remote ? remote->revision : 0u);
         } else {
-        auto old = SelectObject(dc, radius >= p(18) ? fonts.strong : fonts.label);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, dim ? mix(RGB(255, 255, 255), panel, 110) : RGB(255, 255, 255));
-        const auto entered=draft ? trimmed(textOf(ProfileInitials)) : style ? wide(style->initials) : remote ? wide(remote->card.initials) : std::wstring();
-        const auto letters=entered.empty() ? initials(name) : entered;
-        RECT r{cx - radius, cy - radius, cx + radius + 1, cy + radius + 1};
-        DrawTextW(dc, letters.c_str(), int(letters.size()), &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(dc, old);
+            const auto entered=draft ? trimmed(textOf(ProfileInitials)) : style ? wide(style->initials) :
+                remote ? wide(remote->card.initials) : std::wstring();
+            paintProfileMonogram(dc,cx,cy,radius,entered.empty() ? initials(name) : entered,tone,dim);
         }
         if (radius >= p(16)) {
             const unsigned frameColor = frameOverride >= 0 ? unsigned(std::max(0, selected(ProfileFrameColor))) : style ? style->frameColor : remote ? remote->card.frame_color : 0u;
@@ -5448,6 +5481,8 @@ struct Window {
                                                           {ProfileSectionPrivacy, L"Privacy"},
                                                           {ProfilePublicView, L"View shared profile"},
                                                           {OpenProfileGallery,L"Browse designs"},{GalleryApply,L"Use this design"},
+                                                          {SetupLocal,L"Create offline"},{ContinueProfilePlay,L"Continue to game"},
+                                                          {GalleryPopout,L"Preview pop-out"},
                                                           {ProfileSectionUsers, L"Users"},
                                                           {ChooseIso, L"Choose ISO…"},
                                                           {FindAction, L"Find"},
@@ -5775,6 +5810,11 @@ struct Window {
         EnableWindow(controls[ProfileRemove], !settings.onlineProfiles.empty() && profileEditable);
         EnableWindow(controls[ProfileAdd], profileEditable);
         EnableWindow(controls[ProfileCopyId],activeProfile().has_value());
+        if (networkPage(page)) {
+            const auto profileLabel=profileNameConflict() ? L"Fix profile name" :
+                activeProfile() ? L"Customize profile" : L"Create profile";
+            if (textOf(HomeProfile)!=profileLabel) SetWindowTextW(controls[HomeProfile],profileLabel);
+        }
         EnableWindow(controls[ProfileRename], profileEditable && activeProfile().has_value());
         EnableWindow(controls[OnlineProfile],!settings.onlineProfiles.empty() && profileEditable);
         EnableWindow(controls[ProfileRecover],profileEditable && std::filesystem::exists(profileRecoveryPath()));
@@ -5786,9 +5826,12 @@ struct Window {
         EnableWindow(controls[NoticeDecline],pending.has_value());
         EnableWindow(controls[NoticeNext],pending && pending->waiting>0);
         EnableWindow(controls[ClearNotifications],visibleNotificationCount()>0);
-        SetWindowTextW(controls[ProfileAdd], nameCheck ? L"Checking\u2026" : page==profileSetupPage ? L"Create profile" : L"Add");
+        SetWindowTextW(controls[ProfileAdd], nameCheck ? L"Checking\u2026" : page==profileSetupPage ? L"Check name and create" : L"Add");
+        EnableWindow(controls[SetupLocal],page==profileSetupPage && !busy() && !running() && !room &&
+                    (!nameCheck || nameCheck->renameFrom.empty()));
+        EnableWindow(controls[ContinueProfilePlay],profileContinueAction && !busy() && !running() && !room);
         for (const int field : {SetupLook,SetupPrivacy}) EnableWindow(controls[field],profileEditable);
-        const bool online = directory && directory->connected();
+        const bool online = directory && directory->connected() && !profileNameConflict();
         const auto player=selectedPlayerId();
         const auto roomRow=SendMessageW(controls[RoomList],LB_GETCURSEL,0,0);
         const bool joinable=roomRow>=0 && size_t(roomRow)<roomRows.size() && roomRows[size_t(roomRow)].version==application_version && roomRows[size_t(roomRow)].id!=hostingRoom;
@@ -5924,6 +5967,10 @@ struct Window {
         }
         const bool pageChanged=laidOutPage!=page;
         if(pageChanged){
+            if (laidOutPage==profileSetupPage) {
+                setupPlayAction=0;
+                if (nameCheck && nameCheck->starterLook>=0) nameCheck.reset();
+            }
             if (isSettingsPage(laidOutPage)) settingsQueries[size_t(settingsSection(laidOutPage)+1)]=textOf(SettingsSearch);
             if (isSettingsPage(page)) {
                 restoringSettingsQuery=true;
@@ -6030,8 +6077,10 @@ struct Window {
         }
         if (page==profileGalleryPage) {
             const int left=contentLeft+24,width=content-48;
-            position(GalleryDesign,left,ui::ProfileGalleryLayout::controlsTop,width-190,39);
-            position(GalleryApply,right-178,ui::ProfileGalleryLayout::controlsTop,154,39);
+            const int row=ui::ProfileGalleryLayout::controlsTop;
+            position(GalleryDesign,left,row,width-322,39);
+            position(GalleryPopout,right-336,row,140,39);
+            position(GalleryApply,right-178,row,154,39);
         } else if (page==profileSetupPage) {
             const int left=contentLeft+28,width=content-56;
             position(OnlineName,left+10,196,width-20,34);
@@ -6039,9 +6088,14 @@ struct Window {
             const auto privacy=ui::actionCell(left,width,266,1,2,40,16);
             position(SetupLook,look.x,look.y,look.width,look.height);
             position(SetupPrivacy,privacy.x,privacy.y,privacy.width,privacy.height);
-            position(ProfileAdd,left,328,std::min(186,width/2-8),42);
-            if (std::filesystem::exists(profileRecoveryPath()))
-                position(ProfileRecover,left+204,329,std::min(156,width/2-8),40);
+            const bool recovery=std::filesystem::exists(profileRecoveryPath());
+            const int actions[]{ProfileAdd,SetupLocal,ProfileRecover};
+            const int count=recovery ? 3 : 2;
+            const int span=std::min(width,count*210);
+            for (int index=0;index<count;++index) {
+                const auto action=ui::actionCell(left,span,328,index,count,40,10);
+                position(actions[index],action.x,action.y,action.width,action.height);
+            }
         } else if (page==developerPage) {
             const int left=contentLeft+24,width=content-48;
             const auto row=[&](std::initializer_list<int> actions,int y) {
@@ -6148,6 +6202,11 @@ struct Window {
             if(waveStyle()) {
                 const bool tagged=heldTag().has_value();
                 const auto g=profileWave(content,tagged);
+                if (page==profilePage && profileContinueAction) {
+                    const auto title=std::wstring(L"Continue to ")+profilePlayTarget(profileContinueAction,settings.gameplay);
+                    SetWindowTextW(controls[ContinueProfilePlay],title.c_str());
+                    position(ContinueProfilePlay,g.right-218,g.cardBottom-36,196,29);
+                }
                 for (int i=0;i<5;++i) {
                     if (g.compact) {
                         const auto cell=ui::actionCell(g.left,content,410,i,5,40);
@@ -6233,6 +6292,11 @@ struct Window {
             if(heldTag())position(ProfileLink,side,1124,width,40);
             }
             if(!waveStyle()) {
+                if (profileContinueAction) {
+                    const auto title=std::wstring(L"Continue to ")+profilePlayTarget(profileContinueAction,settings.gameplay);
+                    SetWindowTextW(controls[ContinueProfilePlay],title.c_str());
+                    position(ContinueProfilePlay,right-220,211,196,30);
+                }
                 const int third=(content-48-32)/3;
                 position(ProfileFrame,contentLeft+24,1196+70,third,40);
                 position(ProfileBackdrop,contentLeft+24+third+16,1196+70,third,40);
@@ -6359,11 +6423,8 @@ struct Window {
             const Grid grid(content,contentLeft);
             const int bottom = h - 64;
             const int profileRow=Grid::field(onlineProfileTop-20,0);
-            SetWindowTextW(controls[HomeProfile],activeProfile() ? L"Customize profile" : L"Create profile");
-            if (!waveStyle() && page==onlinePage) {
-                position(HomeProfile,grid.x(1),profileRow,grid.column,36);
-                position(ProfileCopyId,grid.x(2),profileRow,grid.column,36);
-            }
+            position(HomeProfile,grid.x(1),profileRow,grid.column,36);
+            position(ProfileCopyId,grid.x(2),profileRow,grid.column,36);
             position(FriendsPopout,right-220,15,156,34);
             if (splitNetwork()) {
                 const ui::OnlineLayout hub(content,contentLeft,onlineListHeight());
@@ -7449,11 +7510,10 @@ struct Window {
         const int cx=hero.portraitX,cy=hero.portraitY,radius=hero.radius;
         ellipse(dc,p(cx),p(cy),p(radius+9),mix(base,accent,81));
         if (face.starterFrameColor) {
-            ellipse(dc,p(cx),p(cy),p(radius),mix(base,accent,130));
+            paintProfileMonogram(dc,p(cx),p(cy),p(radius),initials(face.name),accent);
             const auto portrait=[this,cx,cy,radius,design=unsigned(face.frame),accent,
-                                 tint=*face.starterFrameColor,letters=initials(face.name)](HDC target) {
+                                 tint=*face.starterFrameColor](HDC target) {
                 paintFrame(target,p(cx),p(cy),p(radius+4),design,accent,frameTint(tint),false);
-                text(target,letters,cx-radius,cy-25,2*radius,50,fonts.mark,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
             };
             const int outer=radius*17/10+7;
             keepProfileMotion();
@@ -7855,13 +7915,17 @@ struct Window {
         const int left=contentLeft+28,right=contentLeft+content,width=content-56;
         panelBox(dc,contentLeft,120,right,430);
         heading(dc,L"Your OpenKai2 identity",left,134,width);
-        text(dc,L"Use this profile for offline play, friends, and online matches.",left,167,width,23,fonts.caption,muted,
+        const auto description=setupPlayAction ? std::wstring(L"Create a profile to continue to ")+
+            profilePlayTarget(setupPlayAction,settings.gameplay)+L"." :
+            std::wstring(L"Use this profile for offline play, friends, and online matches.");
+        text(dc,description,left,167,width,23,fonts.caption,muted,
              DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         box(dc,{p(left),p(193),p(right-28),p(230)},field,border,8);
         const int half=(width-16)/2;
         caps(dc,L"STARTER LOOK",left,246,half);
         caps(dc,L"CARD VISIBILITY",left+half+16,246,half);
-        const auto message=setupMessage.empty() ? L"Play offline after setup. The online service checks your name when available." : setupMessage;
+        const auto message=setupMessage.empty() ?
+            L"Create offline to skip the name check. You can rename the same profile if the name is taken online." : setupMessage;
         text(dc,message,left,382,width,36,fonts.caption,setupMessage.empty() ? muted : error ? red : gold,DT_WORDBREAK|DT_NOPREFIX);
         panelBox(dc,contentLeft,448,right,668);
         caps(dc,L"PLAYER CARD PREVIEW",left,465,width);
@@ -7880,7 +7944,7 @@ struct Window {
     }
     std::pair<std::wstring,COLORREF> profileConnection() const {
         if (directory && directory->connected()) {
-            if (directory->name_taken()) return {L"NAME TAKEN ONLINE · RENAME IN USERS",red};
+            if (profileNameConflict()) return {L"NAME TAKEN ONLINE",red};
             return {L"ONLINE",green};
         }
         if (connecting.valid()) return {L"CONNECTING",gold};
@@ -7984,7 +8048,8 @@ struct Window {
                  fonts.label,tone,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             paintCardFace(dc,{g.area+14,g.cardTop+36,g.right-14,g.cardBottom-36},face);
             text(dc,sharing==2 ? L"Card kept on this PC" : sharing==1 ? L"Card shared · picture private" : L"Card and picture shared",
-                 g.area+24,g.cardBottom-30,g.right-g.area-48,22,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                 g.area+24,g.cardBottom-30,g.right-g.area-48-((page==profilePage && profileContinueAction) ? 208 : 0),
+                 22,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         } else {
             waveEmpty(dc,g.area,g.right,g.cardTop,g.cardBottom,L"Create your player profile",
                       L"Choose a name under Users to see your card here.",false);
@@ -9029,11 +9094,11 @@ struct Window {
         auto label = [&](int top, int row, int column, const wchar_t *value) {
             caps(dc, value, grid.x(column), Grid::label(top, row), grid.column);
         };
-        const bool taken = directory && directory->connected() && directory->name_taken();
+        const bool taken = profileNameConflict();
         const bool online = directory && directory->connected() && !taken;
         const auto profile = activeProfile();
         const int friendsOnline = onlineFriendCount();
-        const std::wstring service = taken ? std::wstring(L"Name taken by another player")
+        const std::wstring service = taken ? std::wstring(L"Name taken · offline play ready")
                                      : online ? (playerCount() <= 1 ? std::wstring(L"Online \u00b7 nobody else yet")
                                                                    : L"Online \u00b7 " + std::to_wstring(playerCount() - 1) +
                                                                          (playerCount() == 2 ? L" other player" : L" other players"))
@@ -9060,18 +9125,22 @@ struct Window {
         text(dc, service, nameLeft + 14, onlineProfileTop + 65, identity - 14, 18, fonts.caption, taken ? red : online ? ink : muted,
              DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         if (profile) {
-            const std::wstring circle = std::to_wstring(friendCount()) + (friendCount() == 1 ? L" friend" : L" friends") +
-                                        (friendsOnline ? L" \u00b7 " + std::to_wstring(friendsOnline) + L" online" : std::wstring());
-            text(dc, circle, nameLeft, onlineProfileTop + 83, identity, 18, fonts.caption, muted,
-                 DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            const auto style=profileStyle(profile->id);
+            const auto sharing=style ? style->sharing : 0u;
+            const auto audience=sharing==2 ? L"Card private" : sharing==1 ? L"Picture private" : L"Card shared";
+            const std::wstring detail=std::wstring(audience)+L"  ·  "+
+                (friendsOnline ? std::to_wstring(friendsOnline)+L" online" :
+                 std::to_wstring(friendCount())+(friendCount()==1 ? L" friend" : L" friends"));
+            text(dc,detail,nameLeft,onlineProfileTop+83,identity,18,fonts.caption,muted,
+                 DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
         fill(dc, {p(grid.x(1) - 9), p(onlineProfileTop + 20), p(grid.x(1) - 8), p(onlineProfileTop + 84)}, mix(panel, border, 160));
         if (waveStyle()) {
-            label(onlineProfileTop - 20,0,1,L"PLAYER CARD");
+            label(onlineProfileTop - 20,0,1,taken ? L"ONLINE IDENTITY" : L"PLAYER CARD");
             label(onlineProfileTop - 20,0,2,L"SHARE YOUR PROFILE ID");
         }
         else {
-            label(onlineProfileTop - 20, 0, 1, L"PLAYER CARD");
+            label(onlineProfileTop - 20, 0, 1, taken ? L"ONLINE IDENTITY" : L"PLAYER CARD");
             label(onlineProfileTop - 20, 0, 2, L"SHARE");
         }
         if (splitNetwork()) { paintOnlineWave(dc, content, online); return; }
@@ -9659,7 +9728,7 @@ struct Window {
             const int id = int(item.CtlID);
             const bool navigation = id >= PlayTab && id <= ControlsTab;
             const bool chosen = navigation && id == PlayTab + navigationPage();
-            const bool primary = id == Play;
+            const bool primary=id==Play || id==ContinueProfilePlay || (id==ProfileAdd && page==profileSetupPage);
             const bool taskChoice = (id == TaskCharacters && importTask == Task::characters) ||
                                     (id == TaskStages && importTask == Task::stages) ||
                                     (id == TaskMovesets && importTask == Task::movesets) ||
@@ -11850,28 +11919,61 @@ struct Window {
         error = false;
         return true;
     }
-    void openProfileSetup() {
+    void openProfileSetup(int playAction=0) {
         if (page!=profileSetupPage) {
+            setupPlayAction=playAction;
             setupReturnPage=page==finderPage ? finderReturnPage : page;
             if (isProfilePage(setupReturnPage)) setupReturnPage=profileReturnPage;
             setupOrigin=navigationPage();
             setupMessage.clear();
             page=profileSetupPage;
             layout();
+        } else if (playAction && setupPlayAction!=playAction) {
+            setupPlayAction=playAction;
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
         }
         focusControl(OnlineName);
     }
-    bool profileReady() {
+    bool profileReady(int playAction=0) {
         if (active_profile_index(settings)) return true;
-        openProfileSetup();
+        openProfileSetup(playAction);
         return false;
+    }
+    static const wchar_t* profilePlayTarget(int action,unsigned game) {
+        if (action==LoadState) return L"the saved state";
+        if (action>=PlayBudokai2 && action<=PlayBudokai3Original) {
+            static constexpr const wchar_t* titles[]{L"Budokai 2",L"Budokai 2.5",L"Budokai 1",L"Budokai 1.5",L"Budokai 3"};
+            return titles[action-PlayBudokai2];
+        }
+        static constexpr const wchar_t* modes[]{L"Budokai 2",L"Budokai 2.5",L"Budokai 1",L"Budokai 3",L"Budokai 1.5"};
+        return modes[std::min(game,4u)];
     }
     void finishProfileSetup() {
         if (page!=profileSetupPage) return;
+        profileContinueAction=std::exchange(setupPlayAction,0);
         page=setupReturnPage;
         openProfile(profilePage);
+        if (profileContinueAction) focusControl(ContinueProfilePlay);
     }
-    void addProfile() {
+    void continueProfilePlay() {
+        if (page!=profilePage || !profileContinueAction || busy() || running() || room) return;
+        const int action=std::exchange(profileContinueAction,0);
+        if (action==LoadState && !IsWindowEnabled(controls[LoadState])) {
+            status=L"Load state requires a verified ISO and a saved state.";
+            error=true;
+            layout();
+            return;
+        }
+        navigateBack();
+        command(action,BN_CLICKED);
+    }
+    void addProfile(bool saveLocal=false) {
+        if (busy() || running() || room) return;
+        if (nameCheck) {
+            if (saveLocal && page==profileSetupPage && nameCheck->renameFrom.empty()) finishNameCheck(true);
+            return;
+        }
         auto name = utf8(trimmed(textOf(OnlineName)));
         if (name.empty() || name.size()>24 || online::name_key(name).empty()) {
             status=L"Choose a name with letters or numbers, up to 24 bytes.";
@@ -11904,8 +12006,6 @@ struct Window {
                 error = true;
                 return;
             }
-            if (nameCheck)
-                return;
             const auto seed = online::new_seed();
             const auto owner = online::make_profile(seed, name).id;
             status = L"Checking that " + wide(name) + L" is free\u2026";
@@ -11920,6 +12020,7 @@ struct Window {
             }
             check->started = std::chrono::steady_clock::now();
             nameCheck = check;
+            if (saveLocal) {finishNameCheck(true);return;}
             std::thread([check, owner, server = settings.onlineLobby, window = hwnd] {
                 std::string problem;
                 const auto state = online::lookup_name(server, check->name, owner, problem);
@@ -12015,7 +12116,7 @@ struct Window {
         refreshEnabled();
         (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
     }
-    void finishNameCheck() {
+    void finishNameCheck(bool saveLocal=false) {
         if (!nameCheck)
             return;
         auto check = nameCheck;
@@ -12026,8 +12127,9 @@ struct Window {
             done = check->done;
             state = check->state;
         }
-        if (!done && std::chrono::steady_clock::now() - check->started < std::chrono::seconds(12))
+        if (!saveLocal && !done && std::chrono::steady_clock::now() - check->started < std::chrono::seconds(12))
             return;
+        if (saveLocal) state.reset();
         nameCheck.reset();
         refreshEnabled();
         (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
@@ -12179,6 +12281,7 @@ struct Window {
             profileInboxes.erase(existing);
         }
         inboxOwner=owner;
+        profileContinueAction=0;
         clearVisibleToasts();
         removeTray();
         {
@@ -13001,6 +13104,7 @@ struct Window {
         if (id.size()!=64 || !online::valid_id(id)) return L"Paste a full 64-character profile ID.";
         const auto profile=activeProfile();
         if (!profile || !directory || !directory->connected()) return L"Connect with a profile to send a request.";
+        if (profileNameConflict()) return L"Fix your profile name on Online before sending requests.";
         if (id==profile->id) return L"This is your profile ID.";
         if (isBlocked(id)) return L"This profile is blocked.";
         if (isFriend(id)) return L"This profile is already in your friends list.";
@@ -13311,14 +13415,21 @@ struct Window {
         joinRoomId = room.id;
         launchOnline(false, wide(room.address) + L":" + std::to_wstring(room.port), password);
     }
+    void resolveProfileName() {
+        openProfile(waveStyle() ? profileUsersPage : profilePage);
+        SetWindowTextW(controls[OnlineName],wide(settings.onlineName).c_str());
+        SendMessageW(controls[OnlineName],EM_SETSEL,0,-1);
+        focusControl(OnlineName);
+        status=L"Choose an available name and select Rename to keep your existing profile.";
+        error=true;
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
+    }
     void launchOnline(bool host, const std::wstring &target, const std::wstring &password) {
         launchState = 0;
         if (!profileReady() || !saveOnline() || room) return;
-        if (directory && directory->connected() && directory->name_taken()) {
-            openProfile(waveStyle() ? profileUsersPage : profilePage);
-            status=L"This name is already in use online. Rename your profile to play online.";
-            error=true;
-            focusControl(OnlineName);
+        if (profileNameConflict()) {
+            resolveProfileName();
             return;
         }
         netplay::RoomOptions options;
@@ -13612,6 +13723,7 @@ struct Window {
                                     {RaCopyHash,L"Copy verified disc hash"}});break;
         default: add({{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"}});break;
         }
+        if (networkPage(page) && profileNameConflict()) add({{HomeProfile,L"Fix profile name"}});
         if (!menuEntries.empty()) menuEntries.push_back({0,{},{},menuSeparator});
         add({{PageTop,L"Scroll to top"},{PageBottom,L"Scroll to bottom"}});
         if (page!=finderPage && !IsWindowVisible(controls[FindAction])) add({{FindAction,L"Find pages and tools"}});
@@ -13625,7 +13737,7 @@ struct Window {
         } else if (choice) command(choice,BN_CLICKED);
     }
     void playGame(int id) {
-        if (!profileReady()) return;
+        if (!profileReady(id)) return;
         static constexpr unsigned modes[]={0u,1u,2u,4u,3u};
         const unsigned mode=modes[id-PlayBudokai2];
         if (mode!=0u && settings.speedrun) {
@@ -13654,10 +13766,22 @@ struct Window {
         if(id==OpenHelp && notification==BN_CLICKED) {openHelp();return;}
         if (id==OpenDeveloperStudio && notification==BN_CLICKED) {openDeveloperStudio();return;}
         if (id==OpenProfileGallery && notification==BN_CLICKED) {openProfileGallery();return;}
+        if (id==SetupLocal && page==profileSetupPage && notification==BN_CLICKED) {
+            if (IsWindowEnabled(controls[SetupLocal])) addProfile(true);
+            return;
+        }
+        if (id==ContinueProfilePlay && notification==BN_CLICKED) {continueProfilePlay();return;}
         if (page==profileGalleryPage && id==GalleryDesign && notification==CBN_SELCHANGE) {
             EnableWindow(controls[GalleryApply],selected(GalleryDesign)!=selected(ProfileBackdrop));
             pageDirty=true;
             InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        if (page==profileGalleryPage && id==GalleryPopout && notification==BN_CLICKED) {
+            const auto profile=activeProfile();
+            const int design=selected(GalleryDesign);
+            if (profile && design>=0 && unsigned(design)<backdrop_count)
+                openPlayerCard(profile->id,controls[GalleryPopout],profile->name,true,unsigned(design));
             return;
         }
         if (page==profileGalleryPage && id==GalleryApply && notification==BN_CLICKED) {
@@ -13890,7 +14014,11 @@ struct Window {
         if (notification==BN_CLICKED && id==ProfileImageRemove) {
             previewProfileImage({},{});return;
         }
-        if (notification==BN_CLICKED && id==HomeProfile) {openProfile();return;}
+        if (notification==BN_CLICKED && id==HomeProfile) {
+            if (networkPage(page) && profileNameConflict()) resolveProfileName();
+            else openProfile();
+            return;
+        }
         if (notification==EN_CHANGE && isProfilePage(page) &&
             (id==ProfileTagline || id==ProfileInitials || id==ProfileAbout || id==ProfileLink)) {
             refreshProfileDraft();
@@ -14968,7 +15096,10 @@ struct Window {
             layout();
             return;
         }
-        if ((id==Play || id==LoadState) && !profileReady()) return;
+        if (id==Play || id==LoadState) {
+            if (!profileReady(id)) return;
+            profileContinueAction=0;
+        }
         if (id == InstallUpdate) {
             if (staged) { installRequested = true; refreshEnabled(); }
             else if (release) start(Job::downloadUpdate);

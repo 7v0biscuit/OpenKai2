@@ -456,6 +456,9 @@ void service_rooms_invites_passwords() {
         const auto copy = on::make_profile(on::new_seed(), "PICCOLO");
         require(copycat.open(service, copy, "0.1.67", error), "a second profile with a taken name connects");
         require(copycat.name_taken(), "the second profile is told its name is taken");
+        require(!copycat.send_friend(krillinProfile.id,on::FriendKind::request) &&
+                !copycat.invite(krillinProfile.id,on::new_id(),{}),
+                "a profile with a taken name cannot send friend requests or invites");
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
         require(krillin.players().size() == 1, "a profile with a taken name does not appear online");
         openkai2::mqtt::Client thief;
