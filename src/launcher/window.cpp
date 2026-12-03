@@ -10107,7 +10107,8 @@ struct Window {
         for (const auto &mod : modList)
             SendMessageW(target, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wide(mod.name).c_str()));
         SendMessageW(target, CB_SETCURSEL, previous > 0 && size_t(previous) <= modList.size() ? previous : 0, 0);
-        refreshEnabled();
+        if (page==modsPage) layout();
+        else refreshEnabled();
     }
     void startModJob(Job kind, const std::wstring &label, std::function<Result(const std::shared_ptr<Progress> &)> work) {
         if (busy() || child)
