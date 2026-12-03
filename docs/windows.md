@@ -610,6 +610,15 @@ registers, tag words, queue entries, and interrupt enables at a stall.
 The latest retail log shows an existing save loaded successfully, followed by
 a missing draw-setup callback. Preserve the existing `mc0` files.
 
+### Controller navigation
+
+Use an XInput-compatible controller on the XMB home, on launcher pages, or
+inside player cards and the Friends pop-out. The **D-pad** or **left stick**
+moves focus, **A** selects, and **B** goes back. The **bumpers** switch between
+tabs or home categories. **X** opens the Finder and **Y** opens
+Notifications from the main launcher. Use the keyboard for text entry and
+Windows file dialogues.
+
 ### Launcher shortcuts and support tools
 
 **F1** opens Help & shortcuts. It is also available under **Settings → Launcher**.

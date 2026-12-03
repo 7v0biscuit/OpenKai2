@@ -11,7 +11,11 @@ It can add any number of entries, and any number of mods can be enabled.
 
 ## The Mods page
 
-The launcher's **Mods** page (Ctrl+4) lists every mod in load order:
+On the launcher’s **Mods** page, search by name, author, or folder, or filter
+to enabled or disabled mods. The number beside each mod shows its priority
+in the full load order. The selected mod’s details show its characters,
+stages, and file changes. Press **Ctrl+F** to focus mod search.
+
 
 - **Enable / disable** switches the selected mod. Double-clicking it does the
   same.

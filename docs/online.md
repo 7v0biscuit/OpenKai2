@@ -133,15 +133,18 @@ freezes the match for a moment.
   **Decline** card in **Notifications** (the bell, or Ctrl+Shift+N), and joins without needing the
   room password.
 - **Notifications:** open the bell in the header to review requests. The card shows who sent the invite or friend request, how
-  long ago, which room, and how many more are waiting. Repeat invites from the
+  long ago, which room, and how many more are waiting. **Next request**
+  moves to the next pending request and keeps the current one in the inbox. Repeat invites from the
   same player are merged into one. The **Online** tab shows how many are
-  waiting. Below the card, **Recent** lists this session's alerts, newest
-  first, with how long ago each arrived; **Clear all** empties it. A blue dot
-  on the bell means alerts arrived since you last opened it.
+  waiting. **Recent alerts** lists this session's alerts and lets you filter
+  Social, Game & trophies, or System & tools. **Clear shown** clears the
+  current category. A blue dot on the bell means alerts arrived since you
+  last opened it.
 - **Pop-up alerts:** up to three alerts slide in along the edge of the
   launcher. They move beside or below an open player card. Point at an alert
   to pause it. Click its action to open the inbox or the relevant page, or
-  click × to dismiss it. Alerts wait while the launcher is inactive and go
+  click × to dismiss it. **Pause pop-ups** mutes them for this launcher
+  session while alerts continue to reach the inbox. Alerts wait while the launcher is inactive and go
   straight to **Recent** while the inbox is open. **Quiet** and **Do not
   disturb** keep social alerts in the inbox.
 
