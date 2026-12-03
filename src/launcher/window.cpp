@@ -1410,9 +1410,10 @@ struct Window {
         const int next=int(std::lround(scrollAt));
         scrollPageNow(next);
         if (settled || pageScroll!=next) {
-            redrawScrollViewport(true);
             scrollGliding=false;
             glideActive=false;
+            scrollControls();
+            redrawScrollViewport(true);
         }
         SetPropW(hwnd,L"OpenKai2.ScrollPos",reinterpret_cast<HANDLE>(intptr_t(scrollReported())));
     }
@@ -6532,7 +6533,8 @@ struct Window {
             const int y=where.pageY+shellHeader-pageScroll;
             where.visible=where.wanted && y+where.pageH>shellHeader && y<viewportBottom;
             where.y=p(y+where.adjust);
-            if (!where.visible && !shown) continue;
+            // Once scrolling stops, off-screen controls still need current bounds for focus and accessibility.
+            if (!where.visible && !shown && (!where.wanted || scrollGliding)) continue;
             UINT flags=SWP_NOACTIVATE|SWP_NOCOPYBITS|SWP_NOZORDER|SWP_NOSIZE;
             if (where.visible!=shown) flags|=where.visible?SWP_SHOWWINDOW:SWP_HIDEWINDOW;
             if (batch) batch=DeferWindowPos(batch,control,nullptr,where.x,where.y,0,0,flags);
