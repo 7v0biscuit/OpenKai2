@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Windows development prerelease.** [v0.8.7](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.7) redesigns player cards and full profiles, adds first-run profile setup, and keeps notification history tied to the active local profile. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
+> **Windows development prerelease.** [v0.8.8](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.8) requires a profile before play, adds offline setup with a return to your selected game, and updates profile previews and online name recovery. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
 
 ## Quick start
 
