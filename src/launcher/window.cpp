@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "launcher/window.h"
 #include "discord_presence.h"
+#include "launcher/controller_navigation.h"
 #include "launcher/display_font.h"
 #include "launcher/layout.h"
 #include "disc_image.h"
@@ -36,6 +37,7 @@
 #endif
 #include <windows.h>
 #include <mmsystem.h>
+#include <xinput.h>
 #include <windowsx.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -169,6 +171,7 @@ struct HostRow {
     static constexpr int label = onlineHostTop + 44, field = onlineHostTop + 62;
 };
 constexpr UINT onlineChanged = WM_APP + 30, onlineNotice = WM_APP + 31;
+constexpr UINT_PTR controllerTimer=15;
 
 enum Id {
     PlayTab = 101,
@@ -355,7 +358,7 @@ enum Id {
     OnlineFriends=1407, OnlinePlayerScope, OnlineFriendScope, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
     OpenOnlinePeople, OpenOnlineHost, CardOverview, CardAbout, CardPrevious, CardNext, NoticePlayer, OpenOnlineFriends, FriendsPopout,
     PageBackAction = 1470, PageTools, CardFriend, DevRenderReport, DevStyleReport, CopyCreatorCard, CardActivity, ProfileLookPreset, UndoProfileLook, RoomCopyDetails,
-    PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage,
+    PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
@@ -973,6 +976,9 @@ struct Window {
     int backupSort=0;
     bool restoringSaveQuery=false;
     std::vector<mods::ModInfo> modList;
+    std::vector<std::wstring> modLabels;
+    std::vector<size_t> modRows;
+    std::filesystem::path modFocus;
     std::shared_ptr<mods::SourceDisc> source, game;
     std::optional<mods::DiscRoster> sourceRoster, gameRoster;
     std::optional<std::vector<mods::DiscStage>> sourceStages;
@@ -1347,7 +1353,7 @@ struct Window {
             settingsHeight=grid.height();
         }
         if (page == wavePage) return pageVisibleHeight();
-        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 960 : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 820 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -1610,6 +1616,177 @@ struct Window {
         const int next=current==eligible.end() ? (backwards ? count-1 : 0) :
             (int(current-eligible.begin())+count+(backwards ? -1 : 1))%count;
         focusControl(eligible[size_t(next)]);
+    }
+    ui::PadNavigation controller;
+    DWORD controllerSlot=XUSER_MAX_COUNT;
+    UINT controllerInterval=0;
+    using ControllerState=DWORD (WINAPI*)(DWORD,XINPUT_STATE*);
+    static ControllerState controllerState() {
+        static const auto probe=[]() -> ControllerState {
+            for (const auto file:{L"xinput1_4.dll",L"xinput9_1_0.dll"}) {
+                if (const auto library=LoadLibraryExW(file,nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)) {
+                    if (const auto state=GetProcAddress(library,"XInputGetState"))
+                        return reinterpret_cast<ControllerState>(state);
+                    FreeLibrary(library);
+                }
+            }
+            return nullptr;
+        }();
+        return probe;
+    }
+    void controllerCadence(UINT interval) {
+        if (controllerInterval==interval) return;
+        if (interval) SetTimer(hwnd,controllerTimer,interval,nullptr);
+        else KillTimer(hwnd,controllerTimer);
+        controllerInterval=interval;
+    }
+    static bool controllerControl(HWND control,bool visible) {
+        return control && IsWindowEnabled(control) &&
+            (GetWindowLongPtrW(control,GWL_STYLE)&WS_TABSTOP) &&
+            (!visible || IsWindowVisible(control));
+    }
+    static void controllerKey(HWND target,WPARAM key) {
+        if (target && IsWindowEnabled(target)) {
+            PostMessageW(target,WM_KEYDOWN,key,1);
+            PostMessageW(target,WM_KEYUP,key,1l|(1l<<30)|(1l<<31));
+        }
+    }
+    HWND controllerDropdown() const {
+        for (const auto& [id,control]:controls)
+            if (IsWindowVisible(control) && SendMessageW(control,CB_GETDROPPEDSTATE,0,0)==TRUE)
+                return control;
+        return nullptr;
+    }
+    void moveControllerFocus(HWND popup,ui::PadDirection direction) {
+        if (!popup && controlsDeferred) revealControls();
+        struct Target { HWND control; ui::Cell cell; };
+        std::vector<Target> targets;
+        if (popup) {
+            for (auto child=GetWindow(popup,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)) {
+                if (!controllerControl(child,true)) continue;
+                RECT bounds{};
+                if (GetWindowRect(child,&bounds))
+                    targets.push_back({child,{bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top}});
+            }
+        } else {
+            targets.reserve(scrollOrder.size());
+            for (int id:scrollOrder) {
+                const auto& where=scrollPlan.at(id);
+                const auto control=controls.at(id);
+                if (!where.wanted || !controllerControl(control,false)) continue;
+                const int y=where.pageControl ? p(shellHeader+where.pageY+where.adjust-pageScroll) : where.y;
+                const int height=where.pageControl ? std::min(where.h,p(where.pageH)) : where.h;
+                targets.push_back({control,{where.x,y,where.w,height}});
+            }
+        }
+        if (targets.empty()) return;
+        const auto focus=GetFocus();
+        auto chosen=std::find_if(targets.begin(),targets.end(),[&](const auto& target){return target.control==focus;});
+        if (chosen==targets.end()) {
+            const auto inView=std::find_if(targets.begin(),targets.end(),[&](const auto& target) {
+                const auto found=scrollPlan.find(GetDlgCtrlID(target.control));
+                return popup || (found!=scrollPlan.end() && found->second.pageControl && IsWindowVisible(target.control));
+            });
+            chosen=inView!=targets.end() ? inView : targets.begin();
+        } else {
+            wchar_t type[16]{};
+            GetClassNameW(focus,type,int(std::size(type)));
+            const bool vertical=direction==ui::PadDirection::up || direction==ui::PadDirection::down;
+            if (vertical && _wcsicmp(type,L"LISTBOX")==0) {
+                const auto count=SendMessageW(focus,LB_GETCOUNT,0,0);
+                const auto row=SendMessageW(focus,LB_GETCURSEL,0,0);
+                const bool up=direction==ui::PadDirection::up;
+                if (count>0 && (row==LB_ERR || (up ? row>0 : row+1<count))) {
+                    controllerKey(focus,up ? VK_UP : VK_DOWN);
+                    return;
+                }
+            }
+            auto nearest=targets.end();
+            auto distance=std::numeric_limits<int64_t>::max();
+            for (auto target=targets.begin();target!=targets.end();++target) {
+                const auto candidate=ui::focusDistance(chosen->cell,target->cell,direction);
+                if (candidate<distance) {distance=candidate;nearest=target;}
+            }
+            if (nearest==targets.end()) return;
+            chosen=nearest;
+        }
+        if (popup) SetFocus(chosen->control);
+        else focusControl(GetDlgCtrlID(chosen->control));
+    }
+    void controllerInput(ui::PadEvent event,HWND foreground) {
+        using Direction=ui::PadDirection;
+        constexpr auto accept=XINPUT_GAMEPAD_A, back=XINPUT_GAMEPAD_B;
+        if (const auto combo=controllerDropdown()) {
+            if (event.pressed & back) controllerKey(combo,VK_ESCAPE);
+            else if (event.pressed & accept) controllerKey(combo,VK_RETURN);
+            else if (event.direction==Direction::up || event.direction==Direction::down)
+                controllerKey(combo,event.direction==Direction::up ? VK_UP : VK_DOWN);
+            return;
+        }
+        const auto popup=foreground==friendsWindow ? friendsWindow :
+            !playerCardId.empty() && IsWindowVisible(playerCard) ? playerCard : nullptr;
+        if (event.pressed & back) {
+            if (popup==friendsWindow && popup) PostMessageW(popup,WM_CLOSE,0,0);
+            else if (popup==playerCard && popup) closePlayerCard();
+            else if (page!=wavePage) command(NavigateBack,BN_CLICKED);
+            return;
+        }
+        if (!popup) {
+            if (event.pressed & XINPUT_GAMEPAD_X) {command(FindAction,BN_CLICKED);return;}
+            if (event.pressed & XINPUT_GAMEPAD_Y) {command(OpenNotifications,BN_CLICKED);return;}
+            if (event.pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER)) {
+                command(event.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER ? PreviousDockTab : NextDockTab,BN_CLICKED);
+                return;
+            }
+        }
+        if (page==wavePage && !popup) {
+            if (event.pressed & accept) waveActivate();
+            else waveMove(event.direction==Direction::left ? -1 : event.direction==Direction::right ? 1 : 0,
+                          event.direction==Direction::up ? -1 : event.direction==Direction::down ? 1 : 0);
+            return;
+        }
+        if (event.direction!=Direction::none) moveControllerFocus(popup,event.direction);
+        if (!(event.pressed & accept)) return;
+        const auto focused=GetFocus();
+        if (!focused || focused==hwnd || (!popup && !IsChild(hwnd,focused)) || (popup && !IsChild(popup,focused))) {
+            moveControllerFocus(popup,Direction::down);
+            return;
+        }
+        wchar_t type[16]{};
+        GetClassNameW(focused,type,int(std::size(type)));
+        if (_wcsicmp(type,L"BUTTON")==0) PostMessageW(focused,BM_CLICK,0,0);
+        else if (_wcsicmp(type,L"COMBOBOX")==0) SendMessageW(focused,CB_SHOWDROPDOWN,TRUE,0);
+        else controllerKey(focused,VK_RETURN);
+    }
+    void pollController() {
+        const auto foreground=GetForegroundWindow();
+        if (!foreground || !appActive || IsIconic(hwnd) || running() || capturing>=0 ||
+            (foreground!=hwnd && foreground!=friendsWindow)) {
+            controller.reset();
+            controllerCadence(200);
+            return;
+        }
+        const auto state=controllerState();
+        if (!state) {controllerCadence(0);return;}
+        XINPUT_STATE sample{};
+        if (controllerSlot>=XUSER_MAX_COUNT || state(controllerSlot,&sample)!=ERROR_SUCCESS) {
+            controller.reset();
+            for (controllerSlot=0;controllerSlot<XUSER_MAX_COUNT;++controllerSlot)
+                if (state(controllerSlot,&sample)==ERROR_SUCCESS) break;
+        }
+        if (controllerSlot>=XUSER_MAX_COUNT) {controllerCadence(240);return;}
+        controllerCadence(16);
+        const auto buttons=sample.Gamepad.wButtons;
+        using Direction=ui::PadDirection;
+        const auto direction=buttons & XINPUT_GAMEPAD_DPAD_UP ? Direction::up :
+             buttons & XINPUT_GAMEPAD_DPAD_DOWN ? Direction::down :
+             buttons & XINPUT_GAMEPAD_DPAD_LEFT ? Direction::left :
+             buttons & XINPUT_GAMEPAD_DPAD_RIGHT ? Direction::right :
+             ui::stickDirection(sample.Gamepad.sThumbLX,sample.Gamepad.sThumbLY);
+        constexpr uint16_t actions=XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_Y|
+            XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER;
+        const auto event=controller.update(direction,buttons & actions,motionTicks());
+        if (event.direction!=Direction::none || event.pressed) controllerInput(event,foreground);
     }
     bool routeWheelToControl(WPARAM keys, LPARAM position) {
         const POINT screen{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
@@ -5010,7 +5187,7 @@ struct Window {
                                                           {ModUp, L"Move up"},
                                                           {ModDown, L"Move down"},
                                                           {ModRefresh, L"Refresh"},
-                                                          {ModFolder, L"Open mods folder"},
+                                                          {ModFolder, L"Open mods folder"},{ClearModSearch,L"Clear"},
                                                           {ModCreate, L"Create mod"},
                                                           {OpenImporter, L"Import tool…"},
                                                           {ModInstall, L"Install mod…"},
@@ -5045,7 +5222,7 @@ struct Window {
                                                           {AddFriend, L"Add friend"},
                                                           {NoticeAccept, L"Accept"},
                                                           {NoticeDecline, L"Decline"},
-                                                          {ClearNotifications, L"Clear all"},
+                                                          {ClearNotifications,L"Clear history"},
                                                           {CheckUpdates, L"Check now"},
                                                           {InstallUpdate, L"Install"},
                                                           {ReleasePage, L"All releases"},
@@ -5079,7 +5256,7 @@ struct Window {
                                                           {OnlineRooms,L"Rooms"}, {OnlinePeople,L"Online Players"}, {OnlineHost,L"Host & Direct Join"}, {OnlineFriends,L"Friends"},
                                                           {FriendsPopout,L"Pop-out friends"},
                                                           {ClearPeopleSearch,L"Clear"},
-                {NoticePlayer,L"Player card"},
+                {NoticePlayer,L"Player card"},{NoticeNext,L"Next request"},{PausePopups,L"Pause pop-ups"},
                                                           {PlayerChannel,L"Open channel"},
                                                           {ProfileSave, L"Save profile"}, {ProfileDiscard,L"Discard edits"},
                                                           {ProfileReset, L"Reset look"}, {UndoProfileLook,L"Undo look"},
@@ -5210,6 +5387,8 @@ struct Window {
         edit(SaveSearch, L"Search saves or backup filenames");
         edit(SettingsSearch, L"Find a settings section");
         list(ActionList, L"Actions", 42, false);
+        combo(NotificationFilter,{L"All alerts",L"Social",L"Game & trophies",L"System & tools"},0);
+        combo(ModScope,{L"All mods",L"Enabled",L"Disabled"},0);
         combo(SaveSort, {L"Newest first", L"Oldest first", L"Name"}, 0);
         combo(DiscordActivity,{L"Off",L"Game only",L"Launcher & game"},settings.discord_activity_choice());
         hint(DiscordActivity,L"Game only shares gameplay activity. Off hides OpenKai2 activity entirely.");
@@ -5353,7 +5532,9 @@ struct Window {
         list(ModContents, L"Mod contents", 30, false);
         list(SourceFiles, L"Source files", 30, false);
         list(TargetList, L"Import target", 30, false);
-        edit(ModName, L"New mod name");
+        edit(ModName,L"New mod name");
+        edit(ModSearch,L"Search mods by name or author");
+        SendMessageW(controls[ModSearch],EM_SETLIMITTEXT,100,0);
         edit(EntryFilter, L"Search characters");
         edit(OnlineName, L"Name for a new profile");
         edit(OnlinePort, L"7350");
@@ -5388,6 +5569,7 @@ struct Window {
         initializeHints();
         SendMessageW(hoverHints,TTM_ACTIVATE,settings.helpHints,0);
         SetTimer(hwnd, 1, 75, nullptr);
+        if (controllerState()) controllerCadence(240);
         refreshMods();
         layout();
     }
@@ -5431,8 +5613,11 @@ struct Window {
         EnableWindow(controls[ProfileCopyStyle],settings.onlineProfiles.size()>1 && profileEditable);
         EnableWindow(controls[ProfileCopyFrom],settings.onlineProfiles.size()>1 && profileEditable);
         EnableWindow(controls[OnlineName],profileEditable);
-        EnableWindow(controls[NoticeAccept],hasNotice() && !busy() && !running());
-        EnableWindow(controls[NoticeDecline],hasNotice());
+        const auto pending=page==notificationsPage ? noticeView() : std::nullopt;
+        EnableWindow(controls[NoticeAccept],pending && pending->canAccept);
+        EnableWindow(controls[NoticeDecline],pending.has_value());
+        EnableWindow(controls[NoticeNext],pending && pending->waiting>0);
+        EnableWindow(controls[ClearNotifications],visibleNotificationCount()>0);
         SetWindowTextW(controls[ProfileAdd], nameCheck ? L"Checking\u2026" : L"Add");
         const bool online = directory && directory->connected();
         const auto player=selectedPlayerId();
@@ -5466,21 +5651,22 @@ struct Window {
         SetWindowTextW(controls[SelectSaves], rowCount > 0 && selections == size_t(rowCount) ? L"Deselect all" : L"Select all");
         EnableWindow(controls[BackupList], !busy() && !child);
         const bool modding = !busy() && !running();
-        const auto chosenMod = SendMessageW(controls[ModList], LB_GETCURSEL, 0, 0);
+        const auto chosenMod = selectedModIndex();
         const bool modChosen = chosenMod >= 0 && size_t(chosenMod) < modList.size();
         for (int id : {ModRename, ModDelete})
             EnableWindow(controls[id], modding && modChosen);
         const auto contentRow = SendMessageW(controls[ModContents], LB_GETCURSEL, 0, 0);
         EnableWindow(controls[ModRemove], modding && modChosen && contentRow >= 0 && size_t(contentRow) < contentSlots.size() &&
                                               (contentSlots[size_t(contentRow)] || contentStages[size_t(contentRow)]));
-        EnableWindow(controls[ModContents], !busy());
+        EnableWindow(controls[ModContents],!busy());
+        EnableWindow(controls[ClearModSearch],GetWindowTextLengthW(controls[ModSearch])>0);
         for (int id : {ModToggle, ModUp, ModDown})
             EnableWindow(controls[id], modding && chosenMod >= 0 && size_t(chosenMod) < modList.size() &&
                                            (id != ModUp || chosenMod > 0) &&
                                            (id != ModDown || size_t(chosenMod) + 1 < modList.size()));
         for (int id : {ModCreate, OpenImporter, SourceGame, SourceIso, ModInstall})
             EnableWindow(controls[id], modding && (id != SourceGame || !settings.iso.empty()));
-        EnableWindow(controls[ModExport], modding && SendMessageW(controls[ModList], LB_GETCURSEL, 0, 0) >= 0);
+        EnableWindow(controls[ModExport], modding && selectedModIndex() >= 0);
         std::error_code missing;
         EnableWindow(controls[SourceLast], modding && !settings.importIso.empty() &&
                                                std::filesystem::is_regular_file(settings.importIso, missing) &&
@@ -5655,16 +5841,20 @@ struct Window {
         }
         if (!pageHistory.empty() || waveStyle() || page>=pageCount || page==savesPage || page==controlsPage)
             position(PageBackAction,actionLeft-74,22,66,34);
-        if (page==notificationsPage) if (const auto notice=noticeView()) {
-            SetWindowTextW(controls[NoticeAccept],notice->invite ? L"Join match" : L"Accept friend");
-            for (int i=0;i<3;++i) {
-                const int actions[]={NoticeAccept,NoticeDecline,NoticePlayer};
-                const auto cell=ui::actionCell(contentLeft+24,content-48,342,i,3,38);
-                position(actions[i],cell.x,cell.y,cell.width,cell.height);
+        if (page==notificationsPage) {
+            position(PausePopups,right-180,126,156,34);
+            if (const auto notice=noticeView()) {
+                SetWindowTextW(controls[NoticeAccept],notice->invite ? L"Join match" : L"Accept friend");
+                const int actions[]={NoticeAccept,NoticePlayer,NoticeDecline,NoticeNext};
+                const int count=notice->waiting ? 4 : 3;
+                for (int i=0;i<count;++i) {
+                    const auto cell=ui::actionCell(contentLeft+24,content-48,342,i,count,38);
+                    position(actions[i],cell.x,cell.y,cell.width,cell.height);
+                }
             }
+            position(NotificationFilter,right-345,recentTop()+18,180,36);
+            position(ClearNotifications,right-156,recentTop()+18,132,36);
         }
-        if(page==notificationsPage && !toastHistory.empty())
-            position(ClearNotifications,right-24-132,recentTop()+18,132,36);
         if(page==helpPage) {
             const int diagnostics[]={CopySetup,OpenLogs,OpenIsoFolder};
             for (int i=0;i<int(std::size(diagnostics));++i) {
@@ -5872,6 +6062,12 @@ struct Window {
             }
         } else if (page == modsPage) {
             const int panelBottom = h - 64;
+            const auto finder=[&](int left,int width,int top) {
+                constexpr int filter=112,clear=58,gap=8;
+                position(ModSearch,left+10,top+7,width-filter-clear-2*gap-20,22);
+                position(ClearModSearch,left+width-filter-clear-gap,top,clear,34);
+                position(ModScope,left+width-filter,top,filter,34);
+            };
             if (stackedMods(content)) {
                 const int inner=content-40;
                 const auto row=[&](int y,std::initializer_list<int> actions) {
@@ -5882,13 +6078,14 @@ struct Window {
                     }
                 };
                 row(180,{ModFolder,ModInstall,ModExport,OpenImporter});
-                position(ModList,contentLeft+20,282,inner,246);
+                finder(contentLeft+20,inner,282);
+                position(ModList,contentLeft+20,328,inner,200);
                 row(540,{ModToggle,ModUp,ModDown,ModRefresh});
                 position(ModName,contentLeft+30,591,inner-166,22);
                 position(ModCreate,right-150,584,130,36);
                 position(ModContents,contentLeft+20,704,inner,190);
                 row(906,{ModRename,ModRemove,ModDelete});
-                if (modList.empty())
+                if (modRows.empty())
                     for (int id : {ModList, ModContents, ModRename, ModDelete, ModRemove})
                         conceal(id);
             } else {
@@ -5897,13 +6094,14 @@ struct Window {
             position(ModExport, right - 20 - 140 - 12 - 160 - 12 - 130, 142, 130, 36);
             position(ModInstall, right - 20 - 140 - 12 - 160 - 12 - 130 - 12 - 130, 142, 130, 36);
             const int half = (content - 52) / 2, contentsLeft = contentLeft + 32 + half;
-            position(ModList, contentLeft + 20, 252, half, std::max(80, panelBottom - 64 - 252));
+            finder(contentLeft+20,half,250);
+            position(ModList,contentLeft+20,294,half,std::max(80,panelBottom-64-294));
             position(ModContents, contentsLeft, 252, half, std::max(60, panelBottom - 112 - 252));
             const int third = (half - 20) / 3;
             position(ModRename, contentsLeft, panelBottom - 100, third, 36);
             position(ModDelete, contentsLeft + third + 10, panelBottom - 100, third, 36);
             position(ModRemove, contentsLeft + 2 * (third + 10), panelBottom - 100, half - 2 * (third + 10), 36);
-            if (modList.empty())
+            if (modRows.empty())
                 for (int id : {ModList, ModContents, ModRename, ModDelete, ModRemove})
                     conceal(id);
             int x = contentLeft + 20;
@@ -6545,10 +6743,16 @@ struct Window {
         heading(dc,L"Ready to play",contentLeft+24,646,content-48);
         text(dc,L"Choose your original USA ISO on Play, verify it, then choose Play game. Controls and Saves & backups are below the game panel. Your ISO selection is remembered.",
              contentLeft+24,684,content-48,52,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
-        panelBox(dc,contentLeft,770,right,h-32);
+        panelBox(dc,contentLeft,770,right,910);
         heading(dc,L"Diagnostics",contentLeft+24,786,content-48);
         text(dc,L"Copy version and launcher settings for a support report, or open the relevant files. Profile names, keys and file paths are excluded from the summary.",
              contentLeft+24,824,content-48,38,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
+        panelBox(dc,contentLeft,930,right,h-28);
+        heading(dc,L"Controller navigation",contentLeft+24,948,content-48);
+        text(dc,L"D-pad or left stick moves focus. A selects and B goes back. The bumpers switch tabs.",
+             contentLeft+24,982,content-48,23,fonts.body,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,L"X opens the Finder. Y opens Notifications. Use the keyboard for text entry.",
+             contentLeft+24,1012,content-48,23,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     bool copyText(const std::wstring& value) {
         if(!OpenClipboard(hwnd))return false;
@@ -6635,11 +6839,11 @@ struct Window {
         panelBox(dc,contentLeft,112,right,noticePanelBottom());
         if(!notice) {
             navigationIcon(dc,OpenNotifications,{p(contentLeft+24),p(140),p(contentLeft+64),p(180)},green,p(34));
-            heading(dc,L"You're all caught up",contentLeft+84,138,content-108);
+            heading(dc,L"You're all caught up",contentLeft+84,138,content-268);
             text(dc,L"Friend requests and match invitations wait here. You can keep playing while new ones arrive.",
                 contentLeft+84,178,content-108,44,fonts.body,muted,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
         } else {
-            caps(dc,notice->invite ? L"MATCH INVITATION" : L"FRIEND REQUEST",contentLeft+24,140,content-48,orange);
+            caps(dc,notice->invite ? L"MATCH INVITATION" : L"FRIEND REQUEST",contentLeft+24,140,content-212,orange);
             avatar(dc,p(contentLeft+52),p(206),p(28),notice->name,notice->id,panel,directory && directory->player(notice->id) ? 1 : 0);
             nameText(dc,notice->name,contentLeft+96,184,content-120,40,fonts.title,nameInk(notice->id,ink),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,notice->id);
             if(const auto card=cardLine(notice->id);!card.empty())
@@ -6647,21 +6851,25 @@ struct Window {
             text(dc,notice->detail,contentLeft+24,262,content-48,40,fonts.body,muted,DT_LEFT|DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
             const auto identity=notice->verified ? L"Verified identity · "+notice->age : L"Identity not verified · "+notice->age;
             text(dc,identity,contentLeft+24,305,content-48,24,fonts.caption,notice->verified ? green : muted);
-            std::wstring footer=notice->invite && !disc ? L"Verify an ISO before joining." : L"";
+            auto footer=notice->actionHint;
             if (notice->waiting) footer+=(footer.empty() ? L"" : L"  ·  ")+std::to_wstring(notice->waiting)+L" more waiting";
             text(dc,footer,contentLeft+24,390,content-48,22,fonts.caption,muted);
         }
-        const int top=recentTop(),rows=std::max(1,int(toastHistory.size()));
+        const auto matches=visibleNotificationCount();
+        const int top=recentTop(),rows=std::max(1,int(matches));
         panelBox(dc,contentLeft,top,right,top+80+rows*notificationRow+8);
-        heading(dc,L"Recent",contentLeft+24,top+16,content-220);
-        text(dc,toastHistory.empty() ? std::wstring(L"Alerts from this session") : std::to_wstring(toastHistory.size())+(toastHistory.size()==1 ? L" alert this session" : L" alerts this session"),
-             contentLeft+24,top+50,content-220,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        heading(dc,L"Recent alerts",contentLeft+24,top+16,content-390);
+        const auto summary=popupsPaused ? L"Pop-ups paused · " : L"";
+        text(dc,summary+std::to_wstring(matches)+(matches==1 ? L" alert shown" : L" alerts shown"),
+             contentLeft+24,top+50,content-48,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         int y=top+80;
-        if(toastHistory.empty()) {
-            text(dc,L"Nothing yet. Friends coming online, game sessions, updates and mod imports show up here.",contentLeft+24,y+8,content-48,44,fonts.body,faint,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
+        if (!matches) {
+            text(dc,toastHistory.empty() ? L"Alerts from this launcher session appear here." : L"No alerts in this category.",
+                 contentLeft+24,y+8,content-48,44,fonts.body,faint,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
             return;
         }
         for(const auto& record:toastHistory) {
+            if (!matchesNotification(record.kind)) continue;
             const COLORREF accent=toastAccent(record.kind);
             const int cy=y+notificationRow/2;
             buffer.frame.halo({p(contentLeft+44),p(cy),p(contentLeft+45),p(cy+1)},0,p(24),accent,36);
@@ -6671,7 +6879,7 @@ struct Window {
             text(dc,record.text,contentLeft+78,y+34,content-260,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             text(dc,ageText(record.when),right-180,y+12,156,20,fonts.caption,faint,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
             y+=notificationRow;
-            if(&record!=&toastHistory.back())fill(dc,{p(contentLeft+78),p(y-1),p(right-24),p(y)},mix(panel,border,60));
+            if(y<top+80+rows*notificationRow)fill(dc,{p(contentLeft+78),p(y-1),p(right-24),p(y)},mix(panel,border,60));
         }
     }
     void achievementRowPaint(HDC dc,int top,int content,bool unlocked,const std::wstring& title,const std::wstring& detail,unsigned points,const std::wstring& state,COLORREF tone) {
@@ -7545,12 +7753,17 @@ struct Window {
     }
     void paintMods(HDC dc, int h, int content) {
         const int right = contentLeft + content, panelBottom = h - 64;
+        const auto index=selectedModIndex();
+        const auto mod=index>=0 && size_t(index)<modList.size() ? &modList[size_t(index)] : nullptr;
+        const auto count=std::to_wstring(modRows.size())+L" of "+std::to_wstring(modList.size())+L" mods";
+        const auto selectedInfo=mod ? wide(mod->name)+L" · "+(mod->enabled ? L"Enabled" : L"Disabled") : L"Select a mod";
         if (stackedMods(content)) {
             waveSection(dc,124,220,content,L"Mods folder",mods::default_mods_directory().make_preferred().wstring());
-            waveSection(dc,236,632,content,L"Load order",L"Top to bottom. Later mods win.",modList.size());
-            if (modList.empty())
-                waveEmpty(dc,contentLeft,right,282,528,L"No mods yet",L"Create a mod below, install a package, or open the import tool.",false);
-            waveSection(dc,648,956,content,L"Installed content",L"Select a mod to see the characters, stages and files it adds.");
+            waveSection(dc,236,632,content,L"Load order",count+L" · Later mods take priority");
+            if (modRows.empty())
+                waveEmpty(dc,contentLeft,right,328,528,modList.empty() ? L"No mods yet" : L"No matching mods",
+                          modList.empty() ? L"Create a mod below or install a package." : L"Clear the search or choose All mods.",false);
+            waveSection(dc,648,956,content,L"Installed content",selectedInfo);
             return;
         }
         panelBox(dc, contentLeft, 124, right, 196);
@@ -7561,21 +7774,14 @@ struct Window {
         panelBox(dc, contentLeft, 208, right, panelBottom);
         const int half = (content - 52) / 2, contentsLeft = contentLeft + 32 + half;
         heading(dc, L"Load order", contentLeft + 20, 220, 120);
-        text(dc, L"Top to bottom. Later mods win.", contentLeft + 130, 223, half - 110,
+        text(dc, count+L" · Later mods take priority", contentLeft + 130, 223, half - 110,
              18, fonts.caption, muted, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        if (!modList.empty()) {
-            text(dc, L"What it adds", contentsLeft, 220, 140, 22, fonts.strong);
-            text(dc, L"Choose a character or stage to remove it.", contentsLeft + 130, 223, half - 130, 18, fonts.caption, muted,
-                 DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        }
-        if (modList.empty()) {
-            const int bottom = std::max(320, panelBottom - 64), middle = (252 + bottom) / 2;
-            box(dc, {p(contentLeft + 20), p(252), p(right - 20), p(bottom)}, field, border, 8);
-            text(dc, L"No mods yet", contentLeft + 36, middle - 28, content - 72, 24, fonts.strong, ink,
-                 DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
-            text(dc, L"Create one below, open the import tool, or drop mod folders into the mods folder.",
-                 contentLeft + 36, middle + 4, content - 72, 38, fonts.caption, muted,
-                 DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+        text(dc,selectedInfo,contentsLeft+4,220,half-8,24,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        if (modRows.empty()) {
+            const int bottom=std::max(350,panelBottom-64);
+            waveEmpty(dc,contentLeft+20,contentLeft+20+half,294,bottom,
+                      modList.empty() ? L"No mods yet" : L"No matching mods",
+                      modList.empty() ? L"Create a mod below or install a package." : L"Clear the search or choose All mods.",false);
         }
 
     }
@@ -9758,12 +9964,48 @@ struct Window {
         const auto found = importedFrom.find(key);
         return found == importedFrom.end() ? std::nullopt : std::optional<std::wstring>(found->second);
     }
+    int selectedModIndex() const {
+        const auto row=SendMessageW(controls.at(ModList),LB_GETCURSEL,0,0);
+        return row>=0 && size_t(row)<modRows.size() ? int(modRows[size_t(row)]) : -1;
+    }
+    void refreshModRows(int index=-1) {
+        const auto list=controls[ModList];
+        const auto top=SendMessageW(list,LB_GETTOPINDEX,0,0);
+        const auto anchor=top>=0 && size_t(top)<modRows.size() && modRows[size_t(top)]<modList.size()
+            ? modList[modRows[size_t(top)]].folder : std::filesystem::path{};
+        if (index>=0 && size_t(index)<modList.size()) modFocus=modList[size_t(index)].folder;
+        const auto query=ui::searchTerms(searchText(trimmed(textOf(ModSearch))));
+        const int scope=selected(ModScope);
+        const bool visible=(GetWindowLongPtrW(list,GWL_STYLE)&WS_VISIBLE)!=0;
+        if (visible) SendMessageW(list,WM_SETREDRAW,FALSE,0);
+        SendMessageW(list,LB_RESETCONTENT,0,0);
+        modRows.clear();
+        int selection=-1,topRow=-1;
+        for (size_t i=0;i<modList.size();++i) {
+            const auto& mod=modList[i];
+            if ((scope==1 && !mod.enabled) || (scope==2 && mod.enabled)) continue;
+            const auto text=searchText(wide(mod.name+" "+mod.author)+L" "+mod.folder.filename().wstring());
+            if (!std::all_of(query.begin(),query.end(),[&](const auto& word){return text.find(word)!=std::wstring::npos;})) continue;
+            const auto row=SendMessageW(list,LB_ADDSTRING,0,LPARAM(modLabels[i].c_str()));
+            if (row<0) continue;
+            modRows.push_back(i);
+            if (mod.folder==modFocus) selection=int(row);
+            if (mod.folder==anchor) topRow=int(row);
+        }
+        if (selection>=0) SendMessageW(list,LB_SETCURSEL,selection,0);
+        if (topRow>=0) SendMessageW(list,LB_SETTOPINDEX,topRow,0);
+        if (visible) {
+            SendMessageW(list,WM_SETREDRAW,TRUE,0);
+            InvalidateRect(list,nullptr,FALSE);
+        }
+        fillModContents();
+    }
     void fillModContents() {
         auto list = controls[ModContents];
         SendMessageW(list, LB_RESETCONTENT, 0, 0);
         contentSlots.clear();
         contentStages.clear();
-        const auto row = SendMessageW(controls[ModList], LB_GETCURSEL, 0, 0);
+        const auto row = selectedModIndex();
         if (row < 0 || size_t(row) >= modList.size()) {
             refreshEnabled();
             return;
@@ -9813,18 +10055,18 @@ struct Window {
         refreshEnabled();
     }
     void refreshMods(int select = -1) {
-        const auto keep = SendMessageW(controls[ModList], LB_GETCURSEL, 0, 0);
-        const auto folder=keep>=0 && size_t(keep)<modList.size() ? modList[size_t(keep)].folder : std::filesystem::path{};
-        modList = mods::scan_mods(mods::default_mods_directory());
+        const auto keep=selectedModIndex();
+        if (keep>=0 && size_t(keep)<modList.size()) modFocus=modList[size_t(keep)].folder;
+        modList=mods::scan_mods(mods::default_mods_directory());
+        modRows.clear();
+        modLabels.clear();
         std::vector<mods::ModConflict> conflicts;
         try {
             conflicts = mods::mod_conflicts(modList);
         } catch (const std::exception &) {
         }
-        auto list = controls[ModList];
-        SendMessageW(list, LB_RESETCONTENT, 0, 0);
-        for (const auto &mod : modList) {
-            std::wstring label = (mod.enabled ? L"On    ·   " : L"Off   ·   ") + wide(mod.name);
+        for (const auto& mod:modList) {
+            std::wstring label=std::to_wstring(modLabels.size()+1)+(mod.enabled ? L"  ·  On  ·  " : L"  ·  Off  ·  ")+wide(mod.name);
             if (!mod.author.empty())
                 label += L"   ·   by " + wide(mod.author);
             size_t characters = 0;
@@ -9843,16 +10085,9 @@ struct Window {
                              (conflict.count == 1 ? L" change)" : L" changes)");
                 else if (conflict.earlier == mod.name)
                     label += L"   ·   partly overridden by " + wide(conflict.later);
-            SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+            modLabels.push_back(std::move(label));
         }
-        const auto retained=std::find_if(modList.begin(),modList.end(),[&](const auto& mod){return mod.folder==folder;});
-        const int chosen = select >= 0 ? select : int(retained-modList.begin());
-        if (chosen >= 0 && size_t(chosen) < modList.size())
-            SendMessageW(list, LB_SETCURSEL, WPARAM(chosen), 0);
-        if (page == modsPage)
-            for (int id : {ModList, ModContents, ModRename, ModDelete, ModRemove})
-                ShowWindow(controls[id], modList.empty() ? SW_HIDE : SW_SHOWNA);
-        fillModContents();
+        refreshModRows(select);
         importedFrom.clear();
         std::vector<std::filesystem::path> folders;
         for (const auto &mod : modList) {
@@ -11807,6 +12042,8 @@ struct Window {
         std::wstring name, detail, age;
         std::string id;
         size_t waiting = 0;
+        bool canAccept=false;
+        std::wstring actionHint;
     };
     std::chrono::steady_clock::time_point childStarted{};
     static std::wstring durationText(int64_t seconds) {
@@ -11845,13 +12082,19 @@ struct Window {
         view.age = ageText(notice.at);
         view.waiting = onlineShared->notices.size() - 1;
         if (notice.invite) {
-            const auto room = directory ? directory->room(notice.inviteMessage.room_id) : std::nullopt;
-            view.detail = !room ? std::wstring(L"invited you to a room that has closed")
-                          : room->version != application_version ? L"invited you, but uses OpenKai2 " + wide(room->version)
-                          : room->name.empty() ? std::wstring(L"invited you to play versus")
-                                               : L"invited you to " + wide(room->name);
-        } else
-            view.detail = L"wants to be your friend";
+            const auto room=directory ? directory->room(notice.inviteMessage.room_id) : std::nullopt;
+            view.detail=!room ? L"invited you to a room that has closed" :
+                room->version!=application_version ? L"invited you, but uses OpenKai2 "+wide(room->version) :
+                room->name.empty() ? std::wstring(L"invited you to play versus") : L"invited you to "+wide(room->name);
+            if (!room) view.actionHint=L"This room is closed.";
+            else if (room->version!=application_version) view.actionHint=L"Both players need the same OpenKai2 version.";
+            else if (!disc) view.actionHint=L"Verify your Budokai 2 USA ISO to join.";
+            else if (this->room || busy() || running()) view.actionHint=L"Finish the current game or room before joining.";
+            else view.canAccept=true;
+        } else {
+            view.detail=L"wants to be your friend";
+            view.canAccept=activeProfile().has_value() && !busy() && !running();
+        }
         return view;
     }
     enum class ToastKind { info, online, friendship, invite, game, achievement, update, mods };
@@ -11860,6 +12103,18 @@ struct Window {
     std::vector<Toast> toasts;
     std::deque<Toast> waitingToasts;
     std::deque<ToastRecord> toastHistory;
+    unsigned notificationFilter=0;
+    bool popupsPaused=false;
+    bool matchesNotification(ToastKind kind) const {
+        if (notificationFilter==1) return kind==ToastKind::online || kind==ToastKind::friendship || kind==ToastKind::invite;
+        if (notificationFilter==2) return kind==ToastKind::game || kind==ToastKind::achievement;
+        if (notificationFilter==3) return kind==ToastKind::info || kind==ToastKind::update || kind==ToastKind::mods;
+        return true;
+    }
+    size_t visibleNotificationCount() const {
+        return size_t(std::count_if(toastHistory.begin(),toastHistory.end(),
+            [&](const auto& record){return matchesNotification(record.kind);}));
+    }
     std::array<HWND,ui::ToastLayout::maxVisible> toastWindows{};
     ULONGLONG toastTick=0;
     UINT toastInterval=0;
@@ -11868,7 +12123,7 @@ struct Window {
     static constexpr int notificationRow=64;
     int noticePanelBottom() const {return hasNotice() ? 428 : 236;}
     int recentTop() const {return noticePanelBottom()+16;}
-    int notificationsHeight() const {return recentTop()+80+std::max(1,int(toastHistory.size()))*notificationRow+40;}
+    int notificationsHeight() const {return recentTop()+80+std::max(1,int(visibleNotificationCount()))*notificationRow+40;}
     static constexpr double toastLife=6500,toastIn=190,toastOut=165;
     static COLORREF toastAccent(ToastKind kind) {
         switch(kind){case ToastKind::online:return RGB(80,228,150);case ToastKind::friendship:return RGB(120,180,255);case ToastKind::invite:return RGB(255,200,90);
@@ -11984,7 +12239,7 @@ struct Window {
         }
         ++unreadToasts;
         if (controls.count(OpenNotifications)) InvalidateRect(controls[OpenNotifications],nullptr,FALSE);
-        if (!popup || waitingToasts.size()>=12) return true;
+        if (popupsPaused || !popup || waitingToasts.size()>=12) return true;
         waitingToasts.push_back({kind,title,message,++nextToastId});
         if (!toastInterval) toastTick=motionTicks();
         toastCadence(16);
@@ -12073,7 +12328,7 @@ struct Window {
         const auto profile=activeProfile();const auto style=profile ? profileStyle(profile->id) : nullptr;
         const bool popup=!style || (style->notifications && style->availability!=2);
         const bool foreground=appActive && !IsIconic(hwnd) && IsWindowVisible(hwnd);
-        if (!showToast(title,message,toastKindFor(title),popup && foreground) || !popup || foreground) return;
+        if (!showToast(title,message,toastKindFor(title),popup && foreground) || popupsPaused || !popup || foreground) return;
         NOTIFYICONDATAW data{};
         data.cbSize = sizeof data;
         data.hWnd = hwnd;
@@ -13402,7 +13657,8 @@ struct Window {
         }
         if (id==FocusOnlineSearch && notification==BN_CLICKED) {
             const int search=isSettingsPage(page) ? SettingsSearch : page==savesPage ? SaveSearch :
-                page==finderPage ? ActionSearch : peoplePage() ? OnlinePeopleSearch : page==hostPage ? OnlineAddress :
+                page==finderPage ? ActionSearch : page==modsPage ? ModSearch :
+                peoplePage() ? OnlinePeopleSearch : page==hostPage ? OnlineAddress :
                 page==0 || page==onlinePage ? OnlineSearch : 0;
             if (search) {
                 focusControl(search);
@@ -13466,10 +13722,35 @@ struct Window {
             status = directory && directory->connected() ? L"Room list refreshed." : L"Connecting to the online service\u2026";
             return;
         }
-        if (id == ClearNotifications && notification == BN_CLICKED) {
-            toastHistory.clear();unreadToasts=0;
-            clearVisibleToasts();
-            layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+        if (id==NotificationFilter && notification==CBN_SELCHANGE) {
+            notificationFilter=unsigned(std::max(0,selected(NotificationFilter)));
+            SetWindowTextW(controls[ClearNotifications],notificationFilter ? L"Clear shown" : L"Clear history");
+            layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        if (id==PausePopups && notification==BN_CLICKED) {
+            popupsPaused=!popupsPaused;
+            SetWindowTextW(controls[PausePopups],popupsPaused ? L"Resume pop-ups" : L"Pause pop-ups");
+            if (popupsPaused) {clearVisibleToasts();removeTray();}
+            status=popupsPaused ? L"Pop-ups paused for this session. Alerts still appear in Notifications." :
+                                  L"Notification pop-ups resumed.";
+            error=false;pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        if (id==NoticeNext && notification==BN_CLICKED) {
+            {
+                std::lock_guard lock(onlineShared->mutex);
+                auto& pending=onlineShared->notices;
+                if (pending.size()>1) std::rotate(pending.begin(),std::next(pending.begin()),pending.end());
+            }
+            closePlayerCard(false);
+            layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        if (id==ClearNotifications && notification==BN_CLICKED) {
+            toastHistory.erase(std::remove_if(toastHistory.begin(),toastHistory.end(),
+                [&](const auto& record){return matchesNotification(record.kind);}),toastHistory.end());
+            layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if (id==NoticePlayer && notification==BN_CLICKED) {
@@ -13477,7 +13758,7 @@ struct Window {
             return;
         }
         if ((id == NoticeAccept || id == NoticeDecline) && notification == BN_CLICKED) {
-            answerNotice(id == NoticeAccept);
+            if (id==NoticeDecline || IsWindowEnabled(controls[NoticeAccept])) answerNotice(id==NoticeAccept);
             return;
         }
         if (id == AddFriend && notification == BN_CLICKED) {
@@ -13661,7 +13942,19 @@ struct Window {
             refreshEnabled();
             return;
         }
+        if ((id==ModSearch && notification==EN_CHANGE) || (id==ModScope && notification==CBN_SELCHANGE)) {
+            refreshModRows();
+            layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        if (id==ClearModSearch && notification==BN_CLICKED) {
+            SetWindowTextW(controls[ModSearch],L"");
+            focusControl(ModSearch);
+            return;
+        }
         if (id == ModList && notification == LBN_SELCHANGE) {
+            const auto index=selectedModIndex();
+            if (index>=0 && size_t(index)<modList.size()) modFocus=modList[size_t(index)].folder;
             fillModContents();
             refreshEnabled();
             return;
@@ -14195,7 +14488,7 @@ struct Window {
                             MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES)
                 start(gameSaveList() ? Job::deleteSaves : Job::deleteBackups);
         } else if (id == ModToggle || id == ModUp || id == ModDown || (id == ModList && notification == LBN_DBLCLK)) {
-            const auto row = SendMessageW(controls[ModList], LB_GETCURSEL, 0, 0);
+            const auto row = selectedModIndex();
             if (row < 0 || size_t(row) >= modList.size())
                 return;
             auto index = size_t(row);
@@ -14214,7 +14507,7 @@ struct Window {
                      L"Changes apply the next time the game starts.";
             error = false;
         } else if (id == ModRename || id == ModDelete || id == ModRemove) {
-            const auto row = SendMessageW(controls[ModList], LB_GETCURSEL, 0, 0);
+            const auto row = selectedModIndex();
             if (row < 0 || size_t(row) >= modList.size())
                 return;
             const auto mod = modList[size_t(row)];
@@ -14310,7 +14603,7 @@ struct Window {
                 }
             }
         } else if (id == ModExport) {
-            const auto index = SendMessageW(controls[ModList], LB_GETCURSEL, 0, 0);
+            const auto index = selectedModIndex();
             if (index < 0 || size_t(index) >= modList.size()) {
                 status = L"Choose a mod to export.";
                 error = true;
@@ -14930,7 +15223,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             self->queueUiRestore();
             break;
         case WM_TIMER:
-            if (wp == 4)
+            if (wp==controllerTimer) self->pollController();
+            else if (wp == 4)
                 self->animateDock();
             else if (wp == 3)
                 self->animateImages();
@@ -15157,6 +15451,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_DESTROY:
             self->stopFrameClock();
+            self->controllerCadence(0);
             KillTimer(hwnd, 1);
             KillTimer(hwnd, 2);
             self->removeTray();

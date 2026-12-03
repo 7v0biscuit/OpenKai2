@@ -3,6 +3,7 @@
 #include "launcher/saves.h"
 #include "launcher/settings.h"
 #include "launcher/layout.h"
+#include "launcher/controller_navigation.h"
 #include "launcher/online_browser.h"
 #include "speedrun.h"
 #include "launcher/update.h"
@@ -285,6 +286,29 @@ int main() {
                 "Profile recovery lost identity or overwrote unrelated settings");
         rejects([&]{restore_profile(current,recovery);});
         rejects([&]{profile_recovery(profileBefore,9,std::string(64,'a'));});
+        {
+            using ui::PadDirection;
+            ui::PadNavigation pad;
+            require(ui::stickDirection(6000,-6000)==PadDirection::none &&
+                    ui::stickDirection(-19000,15100)==PadDirection::left,
+                    "Controller stick ignored its dead zone or dominant axis");
+            require(pad.update(PadDirection::right,1,0).pressed==0,
+                    "A held button activated a fresh controller session");
+            pad.update(PadDirection::none,0,1);
+            const auto first=pad.update(PadDirection::right,1,10);
+            require(first.direction==PadDirection::right && first.pressed==1,"Controller missed a new press");
+            const auto hold=pad.update(PadDirection::right,1,339);
+            require(hold.direction==PadDirection::none && hold.pressed==0,"Controller repeated too early");
+            const auto repeat=pad.update(PadDirection::right,1,340);
+            require(repeat.direction==PadDirection::right && repeat.pressed==0,"Controller repeated a confirm button");
+            pad.reset();
+            require(pad.update(PadDirection::right,1,341).direction==PadDirection::none,
+                    "Controller reused a held direction after activation");
+            const ui::Cell from{100,100,80,36}, aligned{200,100,80,36}, diagonal{183,170,80,36};
+            require(ui::focusDistance(from,aligned,PadDirection::right)<ui::focusDistance(from,diagonal,PadDirection::right) &&
+                    ui::focusDistance(from,aligned,PadDirection::left)==std::numeric_limits<int64_t>::max(),
+                    "Controller focus chose a diagonal or backwards control");
+        }
         for(int width:{872,1040,1360,1840}) {
             ui::SettingsLayout layout(width);
             int last=0;

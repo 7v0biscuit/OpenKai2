@@ -737,6 +737,27 @@ int main(int argc,char** argv) {
                     wait_until([&]{return IsWindowVisible(card());},"The inbox could not show the sender's card");
                     PostMessageW(GetDlgItem(card(),cardAbout),WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return !IsWindowVisible(card());},"Escape did not close the sender's card");
+                    command(1493); // Pause session pop-ups without hiding incoming requests.
+                    require(recipientDirectory.send_friend(owner.id,online::FriendKind::request),"A second request could not be sent");
+                    wait_until([&]{return IsWindowVisible(ctl(1491)) && IsWindowEnabled(ctl(1491));},
+                               "A paused pop-up hid an incoming request from the inbox");
+                    require(!IsWindowVisible(toast()),"The session pause showed a pop-up");
+                    command(1491);
+                    command(noticePlayer);
+                    wait_until([&]{return IsWindowVisible(card());},"Next request could not open the new sender");
+                    SendMessageW(GetDlgItem(card(),1452),BM_CLICK,0,0);
+                    require(OpenClipboard(nullptr),"Could not read the next request's sender");
+                    const auto nextSender=GetClipboardData(CF_UNICODETEXT);
+                    const auto senderText=nextSender ? static_cast<const wchar_t*>(GlobalLock(nextSender)) : nullptr;
+                    const std::wstring sender=senderText ? senderText : L"";
+                    if (senderText) GlobalUnlock(nextSender);
+                    CloseClipboard();
+                    require(sender==recipientId,"Next request showed the wrong sender's card");
+                    SendMessageW(GetDlgItem(card(),1450),BM_CLICK,0,0);
+                    SendMessageW(ctl(1492),CB_SETCURSEL,2,0);
+                    command(1492,CBN_SELCHANGE);
+                    require(ctl(1344) && !IsWindowEnabled(ctl(1344)) && IsWindowVisible(ctl(1491)),
+                            "History filtering hid pending requests or enabled Clear for an empty category");
                     command(rooms);
                     wait_until([&]{return IsWindowVisible(ctl(roomList)) && SendMessageW(ctl(roomList),LB_GETCOUNT,0,0)==2;},
                                "People search affected the room results");
@@ -1719,6 +1740,20 @@ int main(int argc,char** argv) {
                 click(w,190);
                 require(openkai2::mods::scan_mods(openkai2::mods::default_mods_directory())[0].name=="Renamed mod",
                         "Renaming a mod was not saved");
+                click(w,181);
+                SetWindowTextW(GetDlgItem(w,186),L"Second mod");
+                click(w,187);
+                SetWindowTextW(GetDlgItem(w,1494),L"Second");
+                require(SendMessageW(GetDlgItem(w,180),LB_GETCOUNT,0,0)==1,"Mod search did not narrow the load order");
+                SendMessageW(GetDlgItem(w,180),LB_SETCURSEL,0,0);
+                SendMessageW(w,WM_COMMAND,MAKEWPARAM(180,LBN_SELCHANGE),LPARAM(GetDlgItem(w,180)));
+                click(w,181);
+                const auto filteredMods=openkai2::mods::scan_mods(openkai2::mods::default_mods_directory());
+                require(filteredMods.size()==2 && filteredMods[0].name=="Renamed mod" && filteredMods[0].enabled &&
+                        filteredMods[1].name=="Second mod" && !filteredMods[1].enabled,
+                        "Toggling a filtered mod changed the wrong load-order entry");
+                click(w,1496);
+                require(SendMessageW(GetDlgItem(w,180),LB_GETCOUNT,0,0)==2,"Clearing mod search did not restore the full load order");
                 SendMessageW(w,WM_VSCROLL,SB_TOP,0);
                 click(w,188);
                 for(int id : {200,201,214,215,216,219,220})
