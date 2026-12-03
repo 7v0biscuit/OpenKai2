@@ -4,7 +4,10 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <sstream>
+#include <utility>
+#include <vector>
 
 namespace openkai2::launcher::ui {
 
@@ -161,13 +164,17 @@ struct ScrollRail {
     }
 };
 
+inline std::vector<std::wstring> searchTerms(const std::wstring& query) {
+    std::wistringstream words(query);
+    std::vector<std::wstring> terms;
+    for (std::wstring word;words>>word;)
+        if (word!=L"open" && word!=L"go" && word!=L"to" && word!=L"change") terms.push_back(std::move(word));
+    return terms;
+}
+
 inline bool matchesTerms(const std::wstring& text,const std::wstring& query) {
-    std::wistringstream words(query);std::wstring word;
-    while(words>>word) {
-        if(word==L"open" || word==L"go" || word==L"to" || word==L"change")continue;
-        if(text.find(word)==std::wstring::npos)return false;
-    }
-    return true;
+    const auto terms=searchTerms(query);
+    return std::all_of(terms.begin(),terms.end(),[&](const auto& word){return text.find(word)!=std::wstring::npos;});
 }
 
 struct SettingsLayout {
@@ -177,6 +184,49 @@ struct SettingsLayout {
     int start=top;
     std::array<int,4> sections{};
     static constexpr std::array<int,4> fields{7,8,8,12};
+    struct SearchField { const wchar_t *label,*terms; };
+    static constexpr SearchField catalog[4][12]={
+        {{L"WINDOW MODE",L"window mode fullscreen borderless windowed"},
+         {L"RESOLUTION",L"resolution size dimensions 720p 1080p"},
+         {L"ASPECT RATIO",L"aspect ratio widescreen 4:3 16:9"},
+         {L"FRAME RATE CAP",L"frame rate cap fps limit 60 120 180 240"},
+         {L"HIGH FRAME RATE",L"high frame rate fps 120 180 240 smooth interpolation"},
+         {L"VSYNC",L"vsync vertical sync tearing"},
+         {L"GAME AUDIO",L"game audio sound volume mute"}},
+        {{L"RENDERER",L"renderer graphics backend vulkan opengl cpu gpu automatic"},
+         {L"ANTI-ALIASING",L"anti-aliasing anti aliasing aa msaa jagged edges"},
+         {L"TEXTURE FILTERING",L"texture filtering nearest linear anisotropic"},
+         {L"UPSCALING",L"upscaling upscaler fsr fidelityfx"},
+         {L"INTERNAL RESOLUTION",L"internal resolution scale native 2x 3x 4x"},
+         {L"IMAGE EFFECT",L"image effect sharpen vibrant colors crt scanlines retro glow bloom"},
+         {L"BRIGHTNESS",L"brightness gamma exposure"},
+         {L"IMAGE PRESETS",L"image presets reset graphics defaults clear effect"}},
+        {{L"GAMEPLAY",L"gameplay budokai 1 3 1.5 2 2.5 story dragon universe"},
+         {L"CPU DIFFICULTY",L"cpu difficulty opponent level challenge"},
+         {L"HD TEXTURES",L"hd textures texture pack replacements"},
+         {L"MUSIC",L"music soundtrack bgm"},
+         {L"FPS COUNTER",L"fps counter frame rate overlay"},
+         {L"RANDOMIZER",L"randomizer fighters roster"},
+         {L"PS2 LOAD TIMES",L"ps2 load times loading fast disc timing"},
+         {L"RUN-AHEAD",L"run-ahead run ahead input lag latency"}},
+        {{L"THEME",L"theme colors palette appearance"},
+         {L"ACCENT COLOR",L"accent color colour rainbow"},
+         {L"START ON",L"start on start page startup default tab"},
+         {L"DISCORD ACTIVITY",L"discord activity presence privacy status"},
+         {L"HELP HINTS",L"help hints tooltips shortcuts"},
+         {L"INTERFACE STYLE",L"interface style classic wave xmb ps3 menu"},
+         {L"WAVE SKY",L"wave sky namek sunset night"},
+         {L"DRAGON BALL EMBLEM",L"dragon ball emblem home stars"},
+         {L"CLOCK",L"clock time 12 24 hour"},
+         {L"WAVE BACKGROUND",L"wave background galaxy nebula milky way stars space"},
+         {L"LAUNCHER LAYOUT",L"launcher layout templates glass deck orbit prism strata midnight console home"},
+         {L"GAME COVER",L"game cover picture box art"}}
+    };
+    std::array<std::array<int,12>,4> visibleFields{};
+    std::array<int,4> visibleCount{};
+    int results() const {
+        return visibleCount[0]+visibleCount[1]+visibleCount[2]+visibleCount[3];
+    }
 
     explicit SettingsLayout(int contentWidth,int contentLeft=36,bool listMode=false,int startTop=top,int preferredColumns=0) : left(contentLeft),width(contentWidth),
         columns(listMode ? 1 : preferredColumns ? std::min(preferredColumns,std::max(1,(contentWidth-2*padding+gap)/235)) : contentWidth<1040 ? 2 : 3),
@@ -196,22 +246,31 @@ struct SettingsLayout {
         auto c=field(y,index);c.y-=20;c.height=16;return c;
     }
     void filter(const std::wstring& query,int section=-1) {
-        static const wchar_t* words[]={
-            L"display window mode resolution aspect ratio frame rate cap fps vsync audio volume",
-            L"graphics renderer anti aliasing texture filtering upscaling presets fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow brightness gamma",
-            L"game gameplay budokai 3 2.5 story dragon universe cpu difficulty hd textures music randomizer ps2 load times counter run ahead input lag latency",
-            L"launcher theme accent colors tabs start page appearance discord activity privacy help hints tooltips interface style wave home layout templates glass deck orbit prism strata midnight console ps3 menu sky namek sunset night emblem dragon ball clock time 12 24 hour background galaxy nebula milky way stars space game cover picture box art"};
+        static constexpr const wchar_t* names[]={L"display",L"graphics",L"game",L"launcher"};
+        const auto terms=searchTerms(query);
         int next=start;
-        for(size_t i=0;i<sections.size();++i) {
-            const bool match=(section<0 || size_t(section)==i) && matchesTerms(words[i],query);
-            sections[i]=match ? next : -1;
-            if(match)next=bottom(next,fields[i])+20;
+        for (size_t group=0;group<sections.size();++group) {
+            auto& count=visibleCount[group];
+            count=0;
+            sections[group]=-1;
+            if (section>=0 && group!=size_t(section)) continue;
+            const std::wstring_view category=names[group];
+            for (int index=0;index<fields[group];++index) {
+                const std::wstring_view words=catalog[group][index].terms;
+                if (std::all_of(terms.begin(),terms.end(),[&](const auto& term) {
+                    return category.find(term)!=std::wstring_view::npos || words.find(term)!=std::wstring_view::npos;
+                })) visibleFields[group][count++]=index;
+            }
+            if (count>0) {
+                sections[group]=next;
+                next=bottom(next,count)+20;
+            }
         }
     }
     int height() const {
         int result=680;
         for(size_t i=0;i<sections.size();++i)
-            if(sections[i]>=0)result=std::max(result,bottom(sections[i],fields[i])+56);
+            if(sections[i]>=0)result=std::max(result,bottom(sections[i],visibleCount[i])+56);
         return result;
     }
 };

@@ -355,7 +355,7 @@ enum Id {
     OnlineFriends=1407, OnlinePlayerScope, OnlineFriendScope, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
     OpenOnlinePeople, OpenOnlineHost, CardOverview, CardAbout, CardPrevious, CardNext, NoticePlayer, OpenOnlineFriends, FriendsPopout,
     PageBackAction = 1470, PageTools, CardFriend, DevRenderReport, DevStyleReport, CopyCreatorCard, CardActivity, ProfileLookPreset, UndoProfileLook, RoomCopyDetails,
-    PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear,
+    PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage,
     FirstToast = 1500
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
@@ -969,6 +969,9 @@ struct Window {
         {1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
     std::vector<std::filesystem::path> backups;
     std::optional<bool> saveListShowsGames;
+    std::array<std::wstring,2> saveQueries;
+    int backupSort=0;
+    bool restoringSaveQuery=false;
     std::vector<mods::ModInfo> modList;
     std::shared_ptr<mods::SourceDisc> source, game;
     std::optional<mods::DiscRoster> sourceRoster, gameRoster;
@@ -5116,7 +5119,7 @@ struct Window {
                                                           {ActionClose, L"Back"},
                                                           {BackToPlay, L"Back to Play"},
                                                           {ClearSaveSearch, L"Clear"},
-                                                          {ClearSettingsSearch, L"Clear"},
+                                                          {ClearSettingsSearch, L"Clear"}, {SearchAllSettings,L"Search all settings"},
                                                           {ResetDisplay, L"Reset display"},
                                                           {ResetGame, L"Reset game"},
                                                           {UndoSettings, L"Undo change"},
@@ -5139,7 +5142,7 @@ struct Window {
                                                           {SelectSaves,L"Select all"},
                                                           {Restore, L"Restore backup"},
                                                           {OpenSaves, L"Open saves"},
-                                                          {OpenBackups, L"Open folder"}})
+                                                          {OpenBackups, L"Open folder"},{RevealSave,L"Show in folder"},{PasteOnlineAddress,L"Paste address"}})
             button(id, label);
         if (std::find(rates.begin(), rates.end(), settings.fps) == rates.end())
             rates.push_back(settings.fps);
@@ -5452,6 +5455,8 @@ struct Window {
         SetWindowTextW(controls[RefreshRooms],connecting.valid() ? L"Connecting…" : online ? L"Refresh" : L"Reconnect");
         const auto selections = selectedSaveRows().size();
         EnableWindow(controls[Restore], active && !gameSaveList() && selections == 1u);
+        EnableWindow(controls[RevealSave],disc.has_value() && !busy() && selections==1u);
+        EnableWindow(controls[PasteOnlineAddress],!busy() && !running() && !room);
         EnableWindow(controls[DeleteSelected], active && selections != 0u);
         const auto deleteLabel = selections ? L"Delete (" + std::to_wstring(selections) + L")" : L"Delete selected";
         SetWindowTextW(controls[DeleteSelected], deleteLabel.c_str());
@@ -5859,10 +5864,10 @@ struct Window {
             position(ClearSaveSearch, right - 260, 382, 64, 38);
             position(SaveSort, right - 180, 382, 160, 38);
             const bool backupsShown=!gameSaveList();
-            const std::array<int,4> actions{Restore,OpenBackups,SelectSaves,DeleteSelected};
+            const std::array<int,5> actions{Restore,RevealSave,OpenBackups,SelectSaves,DeleteSelected};
             const int first=backupsShown ? 0 : 1;
-            for (int i=first;i<4;++i) {
-                const auto cell=ui::actionCell(contentLeft+20,content-40,panelBottom-52,i-first,4-first);
+            for (int i=first;i<int(actions.size());++i) {
+                const auto cell=ui::actionCell(contentLeft+20,content-40,panelBottom-52,i-first,int(actions.size())-first);
                 position(actions[size_t(i)],cell.x,cell.y,cell.width,cell.height);
             }
         } else if (page == modsPage) {
@@ -5992,11 +5997,12 @@ struct Window {
                     position(OnlinePassword,left+10,hub.hostRows+waveOptionRow+15,width-20,22);
                     position(OnlineDelay,left,hub.hostRows+2*waveOptionRow+8,width,34);
                     position(OnlineListed,left,hub.hostRows+3*waveOptionRow+8,width,34);
-                    const auto address=hub.action(hub.directTop+62,0,3);
-                    const auto password=hub.action(hub.directTop+62,1,3);
+                    const auto address=hub.action(hub.directTop+62,0,4);
+                    const auto password=hub.action(hub.directTop+62,2,4);
                     position(OnlineAddress,address.x+10,address.y+7,address.width-20,22);
+                    placeCell(PasteOnlineAddress,hub.action(hub.directTop+62,1,4));
                     position(DirectPassword,password.x+10,password.y+7,password.width-20,22);
-                    placeCell(JoinGame,hub.action(hub.directTop+62,2,3));
+                    placeCell(JoinGame,hub.action(hub.directTop+62,3,4));
                 }
             } else {
             const HostRow host(content,contentLeft);
@@ -6025,10 +6031,12 @@ struct Window {
             const auto copy=ui::actionCell(contentLeft+20,roomWidth,bottom-94,locked ? 2 : 1,columns,34);
             position(JoinRoom,join.x,join.y,join.width,join.height);
             position(RoomCopyDetails,copy.x,copy.y,copy.width,copy.height);
-            const int directWidth=roomWidth/3;
-            position(OnlineAddress,contentLeft+30,bottom-42,directWidth-20,22);
-            position(DirectPassword,contentLeft+30+directWidth,bottom-42,directWidth-20,22);
-            position(JoinGame,contentLeft+20+2*directWidth,bottom-48,roomWidth-2*directWidth,34);
+            const auto direct=[&](int column){return ui::actionCell(contentLeft+20,roomWidth,bottom-48,column,4,34,6);};
+            const auto address=direct(0),paste=direct(1),password=direct(2),directJoinButton=direct(3);
+            position(OnlineAddress,address.x+10,address.y+6,address.width-20,22);
+            position(PasteOnlineAddress,paste.x,paste.y,paste.width,paste.height);
+            position(DirectPassword,password.x+10,password.y+6,password.width-20,22);
+            position(JoinGame,directJoinButton.x,directJoinButton.y,directJoinButton.width,directJoinButton.height);
 
             position(PlayerList, playersLeft + 20, listTop, playersWidth, std::max(50, bottom - 60 - listTop));
             {
@@ -6183,7 +6191,13 @@ struct Window {
             }
         } else if (isSettingsPage(page)) {
             auto grid=settingsGrid(content);
-            grid.filter(searchText(trimmed(textOf(SettingsSearch))),settingsSection(page));
+            const auto query=searchText(trimmed(textOf(SettingsSearch)));
+            grid.filter(query,settingsSection(page));
+            if (!grid.results() && page!=settingsPage) {
+                auto all=settingsGrid(content);
+                all.filter(query);
+                if (all.results()) position(SearchAllSettings,contentLeft+24,grid.start+110,176,36);
+            }
             position(SettingsSearch,contentLeft+10,123,content-276,24);
             position(ClearSettingsSearch,right-244,116,64,38);
             position(UndoSettings,right-164,116,164,38);
@@ -6205,21 +6219,22 @@ struct Window {
                 {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
             for(size_t group=0;group<fields.size();++group) {
                 const int top=grid.sections[group];if(top<0)continue;
-                for(size_t index=0;index<fields[group].size();++index) {
-                    const auto cell=grid.field(top,int(index));
-                    if(fields[group][index]==ClearImage) {
+                for (int row=0;row<grid.visibleCount[group];++row) {
+                    const auto cell=grid.field(top,row);
+                    const int id=fields[group][size_t(grid.visibleFields[group][row])];
+                    if (id==ClearImage) {
                         const int half=(cell.width-10)/2;
                         position(ClearImage,cell.x,cell.y,half,cell.height);
                         position(ResetGraphics,cell.x+half+10,cell.y,cell.width-half-10,cell.height);
-                    } else if(fields[group][index]==WaveTemplateChoice && waveStyle() && cell.width>=170) {
+                    } else if(id==WaveTemplateChoice && waveStyle() && cell.width>=170) {
                         const int preview=std::min(112,cell.width/2-5);
                         position(WaveTemplateChoice,cell.x,cell.y,cell.width-preview-10,cell.height);
                         position(PreviewWaveTemplate,cell.x+cell.width-preview,cell.y,preview,cell.height);
-                    } else if(fields[group][index]==CoverChoose) {
+                    } else if(id==CoverChoose) {
                         const int half=(cell.width-10)/2;
                         position(CoverChoose,cell.x,cell.y,half,cell.height);
                         position(CoverRemove,cell.x+half+10,cell.y,cell.width-half-10,cell.height);
-                    } else position(fields[group][index],cell.x,cell.y,cell.width,cell.height);
+                    } else position(id,cell.x,cell.y,cell.width,cell.height);
                 }
             }
             if(grid.sections[0]>=0) position(ResetDisplay,right-168,grid.sections[0]+12,144,32);
@@ -6546,6 +6561,20 @@ struct Window {
             if(!copied)GlobalFree(memory);
         }
         CloseClipboard();return copied;
+    }
+    static std::wstring clipboardText(HWND owner,size_t limit) {
+        if (!OpenClipboard(owner)) return {};
+        std::wstring value;
+        if (const auto memory=GetClipboardData(CF_UNICODETEXT)) {
+            if (const auto text=static_cast<const wchar_t*>(GlobalLock(memory))) {
+                const size_t count=std::min(limit+1,size_t(GlobalSize(memory))/sizeof(wchar_t));
+                const auto end=std::find(text,text+count,L'\0');
+                if (end!=text+count) value.assign(text,end);
+                GlobalUnlock(memory);
+            }
+        }
+        CloseClipboard();
+        return value;
     }
     void copySetup() {
         std::wostringstream summary;summary<<L"OpenKai2 v"<<wide(application_version)<<L"\r\n";
@@ -7465,7 +7494,7 @@ struct Window {
         caps(dc,L"FRIENDS COMING ONLINE",second,786,half);
         text(dc,L"Availability is shared online. Quiet mode and Do not disturb keep requests in Notifications without desktop alerts.",side,922,width,40,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
         caps(dc,L"COPY APPEARANCE FROM ANOTHER PROFILE",side,966,width);
-        text(dc,L"Copies the picture, initials, tagline, about, accent, name color, main fighter, region and playstyle. Your name, friends and stats stay yours.",side,1036,width,36,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
+        text(dc,L"Copy another local profile’s frame, colors, and eligible picture into your draft.",side,1036,width,36,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
     }
     void paintSaves(HDC dc, int h, int content) {
         const int right = contentLeft + content, panelBottom = h - 64;
@@ -8500,20 +8529,16 @@ struct Window {
             L"Renderer, image clarity and the resolution used for 3D scenes.",
             L"Difficulty, textures and music. Speedrun categories enforce their own rules.",
             discordNote};
-        const std::array<std::vector<const wchar_t*>,4> labels{{
-            {L"WINDOW MODE",L"RESOLUTION",L"ASPECT RATIO",L"FRAME RATE CAP",L"HIGH FRAME RATE",L"VSYNC",L"GAME AUDIO"},
-            {L"RENDERER",L"ANTI-ALIASING",L"TEXTURE FILTERING",L"UPSCALING",L"INTERNAL RESOLUTION",L"IMAGE EFFECT",L"BRIGHTNESS",L"IMAGE PRESETS"},
-            {L"GAMEPLAY",L"CPU DIFFICULTY",L"HD TEXTURES",L"MUSIC",L"FPS COUNTER",L"RANDOMIZER",L"PS2 LOAD TIMES",L"RUN-AHEAD"},
-            {L"THEME",L"ACCENT COLOR",L"START ON",L"DISCORD ACTIVITY",L"HELP HINTS",L"INTERFACE STYLE",L"WAVE SKY",L"DRAGON BALL EMBLEM",L"CLOCK",L"WAVE BACKGROUND",L"LAUNCHER LAYOUT",L"GAME COVER"}}};
-        bool any=false;
-        for(size_t group=0;group<labels.size();++group) {
-            const int top=grid.sections[group];if(top<0)continue;any=true;
-            panelBox(dc,gl,top,gl+gw,grid.bottom(top,ui::SettingsLayout::fields[group]));
+        for (size_t group=0;group<grid.sections.size();++group) {
+            const int top=grid.sections[group];
+            if (top<0) continue;
+            panelBox(dc,gl,top,gl+gw,grid.bottom(top,grid.visibleCount[group]));
             text(dc,titles[group],gl+24,top+14,200,30,fonts.brand,ink);
             text(dc,notes[group],gl+24,top+46,gw-48,20,fonts.caption,muted,
                  DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            for(size_t index=0;index<labels[group].size();++index) {
-                const auto cell=grid.label(top,int(index));
+            for (int index=0;index<grid.visibleCount[group];++index) {
+                const auto cell=grid.label(top,index);
+                const auto label=ui::SettingsLayout::catalog[group][grid.visibleFields[group][index]].label;
                 if(grid.list) {
                     const int rowTop=top+ui::SettingsLayout::header+int(index)*ui::SettingsLayout::listRow;
                     if(index>0) {
@@ -8521,15 +8546,17 @@ struct Window {
                         Gdiplus::LinearGradientBrush divider(Gdiplus::PointF(Gdiplus::REAL(p(gl+24)),0),Gdiplus::PointF(Gdiplus::REAL(p(gl+gw-24)),0),Gdiplus::Color(70,255,236,210),Gdiplus::Color(8,255,236,210));
                         graphics.FillRectangle(&divider,Gdiplus::REAL(p(gl+24)),Gdiplus::REAL(p(rowTop)),Gdiplus::REAL(p(gw-48)),Gdiplus::REAL(std::max(1,p(1))));
                     }
-                    text(dc,sentenceCase(labels[group][index]),cell.x,rowTop+14,cell.width,28,fonts.display,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-                } else caps(dc,labels[group][index],cell.x,cell.y,cell.width,muted);
+                    text(dc,sentenceCase(label),cell.x,rowTop+14,cell.width,28,fonts.display,ink,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                } else caps(dc,label,cell.x,cell.y,cell.width,muted);
             }
         }
-        if(!any) {
+        if (!grid.results()) {
             panelBox(dc,gl,grid.start,gl+gw,grid.start+164);
             heading(dc,L"No matching settings",gl+24,grid.start+24,gw-48);
-            text(dc,L"Try resolution, music or Discord, or choose a settings section.",
-                 gl+24,grid.start+68,gw-48,48,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
+            const bool elsewhere=scrollPlan.count(SearchAllSettings) && scrollPlan.at(SearchAllSettings).wanted;
+            text(dc,elsewhere ? L"Matching controls are available in another section." :
+                 L"Try a shorter term such as resolution, music, or Discord.",
+                 gl+24,grid.start+68,gw-48,38,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
         }
     }
     void paintSpeedrun(HDC dc, int h, int content) {
@@ -9627,9 +9654,15 @@ struct Window {
         const bool sameView=saveListShowsGames && *saveListShowsGames==games;
         const bool hadRows=SendMessageW(list,LB_GETCOUNT,0,0)>0;
         std::set<std::filesystem::path> selection;
-        if (sameView) for (const int row : selectedSaveRows()) {
-            if (games && size_t(row)<savedGames.size()) selection.insert(savedGames[size_t(row)]);
-            else if (!games && size_t(row)<backups.size()) selection.insert(backups[size_t(row)]);
+        std::filesystem::path anchor;
+        if (sameView) {
+            const auto top=SendMessageW(list,LB_GETTOPINDEX,0,0);
+            if (top>=0 && games && size_t(top)<savedGames.size()) anchor=savedGames[size_t(top)];
+            if (top>=0 && !games && size_t(top)<backups.size()) anchor=backups[size_t(top)];
+            for (const int row:selectedSaveRows()) {
+                if (games && size_t(row)<savedGames.size()) selection.insert(savedGames[size_t(row)]);
+                else if (!games && size_t(row)<backups.size()) selection.insert(backups[size_t(row)]);
+            }
         }
         saveListShowsGames=games;
         savedGames = disc ? list_card_saves(card()) : std::vector<std::string>{};
@@ -9647,31 +9680,60 @@ struct Window {
         if (selected(SaveSort) == 2) std::sort(backups.begin(), backups.end(), [](const auto &a, const auto &b) {
             return a.filename() < b.filename();
         });
-        SendMessageW(list, LB_RESETCONTENT, 0, 0);
-        if (!games) for (const auto &p : backups) {
-            const auto time = std::filesystem::last_write_time(p);
-            const auto system = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
-                time - std::filesystem::file_time_type::clock::now() + std::chrono::system_clock::now());
-            const auto seconds = std::chrono::system_clock::to_time_t(system);
-            tm local{};
-            localtime_s(&local, &seconds);
-            wchar_t stamp[80]{};
-            wcsftime(stamp, 80, L"%b %d, %Y  at  %H:%M:%S", &local);
-            const auto label = std::wstring(stamp) + L"     " +
-                               std::to_wstring((std::filesystem::file_size(p) + 1023) / 1024) + L" KB     " + p.filename().wstring();
-            const auto row=SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
-            if (row>=0 && selection.count(p)) SendMessageW(list,LB_SETSEL,TRUE,row);
+        const bool visible=(GetWindowLongPtrW(list,GWL_STYLE)&WS_VISIBLE)!=0;
+        if (visible) SendMessageW(list,WM_SETREDRAW,FALSE,0);
+        SendMessageW(list,LB_RESETCONTENT,0,0);
+        int anchorRow=-1;
+        const auto add=[&](const std::filesystem::path& path,const std::wstring& label) {
+            const auto row=SendMessageW(list,LB_ADDSTRING,0,LPARAM(label.c_str()));
+            if (row<0) return;
+            if (selection.count(path)) SendMessageW(list,LB_SETSEL,TRUE,row);
+            if (anchor==path) anchorRow=int(row);
+        };
+        if (!games) for (const auto& path:backups) {
+            std::error_code dateError,sizeError;
+            const auto time=std::filesystem::last_write_time(path,dateError);
+            const auto size=std::filesystem::file_size(path,sizeError);
+            wchar_t stamp[80]=L"Unknown date";
+            if (!dateError) {
+                const auto system=std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+                    time-std::filesystem::file_time_type::clock::now()+std::chrono::system_clock::now());
+                const auto seconds=std::chrono::system_clock::to_time_t(system);
+                tm local{};
+                if (!localtime_s(&local,&seconds)) wcsftime(stamp,std::size(stamp),L"%b %d, %Y  at  %H:%M:%S",&local);
+            }
+            add(path,std::wstring(stamp)+L"     "+(sizeError ? L"—" : bytesText(size))+L"     "+path.filename().wstring());
         }
         if (games) {
-            for (const auto &name : savedGames) {
-                const auto label = wide(name) == L"BASLUS-20779DBZ2" ? std::wstring(L"Budokai 2 \u00b7 USA") : wide(name);
-                const auto row=SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
-                if (row>=0 && selection.count(name)) SendMessageW(list,LB_SETSEL,TRUE,row);
-            }
+            for (const auto& name:savedGames)
+                add(name,name=="BASLUS-20779DBZ2" ? std::wstring(L"Budokai 2 · USA") : wide(name));
         } else if (!backups.empty() && query.empty() && (!sameView || !hadRows))
-            SendMessageW(list, LB_SETSEL, TRUE, 0);
+            SendMessageW(list,LB_SETSEL,TRUE,0);
+        if (anchorRow>=0) SendMessageW(list,LB_SETTOPINDEX,anchorRow,0);
+        if (visible) {
+            SendMessageW(list,WM_SETREDRAW,TRUE,0);
+            InvalidateRect(list,nullptr,FALSE);
+        }
         if (page == savesPage)
             ShowWindow(controls[BackupList], emptySaveList() ? SW_HIDE : SW_SHOWNA);
+    }
+    void revealSelectedSave() {
+        const auto rows=selectedSaveRows();
+        if (rows.size()!=1) return;
+        const size_t row=size_t(rows.front());
+        const bool games=gameSaveList();
+        if (row>=(games ? savedGames.size() : backups.size())) return;
+        const auto path=games ? card()/savedGames[row] : backups[row];
+        bool revealed=false;
+        if (const auto item=ILCreateFromPathW(path.c_str())) {
+            revealed=SUCCEEDED(SHOpenFolderAndSelectItems(item,0,nullptr,0));
+            ILFree(item);
+        }
+        status=revealed ? L"Selected item shown in File Explorer." :
+            L"Could not reveal this item. Refresh the saves list and try again.";
+        error=!revealed;
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
     }
     static std::wstring bytesText(uint64_t bytes) {
         if (bytes < 1024)
@@ -11100,6 +11162,7 @@ struct Window {
         for(const auto& name:settings.onlineProfiles)SendMessageW(source,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(wide(name).c_str()));
         SendMessageW(source,CB_SETCURSEL,settings.onlineProfiles.size()>1 && chosen==0 ? 1 : 0,0);
     }
+    std::wstring directPasswordAddress;
     bool saveOnline() {
         Settings next = settings;
         next.onlineAddress = utf8(trimmed(textOf(OnlineAddress)));
@@ -12263,19 +12326,7 @@ struct Window {
     }
     void friendsWindowAction(int action) {
         if (action==FriendsPaste) {
-            std::wstring id;
-            if (OpenClipboard(friendsWindow)) {
-                if (const auto memory=GetClipboardData(CF_UNICODETEXT)) {
-                    const auto text=static_cast<const wchar_t*>(GlobalLock(memory));
-                    if (text) {
-                        const size_t count=std::min<size_t>(128,GlobalSize(memory)/sizeof(wchar_t));
-                        id.assign(text,std::find(text,text+count,L'\0'));
-                        GlobalUnlock(memory);
-                    }
-                }
-                CloseClipboard();
-            }
-            id=searchText(trimmed(id));
+            const auto id=searchText(trimmed(clipboardText(friendsWindow,127)));
             if (id.size()==64 && online::valid_id(utf8(id))) {
                 const auto query=GetDlgItem(friendsWindow,FriendsQuery);
                 SetWindowTextW(query,id.c_str());
@@ -12742,7 +12793,7 @@ struct Window {
         case modsPage: add({{ModInstall,L"Install a mod package…"},{ModFolder,L"Open mods folder"},
                             {ModRefresh,L"Refresh installed mods"},{OpenImporter,L"Import from a disc"}});break;
         case savesPage: add({{FocusOnlineSearch,L"Search saves and backups"},{Backup,L"Create a backup"},
-                             {OpenBackups,L"Open backups folder"}});break;
+                             {OpenBackups,L"Open saves folder"},{RefreshCurrentPage,L"Refresh saves and backups"}});break;
         case updatesPage: add({{CheckUpdates,L"Check for updates"},{ReleasePage,L"Open release page"},{OpenLogs,L"Open logs folder"}});break;
         case controlsPage: add({{SettingsGame,L"Gameplay settings"},{OpenHelp,L"Keyboard shortcuts"}});break;
         case importPage: add({{SourceIso,L"Choose a source disc…"},{SaveReport,L"Save import report"}});break;
@@ -12842,6 +12893,18 @@ struct Window {
             return;
         }
         if(id==ToggleLauncher && notification==BN_CLICKED) {toggleFullscreen();return;}
+        if (id==RefreshCurrentPage && notification==BN_CLICKED) {
+            if (page==savesPage && !busy()) {
+                refreshBackups();
+                layout();
+                status=L"Saves and backups refreshed.";
+                error=false;
+                pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            } else if (page==modsPage) command(ModRefresh,BN_CLICKED);
+            else if (page==updatesPage) command(CheckUpdates,BN_CLICKED);
+            else if (page!=savesPage) command(RefreshRooms,BN_CLICKED);
+            return;
+        }
         if (id == FindAction && notification == BN_CLICKED) { openActionFinder(); return; }
         if (id==ActionClear && notification==BN_CLICKED) {
             SetWindowTextW(controls[ActionSearch],L"");
@@ -12883,7 +12946,8 @@ struct Window {
             openSelectedAction(); return;
         }
         if ((id == ActionClose || id == BackToPlay) && notification == BN_CLICKED) { navigateBack(); return; }
-        if (id == SaveSearch && notification == EN_CHANGE) {
+        if (id==SaveSearch && notification==EN_CHANGE) {
+            if (restoringSaveQuery) return;
             if (!busy()) { refreshBackups(); layout(); (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE); } return;
         }
         if (id == ClearSaveSearch && notification == BN_CLICKED) { SetWindowTextW(controls[SaveSearch], L""); SetFocus(controls[SaveSearch]); return; }
@@ -12893,6 +12957,16 @@ struct Window {
             layout(); (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             for (int chip = SettingsAll; chip <= SettingsLauncher; ++chip)
                 InvalidateRect(controls[chip], nullptr, FALSE);
+            return;
+        }
+        if (id==SearchAllSettings && notification==BN_CLICKED && isSettingsPage(page) && page!=settingsPage) {
+            settingsQueries[0]=textOf(SettingsSearch);
+            page=settingsPage;
+            layout();
+            scrollPage(0);
+            focusControl(SettingsSearch);
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if (id == ClearSettingsSearch && notification == BN_CLICKED) { SetWindowTextW(controls[SettingsSearch], L""); SetFocus(controls[SettingsSearch]); return; }
@@ -13178,10 +13252,23 @@ struct Window {
             SetFocus(waveStyle() ? hwnd : controls[id]);
             return;
         }
-        if (id == SaveListKind && notification == CBN_SELCHANGE) {
-            SendMessageW(controls[SaveSort],CB_SETCURSEL,gameSaveList() ? 2 : 0,0);
+        if (id==SaveListKind && notification==CBN_SELCHANGE) {
+            const bool games=gameSaveList();
+            const bool previous=saveListShowsGames.value_or(false);
+            if (games!=previous) {
+                saveQueries[previous]=textOf(SaveSearch);
+                if (!previous) backupSort=std::max(0,selected(SaveSort));
+                restoringSaveQuery=true;
+                SetWindowTextW(controls[SaveSearch],saveQueries[games].c_str());
+                restoringSaveQuery=false;
+            }
+            SendMessageW(controls[SaveSort],CB_SETCURSEL,games ? 2 : backupSort,0);
             refreshBackups();
             layout();
+            return;
+        }
+        if (id==RevealSave && notification==BN_CLICKED && disc && !busy()) {
+            revealSelectedSave();
             return;
         }
         if (id == SelectSaves && notification == BN_CLICKED) {
@@ -13273,6 +13360,34 @@ struct Window {
         }
         if (id==FriendsPopout && notification==BN_CLICKED) {showFriendsWindow();return;}
         if(id==HomeInvite && notification==BN_CLICKED) {invitePlayer();return;}
+        if (id==PasteOnlineAddress && notification==BN_CLICKED) {
+            const auto address=trimmed(clipboardText(hwnd,253));
+            const auto separator=address.find(L':');
+            const auto host=address.substr(0,separator);
+            bool valid=!host.empty() && host.find_first_not_of(
+                L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")==std::wstring::npos &&
+                host.find_first_not_of(L".-")!=std::wstring::npos;
+            if (valid && separator!=std::wstring::npos) {
+                const auto port=address.substr(separator+1);
+                valid=!port.empty() && port.size()<=5 && port.find_first_not_of(L"0123456789")==std::wstring::npos;
+                if (valid) {const auto number=std::stoi(port);valid=number>0 && number<=65535;}
+            }
+            if (valid) {
+                SetWindowTextW(controls[OnlineAddress],address.c_str());
+                focusControl(OnlineAddress);
+            }
+            status=valid ? L"Address pasted. Enter a room password if needed." :
+                L"Copy a host name or IP address, with its port if provided.";
+            error=!valid;
+            pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        if (id==OnlineAddress && notification==EN_CHANGE) {
+            const auto address=searchText(trimmed(textOf(OnlineAddress)));
+            if (std::exchange(directPasswordAddress,address)!=address)
+                SetWindowTextW(controls[DirectPassword],L"");
+            return;
+        }
         if ((id==OnlineSearch || id==OnlinePeopleSearch) && notification==EN_CHANGE) {
             if (id==OnlinePeopleSearch && peoplePage()) peopleQueries[page==friendsPage]=textOf(OnlinePeopleSearch);
             refreshOnlineLists();
@@ -15201,7 +15316,7 @@ int run_window(const std::filesystem::path &initialIso) {
                          {FALT | FVIRTKEY, '6', ShortcutFirst + 5},
                          {FCONTROL | FVIRTKEY, 'K', FindAction},
                          {FCONTROL | FSHIFT | FVIRTKEY, 'N', OpenNotifications},
-                         {FCONTROL | FVIRTKEY, 'R', RefreshRooms},
+                         {FCONTROL | FVIRTKEY, 'R', RefreshCurrentPage},
                          {FCONTROL | FVIRTKEY, 'F', FocusOnlineSearch},
                          {FCONTROL | FVIRTKEY, 'O', ChooseIso},
                          {FCONTROL | FVIRTKEY, 'L', OpenLogs},

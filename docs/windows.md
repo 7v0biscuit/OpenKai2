@@ -160,8 +160,9 @@ A message in the corner names your new character when a fight starts.
 - **Discord activity:** choose **Off**, **Game only**, or **Launcher & game**.
 
 Changes apply at once and are saved with your other settings.
-Use the section filters or search Settings for a topic such as texture filtering,
-frame rate or display. Ctrl+F focuses the current page’s search; Ctrl+K opens
+Search Settings for a control such as texture filtering, frame rate, or
+brightness. The results show matching controls. Choose **Search all settings**
+to use the same query across sections. Ctrl+F focuses the current page’s search; Ctrl+K opens
 the action finder. The bell or Ctrl+Shift+N opens the Notifications inbox. **Undo change** restores
 the last settings edit in this session without replacing profiles, disc paths,
 saves or update preferences. Display and Game each have a reset button.
@@ -391,6 +392,10 @@ Backups live under `%LOCALAPPDATA%\OpenKai2\backups\<ISO hash>`; use
 **Open folder** in Backups view to copy or archive them elsewhere. Existing backups are not
 automatically deleted. Uninstalling preserves saves, backups, and preferences.
 
+The Saves page keeps separate searches for backups and game saves during the
+launcher session. Press **Ctrl+R** to refresh the list. Select one item and
+choose **Show in folder** to reveal it in File Explorer.
+
 ## Display frame limit
 
 The default presentation limit is **240 FPS**; game simulation stays at
@@ -605,7 +610,6 @@ registers, tag words, queue entries, and interrupt enables at a stall.
 The latest retail log shows an existing save loaded successfully, followed by
 a missing draw-setup callback. Preserve the existing `mc0` files.
 
-
 ### Launcher shortcuts and support tools
 
 **F1** opens Help & shortcuts. It is also available under **Settings → Launcher**.
@@ -616,6 +620,7 @@ or use **Clear** to return to the recent tools.
 
 - **Ctrl+Page Up / Page Down:** move between visible dock tabs in your chosen order.
 - **Ctrl+Home / End:** scroll to the top or bottom; text fields keep their normal caret shortcuts.
+- **Ctrl+R** refreshes Saves, Mods, or Online and checks for updates on the Updates page.
 - **Mouse wheel:** pages glide to each step. A slim bar at the right edge shows
   where you are on a long page; it brightens while you scroll and dims after.
 - **Tab / Shift+Tab:** Wave pages scroll to the next or previous control.

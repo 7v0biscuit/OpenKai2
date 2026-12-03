@@ -61,7 +61,9 @@ direct join uses its own password field.
   your version with the lowest ping are listed first, and rooms that need
   another OpenKai2 version show it in red.
 - **Join by address:** type the host's address and press **Join address**. Add
-  `:port` only if the host's room shows a port other than 7350.
+  `:port` only if the host's room shows a port other than 7350. Use
+  **Paste address** to fill the field from your clipboard. Changing the host
+  clears the previous direct-join password.
 - **Keyboard:** Enter in the password box joins the selected room, Enter in the
   address box joins that address, Enter in the Profile page's name box adds a
   profile, **Esc**
