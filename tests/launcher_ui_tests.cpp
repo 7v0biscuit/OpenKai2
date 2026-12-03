@@ -520,11 +520,14 @@ int main(int argc,char** argv) {
             wave.autoUpdates=false;wave.discordPresence=false;wave.onlineLobby=service;
             wave.windowWidth=1060;wave.windowHeight=680;
             const auto secondary=online::make_profile(online::new_seed(),"Second Local Player");
-            wave.onlineName=owner.name;wave.onlineProfiles={owner.name,secondary.name};
+            const auto taken=online::make_profile(online::new_seed(),host.name);
+            wave.onlineName=owner.name;wave.onlineProfiles={owner.name,secondary.name,taken.name};
             wave.onlineKeys={openkai2::crypto::to_hex(owner.seed.data(),owner.seed.size()),
-                             openkai2::crypto::to_hex(secondary.seed.data(),secondary.seed.size())};
+                             openkai2::crypto::to_hex(secondary.seed.data(),secondary.seed.size()),
+                             openkai2::crypto::to_hex(taken.seed.data(),taken.seed.size())};
             wave.onlineFriends.push_back({owner.id,friendProfile.id,friendProfile.name});
             wave.onlineFriends.push_back({owner.id,otherFriend.id,otherFriend.name});
+            wave.onlineFriends.push_back({taken.id,friendProfile.id,friendProfile.name});
             write_settings(settings_path(),wave);
             std::exception_ptr failure;
             std::thread driver([&] {
@@ -790,6 +793,32 @@ int main(int argc,char** argv) {
                             "Another local profile could see the original profile's notification data");
                     switchProfile(0,owner.name);
                     require(IsWindowEnabled(ctl(1344)),"Switching back discarded the original profile's history");
+                    switchProfile(2,taken.name);
+                    command(102);
+                    SendMessageW(window,WM_VSCROLL,SB_TOP,0);
+                    waitForUi();
+                    wait_until([&] {
+                        wchar_t label[64]{};
+                        GetWindowTextW(ctl(1000),label,int(std::size(label)));
+                        return IsWindowVisible(ctl(1000)) && std::wstring(label)==L"Fix profile name";
+                    },"Online did not surface the name conflict");
+                    command(1000);
+                    wait_until([&] {
+                        wchar_t name[64]{};
+                        GetWindowTextW(ctl(240),name,int(std::size(name)));
+                        return IsWindowVisible(ctl(240)) && std::wstring(name)==L"Room Host";
+                    },"Fix profile name did not open the existing identity for rename");
+                    SetWindowTextW(ctl(240),L"Renamed Challenger");
+                    command(1309); // Rename
+                    wait_until([&] {
+                        const auto player=hostDirectory.player(taken.id);
+                        return player && player->name=="Renamed Challenger" && !player->impostor;
+                    },"The renamed profile did not come online under its existing identity");
+                    const auto renamed=read_settings(settings_path());
+                    require(renamed.onlineName=="Renamed Challenger" && renamed.onlineKeys==wave.onlineKeys &&
+                            std::any_of(renamed.onlineFriends.begin(),renamed.onlineFriends.end(),[&](const auto& entry) {
+                                return entry.owner==taken.id && entry.id==friendProfile.id;
+                            }),"Name repair removed the profile key or saved friends");
                 } catch (...) {failure=std::current_exception();}
                 if (window) PostMessageW(window,WM_CLOSE,0,0);
             });
@@ -839,13 +868,13 @@ int main(int argc,char** argv) {
                     command(247);
                     require(!active_profile_index(read_settings(settings_path())),"Setup accepted a blank name claim");
                     SetWindowTextW(GetDlgItem(w,240),L"First player");
-                    require(SendMessageW(GetDlgItem(w,1569),CB_GETCOUNT,0,0)==8,
+                    require(SendMessageW(GetDlgItem(w,1569),CB_GETCOUNT,0,0)==11,
                             "First-run setup is missing a starter look");
                     SendMessageW(GetDlgItem(w,1569),CB_SETCURSEL,7,0);
                     command(1569,CBN_SELCHANGE);
                     SendMessageW(GetDlgItem(w,1570),CB_SETCURSEL,1,0);
                     command(1570,CBN_SELCHANGE);
-                    command(247);
+                    command(1575); // Create offline without waiting for the lobby.
                     wait_until([&]{return active_profile_index(read_settings(settings_path())).has_value();},
                                "The unreachable lobby blocked local profile creation");
                     wait_until([&]{
@@ -853,6 +882,17 @@ int main(int argc,char** argv) {
                         GetWindowTextW(w,title,int(std::size(title)));
                         return std::wstring(title).find(L" — Profile")!=std::wstring::npos;
                     },"Setup did not open the new profile");
+                    const auto continuePlay=GetDlgItem(w,1576);
+                    wait_until([&] {
+                        wchar_t caption[64]{};
+                        GetWindowTextW(continuePlay,caption,int(std::size(caption)));
+                        return IsWindowVisible(continuePlay) && std::wstring(caption)==L"Continue to Budokai 3";
+                    },"Setup forgot the requested game");
+                    require(read_settings(settings_path()).gameplay==0,"Setup selected a game before confirmation");
+                    command(1576);
+                    wait_until([&]{return read_settings(settings_path()).gameplay==3;},
+                               "Continue did not resume the selected game");
+                    command(1000);
                     command(1572); // Compare saved and candidate card designs.
                     const auto galleryDesign=GetDlgItem(w,1573);
                     wait_until([&]{return IsWindowVisible(galleryDesign);},"The card gallery did not open");
@@ -861,6 +901,14 @@ int main(int argc,char** argv) {
                     command(1573,CBN_SELCHANGE);
                     require(read_settings(settings_path()).profileStyles[0].backdrop==13,
                             "Comparing a card design changed the saved profile");
+                    command(1577);
+                    const auto galleryPopout=FindWindowExW(w,nullptr,L"OpenKai2.PlayerCard",nullptr);
+                    require(IsWindowVisible(galleryPopout),"The gallery did not open its pop-out preview");
+                    wchar_t back[64]{};
+                    GetWindowTextW(GetDlgItem(galleryPopout,1453),back,int(std::size(back)));
+                    require(std::wstring(back)==L"Back to gallery" && SendMessageW(GetDlgItem(w,1329),CB_GETCURSEL,0,0)==13,
+                            "Pop-out preview edited the profile or lost its return path");
+                    SendMessageW(GetDlgItem(galleryPopout,1450),BM_CLICK,0,0);
                     command(1574);
                     wait_until([&]{return !IsWindowVisible(galleryDesign);},"Applying a card design did not return to the editor");
                     require(SendMessageW(GetDlgItem(w,1329),CB_GETCURSEL,0,0)==6 &&

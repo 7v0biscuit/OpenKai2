@@ -6,14 +6,16 @@ Play versus against other players from the launcher's **Online** page (Ctrl+2).
 
 Create a local profile before your first offline or online game. The setup page
 lets you preview a starter look and choose whether to share the card. A shared
-starter card keeps your picture private. Open **Profile → Users** to add another
-profile or manage one you already use. Each profile has a key created on your
+starter card keeps your picture private. **Create offline** saves the profile
+immediately. When you started from Play, your new profile opens with a button
+to continue to the same game. Open **Profile → Users** to add another profile
+or manage one you already use. Each profile has a key created on your
 PC. Friends and stats follow that key when you rename the profile.
 
 The launcher checks the name against the online service when available. You can
 create a local profile and play offline during a service outage. If the name is
-already claimed when you connect, **Users** lets you rename the same profile for
-online play. Case, spaces and symbols do not count, so "Joint", "joint" and
+already claimed when you connect, **Fix profile name** on Online opens the
+existing profile for rename. Its key, friends, and local appearance carry over. Case, spaces and symbols do not count, so "Joint", "joint" and
 "J-O-I-N-T" are the same name.
 Players whose name does not match its holder are marked "(name not verified)" in
 the Players list, invites and friend requests.
@@ -189,8 +191,9 @@ saved separately for each profile on this PC and does not change the public
 profile name, ID or private key.
 
 **Style preset** combines a frame, tint, background, accent, and name color.
-Choose from Ice Glass, Sunset Orbit, Prism Night, Strata Jade, and Midnight
-Console. **Preview my card** opens the same card layout people use online.
+There are eleven presets, including Emerald Horizon, Violet Eclipse, and Amber
+Nova. Profiles without a picture use a shaded badge with their initials.
+**Preview my card** opens the same card layout people use online.
 **Undo look** restores the look before the last preset or reset. **Reset look**
 loads the default appearance for preview. Choose **Save profile** to apply
 it. The bio, picture, notification preferences, and sharing level stay saved
@@ -324,7 +327,8 @@ appearance without deleting the profile, its friends or its stats.
 
 **Browse designs** opens the Card design gallery. Compare your draft next to a
 candidate cover. Portrait, Orbit, Split, and Panorama place the portrait and
-name differently. **Use this design** brings the selection back to the editor.
+name differently. **Preview pop-out** shows how the selection looks on a
+compact card. **Use this design** brings the selection back to the editor.
 **Save profile** applies it to your shared card.
 
 ## Viewing other players

@@ -64,7 +64,7 @@ int main() {
                     }
                 }
             }
-            const ui::ProfileIdentityLayout orbit({0,0,540,180},ui::ProfileComposition::orbit);
+            const ui::ProfileIdentityLayout orbit({0,0,540,130},ui::ProfileComposition::orbit);
             require(orbit.centered && orbit.portraitX==270,"The Orbit design lost its centered portrait");
             const ui::ProfileGalleryLayout narrow(20,710),wide(20,1000);
             require(narrow.preview(1).y>narrow.preview(0).y+narrow.preview(0).height &&

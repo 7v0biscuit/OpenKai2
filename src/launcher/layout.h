@@ -44,7 +44,7 @@ struct ProfileIdentityLayout {
     ProfileIdentityLayout(Cell cover,ProfileComposition composition) {
         const int right=cover.x+cover.width, bottom=cover.y+cover.height;
         const int padding=std::clamp(cover.width/32,12,26);
-        const bool spacious=cover.height>=150;
+        const bool spacious=cover.height>=126;
         radius=std::clamp(std::min(cover.height/3,cover.width/9),18,66);
         portraitY=cover.y+cover.height/2;
         if (composition==ProfileComposition::orbit && spacious) {
