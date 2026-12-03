@@ -146,6 +146,21 @@ HWND wait_launcher() {
     }
     throw std::runtime_error("Launcher window did not become ready");
 }
+void write_test_clipboard(HWND owner,const std::wstring& value) {
+    require(OpenClipboard(owner),"Could not open the clipboard");
+    EmptyClipboard();
+    const size_t bytes=(value.size()+1)*sizeof(wchar_t);
+    const auto clipboard=GlobalAlloc(GMEM_MOVEABLE,bytes);
+    const auto payload=clipboard ? GlobalLock(clipboard) : nullptr;
+    if (payload) {
+        std::memcpy(payload,value.c_str(),bytes);
+        GlobalUnlock(clipboard);
+    }
+    const bool copied=payload && SetClipboardData(CF_UNICODETEXT,clipboard);
+    if (clipboard && !copied) GlobalFree(clipboard);
+    CloseClipboard();
+    require(copied,"Could not write the test clipboard");
+}
 void click(HWND w,int id) {
     require(GetDlgItem(w,id)!=nullptr,"Missing launcher action");
     SendMessageW(GetDlgItem(w,id),BM_CLICK,0,0);
@@ -576,6 +591,14 @@ int main(int argc,char** argv) {
                     require(
                             SendMessageW(ctl(directPassword),EM_GETPASSWORDCHAR,0,0)!=0 &&
                             GetWindowTextLengthW(ctl(directPassword))==0,"Direct join did not get a separate masked password");
+                    SetWindowTextW(ctl(243),L"192.0.2.1");
+                    SetWindowTextW(ctl(directPassword),L"old room password");
+                    write_test_clipboard(window,L"127.0.0.1:7350");
+                    command(1489);
+                    wchar_t pasted[85]{};
+                    GetWindowTextW(ctl(243),pasted,int(std::size(pasted)));
+                    require(std::wstring(pasted)==L"127.0.0.1:7350" && GetWindowTextLengthW(ctl(directPassword))==0,
+                            "Direct Join did not paste the address or kept a password for another host");
                     command(popout);
                     HWND popup{};
                     wait_until([&]{popup=FindWindowW(L"OpenKai2.FriendsWindow",nullptr);return IsWindowVisible(popup);},
@@ -615,19 +638,7 @@ int main(int argc,char** argv) {
                                "Closing the player card did not return to the pop-out");
                     require(SendMessageW(popupRows,LB_GETCURSEL,0,0)==1,"Returning from a card lost the pop-out selection");
                     const std::wstring recipientId(recipient.id.begin(),recipient.id.end());
-                    require(OpenClipboard(window),"Could not open the clipboard for Paste ID");
-                    EmptyClipboard();
-                    const size_t bytes=(recipientId.size()+1)*sizeof(wchar_t);
-                    const auto clipboard=GlobalAlloc(GMEM_MOVEABLE,bytes);
-                    const auto payload=clipboard ? GlobalLock(clipboard) : nullptr;
-                    if (payload) {
-                        std::memcpy(payload,recipientId.c_str(),bytes);
-                        GlobalUnlock(clipboard);
-                    }
-                    const bool copied=payload && SetClipboardData(CF_UNICODETEXT,clipboard);
-                    if (clipboard && !copied) GlobalFree(clipboard);
-                    CloseClipboard();
-                    require(copied,"Could not copy a test profile ID");
+                    write_test_clipboard(window,recipientId);
                     SendMessageW(GetDlgItem(popup,10),BM_CLICK,0,0);
                     const auto addById=GetDlgItem(popup,5);
                     require(IsWindowEnabled(addById),"The pop-out did not recognize a full profile ID");
@@ -1309,6 +1320,15 @@ int main(int argc,char** argv) {
                 },"Settings did not open before the search shortcut");
                 key_press('F',VK_CONTROL);
                 wait_until([&]{GUITHREADINFO info{sizeof info};GetGUIThreadInfo(GetWindowThreadProcessId(w,nullptr),&info);return info.hwndFocus==GetDlgItem(w,1110);},"Ctrl+F did not focus settings search");
+                click(w,1201);
+                SetWindowTextW(GetDlgItem(w,1110),L"music");
+                require(IsWindowVisible(GetDlgItem(w,1487)),"A search with results elsewhere had no way to search all settings");
+                click(w,1487);
+                wchar_t allQuery[64]{};
+                GetWindowTextW(GetDlgItem(w,1110),allQuery,int(std::size(allQuery)));
+                require(std::wstring(allQuery)==L"music" && IsWindowVisible(GetDlgItem(w,154)) &&
+                        !IsWindowVisible(GetDlgItem(w,151)),"Searching all settings lost its query or showed unrelated controls");
+                click(w,1111);
                 SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
                 click(w,106);
                 const auto discordActivity=GetDlgItem(w,174);
@@ -1660,6 +1680,19 @@ int main(int argc,char** argv) {
                     previous=bounds;
                 }
                 require(!IsWindowEnabled(GetDlgItem(w,127)),"Unlocks were enabled without a verified disc");
+                SetWindowTextW(GetDlgItem(w,1107),L"old backup");
+                keyboard_choice(GetDlgItem(w,1108),1);
+                keyboard_choice(GetDlgItem(w,175),1);
+                require(GetWindowTextLengthW(GetDlgItem(w,1107))==0,"Game saves inherited the backup filter");
+                SetWindowTextW(GetDlgItem(w,1107),L"my save");
+                keyboard_choice(GetDlgItem(w,175),0);
+                wchar_t backupQuery[64]{};
+                GetWindowTextW(GetDlgItem(w,1107),backupQuery,int(std::size(backupQuery)));
+                require(std::wstring(backupQuery)==L"old backup" && SendMessageW(GetDlgItem(w,1108),CB_GETCURSEL,0,0)==1,
+                        "Switching views lost the backup search or sort");
+                key_press('R',VK_CONTROL);
+                require(GetWindowTextLengthW(GetDlgItem(w,1107))==10 && !IsWindowEnabled(GetDlgItem(w,1488)),
+                        "Refreshing an empty backup list cleared its filter or enabled Show in folder");
                 click(w,104);
                 SetWindowTextW(GetDlgItem(w,186),L"Test mod");
                 click(w,187);
