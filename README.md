@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Windows development prerelease.** [v0.8.6](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.6) adds Developer Studio, controller navigation, a searchable mod library, more control over notifications, and improvements to profiles, Settings, and Saves. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
+> **Windows development prerelease.** [v0.8.7](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.7) redesigns player cards and full profiles, adds first-run profile setup, and keeps notification history tied to the active local profile. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
 
 ## Quick start
 
@@ -53,7 +53,7 @@ Play the Dragon World campaign, share a PC for local versus, or enter World Tour
 
 **Original Wave** is the animated XMB-style home. Preview five alternate layouts in **Settings → Launcher** or press **Ctrl+K** to find a page or tool. Use an XInput-compatible controller to navigate, open the Finder, or check Notifications. Animations pause when the launcher is inactive or minimized. [Layouts and themes](docs/windows.md#making-the-launcher-your-own)
 
-Choose from five profile presets and 16 animated frames, then preview your card before saving. Player cards separate the overview, bio, and activity, including public rooms and recent matches. The Friends pop-out lets you filter by availability, add friends by ID, and join or invite a friend. [Profile appearance](docs/online.md#profile-appearance) · [Friends and notifications](docs/online.md#friends-and-invites)
+Choose from eight profile presets and 16 animated frames, then preview your card before saving. Player cards separate the overview, bio, and activity, including public rooms and recent matches. The Friends pop-out lets you filter by availability, add friends by ID, and join or invite a friend. [Profile appearance](docs/online.md#profile-appearance) · [Friends and notifications](docs/online.md#friends-and-invites)
 
 The Discord integration in newer source builds shows your current game mode and lets you share game activity only. The companion bot offers setup links and match cards for Discord servers. [Discord integration](docs/discord.md)
 

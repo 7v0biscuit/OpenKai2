@@ -1369,7 +1369,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 816 : page == profileSetupPage ? 698 : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
-                        isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 820 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
+                        isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1060 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
         scrollGliding=false;
@@ -3054,12 +3054,15 @@ struct Window {
         uint32_t nameColor;
         unsigned nameEffect;
     };
-    static constexpr std::array<const wchar_t*,6> lookNames{
-        L"Choose a preset",L"Ice Glass",L"Sunset Orbit",L"Prism Night",L"Strata Jade",L"Midnight Console"};
-    static constexpr std::array<ProfileLook,5> looks{{
+    static constexpr std::array<const wchar_t*,9> lookNames{
+        L"Choose a preset",L"Ice Glass",L"Sunset Orbit",L"Prism Night",L"Strata Jade",L"Midnight Console",
+        L"Glacier Trace",L"Crimson Arc",L"Starlight Relay"};
+    static constexpr std::array<ProfileLook,8> looks{{
         {7,13,7,23,0x1c7efffu,0}, {3,12,10,1,0x1ffe0a7u,0}, {8,15,8,16,0x1dcc1ffu,0},
-        {4,14,4,19,0x1a6efcdu,0}, {14,13,14,20,0x1c5d7f4u,0}
+        {4,14,4,19,0x1a6efcdu,0}, {14,13,14,20,0x1c5d7f4u,0},
+        {2,13,1,20,0x1d4edffu,0}, {6,12,6,6,0x1ffbabdu,0}, {13,15,13,21,0x1ffe8beu,0}
     }};
+    static_assert(lookNames.size()==looks.size()+1);
     static constexpr std::array<ProfileLook,3> developerLooks{{
         {4,14,4,19,0x1a6efcdu,43}, {14,13,14,20,0x1c5d7f4u,44}, {3,12,10,1,0x1ffe0a7u,45}
     }};
@@ -3884,6 +3887,69 @@ struct Window {
                 x+width,y+height*(0.71f-shape.slope)+offset);
         }
     }
+    void paintProfileCover(HDC dc,RECT area,unsigned design,COLORREF accent,COLORREF base) {
+        const auto width=area.right-area.left,height=area.bottom-area.top;
+        if (width<=0 || height<=0) return;
+        const auto left=float(area.left),top=float(area.top),w=float(width),h=float(height);
+        const auto tint=[&](COLORREF color,BYTE opacity=255) {
+            return Gdiplus::Color(opacity,GetRValue(color),GetGValue(color),GetBValue(color));
+        };
+        {
+            Gdiplus::Graphics g(dc);
+            Gdiplus::LinearGradientBrush bed(Gdiplus::PointF(left,top),Gdiplus::PointF(left+w,top+h),
+                tint(mix(base,RGB(3,8,23),148)),tint(mix(base,accent,65)));
+            g.FillRectangle(&bed,left,top,w,h);
+        }
+        paintBackdrop(dc,area,design,accent);
+        Gdiplus::Graphics g(dc);
+        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        g.IntersectClip(Gdiplus::RectF(left,top,w,h));
+        Gdiplus::GraphicsPath glow;
+        glow.AddEllipse(left+w*.48f,top-h*.34f,w*.70f,h*1.45f);
+        Gdiplus::PathGradientBrush light(&glow);
+        light.SetCenterColor(tint(mix(accent,ink,38),105));
+        auto transparent=tint(accent,0);
+        int stopCount=1;
+        light.SetSurroundColors(&transparent,&stopCount);
+        g.FillPath(&light,&glow);
+        const auto shadow=mix(base,RGB(5,9,24),190);
+        Gdiplus::LinearGradientBrush scrim(Gdiplus::PointF(left,top),Gdiplus::PointF(left+w,top),
+            tint(shadow,224),tint(shadow,36));
+        g.FillRectangle(&scrim,left,top,w,h);
+        Gdiplus::LinearGradientBrush lower(Gdiplus::PointF(left,top+h*.48f),Gdiplus::PointF(left,top+h),
+            tint(shadow,0),tint(shadow,186));
+        g.FillRectangle(&lower,left,top+h*.48f,w,h*.52f);
+        const float angle=h*(.46f+float(design%3)*.14f);
+        const std::array<Gdiplus::PointF,4> pane{{
+            {left+w*.72f,top}, {left+w*.94f,top},
+            {left+w*.94f-angle,top+h}, {left+w*.72f-angle,top+h}
+        }};
+        Gdiplus::SolidBrush paneColor(tint(accent,22));
+        g.FillPolygon(&paneColor,pane.data(),int(pane.size()));
+        Gdiplus::Pen seam(tint(mix(accent,ink,90),92),float(std::max(1,p(1))));
+        g.DrawLine(&seam,pane[0],pane[3]);
+        g.DrawLine(&seam,pane[1],pane[2]);
+        Gdiplus::LinearGradientBrush edge(Gdiplus::PointF(left,top),Gdiplus::PointF(left+w,top),
+            tint(accent,36),tint(mix(accent,ink,125),210));
+        g.FillRectangle(&edge,left,top+h-float(p(2)),w,float(std::max(1,p(2))));
+    }
+    int profilePill(HDC dc,const std::wstring& label,int x,int y,int available,COLORREF tone,COLORREF base,bool dot=false) {
+        if (label.empty() || available<48) return 0;
+        const int inset=dot ? 20 : 10;
+        const int width=std::min(available,measure(dc,label,fonts.label)+inset+11);
+        box(dc,{p(x),p(y),p(x+width),p(y+24)},mix(base,tone,38),mix(base,tone,90),9);
+        if (dot) ellipse(dc,p(x+10),p(y+12),p(3),tone);
+        text(dc,label,x+inset,y+2,width-inset-7,20,fonts.label,mix(tone,ink,194),
+             DT_SINGLELINE|DT_END_ELLIPSIS|DT_VCENTER|DT_NOPREFIX);
+        return width;
+    }
+    void profileMetric(HDC dc,int left,int y,int width,const wchar_t* label,const std::wstring& value,
+                       COLORREF accent,COLORREF base,int height=49) {
+        box(dc,{p(left),p(y),p(left+width),p(y+height)},mix(base,raised,74),mix(base,accent,65),10);
+        text(dc,label,left+12,y+6,width-24,16,fonts.label,mix(accent,ink,164),
+             DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,value,left+12,y+22,width-24,22,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+    }
     void paintPlayerCard(HDC dc,const RECT& client,bool headerOnly) {
         if (playerCardId.empty()) return;
         const auto live=directory && directory->connected() ? directory->player(playerCardId) : std::nullopt;
@@ -3908,30 +3974,24 @@ struct Window {
             IntersectClipRect(dc,0,0,client.right,p(cardHeaderHeight));
             fill(dc,client,base);
             box(dc,client,base,mix(border,accent,112),16);
-            const int artWidth=std::max(1,int(client.right)-p(12)),artHeight=p(104);
+            const int artWidth=std::max(1,int(client.right)-p(16)),artHeight=p(135);
             const auto artKey=std::make_tuple(design,base,accent);
             if (!playerCardArt.dc || playerCardArt.frame.width!=artWidth ||
                 playerCardArt.frame.height!=artHeight || playerCardArtKey!=artKey) {
                 playerCardArt.make(artWidth,artHeight);
                 const RECT art{0,0,artWidth,artHeight};
-                fill(playerCardArt.dc,art,mix(base,accent,32));
-                paintBackdrop(playerCardArt.dc,art,design,accent);
-                Gdiplus::Graphics graphics(playerCardArt.dc);
-                Gdiplus::LinearGradientBrush fade(Gdiplus::Point(0,0),Gdiplus::Point(artWidth,0),
-                    Gdiplus::Color(240,GetRValue(base),GetGValue(base),GetBValue(base)),
-                    Gdiplus::Color(52,GetRValue(base),GetGValue(base),GetBValue(base)));
-                graphics.FillRectangle(&fade,0,0,artWidth,artHeight);
+                paintProfileCover(playerCardArt.dc,art,design,accent,base);
                 playerCardArtKey=artKey;
             }
-            BitBlt(dc,p(6),p(36),artWidth,artHeight,playerCardArt.dc,0,0,SRCCOPY);
-            paintProfileRibbon(dc,{p(194),p(75),client.right-p(7),p(136)},accent,design,false);
-            line(dc,p(17),p(141),std::max(0,int(client.right)-p(34)),mix(base,accent,112));
+            BitBlt(dc,p(8),p(5),artWidth,artHeight,playerCardArt.dc,0,0,SRCCOPY);
+            paintProfileRibbon(dc,{p(210),p(62),client.right-p(9),p(135)},accent,design,false);
+            ellipse(dc,p(66),p(87),p(45),mix(base,accent,82));
             caps(dc,playerCardPreview ? L"PROFILE PREVIEW" : isBlocked(playerCardId) ? L"BLOCKED PLAYER" :
                  isFriend(playerCardId) ? L"SAVED FRIEND" : recentSeen(playerCardId) ? L"RECENT OPPONENT" : L"PLAYER CARD",
                  18,18,width-178,mix(accent,ink,105));
             const int presenceCode=!live || live->impostor ? 0 : live->status.empty() || live->status=="online" ? 1 : 2;
-            avatar(dc,p(67),p(88),p(35),display,playerCardId,base,playerCardPreview ? -1 : presenceCode,!live && !playerCardPreview,
-                   playerCardPreview ? std::max(0,selected(ProfileFrame)) : -1);
+            avatar(dc,p(66),p(87),p(36),display,playerCardId,base,-1,false,
+                   playerCardPreview ? std::max(0,selected(ProfileFrame)) : -1,playerCardPreview || !style || style->sharing==0);
             const auto previewColor=playerCardPreview ? std::optional<uint32_t>(chosenNameColor()) : std::nullopt;
             nameText(dc,display,126,51,width-143,38,fonts.title,
                      previewColor ? readableName(*previewColor,ink) : nameInk(playerCardId,ink),
@@ -3941,10 +4001,7 @@ struct Window {
             const std::wstring availability=playerCardPreview ? L"Visible only to you" :
                 live ? (live->impostor ? L"Name not verified" : statusLabel(live->status)) :
                 isFriend(playerCardId) ? seenText(friendSeen(playerCardId)) : std::wstring(L"Offline");
-            const int pillWidth=std::min(width-142,measure(dc,availability,fonts.caption)+27);
-            box(dc,{p(126),p(94),p(126+pillWidth),p(116)},mix(base,presenceTone,43),mix(base,presenceTone,82),8);
-            ellipse(dc,p(135),p(105),p(2),presenceTone);
-            text(dc,availability,142,97,pillWidth-18,18,fonts.caption,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            profilePill(dc,availability,126,91,width-143,presenceTone,base,true);
             const auto identityLine=tagKey ? wide(identity::tag_label(*tagKey))+L"  ·  Verified identity" :
                 L"Profile ID  ·  "+wide(playerCardId.substr(0,12))+L"…";
             const unsigned title=playerCardPreview ? unsigned(std::max(0,selected(ProfileTitle))) :
@@ -3958,47 +4015,51 @@ struct Window {
         body.top=p(cardHeaderHeight);
         fill(dc,body,base);
         const auto hosted=live && !live->impostor ? roomHostedBy(live->name) : std::nullopt;
-        box(dc,{p(16),p(cardBodyTop),client.right-p(16),p(cardActionsY-11)},mix(base,raised,51),mix(border,accent,55),12);
-        const auto value=[&](const std::wstring& label,const std::wstring& data,int y) {
-            text(dc,label,30,y,120,20,fonts.label,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            text(dc,data,151,y,width-182,20,fonts.body,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        };
+        const int left=16,inner=width-32;
+        const int col=(inner-10)/2,other=left+col+10;
         if (playerCardSection==1) {
             const auto about=playerCardPreview ? trimmed(textOf(ProfileAbout)) : shared ? wide(shared->about) : std::wstring();
+            box(dc,{p(left),p(cardBodyTop),p(width-left),p(cardBodyTop+84)},mix(base,raised,55),mix(base,accent,62),12);
             text(dc,about.empty() ? std::wstring(playerCardPreview ? L"Add a bio on your About me page." :
-                shared ? L"This player hasn’t added a bio." : L"This player hasn’t shared a card.") : about,
-                 30,210,width-60,67,fonts.body,ink,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+                shared ? L"This player hasn’t added a bio." : L"This player keeps their card private.") : about,
+                left+14,cardBodyTop+11,inner-28,65,fonts.body,about.empty() ? muted : ink,
+                DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
             const auto region=playerCardPreview ? unsigned(std::max(0,selected(ProfileRegion))) : shared ? shared->region : 0u;
             const auto playstyle=playerCardPreview ? unsigned(std::max(0,selected(ProfilePlaystyle))) : shared ? shared->playstyle : 0u;
-            if (region && region<=region_count) value(L"Region",wide(region_names[region-1]),282);
-            if (playstyle && playstyle<=playstyle_count) value(L"Playstyle",wide(playstyle_names[playstyle-1]),307);
+            if (region && region<=region_count)
+                profileMetric(dc,left,286,col,L"REGION",wide(region_names[region-1]),accent,base);
+            if (playstyle && playstyle<=playstyle_count)
+                profileMetric(dc,other,286,col,L"PLAYSTYLE",wide(playstyle_names[playstyle-1]),accent,base);
         } else if (playerCardSection==2) {
             const auto lastMatch=recentSeen(playerCardId);
-            value(L"Game version",playerCardPreview ? wide(application_version) :
-                  live && !live->version.empty() ? wide(live->version) : L"Unavailable",211);
-            value(L"Room",hosted ? wide(hosted->name.empty() ? hosted->host : hosted->name) : live ? L"No public room" : L"Offline",240);
-            if (!playerCardPreview)
-                value(L"Last played",lastMatch ? playedText(lastMatch) : L"No recent match with you",269);
-            if (shared && shared->since>0) value(L"Member since",dateText(shared->since),298);
+            profileMetric(dc,left,200,col,L"GAME VERSION",playerCardPreview ? wide(application_version) :
+                          live && !live->version.empty() ? wide(live->version) : L"Offline",accent,base,54);
+            profileMetric(dc,other,200,col,L"PUBLIC ROOM",hosted ? wide(hosted->name.empty() ? hosted->host : hosted->name) :
+                          live ? L"No listing" : L"Offline",accent,base,54);
+            profileMetric(dc,left,263,col,L"LAST MATCH TOGETHER",lastMatch ? playedText(lastMatch) : L"None yet",accent,base,54);
+            if (shared && shared->since>0)
+                profileMetric(dc,other,263,col,L"MEMBER SINCE",dateText(shared->since),accent,base,54);
         } else {
             const auto tagline=playerCardPreview ? trimmed(textOf(ProfileTagline)) : shared ? wide(shared->tagline) : std::wstring();
             const auto fighter=playerCardPreview ? unsigned(std::max(0,selected(ProfileFighter))) : shared ? shared->fighter : 0u;
-            const std::wstring detail=!tagline.empty() ? tagline : playerCardPreview ? L"Add a tagline on your About me page." :
-                hosted ? hostingLine(live->name) :
-                live && live->version!=application_version ? L"Requires OpenKai2 "+wide(live->version) :
+            const std::wstring detail=!tagline.empty() ? L"“"+tagline+L"”" : playerCardPreview ? L"Add a tagline on your About me page." :
                 isBlocked(playerCardId) ? L"Invites are disabled for this player." :
-                live ? L"Open Activity to check this player's room and version." :
-                       L"Invites become available when this player is online.";
-            text(dc,detail,30,209,width-60,44,fonts.body,ink,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+                hosted ? hostingLine(live->name) :
+                live && !live->version.empty() && live->version!=application_version ? L"Requires OpenKai2 "+wide(live->version) :
+                live ? L"See Activity for the room and game version." : L"Invites are available when this player is online.";
+            box(dc,{p(left),p(197),p(width-left),p(255)},mix(base,raised,64),mix(base,accent,56),12);
+            text(dc,detail,left+15,206,inner-30,43,fonts.body,ink,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
             if (fighter && fighter<=fighter_count)
-                value(L"Main fighter",wide(fighter_names[fighter-1]),259);
+                profileMetric(dc,left,266,col,L"MAIN FIGHTER",wide(fighter_names[fighter-1]),accent,base,55);
             if (shared) {
                 const auto level=profileLevel(shared->matches);
-                value(L"Match progress",L"Level "+std::to_wstring(level)+L"  ·  "+std::to_wstring(shared->matches)+L" matches",285);
-                const LONG span=std::max(0L,client.right-p(60)), bar=p(30);
-                fill(dc,{bar,p(317),bar+span,p(320)},mix(base,accent,45));
-                const auto progress=level>=99 ? span : LONG(int64_t(span)*(shared->matches%5u)/5);
-                if (progress>0) fill(dc,{bar,p(317),bar+progress,p(320)},accent);
+                const int metricLeft=fighter && fighter<=fighter_count ? other : left;
+                profileMetric(dc,metricLeft,266,col,L"MATCH PROGRESS",
+                              L"Level "+std::to_wstring(level)+L" · "+std::to_wstring(shared->matches)+L" matches",accent,base,55);
+                const LONG x=p(metricLeft+12),length=p(col-24);
+                const LONG progress=level>=99 ? length : LONG(int64_t(length)*(shared->matches%5u)/5u);
+                fill(dc,{x,p(313),x+length,p(315)},mix(base,accent,72));
+                if (progress>0) fill(dc,{x,p(313),x+progress,p(315)},accent);
             }
         }
     }
@@ -4068,105 +4129,129 @@ struct Window {
                      (isFriend(viewedPlayer) || (online && !requestedFriends.count(viewedPlayer) && !(player && player->impostor))));
         EnableWindow(controls[PlayerBlock],!own);
     }
-    void paintPlayer(HDC dc,int h,int content) {
-        const int right=contentLeft+content,split=contentLeft+std::clamp(content/3,260,340),side=split+44,width=right-side-24;
-        panelBox(dc,contentLeft,124,split,796);
-        panelBox(dc,split+20,124,right,280);
-        panelBox(dc,split+20,296,right,796);
-        if(viewedPlayer.empty())return;
-        const auto profile=activeProfile();const bool own=profile && profile->id==viewedPlayer;
+    struct PlayerProfileLayout {
+        int left,right,split;
+        int aboutLeft() const {return left+24;}
+        int aboutWidth() const {return split-left-48;}
+        int detailsLeft() const {return split+42;}
+        int detailsWidth() const {return right-detailsLeft()-24;}
+        static constexpr int panelsTop=374,actionsTop=634,panelsBottom=794;
+    };
+    PlayerProfileLayout playerProfileLayout(int content) const {
+        return {contentLeft,contentLeft+content,contentLeft+(content-18)*46/100};
+    }
+    void paintPlayer(HDC dc,int content) {
+        if (viewedPlayer.empty()) return;
+        const auto g=playerProfileLayout(content);
+        const auto profile=activeProfile();
+        const bool own=profile && profile->id==viewedPlayer;
         const auto shown=shownCard(viewedPlayer);
         const auto player=directory && directory->connected() ? directory->player(viewedPlayer) : std::nullopt;
         const auto name=wide(player ? player->name : viewedName);
         const auto cardTag=verifiedTag(viewedPlayer,utf8(name));
-        const auto trim=cardTag ? tagColor(*cardTag) : avatarTone(viewedPlayer);
-        if (cardTag) paintTagTheme(dc,*cardTag,contentLeft,124,split,796);
-        box(dc,{p(contentLeft+12),p(132),p(split-12),p(313)},mix(panel,trim,47),mix(border,trim,56),14);
-        const unsigned backdrop=shown.shared ? shown.card.backdrop : 0u;
-        paintBackdrop(dc,{p(contentLeft+12),p(132),p(split-12),p(313)},backdrop,trim);
-        paintProfileRibbon(dc,{p(contentLeft+16),p(235),p(split-16),p(307)},trim,backdrop);
-        const int cx=(contentLeft+split)/2,cy=221,radius=55;
-        const unsigned accentIndex=shown.shared && shown.card.accent<accent_count ? shown.card.accent : 0u;
-        const COLORREF tone=!shown.shared ? avatarTone(viewedPlayer) : accentIndex==rgb_accent ? colorOf(cycling_accent(uint64_t(profileClock()))) : accentIndex ? colorOf(accents[accentIndex].color) : orange;
-        buffer.frame.halo({p(cx),p(cy),p(cx+1),p(cy+1)},0,p(84),tone,player ? 70 : 30);
+        const unsigned design=shown.shared ? shown.card.backdrop : 0u;
+        const unsigned accentIndex=shown.shared ? shown.card.accent : 0u;
+        const auto base=mix(panel,RGB(6,11,28),150);
+        const auto tone=accentIndex && accentIndex<accent_count && accentIndex!=rgb_accent ?
+            colorOf(accents[accentIndex].color) : avatarTone(viewedPlayer);
+        const auto trim=cardTag ? tagColor(*cardTag) : tone;
+        panelBox(dc,g.left,112,g.right,354);
+        paintProfileCover(dc,{p(g.left+2),p(114),p(g.right-2),p(351)},design,trim,base);
+        paintProfileRibbon(dc,{p(g.left+(g.right-g.left)*55/100),p(155),p(g.right-4),p(338)},trim,design);
+        const int cx=g.left+106,cy=225,radius=58;
+        ellipse(dc,p(cx),p(cy),p(radius+12),mix(base,trim,116));
         const auto id=viewedPlayer;
         const auto portrait=[this,cx,cy,radius,id,own,cardTag,tone,accentIndex,
                              shared=shown.shared,frame=shown.card.frame,tint=shown.card.frame_color,
                              fit=shown.fit,letters=shown.shared && !shown.card.initials.empty() ? wide(shown.card.initials) : initials(name)](HDC target) {
             const auto color=accentIndex==rgb_accent ? colorOf(cycling_accent(uint64_t(profileClock()))) : tone;
             if (cardTag) ellipse(target,p(cx),p(cy),p(radius+9),styleColor(name_style::tag_theme(*cardTag).edge));
-            ellipse(target,p(cx),p(cy),p(radius+6),panel);
-            ellipse(target,p(cx),p(cy),p(radius),color);
-            if (shared) paintFrame(target,p(cx),p(cy),p(radius+6),frame,color,frameTint(tint),false);
+            ellipse(target,p(cx),p(cy),p(radius+5),panel);
+            ellipse(target,p(cx),p(cy),p(radius),mix(panel,color,153));
+            if (shared) paintFrame(target,p(cx),p(cy),p(radius+5),frame,color,frameTint(tint),false);
             const auto local=own ? profileStyle(id) : nullptr;
             const auto remote=own ? nullptr : remoteCard(id);
             const auto image=local && local->sharing==0 ? profileImage(local->image) :
                 remote && !remote->image.frames.empty() ? &remote->image : nullptr;
             if (image) paintRoundPhoto(target,*image,p(cx),p(cy),p(radius-2),fit,
-                                       local ? local->image : id,remote ? remote->revision : 0u,own);
-            else text(target,letters,cx-radius,cy-24,radius*2,48,fonts.title,RGB(255,255,255),
+                                      local ? local->image : id,remote ? remote->revision : 0u,own);
+            else text(target,letters,cx-radius,cy-24,radius*2,48,fonts.mark,ink,
                       DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
         };
         if (shown.shared) {
-            const int outer=(radius+6)*3/2+3;
+            const int outer=radius*8/5+10;
             keepProfileMotion();
             recordMotion(dc,{p(cx-outer),p(cy-outer),p(cx+outer),p(cy+outer)},portrait);
         }
         portrait(dc);
-        const bool busyPlayer=player && (player->status=="in a match" || player->status=="hosting" || player->status=="joining" || player->status=="away" || player->status=="do not disturb");
-        ellipse(dc,p(cx+44),p(cy+44),p(12),panel);ellipse(dc,p(cx+44),p(cy+44),p(9),player ? (busyPlayer ? gold : green) : faint);
-        const int columnWidth=split-contentLeft-48;
-        nameText(dc,name,contentLeft+24,319,columnWidth,30,fonts.brand,readableName(shown.shared ? shown.card.name_color : 0u,ink),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,viewedPlayer);
-        int y=354;
-        if(player && player->impostor){text(dc,L"NAME NOT VERIFIED",contentLeft+24,y,columnWidth,18,fonts.label,red,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);y+=22;}
+
+        const int x=g.left+208,width=g.right-x-24;
+        const bool busyPlayer=player && !player->status.empty() && player->status!="online";
+        const std::wstring presence=player && player->impostor ? L"Name not verified" :
+            player ? statusLabel(player->status) : isFriend(viewedPlayer) ? seenText(friendSeen(viewedPlayer)) : L"Offline";
+        const auto presenceTone=player && player->impostor ? red : busyPlayer ? gold : player ? green : muted;
+        const auto relation=own ? L"SAVED PUBLIC VIEW" : isBlocked(viewedPlayer) ? L"BLOCKED PLAYER" :
+            isFriend(viewedPlayer) ? L"SAVED FRIEND" : recentSeen(viewedPlayer) ? L"RECENT OPPONENT" : L"PLAYER PROFILE";
+        text(dc,relation,x,132,width,20,fonts.label,mix(trim,ink,176),DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const auto nameFont=fonts.cardFace(p(std::clamp(width/14,30,48)));
+        nameText(dc,name,x,154,width,63,nameFont,readableName(shown.shared ? shown.card.name_color : 0u,ink),
+                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,viewedPlayer);
+        const int stateWidth=profilePill(dc,presence,x,224,width/2,presenceTone,base,true);
+        if (cardTag) profilePill(dc,L"Verified "+wide(identity::tag_label(*cardTag)),x+stateWidth+8,224,width-stateWidth-8,trim,base);
         const bool developerCard=cardTag && *cardTag==identity::Tag::developer;
-        if(shown.shared && shown.card.title>0 && shown.card.title<title_count && (title_choices[shown.card.title].achievement!=developer_title || developerCard)){text(dc,wide(title_choices[shown.card.title].name),contentLeft+24,y,columnWidth,18,fonts.label,gold,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);y+=22;}
-        if(shown.shared)if(const auto featured=featuredTitle(shown.card.featured,shown.card.achievements,developerCard);!featured.empty()){text(dc,L"\u2605 "+featured,contentLeft+24,y,columnWidth,18,fonts.label,RGB(255,214,120),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);y+=22;}
-        if(shown.shared && !shown.card.tagline.empty()){text(dc,L"\u201c"+wide(shown.card.tagline)+L"\u201d",contentLeft+24,y,columnWidth,22,fonts.caption,muted,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);y+=24;}
-        if(shown.shared && shown.card.fighter && shown.card.fighter<=fighter_count){text(dc,L"MAINS "+wide(fighter_names[shown.card.fighter-1u]),contentLeft+24,y,columnWidth,20,fonts.label,orange,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);y+=24;}
-        std::wstring presence;
-        if(own)presence=directory && directory->connected() ? L"This is you · as other players see you" : L"This is you · offline";
-        else if(player) {
-            presence=statusLabel(player->status);
-            if(const auto hosted=hostingLine(player->name);!hosted.empty())presence=hosted;
-        } else presence=isFriend(viewedPlayer) ? seenText(friendSeen(viewedPlayer)) : recentSeen(viewedPlayer) ? playedText(recentSeen(viewedPlayer)) : std::wstring(L"Offline");
-        text(dc,presence,contentLeft+24,y+4,columnWidth,20,fonts.caption,player ? ink : muted,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        std::vector<std::pair<std::wstring,COLORREF>> tags;
-        if(own)tags.emplace_back(L"YOU",orange);
-        if(const auto keyTag=verifiedTag(viewedPlayer,viewedName))
-            tags.emplace_back(L"VERIFIED "+wide(identity::tag_label(*keyTag)),readableName(storedColor(tagColor(*keyTag)),ink));
-        if(isFriend(viewedPlayer))tags.emplace_back(L"FRIEND",green);
-        if(isBlocked(viewedPlayer))tags.emplace_back(L"BLOCKED",red);
-        if(recentSeen(viewedPlayer))tags.emplace_back(L"PLAYED BEFORE",sky);
-        if(player && player->version!=application_version)tags.emplace_back(player->version.empty() ? std::wstring(L"OTHER VERSION") : L"V"+wide(player->version),red);
-        const int badgeY=paintBadges(dc,tags,cx,y+40,columnWidth);
-        const int levelY=paintBadges(dc,profileBadges(shown,viewedPlayer,name),cx,badgeY,columnWidth);
-        paintLevel(dc,shown,contentLeft+24,levelY+8,columnWidth);
-        heading(dc,L"About",side,144,width);
-        if (own)
-            text(dc,L"SAVED PUBLIC VIEW",side,146,width,20,fonts.label,trim,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        if(!shown.shared)
-            text(dc,own ? L"Your card is kept on this PC. Choose what to share on your Profile page." : L"This player has not shared a player card.",side,180,width,60,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
-        else
-            text(dc,shown.card.about.empty() ? std::wstring(own ? L"Add a few words about yourself on your Profile page." : L"No about text yet.") : wide(shown.card.about),
-                 side,180,width,96,fonts.body,shown.card.about.empty() ? muted : ink,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX|DT_EDITCONTROL);
-        heading(dc,L"Player details",side,310,width);
-        const auto row=[&](int index,const std::wstring& label,const std::wstring& value){
-            const int top=340+index*38;
-            text(dc,label,side,top,width/3,24,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            text(dc,value,side+width/3,top,width-width/3-8,24,fonts.strong,ink,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            if(index<7)fill(dc,{p(side),p(top+30),p(side+width),p(top+31)},mix(panel,border,140));
-        };
-        const auto pick=[&](unsigned value,const auto& names){return value && value<=names.size() ? wide(names[value-1u]) : std::wstring(L"Not shown");};
-        row(0,L"Region",shown.shared ? pick(shown.card.region,region_names) : L"Not shown");
-        row(1,L"Playstyle",shown.shared ? pick(shown.card.playstyle,playstyle_names) : L"Not shown");
-        row(2,L"Online matches",shown.shared ? std::to_wstring(shown.card.matches) : L"Not shown");
-        row(3,L"Member since",shown.shared && shown.card.since>0 ? dateText(shown.card.since) : L"Not shown");
-        row(4,L"Last match together",own ? std::wstring(L"—") : recentSeen(viewedPlayer) ? playedText(recentSeen(viewedPlayer)) : std::wstring(L"Not yet"));
-        row(5,L"OpenKai2 version",!player ? std::wstring(L"Offline") : player->version.empty() ? std::wstring(L"Unknown") : wide(player->version));
-        row(6,L"Profile ID",wide(viewedPlayer.substr(0,16))+L"\u2026");
+        const unsigned title=shown.shared ? shown.card.title : 0u;
+        const auto featured=shown.shared ? featuredTitle(shown.card.featured,shown.card.achievements,developerCard) : std::wstring();
+        const auto validTitle=title>0 && title<title_count && (title_choices[title].achievement!=developer_title || developerCard);
+        const int titleWidth=validTitle ? profilePill(dc,wide(title_choices[title].name),x,257,featured.empty() ? width : width/2,trim,base) : 0;
+        if (!featured.empty()) {
+            const int offset=titleWidth ? titleWidth+8 : 0;
+            profilePill(dc,L"★ "+featured,x+offset,257,width-offset,gold,base);
+        }
+        if (shown.shared && !shown.card.tagline.empty())
+            text(dc,L"“"+wide(shown.card.tagline)+L"”",x,294,width,42,fonts.body,ink,
+                 DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+
+        panelBox(dc,g.left,g.panelsTop,g.split,g.panelsBottom);
+        panelBox(dc,g.split+18,g.panelsTop,g.right,g.panelsBottom);
+        const int left=g.aboutLeft(),leftWidth=g.aboutWidth();
+        heading(dc,L"About",left,392,leftWidth);
+        const auto bio=!shown.shared ? std::wstring(own ? L"Your card is kept on this PC." : L"This player keeps their card private.") :
+            shown.card.about.empty() ? std::wstring(L"No bio yet.") : wide(shown.card.about);
+        text(dc,bio,left,432,leftWidth,100,fonts.body,shown.shared ? ink : muted,
+             DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX|DT_EDITCONTROL);
         const auto hosted=player && !player->impostor ? roomHostedBy(player->name) : std::nullopt;
-        row(7,L"Public room",hosted ? wide(hosted->name.empty() ? hosted->host : hosted->name) : L"No listing");
+        const auto room=hosted ? wide(hosted->name.empty() ? hosted->host : hosted->name) : L"No public listing";
+        const auto last=recentSeen(viewedPlayer);
+        profileMetric(dc,left,538,leftWidth,L"PUBLIC ROOM",room,trim,base,54);
+        profileMetric(dc,left,602,leftWidth,L"LAST MATCH TOGETHER",own ? L"—" : last ? playedText(last) : L"None yet",trim,base,54);
+        if (shown.shared) paintLevel(dc,shown,left,681,leftWidth);
+
+        const int side=g.detailsLeft(),detailWidth=g.detailsWidth();
+        heading(dc,L"Player details",side,392,detailWidth);
+        const auto row=[&](int i,const wchar_t* label,const std::wstring& value) {
+            const int top=435+i*30,split=detailWidth*42/100;
+            text(dc,label,side,top,split,22,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            text(dc,value,side+split,top,detailWidth-split,22,fonts.strong,ink,
+                 DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            fill(dc,{p(side),p(top+24),p(side+detailWidth),p(top+25)},mix(panel,border,130));
+        };
+        const auto pick=[](unsigned value,const auto& names) {
+            return value && value<=names.size() ? wide(names[value-1u]) : std::wstring(L"Not shared");
+        };
+        row(0,L"Main fighter",pick(shown.card.fighter,fighter_names));
+        row(1,L"Region",pick(shown.card.region,region_names));
+        row(2,L"Playstyle",pick(shown.card.playstyle,playstyle_names));
+        row(3,L"Online matches",shown.shared ? std::to_wstring(shown.card.matches) : L"Not shared");
+        row(4,L"Member since",shown.shared && shown.card.since>0 ? dateText(shown.card.since) : L"Not shared");
+        row(5,L"Version",player && !player->version.empty() ? wide(player->version) : L"Offline");
+
+        const auto badges=profileBadges(shown,viewedPlayer,name);
+        panelBox(dc,g.left,814,g.right,1034);
+        heading(dc,L"Profile ID",g.left+24,830,content-48);
+        text(dc,wide(viewedPlayer),g.left+24,867,content-48,22,fonts.body,ink,
+             DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        if (!badges.empty())
+            paintBadges(dc,badges,(g.left+g.right)/2,914,content-48);
     }
     enum MenuKind {menuHeader,menuSeparator,menuAction,menuProfile,menuInvite,menuJoin,menuFriend,menuUnfriend,menuCopy,menuId,menuBlock,menuChannel};
     struct MenuEntry {UINT command=0;std::wstring label,detail;MenuKind kind=menuProfile;bool danger=false,disabled=false;};
@@ -4779,7 +4864,7 @@ struct Window {
         g.ResetClip();
     }
     void avatar(HDC dc, int cx, int cy, int radius, const std::wstring &name, const std::string &key, COLORREF ring,
-                int presence = -1, bool dim = false, int frameOverride = -1) {
+                int presence = -1, bool dim = false, int frameOverride = -1,bool showPicture=true) {
         const auto style=profileStyle(key);
         const auto own=style ? std::optional<online::Profile>{} : activeProfile();
         const auto remote=style || (own && own->id==key) ? nullptr : remoteCard(key);
@@ -4787,7 +4872,7 @@ struct Window {
             style ? style->accent : remote && remote->card.accent<accent_count ? remote->card.accent : 0u;
         if((style || remote) && accentIndex==rgb_accent)keepProfileMotion();
         const bool draft=frameOverride>=0 && profileEditorId==key;
-        const auto* photo=draft ? profileImage(profileEditorImage) : style ? profileImage(style->image) :
+        const auto* photo=!showPicture ? nullptr : draft ? profileImage(profileEditorImage) : style ? profileImage(style->image) :
             remote && !remote->image.frames.empty() ? &remote->image : nullptr;
         const bool animatedPhoto=photo && photo->frames.size()>1 && radius>=p(16);
         if(animatedPhoto)keepProfileMotion();
@@ -4797,9 +4882,9 @@ struct Window {
         if (animatedFrame && !drawingRow) keepProfileMotion();
         if(recordingMotion && dc==buffer.dc && (((style || remote) && accentIndex==rgb_accent) || effectOf(key) || animatedPhoto || animatedFrame)) {
             const int outer=radius>=p(16) && shownFrame ? radius*9/5+p(4) : radius+std::max(2,radius/5)+std::max(1,radius/10)+p(3);
-            recordMotion(dc,{cx-outer,cy-outer,cx+outer+1,cy+outer+1},[this,cx,cy,radius,name,key,ring,presence,dim,frameOverride](HDC target) {
+            recordMotion(dc,{cx-outer,cy-outer,cx+outer+1,cy+outer+1},[this,cx,cy,radius,name,key,ring,presence,dim,frameOverride,showPicture](HDC target) {
                 const bool recording=std::exchange(recordingMotion,false);
-                avatar(target,cx,cy,radius,name,key,ring,presence,dim,frameOverride);
+                avatar(target,cx,cy,radius,name,key,ring,presence,dim,frameOverride,showPicture);
                 recordingMotion=recording;
             });
         }
@@ -5941,14 +6026,15 @@ struct Window {
                 for(const int id:{RaRefresh,RaCopyHash,RaOpenSet,RaSignOut}){position(id,x,row,150,40);x+=150+gap;}
             }
         } else if(page==playerPage) {
-            const int side=contentLeft+std::clamp(content/3,260,340)+44,width=right-side-24;
+            const auto g=playerProfileLayout(content);
+            const int side=g.detailsLeft(),width=g.detailsWidth();
             const auto profile=activeProfile();
             const bool own=profile && profile->id==viewedPlayer;
             const bool channel=!channelOf(viewedPlayer).empty();
             const int actions[]={PlayerAction,PlayerCopyId,own && channel ? PlayerChannel : PlayerFriend,PlayerBlock,PlayerChannel};
             const int count=own ? (channel ? 3 : 2) : (channel ? 5 : 4);
             for (int i=0;i<count;++i) {
-                const auto cell=ui::actionCell(side,width,652+(i/2)*43,i%2,2,36);
+                const auto cell=ui::actionCell(side,width,g.actionsTop+(i/2)*43,i%2,2,36);
                 position(actions[i],cell.x,cell.y,cell.width,cell.height);
             }
         } else if (page == 0) {
@@ -7277,7 +7363,6 @@ struct Window {
         unsigned effect=0,matches=0,friends=0,backdrop=0;
         int frame=-1;
         std::optional<unsigned> starterFrameColor;
-        std::vector<std::pair<std::wstring,COLORREF>> badges;
         std::optional<identity::Tag> tag;
     };
     void outlinedText(HDC dc,const std::wstring& value,int x,int y,int width,int height,HFONT font,COLORREF fill,UINT flags) {
@@ -7286,127 +7371,64 @@ struct Window {
         text(dc,value,x,y,width,height,font,fill,flags);
     }
     void paintCardFace(HDC dc,RECT card,const CardFace& face) {
-        const int cl=card.left,ct=card.top,cr=card.right,cb=card.bottom,cw=cr-cl,ch=cb-ct;
-        if(cw<120 || ch<80)return;
-        const auto P=[&](double v){return Gdiplus::REAL(p(int(std::lround(v))));};
-        const auto rgba=[](COLORREF c,int a){return Gdiplus::Color(BYTE(std::clamp(a,0,255)),GetRValue(c),GetGValue(c),GetBValue(c));};
-        const auto rounded=[&](Gdiplus::GraphicsPath& path,float x,float y,float w,float h,float r){
-            path.AddArc(x,y,r*2,r*2,180,90);path.AddArc(x+w-r*2,y,r*2,r*2,270,90);path.AddArc(x+w-r*2,y+h-r*2,r*2,r*2,0,90);path.AddArc(x,y+h-r*2,r*2,r*2,90,90);path.CloseFigure();
-        };
-        const COLORREF light=mix(face.accent,RGB(255,255,255),150);
-        {
-            Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-            Gdiplus::GraphicsPath body;rounded(body,P(cl),P(ct),P(cw),P(ch),P(16));
-            for(int i=4;i>=1;--i){Gdiplus::Pen shadow(Gdiplus::Color(BYTE(12+i*6),0,0,0),P(i*3));const auto state=g.Save();g.TranslateTransform(0,P(4));g.DrawPath(&shadow,&body);g.Restore(state);}
-            Gdiplus::LinearGradientBrush base(Gdiplus::PointF(P(cl),P(ct)),Gdiplus::PointF(P(cr),P(cb)),rgba(RGB(6,10,36),250),rgba(RGB(22,12,58),250));
-            g.FillPath(&base,&body);
-            g.SetClip(&body);
-            if(!face.backdrop) {
-                Gdiplus::GraphicsPath nebula;nebula.AddEllipse(P(cr-cw*0.48),P(ct-ch*0.3),P(cw*0.62),P(ch*1.5));
-                Gdiplus::PathGradientBrush glow(&nebula);glow.SetCenterColor(rgba(mix(face.accent,RGB(190,140,255),150),120));Gdiplus::Color none=rgba(RGB(120,90,255),0);int one=1;glow.SetSurroundColors(&none,&one);
-                g.FillPath(&glow,&nebula);
-            }
-        }
-        if(face.tag)paintTagTheme(dc,*face.tag,cl,ct,cr,cb);
-        paintBackdrop(dc,{p(cl),p(ct),p(cr),p(cb)},face.backdrop,face.accent);
-        Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-        Gdiplus::GraphicsPath body;rounded(body,P(cl),P(ct),P(cw),P(ch),P(16));
-        g.SetClip(&body);
-        {
-            Gdiplus::LinearGradientBrush fade(Gdiplus::PointF(P(cl)-1,0),Gdiplus::PointF(P(cl+cw*0.78)+2,0),rgba(RGB(6,9,28),236),rgba(RGB(6,9,28),0));
-            Gdiplus::Color stops[]={rgba(RGB(6,9,28),236),rgba(RGB(6,9,28),205),rgba(RGB(6,9,28),40),rgba(RGB(6,9,28),0)};Gdiplus::REAL places[]={0.f,0.45f,0.85f,1.f};
-            fade.SetInterpolationColors(stops,places,4);
-            g.FillRectangle(&fade,P(cl),P(ct),P(cw*0.78),P(ch));
-            Gdiplus::LinearGradientBrush sheen(Gdiplus::PointF(0,P(ct)-1),Gdiplus::PointF(0,P(ct+ch*0.55)+2),rgba(RGB(255,255,255),22),rgba(RGB(255,255,255),0));
-            g.FillRectangle(&sheen,P(cl),P(ct),P(cw),P(ch*0.55));
-        }
-        g.ResetClip();
-        {Gdiplus::Pen rim(rgba(RGB(255,255,255),46),std::max(1.f,P(1)));g.DrawPath(&rim,&body);
-         Gdiplus::LinearGradientBrush topLine(Gdiplus::PointF(P(cl+20),0),Gdiplus::PointF(P(cr-20),0),rgba(RGB(255,255,255),0),rgba(RGB(255,255,255),0));
-         Gdiplus::Color lineStops[]={rgba(RGB(255,255,255),0),rgba(RGB(255,255,255),90),rgba(RGB(255,255,255),0)};Gdiplus::REAL linePlaces[]={0.f,0.3f,1.f};topLine.SetInterpolationColors(lineStops,linePlaces,3);
-         g.FillRectangle(&topLine,P(cl+20),P(ct)+0.5f,P(cw-40),std::max(1.f,P(1)));}
-        paintProfileRibbon(dc,{p(cl+16),p(ct+3),p(cr-16),p(ct+15)},light,face.backdrop);
-        const bool showLevel=cw>=530 && !face.starterFrameColor;
-        const double radius=std::clamp(ch*(cw<480 ? 0.23 : 0.27),25.0,68.0);
-        const int ax=int(cl+24+radius*1.32),ay=ct+ch/2;
+        const int left=card.left,top=card.top,right=card.right,bottom=card.bottom,width=right-left,height=bottom-top;
+        if (width<180 || height<100) return;
+        const COLORREF base=mix(panel,RGB(6,11,28),172);
+        const auto accent=face.tag ? tagColor(*face.tag) : face.accent;
+        box(dc,{p(left),p(top),p(right),p(bottom)},base,mix(base,accent,135),12);
+        const int coverBottom=face.starterFrameColor ? bottom-2 : bottom-60;
+        paintProfileCover(dc,{p(left+2),p(top+2),p(right-2),p(coverBottom)},face.backdrop,accent,base);
+        paintProfileRibbon(dc,{p(left+width/2),p(top+10),p(right-3),p(coverBottom-3)},accent,face.backdrop);
+        const int radius=std::clamp(width/11,29,48),cx=left+28+radius,cy=(top+coverBottom)/2;
+        ellipse(dc,p(cx),p(cy),p(radius+9),mix(base,accent,81));
         if (face.starterFrameColor) {
-            const int r=int(radius);
-            ellipse(dc,p(ax),p(ay),p(r+5),mix(panel,face.accent,92));
-            ellipse(dc,p(ax),p(ay),p(r),mix(panel,face.accent,118));
-            const auto frame=[this,ax,ay,r,design=unsigned(face.frame),tone=face.accent,tint=*face.starterFrameColor,letters=initials(face.name)](HDC target) {
-                paintFrame(target,p(ax),p(ay),p(r+4),design,tone,frameTint(tint),false);
-                text(target,letters,ax-r,ay-25,2*r,50,fonts.mark,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+            ellipse(dc,p(cx),p(cy),p(radius),mix(base,accent,130));
+            const auto portrait=[this,cx,cy,radius,design=unsigned(face.frame),accent,
+                                 tint=*face.starterFrameColor,letters=initials(face.name)](HDC target) {
+                paintFrame(target,p(cx),p(cy),p(radius+4),design,accent,frameTint(tint),false);
+                text(target,letters,cx-radius,cy-25,2*radius,50,fonts.mark,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
             };
-            const int outer=r*2;
+            const int outer=radius*17/10+7;
             keepProfileMotion();
-            recordMotion(dc,{p(ax-outer),p(ay-outer),p(ax+outer),p(ay+outer)},frame);
-            frame(dc);
+            recordMotion(dc,{p(cx-outer),p(cy-outer),p(cx+outer),p(cy+outer)},portrait);
+            portrait(dc);
         } else {
-            avatar(dc,p(ax),p(ay),p(int(radius)),face.name,face.id,panel,-1,false,face.frame);
+            avatar(dc,p(cx),p(cy),p(radius),face.name,face.id,base,-1,false,face.frame);
         }
-        const int tx=int(ax+radius*1.32+16);
-        const int ringR=std::clamp(ch/6,26,46),ringX=cr-28-ringR,ringY=ct+22+ringR;
-        const int textRight=showLevel ? ringX-ringR-16 : cr-24,textWidth=std::max(1,textRight-tx);
-        const int namePixels=std::clamp(ch*21/100,26,56);
-        const auto nameFont=fonts.cardFace(p(namePixels));
-        int y=ct+std::max(12,ch/9);
-        text(dc,face.name,tx+1,y+2,textWidth,namePixels+10,nameFont,RGB(8,6,24),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        nameText(dc,face.name,tx,y,textWidth,namePixels+10,nameFont,face.nameColor,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,face.id,face.effect,face.previewColor);
-        y+=namePixels+8;
-        int px=tx;
-        const auto pill=[&](const std::wstring& label,COLORREF tone,bool medal){
-            const int width=measure(dc,label,fonts.display)+(medal ? 46 : 28),height=26;
-            if(px+width>textRight)return;
-            Gdiplus::GraphicsPath shape;rounded(shape,P(px),P(y),P(width),P(height),P(13));
-            Gdiplus::LinearGradientBrush fillPill(Gdiplus::PointF(P(px),0),Gdiplus::PointF(P(px+width),0),rgba(tone,92),rgba(tone,24));g.FillPath(&fillPill,&shape);
-            Gdiplus::Pen edge(rgba(tone,140),std::max(1.f,P(1)));g.DrawPath(&edge,&shape);
-            if(medal) {
-                const float mx=P(px+15),my=P(y+13),mr=P(9);
-                Gdiplus::GraphicsPath coin;coin.AddEllipse(mx-mr,my-mr,mr*2,mr*2);
-                Gdiplus::PathGradientBrush shine(&coin);shine.SetCenterPoint(Gdiplus::PointF(mx-mr*0.35f,my-mr*0.4f));shine.SetCenterColor(rgba(RGB(255,242,192),255));Gdiplus::Color rim2=rgba(RGB(150,90,10),255);int one=1;shine.SetSurroundColors(&rim2,&one);
-                g.FillPath(&shine,&coin);
-            }
-            text(dc,label,px+(medal ? 32 : 14),y+2,width-(medal ? 40 : 24),22,fonts.display,mix(tone,RGB(255,255,255),200),DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
-            px+=width+10;
-        };
-        if(!face.title.empty())pill(face.title,light,false);
-        if(!face.featured.empty())pill(face.featured,RGB(255,206,120),true);
-        if(!face.title.empty() || !face.featured.empty())y+=34;
-        if(y+20<cb-70)text(dc,face.tagline,tx,y,textWidth,22,fonts.body,RGB(222,229,248),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        const unsigned level=profileLevel(face.matches);
-        const double progress=level>=99 ? 1.0 : double(face.matches%5u)/5.0;
-        if (showLevel) {
-            const float rx=P(ringX),ry=P(ringY),rr=P(ringR);
-            for(int i=3;i>=1;--i){Gdiplus::SolidBrush halo(rgba(light,10*(4-i)));const float hr=rr+P(i*4);g.FillEllipse(&halo,rx-hr,ry-hr,hr*2,hr*2);}
-            Gdiplus::SolidBrush disc(rgba(RGB(12,18,56),245));g.FillEllipse(&disc,rx-rr,ry-rr,rr*2,rr*2);
-            Gdiplus::Pen track(rgba(RGB(255,255,255),36),P(5));g.DrawEllipse(&track,rx-rr+P(3),ry-rr+P(3),rr*2-P(6),rr*2-P(6));
-            Gdiplus::Pen lit(rgba(light,255),P(5));lit.SetStartCap(Gdiplus::LineCapRound);lit.SetEndCap(Gdiplus::LineCapRound);
-            g.DrawArc(&lit,rx-rr+P(3),ry-rr+P(3),rr*2-P(6),rr*2-P(6),-90.f,float(std::max(0.04,progress)*360.0));
-            text(dc,L"LV",ringX-ringR,ringY-ringR*6/10,ringR*2,14,fonts.label,RGB(176,184,224),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
-            text(dc,std::to_wstring(level),ringX-ringR,ringY-ringR*25/100,ringR*2,ringR,fonts.mark,RGB(255,255,255),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
-            text(dc,level>=99 ? std::wstring(L"Max level") : std::to_wstring(5u-face.matches%5u)+L" matches to level "+std::to_wstring(level+1),ringX-ringR-40,ringY+ringR+8,ringR*2+80,18,fonts.caption,RGB(190,198,230),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
+        const int x=cx+radius+26,available=right-x-22;
+        const auto identity=face.tag ? L"VERIFIED "+wide(identity::tag_label(*face.tag)) :
+            face.starterFrameColor ? std::wstring(L"NEW PROFILE") : std::wstring(L"PLAYER CARD");
+        text(dc,identity,x,top+18,available,18,fonts.label,mix(accent,ink,180),
+             DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const int nameSize=std::clamp(width/16,22,39);
+        const auto nameFont=fonts.cardFace(p(nameSize));
+        nameText(dc,face.name,x,top+38,available,nameSize+7,nameFont,face.nameColor,
+                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,face.id,face.effect,face.previewColor);
+        const int labels=top+44+nameSize;
+        const int first=profilePill(dc,face.title,x,labels,face.featured.empty() ? available : available/2,accent,base);
+        const int featureOffset=first ? first+8 : 0;
+        profilePill(dc,face.featured.empty() ? std::wstring() : L"★ "+face.featured,
+                    x+featureOffset,labels,available-featureOffset,gold,base);
+        const int tagline=labels+((!face.title.empty() || !face.featured.empty()) ? 31 : 3);
+        text(dc,face.tagline,x,tagline,available,std::max(20,coverBottom-tagline-4),fonts.caption,mix(ink,accent,35),
+             DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+        if (face.starterFrameColor) return;
+
+        const std::array<std::pair<const wchar_t*,std::wstring>,4> stats{{
+            {L"LEVEL",std::to_wstring(profileLevel(face.matches))}, {L"MATCHES",std::to_wstring(face.matches)},
+            {L"FRIENDS",std::to_wstring(face.friends)}, {face.fighter.empty() ? L"MEMBER SINCE" : L"MAIN FIGHTER",
+              face.fighter.empty() ? face.since : face.fighter}
+        }};
+        const size_t count=width>=550 ? stats.size() : 3;
+        for (size_t i=0;i<count;++i) {
+            const auto cell=ui::actionCell(left+9,width-18,coverBottom+6,int(i),int(count),45,7);
+            profileMetric(dc,cell.x,cell.y,cell.width,stats[i].first,stats[i].second,accent,base,cell.height);
         }
-        const int tileH=std::clamp(ch/4,50,60),tileY=cb-18-tileH;
-        if(!face.starterFrameColor && tileY>y+18) {
-            int sx=tx;
-            const std::array<std::pair<const wchar_t*,std::wstring>,4> stats{{{L"MATCHES",std::to_wstring(face.matches)},{L"FRIENDS",std::to_wstring(face.friends)},{L"MAIN",face.fighter.empty() ? std::wstring(L"None") : face.fighter},{L"SINCE",face.since}}};
-            for(const auto& [label,value]:stats) {
-                const int width=std::max(96,std::max(measure(dc,value,fonts.display),measure(dc,label,fonts.label))+30);
-                if(sx+width>cr-24-(face.badges.empty() ? 0 : 160))break;
-                Gdiplus::GraphicsPath tile;rounded(tile,P(sx),P(tileY),P(width),P(tileH),P(10));
-                Gdiplus::SolidBrush glassTile(rgba(RGB(255,255,255),18));g.FillPath(&glassTile,&tile);
-                Gdiplus::Pen edge(rgba(RGB(255,255,255),34),std::max(1.f,P(1)));g.DrawPath(&edge,&tile);
-                SetTextCharacterExtra(dc,p(1));
-                text(dc,label,sx+14,tileY+7,width-20,14,fonts.label,RGB(170,182,222),DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
-                SetTextCharacterExtra(dc,0);
-                text(dc,value,sx+14,tileY+tileH-30,width-20,26,fonts.display,RGB(255,255,255),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-                sx+=width+10;
-            }
-        }
-        if(!face.badges.empty()) {
-            int x=cr-20;
-            for(size_t i=0;i<face.badges.size() && i<3;++i){const int width=unscale(tagWidth(dc,face.badges[i].first));if(x-width<cl+cw/2)break;tag(dc,p(x),p(cb-18-tileH/2),face.badges[i].first,face.badges[i].second,false);x-=width+6;}
-        }
+        const int track=width-28;
+        const auto level=profileLevel(face.matches);
+        const int progress=level>=99 ? track : track*int(face.matches%5u)/5;
+        fill(dc,{p(left+14),p(bottom-5),p(right-14),p(bottom-3)},mix(base,accent,67));
+        if (progress>0) fill(dc,{p(left+14),p(bottom-5),p(left+14+progress),p(bottom-3)},accent);
     }
     static constexpr std::array<unsigned,5> galaxyOrder{0u,1u,3u,4u,2u};
     static int galaxyIndex(unsigned value) {
@@ -7810,12 +7832,6 @@ struct Window {
             if(const int fighter=selected(ProfileFighter);fighter>0 && unsigned(fighter)<=fighter_count)face.fighter=wide(fighter_names[size_t(fighter-1)]);
             face.matches=style ? style->matches : 0u;face.friends=unsigned(friendCount());
             face.since=style && style->since>0 ? dateText(style->since) : std::wstring(L"First time online");
-            auto mine=shownCard(profile->id);
-            if(!mine.shared && style) {
-                mine.shared=true;mine.card.matches=style->matches;mine.card.since=style->since;mine.card.tagline=style->tagline;
-                mine.card.about=style->about;mine.card.fighter=style->fighter;mine.image=profileImage(style->image);
-            }
-            face.badges=profileBadges(mine,profile->id,face.name);
             face.backdrop=unsigned(std::max(0,selected(ProfileBackdrop)));face.frame=std::max(0,selected(ProfileFrame));
             const int accentIndex=std::max(0,selected(ProfileAccent));
             face.accent=accentIndex>0 && unsigned(accentIndex)<accent_count && unsigned(accentIndex)!=rgb_accent ? colorOf(accents[accentIndex].color) : orange;
@@ -7891,8 +7907,10 @@ struct Window {
         text(dc,connection,contentLeft+24,216,content-48,20,fonts.label,tone,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if(perks)paintTagTheme(dc,*heldTag(),contentLeft,246,split,1176);
         const unsigned design=unsigned(std::max(0,selected(ProfileBackdrop)));
-        paintBackdrop(dc,{p(contentLeft),p(246),p(split),p(1176)},design,orange);
-        paintProfileRibbon(dc,{p(contentLeft+18),p(254),p(split-18),p(269)},orange,design);
+        const auto accent=unsigned(std::max(0,selected(ProfileAccent)));
+        const auto coverTone=accent && accent<accent_count && accent!=rgb_accent ? colorOf(accents[accent].color) : orange;
+        paintProfileCover(dc,{p(contentLeft+2),p(248),p(split-2),p(478)},design,coverTone,panel);
+        paintProfileRibbon(dc,{p(contentLeft+18),p(254),p(split-18),p(272)},coverTone,design);
         heading(dc,L"Your player card",contentLeft+24,266,split-contentLeft-48);
         avatar(dc,p((contentLeft+split)/2),p(340),p(42),wide(profile->name),profile->id,panel,-1,false,std::max(0,selected(ProfileFrame)));
         nameText(dc,wide(profile->name),contentLeft+24,396,split-contentLeft-48,24,fonts.brand,readableName(chosenNameColor(),ink),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,profile->id,chosenEffect(),chosenNameColor());
@@ -9306,7 +9324,7 @@ struct Window {
             else if (isProfilePage(page))
                 paintProfile(memory,pageHeight,content);
             else if (page == playerPage)
-                paintPlayer(memory,pageHeight,content);
+                paintPlayer(memory,content);
             else if (page == savesPage)
                 paintSaves(memory, pageHeight, content);
             else if (page == modsPage)
