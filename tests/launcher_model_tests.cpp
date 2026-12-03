@@ -4,6 +4,7 @@
 #include "launcher/settings.h"
 #include "launcher/layout.h"
 #include "launcher/controller_navigation.h"
+#include "launcher/frame_trace.h"
 #include "launcher/online_browser.h"
 #include "speedrun.h"
 #include "launcher/update.h"
@@ -48,6 +49,33 @@ void word(std::vector<uint8_t> &b, size_t at, uint32_t v) {
 }
 int main() {
     try {
+        {
+            using namespace std::chrono;
+            ui::FrameTrace trace;
+            const ui::FrameTrace::Clock::time_point start{seconds(1)};
+            for (int i=0;i<20;++i) {
+                const auto began=start+milliseconds(4*i);
+                trace.add(began,began+milliseconds(i==19 ? 15 : 2));
+            }
+            auto value=trace.summarize();
+            require(value.paints==20 && value.paintP95==2 && value.gapP95==4,
+                    "Frame timing did not report the 95th percentiles");
+            trace.clear();
+            trace.add(start,start+milliseconds(1));
+            trace.breakSequence();
+            trace.add(start+seconds(10),start+seconds(10)+milliseconds(1));
+            value=trace.summarize();
+            require(value.paints==2 && value.gapP95==0,"An inactive interval leaked into frame timing");
+            for (size_t i=0;i<ui::FrameTrace::capacity;++i) {
+                const auto began=start+seconds(20)+milliseconds(5*i);
+                trace.add(began,began+milliseconds(3));
+            }
+            value=trace.summarize();
+            require(value.paints==ui::FrameTrace::capacity && value.paintP95==3 && value.gapP95==5,
+                    "Frame timing failed to limit the sample window");
+            trace.clear();
+            require(trace.summarize().paints==0,"Clearing frame timing left stale samples");
+        }
         {
             for (int canvas:{0,1,76,600,1040,1920})
                 for (int client:{0,1,60,600,1920})

@@ -343,7 +343,10 @@ void service_format() {
                 on::effect_tag(37) == openkai2::identity::Tag::twitch &&
                 on::effect_tag(39) == openkai2::identity::Tag::youtube &&
                 on::effect_tag(41) == openkai2::identity::Tag::tob &&
-                !on::effect_tag(43) && !on::effect_tag(0) &&
+                on::effect_tag(43) == openkai2::identity::Tag::developer &&
+                on::effect_tag(44) == openkai2::identity::Tag::developer &&
+                on::effect_tag(45) == openkai2::identity::Tag::developer &&
+                !on::effect_tag(46) && !on::effect_tag(0) &&
                 !on::tag_allows(openkai2::identity::Tag::twitch,35) &&
                 !on::tag_allows(openkai2::identity::Tag::youtube,41) &&
                 on::tag_allows(openkai2::identity::Tag::developer, 30) && on::tag_allows(openkai2::identity::Tag::developer, 6) &&
@@ -361,6 +364,9 @@ void service_format() {
                 on::format_perks(owner, "https://www.twitch.tv/x").empty(),
             "channel links need a signed tag");
     require(!on::parse_flair(owner.id, "1\t1\t[DEV] Biscuit\t" + forgedProof), "a forged name effect is refused");
+    require(!on::parse_flair(owner.id, "1\t43\t[DEV] Biscuit\t" + forgedProof) &&
+                !on::parse_flair(owner.id, "1\t44\t[TTV] Bulma\t" + forgedProof),
+            "developer-exclusive effects require a verified developer profile");
     require(!on::parse_flair(owner.id, "1\t1\tBulma\t" + forgedProof), "a name effect without the [DEV] tag is refused");
     require(!on::parse_flair(owner.id, "1\t0\t[DEV] Biscuit\t" + forgedProof) && !on::parse_flair(owner.id, "1\t00\t[DEV] Biscuit\t" + forgedProof),
             "a forged verified tag is refused");

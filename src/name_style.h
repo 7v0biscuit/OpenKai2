@@ -138,6 +138,11 @@ inline Rgb effect_color(unsigned effect, size_t index, size_t count, double ms, 
     case 40: return blend3(rgb(216,113,139),rgb(255,163,133),rgb(255,224,165),sweep(t,index,count,.32,2.5));
     case 41: return blend3(rgb(71,204,180),rgb(143,228,192),rgb(230,250,213),smooth(wave(t*.9-i*.36)));
     case 42: return blend3(rgb(82,183,217),rgb(138,230,232),rgb(218,255,242),sweep(t,index,count,.27,2.4));
+    case 43: return blend3(rgb(84,137,224),rgb(163,255,244),rgb(240,214,255),smooth(wave(t*1.5-i*.49)));
+    case 44: return blend(blend(rgb(102,141,255),rgb(130,226,255),wave(t*1.2-i*.65)),
+                          rgb(248,252,255),sweep(t,index,count,.32,1.8)*.8);
+    case 45: return blend3(rgb(201,121,74),rgb(255,182,109),rgb(255,248,204),
+                           smooth(.68*sweep(t,index,count,.39,2.3)+.32*wave(t*2.1-i*.42)));
     default: return fallback;
     }
 }
