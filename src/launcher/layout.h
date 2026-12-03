@@ -21,6 +21,69 @@ inline Cell actionCell(int left,int width,int row,int index,int count,int height
     return {left+start,row,end-start-gap,height};
 }
 
+enum class ProfileComposition { portrait, orbit, split, panorama };
+
+inline ProfileComposition profileComposition(unsigned backdrop) {
+    using Type=ProfileComposition;
+    constexpr std::array layouts{Type::portrait,Type::portrait,Type::orbit,Type::split,
+        Type::split,Type::panorama,Type::split,Type::portrait,Type::split,Type::orbit,
+        Type::panorama,Type::panorama,Type::panorama,Type::orbit,Type::portrait,Type::orbit};
+    return backdrop<layouts.size() ? layouts[backdrop] : Type::portrait;
+}
+
+inline const wchar_t* profileCompositionName(ProfileComposition composition) {
+    constexpr const wchar_t* names[]{L"Portrait",L"Orbit",L"Split",L"Panorama"};
+    return names[static_cast<unsigned>(composition)];
+}
+
+struct ProfileIdentityLayout {
+    int portraitX,portraitY,radius;
+    Cell copy;
+    bool centered=false;
+
+    ProfileIdentityLayout(Cell cover,ProfileComposition composition) {
+        const int right=cover.x+cover.width, bottom=cover.y+cover.height;
+        const int padding=std::clamp(cover.width/32,12,26);
+        const bool spacious=cover.height>=150;
+        radius=std::clamp(std::min(cover.height/3,cover.width/9),18,66);
+        portraitY=cover.y+cover.height/2;
+        if (composition==ProfileComposition::orbit && spacious) {
+            centered=true;
+            radius=std::clamp(cover.height/6,22,46);
+            portraitX=cover.x+cover.width/2;
+            portraitY=cover.y+radius+12;
+            const int copyTop=portraitY+radius+9;
+            copy={cover.x+padding,copyTop,cover.width-2*padding,bottom-copyTop-7};
+        } else if (composition==ProfileComposition::split || composition==ProfileComposition::panorama) {
+            const bool panorama=composition==ProfileComposition::panorama;
+            if (panorama) radius=std::max(18,radius*4/5);
+            portraitX=right-padding-radius-(panorama ? cover.width/10 : 0);
+            if (panorama) portraitY=bottom-padding-radius;
+            const int copyTop=cover.y+(panorama ? padding : std::max(9,cover.height/7));
+            copy={cover.x+padding,copyTop,portraitX-radius-cover.x-2*padding,bottom-copyTop-8};
+        } else {
+            portraitX=cover.x+padding+radius;
+            const int copyLeft=portraitX+radius+padding;
+            const int copyTop=cover.y+std::max(8,cover.height/8);
+            copy={copyLeft,copyTop,right-copyLeft-padding,bottom-copyTop-8};
+        }
+    }
+};
+
+struct ProfileGalleryLayout {
+    static constexpr int toolbarTop=118,controlsTop=170,previewTop=245,cardHeight=248,gap=18;
+    int left,width;
+    bool stacked;
+    explicit ProfileGalleryLayout(int x,int span):left(x),width(span),stacked(span<850) {}
+    Cell preview(int side) const {
+        if (stacked) return {left,previewTop+side*(cardHeight+gap+32),width,cardHeight};
+        const int first=(width-gap)/2;
+        return side==0 ? Cell{left,previewTop,first,cardHeight} :
+            Cell{left+first+gap,previewTop,width-first-gap,cardHeight};
+    }
+    int height() const { const auto last=preview(1);return last.y+last.height+75; }
+};
+
 struct OnlineLayout {
     static constexpr int profileBottom=236, top=252, search=top+58, list=top+102;
     static constexpr int hostRows=top+62, directTop=hostRows+4*56+20;

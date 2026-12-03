@@ -322,6 +322,11 @@ Online matches and the member-since date are counted automatically. **Copy
 profile ID** copies the public ID for sharing. **Use defaults** resets
 appearance without deleting the profile, its friends or its stats.
 
+**Browse designs** opens the Card design gallery. Compare your draft next to a
+candidate cover. Portrait, Orbit, Split, and Panorama place the portrait and
+name differently. **Use this design** brings the selection back to the editor.
+**Save profile** applies it to your shared card.
+
 ## Viewing other players
 
 Right-click any name in Players, Friends or Rooms for a menu: **View profile**,

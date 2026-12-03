@@ -853,6 +853,19 @@ int main(int argc,char** argv) {
                         GetWindowTextW(w,title,int(std::size(title)));
                         return std::wstring(title).find(L" — Profile")!=std::wstring::npos;
                     },"Setup did not open the new profile");
+                    command(1572); // Compare saved and candidate card designs.
+                    const auto galleryDesign=GetDlgItem(w,1573);
+                    wait_until([&]{return IsWindowVisible(galleryDesign);},"The card gallery did not open");
+                    require(SendMessageW(galleryDesign,CB_GETCOUNT,0,0)==16,"The gallery omitted card designs");
+                    SendMessageW(galleryDesign,CB_SETCURSEL,6,0);
+                    command(1573,CBN_SELCHANGE);
+                    require(read_settings(settings_path()).profileStyles[0].backdrop==13,
+                            "Comparing a card design changed the saved profile");
+                    command(1574);
+                    wait_until([&]{return !IsWindowVisible(galleryDesign);},"Applying a card design did not return to the editor");
+                    require(SendMessageW(GetDlgItem(w,1329),CB_GETCURSEL,0,0)==6 &&
+                            read_settings(settings_path()).profileStyles[0].backdrop==13,
+                            "The gallery did not stage its choice as a draft");
                     command(1571);
                     wait_until([&]{
                         wchar_t title[128]{};

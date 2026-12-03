@@ -50,6 +50,28 @@ void word(std::vector<uint8_t> &b, size_t at, uint32_t v) {
 int main() {
     try {
         {
+            for (unsigned i=0;i<16;++i) {
+                for (const int width:{340,530,850,1260}) {
+                    for (const int height:{102,156,238}) {
+                        const ui::ProfileIdentityLayout card({40,30,width,height},ui::profileComposition(i));
+                        require(card.portraitX-card.radius>=40 && card.portraitX+card.radius<=40+width &&
+                                card.portraitY-card.radius>=30 && card.portraitY+card.radius<=30+height &&
+                                card.copy.width>=120 && card.copy.height>=60,
+                                "Profile composition clipped a portrait or the identity text");
+                        const bool separated=card.centered ? card.copy.y>card.portraitY+card.radius :
+                            card.copy.x>=card.portraitX+card.radius || card.copy.x+card.copy.width<=card.portraitX-card.radius;
+                        require(separated,"Profile identity text overlaps its portrait");
+                    }
+                }
+            }
+            const ui::ProfileIdentityLayout orbit({0,0,540,180},ui::ProfileComposition::orbit);
+            require(orbit.centered && orbit.portraitX==270,"The Orbit design lost its centered portrait");
+            const ui::ProfileGalleryLayout narrow(20,710),wide(20,1000);
+            require(narrow.preview(1).y>narrow.preview(0).y+narrow.preview(0).height &&
+                    wide.preview(1).x>wide.preview(0).x+wide.preview(0).width,
+                    "Profile gallery comparison cards overlap");
+        }
+        {
             Settings settings;
             require(!active_profile_index(settings),"The default player name counted as a profile");
             rejects([&]{create_first_profile(settings,"...");});
