@@ -4,11 +4,13 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 #include "ed25519.h"
 #include "mqtt.h"
 #include "dev_identity.h"
+#include "private_messages.h"
 
 namespace openkai2::online {
 
@@ -42,6 +44,12 @@ enum class FriendKind { request, accept, remove };
 struct FriendMessage {
     std::string from_id, from_name, nonce;
     FriendKind kind = FriendKind::request;
+};
+
+struct DirectMessage {
+    std::string peer, nonce, text;
+    int64_t stamp = 0;
+    bool outgoing = false, unread = false;
 };
 
 struct Card {
@@ -92,6 +100,7 @@ class Directory {
     using Notify = std::function<void()>;
     using InviteHandler = std::function<void(const Invite &)>;
     using FriendHandler = std::function<void(const FriendMessage &)>;
+    using MessageHandler = std::function<void(DirectMessage)>;
     ~Directory();
     bool open(const std::string &server, const Profile &profile, const std::string &version, std::string &error);
     void close();
@@ -99,6 +108,9 @@ class Directory {
     void set_status(const std::string &status);
     bool invite(const std::string &player_id, const std::string &room_id, const std::string &token);
     bool send_friend(const std::string &player_id, FriendKind kind);
+    bool can_message(const std::string &id) const;
+    std::optional<DirectMessage> send_message(const std::string &id, const std::string &text);
+    void set_message_friends(std::set<std::string> friends);
     void clear_friend(const std::string &from_id);
     void set_card(const std::optional<Card> &card);
     std::optional<Card> card(const std::string &id) const;
@@ -117,6 +129,7 @@ class Directory {
     void on_change(Notify notify);
     void on_invite(InviteHandler handler);
     void on_friend(FriendHandler handler);
+    void on_message(MessageHandler handler);
     const std::string &id() const { return profile_.id; }
 
   private:
@@ -144,6 +157,9 @@ class Directory {
     Notify notify_;
     InviteHandler invite_;
     FriendHandler friend_;
+    MessageHandler message_;
+    std::map<std::string, MessageKey> messageKeys_;
+    std::set<std::string> messageFriends_;
 };
 
 class Listing {

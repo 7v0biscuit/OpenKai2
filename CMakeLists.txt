@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(OpenKai2 LANGUAGES CXX)
+project(OpenKai2 LANGUAGES C CXX)
 
 # Standalone EE component probes. The game runtime is built by tools/native.
 add_executable(openkai2_shared_entry src/probes/shared_entry.cpp)
@@ -121,6 +121,7 @@ if(BUILD_TESTING)
     target_link_libraries(openkai2_identity_tests PRIVATE openkai2_disc)
     add_test(NAME identity COMMAND openkai2_identity_tests)
     add_executable(openkai2_netplay_tests tests/netplay_tests.cpp src/netplay.cpp src/room.cpp src/relay.cpp src/net_socket.cpp src/mqtt.cpp src/online.cpp
+        src/private_messages.cpp third_party/monocypher/monocypher.c
         src/nat.cpp src/dev_identity.cpp src/ed25519.cpp)
     target_include_directories(openkai2_netplay_tests PRIVATE src)
     target_compile_features(openkai2_netplay_tests PRIVATE cxx_std_17)
@@ -130,6 +131,7 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME netplay COMMAND openkai2_netplay_tests)
     add_executable(openkai2_lobby tools/lobby/main.cpp src/mqtt.cpp src/net_socket.cpp src/online.cpp src/dev_identity.cpp
+        src/private_messages.cpp third_party/monocypher/monocypher.c
         src/ed25519.cpp)
     target_include_directories(openkai2_lobby PRIVATE src)
     target_compile_features(openkai2_lobby PRIVATE cxx_std_17)

@@ -21,6 +21,7 @@ function(openkai2_add_launcher_ui project_root enable_tests)
     endforeach()
     add_library(openkai2_launcher_ui STATIC
         "${project_root}/src/launcher/window.cpp"
+        "${project_root}/src/launcher/guide.cpp"
         "${project_root}/src/launcher/update_windows.cpp"
         "${project_root}/src/net_socket.cpp"
         "${project_root}/src/netplay.cpp"
@@ -28,6 +29,8 @@ function(openkai2_add_launcher_ui project_root enable_tests)
         "${project_root}/src/relay.cpp"
         "${project_root}/src/mqtt.cpp"
         "${project_root}/src/online.cpp"
+        "${project_root}/src/private_messages.cpp"
+        "${project_root}/third_party/monocypher/monocypher.c"
         "${project_root}/src/nat.cpp"
         "${project_root}/src/dev_identity.cpp"
         "${project_root}/src/ed25519.cpp"
@@ -37,7 +40,7 @@ function(openkai2_add_launcher_ui project_root enable_tests)
     target_include_directories(openkai2_launcher_ui PRIVATE "${project_root}/src")
     target_compile_features(openkai2_launcher_ui PUBLIC cxx_std_17)
     target_link_libraries(openkai2_launcher_ui PUBLIC openkai2_launcher_model openkai2_discord_presence openkai2_speedrun openkai2_retro
-        comctl32 comdlg32 shell32 ole32 uuid gdi32 gdiplus windowscodecs winhttp ws2_32 winmm)
+        comctl32 comdlg32 shell32 ole32 uuid gdi32 gdiplus windowscodecs winhttp ws2_32 winmm crypt32)
     if(MSVC)
         target_compile_options(openkai2_launcher_ui PRIVATE /utf-8)
     endif()

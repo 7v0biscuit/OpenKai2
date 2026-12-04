@@ -77,6 +77,36 @@ std::filesystem::path progress_path();
 Progress load(const std::filesystem::path &file);
 void save(const std::filesystem::path &file, const Progress &progress);
 
+enum class Game : unsigned { budokai2, budokai25, budokai1, budokai3, budokai15 };
+const char *game_name(Game game);
+unsigned disc_number(Game game);
+inline constexpr Definition companion_definitions[] = {
+    {"first_session", "Ready to Train", "Play for one minute in a single session.", 5, 60},
+    {"long_session", "The Long Road", "Play for 20 minutes in a single session.", 15, 1200},
+    {"first_battle", "Battle Ready", "Enter your first battle.", 5, 1},
+    {"ten_battles", "Ten Encounters", "Enter 10 battles.", 15, 10},
+    {"battle_time", "Training Circuit", "Spend five minutes in battle across your sessions.", 20, 300},
+};
+struct CompanionProgress {
+    unsigned best_session = 0, battles = 0, battle_seconds = 0;
+    unsigned value(const Definition &definition) const;
+};
+std::filesystem::path companion_path(const std::string &profile, Game game);
+CompanionProgress load_companion(const std::filesystem::path &file);
+bool save_companion(const std::filesystem::path &file, const CompanionProgress &progress);
+
+class CompanionTracker {
+public:
+    explicit CompanionTracker(CompanionProgress progress) : progress_(progress) {}
+    std::vector<const Definition *> update(double seconds, bool battle);
+    const CompanionProgress &progress() const { return progress_; }
+
+private:
+    CompanionProgress progress_;
+    double session_ = 0, battle_time_ = 0, active_battle_ = 0, quiet_ = 0;
+    bool counted_ = false;
+};
+
 struct Run {
     speedrun::Category category = speedrun::Category::off;
     bool permadeath = false, verified = false, personal_best = false;

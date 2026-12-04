@@ -5,6 +5,11 @@
 #include <fstream>
 #include <sstream>
 #include <system_error>
+#include <cstring>
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 namespace openkai2::achievements {
 
@@ -86,6 +91,83 @@ void save(const std::filesystem::path &file, const Progress &progress) {
         std::filesystem::remove(file, error);
         std::filesystem::rename(temporary, file, error);
     }
+}
+
+const char *game_name(Game game) {
+    static constexpr const char *names[]{"Budokai 2", "Budokai 2.5", "Budokai 1", "Budokai 3", "Budokai 1.5"};
+    return names[std::min(unsigned(game), 4u)];
+}
+
+unsigned disc_number(Game game) {
+    return game == Game::budokai2 ? 2u : game == Game::budokai1 || game == Game::budokai15 ? 1u : 3u;
+}
+
+unsigned CompanionProgress::value(const Definition &definition) const {
+    if (std::strcmp(definition.id, "battle_time") == 0) return battle_seconds;
+    if (std::strcmp(definition.id, "first_battle") == 0 || std::strcmp(definition.id, "ten_battles") == 0) return battles;
+    return best_session;
+}
+
+std::filesystem::path companion_path(const std::string &profile, Game game) {
+    if (profile.size() != 64 || profile.find_first_not_of("0123456789abcdef") != std::string::npos) return {};
+    return default_cache_directory().parent_path() / "profiles" / profile / ("trophies-" + std::to_string(unsigned(game)) + ".txt");
+}
+
+CompanionProgress load_companion(const std::filesystem::path &file) {
+    CompanionProgress progress;
+    std::ifstream in(file);
+    if (!(in >> progress.best_session >> progress.battles >> progress.battle_seconds)) return {};
+    return progress;
+}
+
+bool save_companion(const std::filesystem::path &file, const CompanionProgress &progress) {
+    if (file.empty()) return false;
+    std::error_code error;
+    std::filesystem::create_directories(file.parent_path(), error);
+    if (error) return false;
+    auto temporary = file;
+    temporary += ".tmp";
+    std::ofstream out(temporary, std::ios::trunc);
+    out << progress.best_session << ' ' << progress.battles << ' ' << progress.battle_seconds << '\n';
+    out.close();
+    if (!out) return false;
+#ifdef _WIN32
+    return MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+#else
+    std::filesystem::rename(temporary, file, error);
+    return !error;
+#endif
+}
+
+std::vector<const Definition *> CompanionTracker::update(double seconds, bool battle) {
+    const auto before = progress_;
+    seconds = std::clamp(seconds, 0.0, 0.25);
+    session_ += seconds;
+    progress_.best_session = std::max(progress_.best_session, unsigned(std::min(session_, 1200.0)));
+    if (battle) {
+        active_battle_ += seconds;
+        quiet_ = 0;
+        if (!counted_ && active_battle_ >= 1.0) {
+            counted_ = true;
+            if (progress_.battles < 10u) ++progress_.battles;
+        }
+        battle_time_ += seconds;
+        if (battle_time_ >= 1.0) {
+            if (progress_.battle_seconds < 300u) ++progress_.battle_seconds;
+            battle_time_ -= 1.0;
+        }
+    } else {
+        quiet_ += seconds;
+        if (quiet_ >= 2.0) {
+            counted_ = false;
+            active_battle_ = 0;
+        }
+    }
+    std::vector<const Definition *> unlocked;
+    for (const auto &definition : companion_definitions)
+        if (before.value(definition) < definition.goal && progress_.value(definition) >= definition.goal)
+            unlocked.push_back(&definition);
+    return unlocked;
 }
 
 void Tracker::unlock(const char *id, int64_t stamp, std::vector<const Definition *> &out) {

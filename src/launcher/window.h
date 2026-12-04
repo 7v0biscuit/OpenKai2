@@ -2,5 +2,5 @@
 #pragma once
 #include <filesystem>
 namespace openkai2::launcher {
-int run_window(const std::filesystem::path &initialIso = {});
+int run_window(const std::filesystem::path &initialIso = {}, unsigned guideProcess = 0);
 }

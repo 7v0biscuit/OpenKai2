@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <ctime>
 #include <random>
 #include <thread>
 
@@ -674,6 +675,13 @@ bool Directory::open(const std::string &server, const Profile &profile, const st
     client_.subscribe(std::string(prefix) + "players/+");
     client_.subscribe(std::string(prefix) + "invites/" + profile_.id);
     client_.subscribe(std::string(prefix) + "friends/" + profile_.id + "/+");
+    {
+        std::lock_guard lock(mutex_);
+        if (message_) {
+            client_.subscribe(std::string(prefix) + "message-keys/+");
+            client_.subscribe(std::string(prefix) + "messages/" + profile_.id + "/+");
+        }
+    }
     client_.subscribe(std::string(prefix) + "names/+");
     client_.subscribe(std::string(prefix) + "cards/+");
     client_.subscribe(std::string(prefix) + "flair/+");
@@ -696,6 +704,17 @@ bool Directory::open(const std::string &server, const Profile &profile, const st
     if (state == NameState::free)
         client_.publish(std::string(prefix) + "names/" + mine, format_name_claim(profile_.seed, profile_.id, profile_.name), true);
     publish_presence();
+    bool acceptsMessages;
+    {
+        std::lock_guard lock(mutex_);
+        acceptsMessages = bool(message_);
+    }
+    if (acceptsMessages) {
+        const auto key = message_public_key(profile_.seed);
+        const auto hex = crypto::to_hex(key.data(), key.size());
+        client_.publish(std::string(prefix) + "message-keys/" + profile_.id,
+                        hex + '\t' + signed_by(profile_, "message-key\t" + hex), true);
+    }
     return true;
 }
 
@@ -712,6 +731,7 @@ void Directory::close() {
     flairSent_ = false;
     links_.clear();
     linkSent_ = false;
+    messageKeys_.clear();
 }
 
 void Directory::set_status(const std::string &status) {
@@ -747,6 +767,35 @@ bool Directory::send_friend(const std::string &player_id, FriendKind kind) {
     message.nonce = new_id();
     return client_.publish(std::string(prefix) + "friends/" + player_id + "/" + profile_.id,
                            format_friend(profile_, message, player_id), true);
+}
+
+bool Directory::can_message(const std::string &id) const {
+    if (!connected() || nameTaken_) return false;
+    std::lock_guard lock(mutex_);
+    return messageFriends_.count(id) && messageKeys_.count(id) && players_.count(id);
+}
+
+void Directory::set_message_friends(std::set<std::string> friends) {
+    std::lock_guard lock(mutex_);
+    messageFriends_ = std::move(friends);
+}
+
+std::optional<DirectMessage> Directory::send_message(const std::string &id, const std::string &text) {
+    if (!valid_message(text) || !connected() || nameTaken_) return {};
+    MessageKey key;
+    {
+        std::lock_guard lock(mutex_);
+        const auto found = messageKeys_.find(id);
+        if (!messageFriends_.count(id) || !players_.count(id) || found == messageKeys_.end()) return {};
+        key = found->second;
+    }
+    DirectMessage message{id, new_id(), text, int64_t(std::time(nullptr)), true};
+    const auto context = "message\t" + profile_.id + '\t' + id + '\t' + message.nonce + '\t' + std::to_string(message.stamp);
+    const auto sealed = seal_message(text, key, context);
+    if (sealed.empty() || !client_.publish(std::string(prefix) + "messages/" + id + '/' + profile_.id,
+        message.nonce + '\t' + std::to_string(message.stamp) + '\t' + sealed + '\t' + signed_by(profile_, context + '\t' + sealed), false))
+        return {};
+    return message;
 }
 
 void Directory::clear_friend(const std::string &from_id) {
@@ -817,6 +866,11 @@ void Directory::on_friend(FriendHandler handler) {
     friend_ = std::move(handler);
 }
 
+void Directory::on_message(MessageHandler handler) {
+    std::lock_guard lock(mutex_);
+    message_ = std::move(handler);
+}
+
 void Directory::received(const std::string &topic, const std::string &payload) {
     const std::string base = prefix;
     if (topic.compare(0, base.size(), base) != 0)
@@ -825,8 +879,10 @@ void Directory::received(const std::string &topic, const std::string &payload) {
     Notify notify;
     InviteHandler inviteHandler;
     FriendHandler friendHandler;
+    MessageHandler messageHandler;
     std::optional<Invite> invite;
     std::optional<FriendMessage> friendMessage;
+    std::optional<DirectMessage> directMessage;
     {
         std::lock_guard lock(mutex_);
         if (rest.rfind("rooms/", 0) == 0 || rest.rfind("hidden/", 0) == 0) {
@@ -894,6 +950,28 @@ void Directory::received(const std::string &topic, const std::string &payload) {
             if (!invite)
                 return;
             inviteHandler = invite_;
+        } else if (rest.rfind("message-keys/", 0) == 0) {
+            const auto id = rest.substr(13);
+            if (id == profile_.id || payload.size() != 193 || (messageKeys_.size() >= 2000 && !messageKeys_.count(id))) return;
+            const auto f = fields(payload);
+            MessageKey key;
+            if (f.size() != 2 || !crypto::from_hex(f[0], key.data(), key.size()) ||
+                !signed_ok(id, "message-key\t" + f[0], f[1])) return;
+            messageKeys_[id] = key;
+        } else if (rest.rfind("messages/" + profile_.id + "/", 0) == 0) {
+            const auto sender = rest.substr(10 + profile_.id.size());
+            if (!message_ || !messageFriends_.count(sender) || payload.size() > 1024) return;
+            const auto f = fields(payload);
+            if (f.size() != 4 || !valid_id(f[0]) || f[1].size() != 10 || f[1].find_first_not_of("0123456789") != std::string::npos) return;
+            const auto stamp = std::strtoll(f[1].c_str(), nullptr, 10);
+            const auto now = int64_t(std::time(nullptr));
+            if (stamp < now - 600 || stamp > now + 120) return;
+            const auto context = "message\t" + sender + '\t' + profile_.id + '\t' + f[0] + '\t' + f[1];
+            if (!signed_ok(sender, context + '\t' + f[2], f[3])) return;
+            auto plain = open_message(f[2], profile_.seed, context);
+            if (!plain) return;
+            directMessage = DirectMessage{sender, f[0], std::move(*plain), stamp, false, true};
+            messageHandler = message_;
         } else if (rest.rfind("friends/" + profile_.id + "/", 0) == 0) {
             if (payload.empty())
                 return;
@@ -909,6 +987,8 @@ void Directory::received(const std::string &topic, const std::string &payload) {
         inviteHandler(*invite);
     if (friendMessage && friendHandler)
         friendHandler(*friendMessage);
+    if (directMessage && messageHandler)
+        messageHandler(std::move(*directMessage));
     if (notify)
         notify();
 }

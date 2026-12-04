@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "guide.h"
+#include "launcher/settings.h"
+#include <algorithm>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <tuple>
+#include <dpapi.h>
+#include <commctrl.h>
+
+namespace openkai2::launcher {
+namespace {
+constexpr wchar_t window_class[] = L"OpenKai2.Guide";
+constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116;
+constexpr COLORREF surface = RGB(14, 23, 44), field = RGB(23, 38, 66), ink = RGB(235, 242, 255);
+
+UINT window_dpi(HWND hwnd) {
+    static auto dpi = reinterpret_cast<UINT (WINAPI *)(HWND)>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+    return dpi ? std::max(96u, dpi(hwnd)) : 96u;
+}
+
+std::filesystem::path message_path(const std::string &profile) {
+    if (profile.size() != 64 || !online::valid_id(profile)) throw std::invalid_argument("Invalid message history profile");
+    return settings_path().parent_path() / "profiles" / profile / "messages.dat";
+}
+
+DATA_BLOB blob(const std::string &data) {
+    return {DWORD(data.size()), reinterpret_cast<BYTE *>(const_cast<char *>(data.data()))};
+}
+
+struct ProtectedBytes {
+    DATA_BLOB value{};
+    ~ProtectedBytes() { if (value.pbData) LocalFree(value.pbData); }
+};
+}
+
+std::vector<online::DirectMessage> load_messages(const std::string &profile) {
+    std::vector<online::DirectMessage> result;
+    if (profile.empty()) return result;
+    const auto path = message_path(profile);
+    std::error_code error;
+    const auto size = std::filesystem::file_size(path, error);
+    if (error || !size || size > 200000) return result;
+    std::ifstream file(path, std::ios::binary);
+    std::string encrypted(size_t(size), '\0');
+    if (!file.read(encrypted.data(), std::streamsize(size))) return result;
+    auto input = blob(encrypted), entropy = blob(profile);
+    ProtectedBytes decrypted;
+    if (!CryptUnprotectData(&input, nullptr, &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &decrypted.value))
+        throw std::runtime_error("Cannot unlock saved messages on this Windows account");
+    std::istringstream stream(std::string(reinterpret_cast<const char *>(decrypted.value.pbData), decrypted.value.cbData));
+    online::DirectMessage entry;
+    while (result.size() < message_history_limit && stream >> entry.peer >> entry.nonce >> entry.stamp >> entry.outgoing >> entry.unread >> std::quoted(entry.text)) {
+        if (entry.peer.size() == 64 && online::valid_id(entry.peer) && online::valid_id(entry.nonce) && online::valid_message(entry.text))
+            result.push_back(entry);
+    }
+    return result;
+}
+
+void save_messages(const std::string &profile, const std::vector<online::DirectMessage> &messages) {
+    const auto file = message_path(profile);
+    std::ostringstream stream;
+    for (const auto &entry : messages)
+        stream << entry.peer << ' ' << entry.nonce << ' ' << entry.stamp << ' ' << entry.outgoing << ' ' << entry.unread << ' ' << std::quoted(entry.text) << '\n';
+    const auto contents = stream.str();
+    auto input = blob(contents), entropy = blob(profile);
+    ProtectedBytes encrypted;
+    if (!CryptProtectData(&input, L"OpenKai2 messages", &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &encrypted.value))
+        throw std::runtime_error("Cannot protect local message history");
+    std::filesystem::create_directories(file.parent_path());
+    auto temporary = file;
+    temporary += ".tmp";
+    std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char *>(encrypted.value.pbData), encrypted.value.cbData);
+    out.close();
+    if (!out || !MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        throw std::runtime_error("Cannot save local message history");
+}
+
+Guide::~Guide() { close(); }
+
+bool Guide::contains(HWND handle) const { return hwnd_ && (handle == hwnd_ || IsChild(hwnd_, handle)); }
+
+void Guide::show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTab tab, View view, Action action) {
+    anchor_ = anchor;
+    view_ = std::move(view);
+    action_ = std::move(action);
+    font_ = font;
+    accent_ = accent;
+    if (!hwnd_) {
+        WNDCLASSW type{};
+        type.hInstance = GetModuleHandleW(nullptr);
+        type.lpfnWndProc = procedure;
+        type.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+        type.lpszClassName = window_class;
+        RegisterClassW(&type);
+        hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT | (overlay ? WS_EX_TOPMOST : 0), window_class,
+                                L"OpenKai2 Guide", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
+                                CW_USEDEFAULT, CW_USEDEFAULT, 780, 510, nullptr, nullptr, type.hInstance, this);
+        if (!hwnd_) return;
+        build();
+    }
+    const auto monitor = MonitorFromWindow(anchor_, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO area{sizeof(area)};
+    if (GetMonitorInfoW(monitor, &area)) {
+        const auto scale = window_dpi(hwnd_);
+        const auto &work = area.rcWork;
+        const auto width = std::min(work.right - work.left, MulDiv(780, scale, 96) * 1L);
+        const auto height = std::min(work.bottom - work.top, MulDiv(510, scale, 96) * 1L);
+        SetWindowPos(hwnd_, overlay ? HWND_TOPMOST : HWND_NOTOPMOST, work.left + (work.right - work.left - width) / 2,
+                     work.top + (work.bottom - work.top - height) / 2, width, height, SWP_NOACTIVATE);
+    }
+    switch_to(tab);
+    ShowWindow(hwnd_, SW_SHOW);
+    SetForegroundWindow(hwnd_);
+    SetFocus(item(first_tab + int(tab_)));
+}
+
+void Guide::close() {
+    if (!hwnd_) return;
+    if (!peer_.empty()) drafts_[peer_] = read_draft();
+    const bool restore = contains(GetForegroundWindow());
+    DestroyWindow(hwnd_);
+    if (restore && IsWindow(anchor_) && !IsIconic(anchor_)) SetForegroundWindow(anchor_);
+}
+
+void Guide::reset() {
+    close();
+    peer_.clear();
+    drafts_.clear();
+}
+
+std::wstring Guide::read_draft() const {
+    wchar_t text[online::message_limit + 1]{};
+    GetWindowTextW(item(compose), text, int(std::size(text)));
+    return text;
+}
+
+void Guide::select_peer(std::string peer) {
+    if (peer == peer_) return;
+    if (!peer_.empty()) drafts_[peer_] = read_draft();
+    peer_ = std::move(peer);
+    SetWindowTextW(item(compose), peer_.empty() ? L"" : drafts_[peer_].c_str());
+    action_(GuideAction::select, tab_, peer_, {});
+}
+
+void Guide::sent() {
+    if (hwnd_) SetWindowTextW(item(compose), L"");
+    drafts_.erase(peer_);
+}
+
+void Guide::switch_to(GuideTab tab) {
+    if (!peer_.empty() && shown_.title.size()) drafts_[peer_] = read_draft();
+    tab_ = tab;
+    for (int i = 0; i < 4; ++i) SendMessageW(item(first_tab + i), BM_SETCHECK, i == int(tab_) ? BST_CHECKED : BST_UNCHECKED, 0);
+    if (!peer_.empty()) SetWindowTextW(item(compose), drafts_.count(peer_) ? drafts_[peer_].c_str() : L"");
+    action_(GuideAction::select, tab_, peer_, {});
+    SendMessageW(item(list), LB_RESETCONTENT, 0, 0);
+    SetWindowTextW(item(details), L"");
+    shown_.friends.clear();
+    shown_.detail.clear();
+    refresh();
+    layout();
+}
+
+void Guide::refresh() {
+    if (!hwnd_ || !view_) return;
+    auto model = view_(tab_, peer_);
+    const auto row = [&] { return std::find_if(model.friends.begin(), model.friends.end(), [&](const auto &friendRow) { return friendRow.first == peer_; }); };
+    if (!model.friends.empty() && row() == model.friends.end()) {
+        select_peer(model.friends.front().first);
+        model = view_(tab_, peer_);
+    }
+    if (model.friends != shown_.friends) {
+        const auto box = item(list);
+        const auto top = SendMessageW(box, LB_GETTOPINDEX, 0, 0);
+        SendMessageW(box, WM_SETREDRAW, FALSE, 0);
+        SendMessageW(box, LB_RESETCONTENT, 0, 0);
+        for (auto &friendRow : model.friends) SendMessageW(box, LB_ADDSTRING, 0, LPARAM(friendRow.second.c_str()));
+        const auto selected = row();
+        SendMessageW(box, LB_SETCURSEL, selected == model.friends.end() ? WPARAM(-1) : WPARAM(selected - model.friends.begin()), 0);
+        if (top >= 0 && size_t(top) < model.friends.size()) SendMessageW(box, LB_SETTOPINDEX, top, 0);
+        SendMessageW(box, WM_SETREDRAW, TRUE, 0);
+        InvalidateRect(box, nullptr, TRUE);
+    }
+    if (model.detail != shown_.detail) {
+        const auto edit = item(details);
+        SetWindowTextW(edit, model.detail.c_str());
+        if (tab_ == GuideTab::messages) {
+            SendMessageW(edit, EM_SETSEL, model.detail.size(), model.detail.size());
+            SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+        }
+    }
+    const bool reposition = model.primary.empty() != shown_.primary.empty() || model.secondary.empty() != shown_.secondary.empty() || model.next.empty() != shown_.next.empty();
+    const bool repaint = model.title != shown_.title || model.hint != shown_.hint;
+    for (const auto &[id, label, old] : {std::tuple{primary, &model.primary, &shown_.primary}, {secondary, &model.secondary, &shown_.secondary}, {next, &model.next, &shown_.next}})
+        if (*label != *old) SetWindowTextW(item(id), label->c_str());
+    EnableWindow(item(send), model.canSend);
+    EnableWindow(item(primary), model.canAct);
+    shown_ = std::move(model);
+    if (reposition) layout();
+    if (repaint) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void Guide::build() {
+    auto make = [&](int id, const wchar_t *kind, const wchar_t *title, DWORD style) {
+        const auto control = CreateWindowExW(0, kind, title, WS_CHILD | style, 0, 0, 0, 0,
+                                             hwnd_, HMENU(INT_PTR(id)), GetModuleHandleW(nullptr), nullptr);
+        SendMessageW(control, WM_SETFONT, WPARAM(font_), TRUE);
+    };
+    const wchar_t *tabs[]{L"Notifications", L"Friends", L"Messages", L"Achievements"};
+    for (int i = 0; i < 4; ++i) make(first_tab + i, L"BUTTON", tabs[i], BS_PUSHLIKE | BS_RADIOBUTTON | WS_TABSTOP);
+    make(list, L"LISTBOX", L"Friends", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT);
+    make(details, L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL);
+    SendMessageW(item(details), EM_SETLIMITTEXT, 360000, 0);
+    make(compose, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL);
+    SendMessageW(item(compose), EM_SETLIMITTEXT, online::message_limit, 0);
+    SendMessageW(item(compose), EM_SETCUEBANNER, TRUE, LPARAM(L"Write a message"));
+    make(send, L"BUTTON", L"Send", WS_TABSTOP);
+    make(primary, L"BUTTON", L"", WS_TABSTOP);
+    make(secondary, L"BUTTON", L"", WS_TABSTOP);
+    make(next, L"BUTTON", L"", WS_TABSTOP);
+}
+
+void Guide::layout() {
+    RECT rect{};
+    GetClientRect(hwnd_, &rect);
+    const int w = rect.right, h = rect.bottom;
+    const auto p = [dpi = window_dpi(hwnd_)](int value) { return MulDiv(value, dpi, 96); };
+    const int margin = p(18), gap = p(8), tabWidth = (w - margin * 2 - gap * 3) / 4;
+    auto place = [&](int id, int x, int y, int width, int height, bool show = true) {
+        SetWindowPos(item(id), nullptr, x, y, std::max(0, width), std::max(0, height),
+                     SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    };
+    for (int i = 0; i < 4; ++i) place(first_tab + i, margin + i * (tabWidth + gap), p(52), tabWidth, p(34));
+    const bool messages = tab_ == GuideTab::messages, people = messages || tab_ == GuideTab::friends;
+    const int left = people ? std::max(p(154), w / 4) : 0;
+    const int textLeft = margin + (people ? left + gap : 0), width = w - textLeft - margin;
+    const int top = p(99), bottom = h - p(60);
+    place(list, margin, top, left, bottom - top, people);
+    place(details, textLeft, top, width, bottom - top, true);
+    place(compose, textLeft, bottom + gap, width - p(94), p(31), messages);
+    place(send, w - margin - p(86), bottom + gap, p(86), p(31), messages);
+    const int actionWidth = p(125);
+    for (int i = 0; i < 3; ++i) {
+        const auto &label = i == 0 ? shown_.primary : i == 1 ? shown_.secondary : shown_.next;
+        place(primary + i, textLeft + i * (actionWidth + gap), bottom + gap, actionWidth, p(31), !messages && !label.empty());
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+bool Guide::route(MSG &message) {
+    if (!contains(message.hwnd)) return false;
+    if (message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) close();
+    else if (message.message == WM_KEYDOWN && message.hwnd == item(compose) && message.wParam == VK_RETURN) {
+        if (IsWindowEnabled(item(send))) action_(GuideAction::send, tab_, peer_, read_draft());
+    } else if (!IsDialogMessageW(hwnd_, &message)) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    return true;
+}
+
+LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM lp) {
+    if (message == WM_NCCREATE) {
+        auto *self = static_cast<Guide *>(reinterpret_cast<CREATESTRUCTW *>(lp)->lpCreateParams);
+        SetWindowLongPtrW(handle, GWLP_USERDATA, LONG_PTR(self));
+        return TRUE;
+    }
+    auto *self = reinterpret_cast<Guide *>(GetWindowLongPtrW(handle, GWLP_USERDATA));
+    if (!self) return DefWindowProcW(handle, message, wp, lp);
+    switch (message) {
+    case WM_CLOSE: self->close(); return 0;
+    case WM_NCDESTROY: self->hwnd_ = nullptr; break;
+    case WM_ERASEBKGND: return 1;
+    case WM_SIZE: if (self->hwnd_ && self->item(details)) self->layout(); return 0;
+    case WM_DPICHANGED: {
+        const auto &rect = *reinterpret_cast<const RECT *>(lp);
+        SetWindowPos(handle, nullptr, rect.left, rect.top, rect.right-rect.left, rect.bottom-rect.top, SWP_NOACTIVATE|SWP_NOZORDER);
+        return 0;
+    }
+    case WM_GETMINMAXINFO: {
+        auto *limits = reinterpret_cast<MINMAXINFO *>(lp);
+        const auto dpi = window_dpi(handle);
+        limits->ptMinTrackSize = {MulDiv(515, dpi, 96), MulDiv(330, dpi, 96)};
+        return 0;
+    }
+    case WM_COMMAND: {
+        const int id = LOWORD(wp), event = HIWORD(wp);
+        if (id >= first_tab && id < first_tab + 4 && event == BN_CLICKED) self->switch_to(GuideTab(id - first_tab));
+        else if (id == list && event == LBN_SELCHANGE) {
+            const auto row = SendMessageW(self->item(list), LB_GETCURSEL, 0, 0);
+            if (row >= 0 && size_t(row) < self->shown_.friends.size())
+                self->select_peer(self->shown_.friends[size_t(row)].first);
+            self->refresh();
+        } else if (id == list && event == LBN_DBLCLK && self->tab_ == GuideTab::friends) {
+            self->switch_to(GuideTab::messages);
+        } else if (event == BN_CLICKED && id >= send && id <= next) {
+            self->action_(id == send ? GuideAction::send : id == primary ? GuideAction::primary :
+                          id == secondary ? GuideAction::secondary : GuideAction::next, self->tab_, self->peer_, self->read_draft());
+            self->refresh();
+        }
+        return 0;
+    }
+    case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC: case WM_CTLCOLORLISTBOX: {
+        const auto dc = HDC(wp);
+        SetTextColor(dc, ink);
+        SetBkColor(dc, field);
+        SetBkMode(dc, OPAQUE);
+        static auto brush = CreateSolidBrush(field);
+        return LRESULT(brush);
+    }
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC dc = BeginPaint(handle, &ps);
+        RECT view{};
+        GetClientRect(handle, &view);
+        auto brush = CreateSolidBrush(surface);
+        FillRect(dc, &view, brush);
+        DeleteObject(brush);
+        const auto p = [dpi = window_dpi(handle)](int value) { return MulDiv(value, dpi, 96); };
+        auto bar = CreateSolidBrush(self->accent_);
+        RECT accentRect{0, 0, view.right, p(3)};
+        FillRect(dc, &accentRect, bar);
+        DeleteObject(bar);
+        SelectObject(dc, self->font_);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, ink);
+        RECT header{p(18), p(14), view.right-p(18), p(43)};
+        DrawTextW(dc, self->shown_.title.c_str(), -1, &header, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+        SetTextColor(dc, RGB(174, 193, 220));
+        RECT hint{p(18), view.bottom-p(20), view.right-p(18), view.bottom};
+        DrawTextW(dc, self->shown_.hint.c_str(), -1, &hint, DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        EndPaint(handle, &ps);
+        return 0;
+    }
+    }
+    return DefWindowProcW(handle, message, wp, lp);
+}
+}

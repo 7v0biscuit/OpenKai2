@@ -42,6 +42,7 @@
 #include <windowsx.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#include "launcher/guide.h"
 
 #include <algorithm>
 #include <array>
@@ -362,7 +363,8 @@ enum Id {
     PageBackAction = 1470, PageTools, CardFriend, DevRenderReport, DevStyleReport, CopyCreatorCard, CardActivity, ProfileLookPreset, UndoProfileLook, RoomCopyDetails,
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
-    OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout
+    OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
+    OpenGuide = 1580, RaGame
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -1023,6 +1025,7 @@ struct Window {
     struct OnlineShared {
         std::mutex mutex;
         std::deque<Notice> notices;
+        std::deque<online::DirectMessage> messages;
         std::map<std::string, int> pings;
         std::set<std::string> pinging;
         HWND window{};
@@ -1032,6 +1035,13 @@ struct Window {
     std::future<std::pair<std::unique_ptr<online::Directory>, std::string>> connecting;
     std::chrono::steady_clock::time_point lastConnect{};
     std::string connectedProfile, onlineProblem, inboxOwner;
+    Guide guide;
+    std::vector<online::DirectMessage> messages;
+    std::wstring guideStatus;
+    bool guideHotkey = false, gameGuideOpen = false, historyReady = true;
+    HANDLE guideGameProcess{};
+    ULONGLONG nextGuideRefresh = 0;
+    static constexpr int guideShortcut = 40;
     bool profileNameConflict() const { return directory && directory->connected() && directory->name_taken(); }
     unsigned connectionGeneration=0, connectingGeneration=0;
     int onlineView() const {
@@ -1907,6 +1917,7 @@ struct Window {
                               {VerifyIso,L"Verify ISO",L"Check the disc against the USA retail release.",FindAction}}},
             {OnlineTab,L"Network",{{OnlineTab,L"Online lobby",L"Find public rooms and join a match.",OnlineTab},
                                    {HomeProfile,L"Profile",L"Picture, name color, effects and player card.",HomeProfile},
+                                   {OpenGuide,L"Messages",L"Talk to friends in the OpenKai2 Guide.",OpenNotifications},
                                    {OpenNotifications,L"Notifications",L"Friend requests and match invitations.",OpenNotifications}}},
             {SpeedrunTab,L"Speedrun",{{SpeedrunTab,L"Speedrun mode",L"Categories, splits and verified timing.",SpeedrunTab},
                                       {OpenOverlay,L"Overlay",L"Split names, images and layout.",SpeedrunTab}}},
@@ -1995,35 +2006,59 @@ struct Window {
     }
     int64_t restoredBefore=0;
     bool deletedBudokai=false;
-    struct RetroReply { int kind=0; retro::LoginResult login; retro::Lookup lookup; retro::SetInfo set; std::string hash; };
+    struct RetroReply {
+        int kind=0;
+        achievements::Game game=achievements::Game::budokai2;
+        retro::LoginResult login;
+        retro::Lookup lookup;
+        retro::SetInfo set;
+        std::string hash;
+    };
     achievements::Progress achievementProgress;
+    achievements::CompanionProgress companionProgress;
+    achievements::Game achievementGame=achievements::Game::budokai2, gameGuideGame=achievements::Game::budokai2;
     retro::SetInfo retroSet;
     std::string retroHash;
     std::wstring retroStatus;
     unsigned retroGame=0;
     bool retroBusy=false,retroChecked=false,retroLookupFailed=false;
     static constexpr int achievementRow=58,achievementsTop=464;
-    int retroTop() const {return achievementsTop+64+int(achievements::definition_count)*achievementRow+16;}
+    int nativeAchievementCount() const {
+        return int(achievementGame==achievements::Game::budokai2 ? achievements::definition_count : std::size(achievements::companion_definitions));
+    }
+    int retroTop() const {return achievementsTop+64+nativeAchievementCount()*achievementRow+16;}
     int achievementsHeight() const {
         const size_t extra=retroSet.entries.size();
         return extra ? retroTop()+64+int(extra)*achievementRow+40 : retroTop()+20;
     }
     void openAchievements() {
         if(page!=achievementsPage)page=achievementsPage;
-        achievementProgress=achievements::load(achievements::progress_path());
-        if(const auto cached=retro::load_cache(retro::cache_path());cached.ok && retroSet.entries.empty())retroSet=cached;
+        loadAchievementGame();
+        SendMessageW(controls[RaGame],CB_SETCURSEL,unsigned(achievementGame),0);
         SetWindowTextW(controls[RaUser],wide(settings.raUser).c_str());
         SendMessageW(controls[RaHardcore],CB_SETCURSEL,settings.raHardcore ? 1 : 0,0);
         layout();refreshEnabled();
         if(!retroChecked)checkRetro();
         (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
     }
+    void loadAchievementGame() {
+        achievementProgress=achievements::load(achievements::progress_path());
+        const auto profile=activeProfile();
+        companionProgress=profile ? achievements::load_companion(achievements::companion_path(profile->id,achievementGame)) : achievements::CompanionProgress{};
+        if (!settings.raToken.empty() && retroSet.entries.empty()) {
+            auto cached=retro::load_cache(retro::cache_path(achievements::disc_number(achievementGame)));
+            if (cached.ok) retroSet=std::move(cached);
+        }
+    }
     void checkRetro() {
         if(retroBusy)return;
         retroBusy=true;retroStatus=L"Checking RetroAchievements\u2026";
-        const auto iso=settings.iso;const auto user=settings.raUser,token=settings.raToken;const HWND target=hwnd;
-        std::thread([iso,user,token,target] {
-            auto* reply=new RetroReply;reply->kind=1;
+        const auto game=achievementGame;
+        const auto disc=achievements::disc_number(game);
+        const auto iso=disc==1 ? settings.budokai1Iso : disc==3 ? settings.importIso : settings.iso;
+        const auto user=settings.raUser,token=settings.raToken;const HWND target=hwnd;
+        std::thread([iso,user,token,target,game] {
+            auto* reply=new RetroReply;reply->kind=1;reply->game=game;
             std::error_code missing;
             reply->hash=!iso.empty() && std::filesystem::is_regular_file(iso,missing) ? retro::disc_hash(iso) : std::string();
             if(!reply->hash.empty()) {
@@ -2065,18 +2100,24 @@ struct Window {
                 retroStatus=wide(reply->login.error);status=retroStatus;error=true;
             }
         } else {
+            if (reply->game!=achievementGame) { checkRetro(); return; }
             retroChecked=true;retroHash=reply->hash;retroLookupFailed=false;
-            if(retroHash.empty())retroStatus=L"Verify your Budokai 2 ISO on Play to check RetroAchievements.";
+            retroGame=0;
+            if(retroHash.empty()) {
+                const auto number=achievements::disc_number(achievementGame);
+                retroStatus=number==1 ? L"Choose your Budokai USA ISO from Play." : number==3 ? L"Choose your Budokai 3 USA ISO under Import." : L"Choose your Budokai 2 USA ISO from Play.";
+            }
             else if(!reply->lookup.ok){retroStatus=wide(reply->lookup.error);retroLookupFailed=true;}
             else {
                 retroGame=reply->lookup.game;
                 if(!retroGame)retroStatus=L"This disc is not linked on RetroAchievements yet. Built-in achievements work now; the set loads once RetroAchievements links this disc's hash.";
                 else if(settings.raToken.empty())retroStatus=L"This disc is linked on RetroAchievements. Sign in to load its achievements.";
                 else if(reply->set.ok) {
-                    const auto cached=retro::load_cache(retro::cache_path());
-                    for(auto& entry:reply->set.entries)
-                        for(const auto& known:cached.entries)
-                            if(known.id==entry.id){entry.unlocked=known.unlocked;entry.hardcore=known.hardcore;entry.when=known.when;}
+                    const auto cached=retro::load_cache(retro::cache_path(achievements::disc_number(achievementGame)));
+                    if (cached.game==retroGame && cached.hash==retroHash)
+                        for(auto& entry:reply->set.entries)
+                            for(const auto& known:cached.entries)
+                                if(known.id==entry.id){entry.unlocked=known.unlocked;entry.hardcore=known.hardcore;entry.when=known.when;}
                     reply->set.hash=retroHash;
                     retroSet=std::move(reply->set);
                     retroStatus=wide(retroSet.title)+L": "+std::to_wstring(retroSet.entries.size())+L" achievements, "+std::to_wstring(retroSet.earned())+L" of "+std::to_wstring(retroSet.points())+L" points earned.";
@@ -2903,7 +2944,7 @@ struct Window {
     }
     bool busy() const { return task.valid(); }
     bool updating() const { return updateTask.valid(); }
-    bool running() const { return child || externalGame; }
+    bool running() const { return child || externalGame || guideGameProcess; }
     bool dropdownOpen() const {
         for (const auto& [id,control] : controls) {
             wchar_t type[32]{};
@@ -5593,6 +5634,7 @@ struct Window {
         combo(LauncherHints,{L"On",L"Off"},settings.helpHints ? 0 : 1);
         combo(LauncherInterface,{L"Classic",L"Wave home (PS3 inspired)"},int(settings.launcherInterface));
         combo(RaHardcore,{L"Softcore: save states allowed",L"Hardcore: no save states, mods or CPU changes"},settings.raHardcore ? 1 : 0);
+        combo(RaGame,{L"Budokai 2",L"Budokai 2.5",L"Budokai 1",L"Budokai 3",L"Budokai 1.5"},0);
         combo(ProfileLookPreset,std::vector<std::wstring>(lookNames.begin(),lookNames.end()),0);
         {std::vector<std::wstring> names;for(const char* name:frame_names)names.emplace_back(wide(name));combo(ProfileFrame,names,0);}
         {
@@ -6125,6 +6167,7 @@ struct Window {
             position(ActionOpen, right - 160, h - 94, 140, 38);
         } else if(page==achievementsPage) {
             const int row=324,gap=12;
+            position(RaGame,right-246,136,222,36);
             if(settings.raToken.empty()) {
                 const int field=std::clamp((content-48-2*gap-160-190-2*gap)/2,160,320);
                 position(RaUser,contentLeft+34,row,field-20,40);
@@ -7325,15 +7368,22 @@ struct Window {
     }
     void paintAchievements(HDC dc,int h,int content) {
         const int right=contentLeft+content;
-        const unsigned earned=unsigned(achievementProgress.unlocked.size()),points=achievementProgress.points(),total=achievements::total_points();
+        const bool main=achievementGame==achievements::Game::budokai2;
+        unsigned earned=0,points=0,total=0;
+        if (main) {
+            earned=unsigned(achievementProgress.unlocked.size());points=achievementProgress.points();total=achievements::total_points();
+        } else for (const auto &definition:achievements::companion_definitions) {
+            total+=definition.points;
+            if (companionProgress.value(definition)>=definition.goal) { ++earned; points+=definition.points; }
+        }
         panelBox(dc,contentLeft,124,right,232);
-        heading(dc,L"OpenKai2 achievements",contentLeft+24,140,content-48);
-        text(dc,std::to_wstring(earned)+L" of "+std::to_wstring(achievements::definition_count)+L" unlocked \u00b7 "+std::to_wstring(points)+L" of "+std::to_wstring(total)+L" points \u00b7 "+
-                 std::to_wstring(achievementProgress.wins)+L" battles won",contentLeft+24,168,content-48,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        heading(dc,wide(achievements::game_name(achievementGame))+L" achievements",contentLeft+24,140,content-280);
+        text(dc,std::to_wstring(earned)+L" of "+std::to_wstring(nativeAchievementCount())+L" unlocked \u00b7 "+std::to_wstring(points)+L" of "+std::to_wstring(total)+L" points",
+             contentLeft+24,174,content-48,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         const RECT track{p(contentLeft+24),p(198),p(right-24),p(206)};
         box(dc,track,mix(panel,RGB(0,0,0),60),mix(panel,border,120),4);
         if(total)box(dc,{track.left,track.top,track.left+LONG((track.right-track.left)*double(points)/double(total)),track.bottom},gold,gold,4);
-        if(settings.achievementsPaused)
+        if(main && settings.achievementsPaused)
             text(dc,L"Paused: Unlock all changed your memory card. Restore a backup from before Unlock all, or delete the Budokai 2 save, to earn achievements again.",
                  contentLeft+24,212,content-48,18,fonts.caption,red,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         panelBox(dc,contentLeft,248,right,448);
@@ -7343,19 +7393,26 @@ struct Window {
              contentLeft+24,292,content-48,20,fonts.caption,signedIn ? green : muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         text(dc,retroStatus,contentLeft+24,394,content-48,20,fonts.caption,retroLookupFailed ? red : muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if(!retroHash.empty())
-            text(dc,L"Disc hash "+wide(retroHash)+(retroGame ? L" \u00b7 game "+std::to_wstring(retroGame) : std::wstring(L" \u00b7 set "+std::to_wstring(retro::budokai2_game))),
+            text(dc,L"Disc hash "+wide(retroHash)+(retroGame ? L" \u00b7 game "+std::to_wstring(retroGame) : std::wstring()),
                  contentLeft+24,416,content-48,20,fonts.caption,faint,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         panelBox(dc,contentLeft,achievementsTop,right,retroTop()-16);
         heading(dc,L"Built-in",contentLeft+24,achievementsTop+16,content-48);
-        text(dc,L"Tracked in the game on this PC. They pause while Unlock all is in effect.",contentLeft+140,achievementsTop+19,content-164,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,main ? L"Tracked in the game on this PC." : L"Tracked separately for your active profile.",contentLeft+140,achievementsTop+19,content-164,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         int y=achievementsTop+56;
-        for(const auto& definition:achievements::definitions) {
+        if (main) for(const auto& definition:achievements::definitions) {
             const auto found=achievementProgress.unlocked.find(definition.id);
             std::wstring state;
             if(found!=achievementProgress.unlocked.end())state=L"Unlocked "+dateText(found->second);
             else if(definition.goal>1)state=std::to_wstring(achievementProgress.count(definition))+L" / "+std::to_wstring(definition.goal);
             else state=L"Locked";
             achievementRowPaint(dc,y,content,found!=achievementProgress.unlocked.end(),wide(definition.title),wide(definition.description),definition.points,state,gold);
+            y+=achievementRow;
+        } else for (const auto &definition:achievements::companion_definitions) {
+            const auto value=companionProgress.value(definition);
+            const bool unlocked=value>=definition.goal;
+            const bool time=definition.goal>=60;
+            const auto state=unlocked ? L"Unlocked" : time ? durationText(value)+L" / "+durationText(definition.goal) : std::to_wstring(value)+L" / "+std::to_wstring(definition.goal);
+            achievementRowPaint(dc,y,content,unlocked,wide(definition.title),wide(definition.description),definition.points,state,gold);
             y+=achievementRow;
         }
         if(!retroSet.entries.empty()) {
@@ -11449,6 +11506,7 @@ struct Window {
             throw std::runtime_error("Cannot start the game process");
         CloseHandle(process.hThread);
         child = process.hProcess;
+        gameGuideGame=achievements::Game(companion ? settings.gameplay : 0u);
         childStarted = std::chrono::steady_clock::now();
         try { achievementProgress = achievements::load(achievements::progress_path()); } catch (const std::exception &) {}
         status = online ? L"Online game running. Save tools unlock when you close it."
@@ -11508,6 +11566,11 @@ struct Window {
         SYSTEMTIME local{};GetLocalTime(&local);const unsigned minute=local.wHour*60u+local.wMinute;
         if(minute!=displayedMinute) {if(waveStyle() && settings.waveSky==0 && minute%60==0 && displayedMinute!=~0u)restyle();displayedMinute=minute;RECT header{};GetClientRect(hwnd,&header);header.bottom=p(shellHeader);(pageDirty=true),InvalidateRect(hwnd,&header,FALSE);}
         onlineTick();
+        pollGuide();
+        if (guideGameProcess) {
+            if (WaitForSingleObject(guideGameProcess,0)!=WAIT_TIMEOUT) DestroyWindow(hwnd);
+            return;
+        }
         updateDeveloperStudio();
         cycleTimer();
         for (const bool background : {false, true}) {
@@ -11624,6 +11687,7 @@ struct Window {
             } catch (const std::exception &) {}
             if (code) showToast(L"The game closed with an error",L"Details are in startup.log.",ToastKind::game);
             else if (played >= 5) showToast(L"Session ended",L"Played "+durationText(played)+L" \u00b7 "+durationText(settings.playSeconds)+L" in total",ToastKind::game);
+            if (gameGuideOpen) guide.close();
             if (!closing) { ShowWindow(hwnd, SW_RESTORE); SetForegroundWindow(hwnd); }
             if (settings.autoBackups && disc) start(Job::afterExit);
             refreshEnabled();
@@ -12281,6 +12345,13 @@ struct Window {
             profileInboxes.erase(existing);
         }
         inboxOwner=owner;
+        guide.reset();
+        gameGuideOpen=false;
+        guideStatus.clear();
+        messages.clear();
+        historyReady=true;
+        try { messages=load_messages(owner); }
+        catch (const std::exception &) { historyReady=false; }
         profileContinueAction=0;
         clearVisibleToasts();
         removeTray();
@@ -12315,9 +12386,11 @@ struct Window {
             onlineProblem = problem;
             if (opened) {
                 directory = std::move(opened);
+                directory->set_message_friends(messageFriends());
                 std::cout << "[launcher:online] connected as " << settings.onlineName
                           << (directory->name_taken() ? " (name taken by another profile)" : "") << std::endl;
                 publishCard();
+                messagesArrived();
             } else
                 std::cout << "[launcher:online] could not connect: " << problem << std::endl;
             refreshOnlineLists();
@@ -12340,8 +12413,15 @@ struct Window {
         connectedProfile = profile->id;
         auto shared = onlineShared;
         connectingGeneration=connectionGeneration;
-        connecting = std::async(std::launch::async, [shared, profile = *profile, server = settings.onlineLobby]() {
+        connecting = std::async(std::launch::async, [shared, profile = *profile, friends = messageFriends(), server = settings.onlineLobby]() {
             auto opened = std::make_unique<online::Directory>();
+            opened->set_message_friends(std::move(friends));
+            opened->on_message([shared](online::DirectMessage message) {
+                std::lock_guard lock(shared->mutex);
+                if (!shared->window || shared->messages.size() >= 64) return;
+                shared->messages.push_back(std::move(message));
+                PostMessageW(shared->window, onlineNotice, 0, 0);
+            });
             opened->on_change([shared] {
                 std::lock_guard lock(shared->mutex);
                 if (shared->window)
@@ -12395,6 +12475,218 @@ struct Window {
                    return entry.owner == profile->id && entry.id == id;
                });
     }
+    std::set<std::string> messageFriends() const {
+        std::set<std::string> ids;
+        if (const auto owner=activeProfile())
+            for (const auto &entry : settings.onlineFriends)
+                if (entry.owner==owner->id && !isBlocked(entry.id)) ids.insert(entry.id);
+        return ids;
+    }
+    void saveGuideHistory() {
+        if (!historyReady || inboxOwner.empty()) return;
+        try { save_messages(inboxOwner, messages); }
+        catch (const std::exception &) { guideStatus=L"Could not save message history on this PC."; }
+    }
+    void appendMessage(online::DirectMessage message) {
+        if (messages.size()>=message_history_limit) messages.erase(messages.begin());
+        messages.push_back(std::move(message));
+    }
+    void messagesArrived() {
+        if (!directory || directory->id()!=inboxOwner) return;
+        std::deque<online::DirectMessage> received;
+        {
+            std::lock_guard lock(onlineShared->mutex);
+            received.swap(onlineShared->messages);
+        }
+        if (profileNameConflict()) return;
+        std::set<std::string> arrivals;
+        for (auto &message : received) {
+            if (!isFriend(message.peer) || isBlocked(message.peer) ||
+                std::any_of(messages.begin(),messages.end(),[&](const auto &known) { return known.peer==message.peer && known.nonce==message.nonce; })) continue;
+            arrivals.insert(message.peer);
+            appendMessage(std::move(message));
+        }
+        if (arrivals.empty()) return;
+        saveGuideHistory();
+        const auto *style=profileStyle(inboxOwner);
+        for (const auto &id:arrivals)
+            showToast(L"New message",wide(knownName(id)),ToastKind::message, !running() && (!style || (style->notifications && style->availability!=2)));
+        guide.refresh();
+    }
+    size_t unreadMessages(const std::string &peer={}) const {
+        return size_t(std::count_if(messages.begin(), messages.end(), [&](const auto &entry) {
+            return entry.unread && (peer.empty() || peer==entry.peer);
+        }));
+    }
+    GuideView guideView(GuideTab tab,const std::string &peer) const {
+        GuideView view;
+        view.title=L"OpenKai2 Guide";
+        const auto unread=unreadMessages();
+        if (unread) view.title+=L"  ·  "+std::to_wstring(unread)+L" unread";
+        view.hint=gameGuideOpen ? L"Ctrl+Shift+G or Esc to return to your game" : L"Esc to close  ·  Ctrl+M opens Messages";
+        if (!guideStatus.empty()) view.hint=guideStatus;
+        if (tab==GuideTab::notifications) {
+            if (const auto notice=noticeView()) {
+                view.detail=notice->name+L" "+notice->detail+L"\r\n";
+                if (!notice->actionHint.empty()) view.detail+=notice->actionHint+L"\r\n";
+                view.primary=notice->invite ? L"Join match" : L"Accept friend";
+                view.canAct=notice->invite ? notice->canAccept : activeProfile().has_value() && !busy() && !profileNameConflict();
+                view.secondary=L"Decline";
+                if (notice->waiting) view.next=L"Next request";
+                view.detail+=L"\r\n";
+            }
+            view.detail+=L"Recent notifications\r\n\r\n";
+            size_t count=0;
+            for (const auto &entry : toastHistory) {
+                if (count++>=18) break;
+                view.detail+=entry.title+L"  ·  "+ageText(entry.when)+L"\r\n"+entry.text+L"\r\n\r\n";
+            }
+            if (toastHistory.empty()) view.detail+=L"You're all caught up.";
+        } else if (tab==GuideTab::achievements) {
+            view.detail=guideAchievements();
+            if (!running()) view.primary=L"Open achievements";
+        } else {
+            for (const auto &id : messageFriends()) {
+                auto label=wide(knownName(id));
+                if (label.empty()) label=wide(id.substr(0, 12));
+                const auto live=directory ? directory->player(id) : std::nullopt;
+                const auto presence=live ? statusLabel(live->status) : L"Offline";
+                const size_t count=unreadMessages(id);
+                label+=count ? L"  ("+std::to_wstring(count)+L" new)" : L"  ·  "+presence;
+                view.friends.emplace_back(id,std::move(label));
+            }
+            std::stable_sort(view.friends.begin(),view.friends.end(),[&](const auto &a,const auto &b) {
+                return std::make_pair(!unreadMessages(a.first),a.second)<std::make_pair(!unreadMessages(b.first),b.second);
+            });
+            if (!isFriend(peer) || isBlocked(peer)) {
+                view.detail=activeProfile() ? L"Add friends on Online to start a conversation." : L"Create a profile to use Friends and Messages.";
+            } else if (tab==GuideTab::friends) {
+                const auto live=directory ? directory->player(peer) : std::nullopt;
+                view.detail=wide(knownName(peer))+L"\r\n\r\n"+(live ? statusLabel(live->status) : L"Offline");
+                view.primary=L"Message";
+                view.secondary=L"Copy profile ID";
+            } else {
+                view.canSend=directory && directory->can_message(peer);
+                view.detail=wide(knownName(peer))+L"\r\n";
+                if (!view.canSend) view.detail+=L"Messages can be sent while you and your friend are online on a version with messaging.\r\n";
+                if (!historyReady) view.detail+=L"Saved message history is unavailable on this Windows account.\r\n";
+                for (const auto &entry : messages)
+                    if (entry.peer==peer) {
+                        view.detail+=L"\r\n"+(entry.outgoing ? L"You" : wide(knownName(peer)))+L"  ·  "+messageTime(entry.stamp)+L"\r\n";
+                        view.detail+=wide(entry.text)+L"\r\n";
+                    }
+            }
+        }
+        return view;
+    }
+    static std::wstring messageTime(int64_t stamp) {
+        const auto time=std::time_t(stamp);
+        std::tm local{};
+        wchar_t label[48]{};
+        if (!localtime_s(&local,&time)) std::wcsftime(label,std::size(label),L"%b %d, %H:%M",&local);
+        return label;
+    }
+    std::wstring guideAchievements() const {
+        const auto game=running() ? gameGuideGame : achievementGame;
+        auto text=wide(achievements::game_name(game))+L" trophies\r\n\r\n";
+        if (game==achievements::Game::budokai2) {
+            const auto progress=achievements::load(achievements::progress_path());
+            for (const auto &entry:achievements::definitions)
+                text+=(progress.has(entry.id) ? L"✓  " : L"○  ")+wide(entry.title)+L"  ·  "+wide(entry.description)+L"\r\n";
+        } else {
+            const auto progress=achievements::load_companion(achievements::companion_path(inboxOwner,game));
+            for (const auto &entry:achievements::companion_definitions)
+                text+=(progress.value(entry)>=entry.goal ? L"✓  " : L"○  ")+wide(entry.title)+L"  ·  "+wide(entry.description)+L"\r\n";
+        }
+        if (!settings.raToken.empty()) {
+            const auto set=retro::load_cache(retro::cache_path(achievements::disc_number(game)));
+            if (set.ok) {
+                text+=L"\r\nRetroAchievements  ·  "+std::to_wstring(set.earned())+L" / "+std::to_wstring(set.points())+L" points\r\n\r\n";
+                for (const auto &entry:set.entries)
+                    text+=(entry.unlocked ? L"✓  " : L"○  ")+wide(entry.title)+L"\r\n";
+            }
+        }
+        return text;
+    }
+    void guideAction(GuideAction action,GuideTab tab,const std::string &peer,const std::wstring &text) {
+        try {
+            guideStatus.clear();
+            if (action==GuideAction::select && tab==GuideTab::messages && unreadMessages(peer) && !peer.empty()) {
+                for (auto &entry:messages) if (entry.peer==peer) entry.unread=false;
+                saveGuideHistory();
+            } else if (action==GuideAction::send && tab==GuideTab::messages) {
+                const auto body=utf8(trimmed(text));
+                if (!online::valid_message(body)) guideStatus=L"Enter a message of up to 480 UTF-8 bytes.";
+                else if (!directory || !isFriend(peer) || isBlocked(peer)) guideStatus=L"Connect with an online friend to send a message.";
+                else if (auto entry=directory->send_message(peer,body)) {
+                    appendMessage(std::move(*entry));
+                    guide.sent();
+                    saveGuideHistory();
+                } else guideStatus=L"Message could not be sent. Your draft is still here.";
+            } else if (tab==GuideTab::notifications) {
+                if (action==GuideAction::next) command(NoticeNext,BN_CLICKED);
+                else if (action==GuideAction::primary || action==GuideAction::secondary) {
+                    answerNotice(action==GuideAction::primary);
+                    guideStatus=status;
+                }
+            } else if (tab==GuideTab::friends && !peer.empty()) {
+                if (action==GuideAction::primary) guide.open_tab(GuideTab::messages);
+                else if (action==GuideAction::secondary && copyText(wide(peer))) guideStatus=L"Profile ID copied.";
+            } else if (tab==GuideTab::achievements && action==GuideAction::primary && !running()) {
+                guide.close();
+                openAchievements();
+            }
+        } catch (const std::exception &problem) { guideStatus=wide(problem.what()); }
+    }
+    void openGuide(GuideTab tab,HWND game=nullptr) {
+        gameGuideOpen=game!=nullptr;
+        if (game) {
+            const auto mode=reinterpret_cast<uintptr_t>(GetPropW(game,L"OpenKai2.GameMode"));
+            if (mode && mode<=5) gameGuideGame=achievements::Game(mode-1);
+        }
+        guideStatus.clear();
+        guide.show(game ? game : hwnd,gameGuideOpen,fonts.body,orange,tab,
+            [this](GuideTab current,const std::string &peer) { return guideView(current,peer); },
+            [this](GuideAction action,GuideTab current,const std::string &peer,const std::wstring &text) { guideAction(action,current,peer,text); });
+    }
+    HWND foregroundGame() const {
+        const auto focus=GetForegroundWindow();
+        DWORD owner=0;
+        if (focus) GetWindowThreadProcessId(focus,&owner);
+        if (!owner) return nullptr;
+        if (child && GetProcessId(child)==owner) return focus;
+        if (!GetPropW(focus,L"OpenKai2.GameMode")) return nullptr;
+        if (guideGameProcess) return GetProcessId(guideGameProcess)==owner ? focus : nullptr;
+        if (!session_active()) return nullptr;
+        const auto process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,owner);
+        if (!process) return nullptr;
+        wchar_t image[32768]{}, module[32768]{};
+        DWORD size=DWORD(std::size(image));
+        const bool found=QueryFullProcessImageNameW(process,0,image,&size)!=FALSE;
+        CloseHandle(process);
+        const auto length=GetModuleFileNameW(nullptr,module,DWORD(std::size(module)));
+        if (!found || !length || length>=std::size(module)) return nullptr;
+        const auto folder=std::filesystem::path(module).parent_path();
+        const auto program=std::filesystem::path(image);
+        const auto directory=program.parent_path();
+        const auto file=program.filename();
+        if (_wcsicmp(directory.c_str(),folder.c_str()) && _wcsicmp(directory.c_str(),(folder/L"companions").c_str())) return nullptr;
+        return !_wcsicmp(file.c_str(),L"OpenKai2.exe") || !_wcsicmp(file.c_str(),L"OpenKai2-Budokai1.exe") ||
+               !_wcsicmp(file.c_str(),L"OpenKai2-Budokai3.exe") ? focus : nullptr;
+    }
+    void pollGuide() {
+        const auto game=foregroundGame();
+        const bool inGuide=guide.contains(GetForegroundWindow());
+        const bool active=game || (inGuide && gameGuideOpen);
+        if (active && !guideHotkey) guideHotkey=RegisterHotKey(hwnd,guideShortcut,MOD_CONTROL|MOD_SHIFT|MOD_NOREPEAT,'G')!=FALSE;
+        else if (!active && guideHotkey) { UnregisterHotKey(hwnd,guideShortcut);guideHotkey=false; }
+        if (gameGuideOpen && guide.visible() && !active) guide.close();
+        const auto now=GetTickCount64();
+        if (guide.visible() && now>=nextGuideRefresh) {
+            nextGuideRefresh=now+1000;
+            guide.refresh();
+        }
+    }
     void setFriend(const std::string &id, const std::string &name, bool add) {
         const auto profile = activeProfile();
         if (!profile)
@@ -12409,6 +12701,7 @@ struct Window {
             next.onlineFriends.push_back({profile->id, id, name});
         write_settings(settings_path(), next);
         settings = std::move(next);
+        if (directory) directory->set_message_friends(messageFriends());
     }
     void openOnlineSection(int section,int focus=0) {
         if (section<0 || size_t(section)>=onlineDestinations.size()) return;
@@ -12724,7 +13017,7 @@ struct Window {
         }
         return view;
     }
-    enum class ToastKind { info, online, friendship, invite, game, achievement, update, mods };
+    enum class ToastKind { info, online, friendship, invite, game, achievement, update, mods, message };
     struct Toast { ToastKind kind; std::wstring title,text; UINT_PTR id; double age=0,closeFrom=-1,y=-1; bool preview=false; };
     struct ToastRecord { ToastKind kind; std::wstring title,text; std::chrono::steady_clock::time_point when; };
     struct ProfileInbox {
@@ -12739,7 +13032,7 @@ struct Window {
     unsigned notificationFilter=0;
     bool popupsPaused=false;
     bool matchesNotification(ToastKind kind) const {
-        if (notificationFilter==1) return kind==ToastKind::online || kind==ToastKind::friendship || kind==ToastKind::invite;
+        if (notificationFilter==1) return kind==ToastKind::online || kind==ToastKind::friendship || kind==ToastKind::invite || kind==ToastKind::message;
         if (notificationFilter==2) return kind==ToastKind::game || kind==ToastKind::achievement;
         if (notificationFilter==3) return kind==ToastKind::info || kind==ToastKind::update || kind==ToastKind::mods;
         return true;
@@ -12764,11 +13057,13 @@ struct Window {
     }
     static int toastIcon(ToastKind kind) {
         switch(kind){case ToastKind::online:return OnlineTab;case ToastKind::friendship:return HomeProfile;case ToastKind::invite:case ToastKind::game:return PlayTab;
+            case ToastKind::message:return OpenGuide;
             case ToastKind::achievement:return OpenAchievements;case ToastKind::update:return UpdatesTab;case ToastKind::mods:return ModsTab;default:return OpenNotifications;}
     }
     static int toastAction(ToastKind kind) {
         switch (kind) {
         case ToastKind::online: return OpenOnlineFriends;
+        case ToastKind::message: return OpenGuide;
         case ToastKind::update: return UpdatesTab;
         case ToastKind::achievement: return OpenAchievements;
         case ToastKind::mods: return ModsTab;
@@ -12778,6 +13073,7 @@ struct Window {
     static const wchar_t* toastActionLabel(ToastKind kind) {
         switch (kind) {
         case ToastKind::online: return L"Friends  ›";
+        case ToastKind::message: return L"Messages  ›";
         case ToastKind::update: return L"Updates  ›";
         case ToastKind::achievement: return L"Achievements  ›";
         case ToastKind::mods: return L"Mods  ›";
@@ -13050,6 +13346,7 @@ struct Window {
             std::lock_guard lock(onlineShared->mutex);
             if (onlineShared->notices.empty())
                 return;
+            if (accept && onlineShared->notices.front().invite && (busy() || running() || room)) return;
             notice = onlineShared->notices.front();
             onlineShared->notices.pop_front();
         }
@@ -13723,6 +14020,7 @@ struct Window {
                                     {RaCopyHash,L"Copy verified disc hash"}});break;
         default: add({{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"}});break;
         }
+        if (networkPage(page) || page==notificationsPage) add({{OpenGuide,L"Messages"}});
         if (networkPage(page) && profileNameConflict()) add({{HomeProfile,L"Fix profile name"}});
         if (!menuEntries.empty()) menuEntries.push_back({0,{},{},menuSeparator});
         add({{PageTop,L"Scroll to top"},{PageBottom,L"Scroll to bottom"}});
@@ -13763,6 +14061,7 @@ struct Window {
         if(id==PageBackAction && notification==BN_CLICKED) {goBackFromPage();return;}
         if(id>=PlayBudokai2 && id<=PlayBudokai3Original && notification==BN_CLICKED) {playGame(id);return;}
         if(id==PageTools && notification==BN_CLICKED) {showPageActions();return;}
+        if(id==OpenGuide && notification==BN_CLICKED) {openGuide(GuideTab::messages);return;}
         if(id==OpenHelp && notification==BN_CLICKED) {openHelp();return;}
         if (id==OpenDeveloperStudio && notification==BN_CLICKED) {openDeveloperStudio();return;}
         if (id==OpenProfileGallery && notification==BN_CLICKED) {openProfileGallery();return;}
@@ -13862,10 +14161,18 @@ struct Window {
             return;
         }
         if(id==OpenAchievements && notification==BN_CLICKED) {openAchievements();return;}
+        if(id==RaGame && notification==CBN_SELCHANGE && page==achievementsPage) {
+            achievementGame=achievements::Game(std::clamp(selected(RaGame),0,4));
+            retroSet={};retroHash.clear();retroGame=0;retroChecked=false;retroLookupFailed=false;
+            loadAchievementGame();checkRetro();layout();return;
+        }
         if(id==RaSignIn && notification==BN_CLICKED) {signInRetro();return;}
         if(id==RaSignOut && notification==BN_CLICKED) {
             settings.raToken.clear();retroSet={};retroChecked=false;retroStatus.clear();
-            try{std::filesystem::remove(retro::cache_path());}catch(const std::exception&){}
+            for (unsigned title : {1u,2u,3u}) {
+                std::error_code ignored;
+                std::filesystem::remove(retro::cache_path(title),ignored);
+            }
             saveAchievementState();status=L"Signed out of RetroAchievements.";error=false;
             layout();refreshEnabled();checkRetro();return;
         }
@@ -13874,7 +14181,10 @@ struct Window {
             if(!retroHash.empty() && copyText(wide(retroHash))){status=L"Disc hash copied. Share it when asking RetroAchievements to link this disc.";error=false;}
             (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;
         }
-        if(id==RaOpenSet && notification==BN_CLICKED) {ShellExecuteW(hwnd,L"open",wide(retro::set_page).c_str(),nullptr,nullptr,SW_SHOWNORMAL);return;}
+        if(id==RaOpenSet && notification==BN_CLICKED) {
+            const auto url=retroGame ? L"https://retroachievements.org/game/"+std::to_wstring(retroGame) : wide(retro::site);
+            ShellExecuteW(hwnd,L"open",url.c_str(),nullptr,nullptr,SW_SHOWNORMAL);return;
+        }
         if(id==RaOpenSite && notification==BN_CLICKED) {ShellExecuteW(hwnd,L"open",wide(retro::site).c_str(),nullptr,nullptr,SW_SHOWNORMAL);return;}
         if(id==RaHardcore && notification==CBN_SELCHANGE) {
             settings.raHardcore=selected(RaHardcore)==1;saveAchievementState();
@@ -15961,6 +16271,13 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             else
                 self->timer();
             return 0;
+        case WM_HOTKEY:
+            if (wp==Window::guideShortcut) {
+                if (self->guide.contains(GetForegroundWindow())) self->guide.close();
+                else if (const auto game=self->foregroundGame()) self->openGuide(GuideTab::notifications,game);
+                return 0;
+            }
+            break;
         case controlKeyMessage:
             return self->captureKey(wp, lp) ? 1 : 0;
         case controlClearMessage:
@@ -15987,6 +16304,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             return 0;
         case onlineNotice:
             self->noticesArrived();
+            self->messagesArrived();
             return 0;
         case retroMessage:
             self->retroArrived(reinterpret_cast<Window::RetroReply*>(lp));
@@ -16155,6 +16473,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
+            self->guide.reset();
+            if (self->guideHotkey) UnregisterHotKey(hwnd,Window::guideShortcut);
             self->stopFrameClock();
             self->controllerCadence(0);
             KillTimer(hwnd, 1);
@@ -16166,7 +16486,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             }
             if (self->directory)
                 self->directory->close();
-            self->rememberPlacement();
+            if (!self->guideGameProcess) self->rememberPlacement();
             PostQuitMessage(0);
             return 0;
         }
@@ -16186,7 +16506,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, message, wp, lp);
 }
 }
-int run_window(const std::filesystem::path &initialIso) {
+int run_window(const std::filesystem::path &initialIso,unsigned guideProcess) {
     auto singleton = CreateMutexW(nullptr, TRUE, L"Local\\OpenKai2.Launcher");
     if (!singleton)
         throw std::runtime_error("Cannot open the launcher session");
@@ -16197,12 +16517,15 @@ int run_window(const std::filesystem::path &initialIso) {
         ~Singleton() { if (owned) ReleaseMutex(handle); CloseHandle(handle); }
     } singletonLock{singleton, !alreadyRunning};
     if (alreadyRunning) {
-        if (auto other = FindWindowW(L"OpenKai2.Launcher", nullptr)) {
+        if (!guideProcess) if (auto other = FindWindowW(L"OpenKai2.Launcher", nullptr); other && IsWindowVisible(other)) {
             ShowWindow(other, SW_RESTORE);
             SetForegroundWindow(other);
         }
         return 0;
     }
+    struct WatchedGame { HANDLE handle; ~WatchedGame() { if (handle) CloseHandle(handle); } }
+        watched{guideProcess ? OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,guideProcess) : nullptr};
+    if (guideProcess && !watched.handle) return 0;
     if (auto user = GetModuleHandleW(L"user32.dll"))
         if (auto fn = reinterpret_cast<BOOL(WINAPI *)(HANDLE)>(
                 GetProcAddress(user, "SetProcessDpiAwarenessContext")))
@@ -16235,6 +16558,7 @@ int run_window(const std::filesystem::path &initialIso) {
     auto strongResource = AddFontMemResourceEx(const_cast<unsigned char *>(inter_semibold), DWORD(inter_semibold_size), nullptr, &strongInstalled);
     FontCleanup strongFontCleanup{strongResource};
     Window state;
+    state.guideGameProcess=watched.handle;
     if (!uiResource || !uiInstalled) state.fonts.displayFace=L"Segoe UI";
     if (!textResource || !textInstalled) state.fonts.bodyFace=state.fonts.textFace=L"Segoe UI";
     if (!strongResource || !strongInstalled) state.fonts.strongFace=state.fonts.bodyFace;
@@ -16297,10 +16621,10 @@ int run_window(const std::filesystem::path &initialIso) {
     if (!hwnd)
         throw std::runtime_error("Cannot open the launcher window");
     state.chrome();
-    ShowWindow(hwnd, state.settings.windowMaximized ? SW_SHOWMAXIMIZED : SW_SHOW);
+    if (!guideProcess) ShowWindow(hwnd, state.settings.windowMaximized ? SW_SHOWMAXIMIZED : SW_SHOW);
     DragAcceptFiles(hwnd, TRUE);
     UpdateWindow(hwnd);
-    if (!state.settings.iso.empty())
+    if (!guideProcess && !state.settings.iso.empty())
         state.start(Job::verify, state.settings.iso);
     ACCEL shortcuts[] = {{FCONTROL | FVIRTKEY, '1', ShortcutFirst},
                          {FCONTROL | FVIRTKEY, '2', ShortcutFirst + 1},
@@ -16315,6 +16639,7 @@ int run_window(const std::filesystem::path &initialIso) {
                          {FALT | FVIRTKEY, '5', ShortcutFirst + 4},
                          {FALT | FVIRTKEY, '6', ShortcutFirst + 5},
                          {FCONTROL | FVIRTKEY, 'K', FindAction},
+                         {FCONTROL | FVIRTKEY, 'M', OpenGuide},
                          {FCONTROL | FSHIFT | FVIRTKEY, 'N', OpenNotifications},
                          {FCONTROL | FSHIFT | FVIRTKEY, 'D', OpenDeveloperStudio},
                          {FCONTROL | FVIRTKEY, 'R', RefreshCurrentPage},
@@ -16339,6 +16664,7 @@ int run_window(const std::filesystem::path &initialIso) {
     } shortcutCleanup{accelerators};
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (state.guide.route(message)) continue;
         if (state.friendsWindow && (message.hwnd==state.friendsWindow || IsChild(state.friendsWindow,message.hwnd))) {
             if (message.message==WM_KEYDOWN && message.wParam==VK_ESCAPE) {
                 DestroyWindow(state.friendsWindow);

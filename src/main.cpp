@@ -60,6 +60,7 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
+extern "C" void *GetWindowHandle(void);
 #endif
 
 namespace {
@@ -178,6 +179,14 @@ int main(int argc, char* argv[]) {
         if (positional.size()==2 && positional[0]==L"--create-profile") {
             const auto name=std::filesystem::path(positional[1]).u8string();
             return createProfile(preferences,std::string(name.begin(),name.end()));
+        }
+        if (positional.size()==2 && positional[0]==L"--guide-host") {
+            const auto &id=positional[1];
+            if (id.empty() || id.size()>10 || id.find_first_not_of(L"0123456789")!=std::wstring::npos) return 2;
+            const auto pid=std::wcstoull(id.c_str(),nullptr,10);
+            if (!pid || pid>0xffffffffu || !openkai2::launcher::active_profile_index(preferences)) return 2;
+            FreeConsole();
+            return openkai2::launcher::run_window({},unsigned(pid));
         }
         if (count>2) { usage(); return 2; }
         interactive=count==1;
@@ -335,6 +344,9 @@ int main(int argc, char* argv[]) {
         openkai2::set_machine_memory(runtime.memory().getRDRAM(),PS2_RAM_SIZE);
         if (!runtime.loadELF(disc.executable.string()))
             throw std::runtime_error("Cannot load the verified game executable; see the startup log");
+#ifdef _WIN32
+        openkai2::attach_game_guide(GetWindowHandle(),0);
+#endif
         auto paths=PS2Runtime::getIoPaths();
         paths.cdImage=std::filesystem::absolute(image);
         if (speedrun) {

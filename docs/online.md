@@ -103,6 +103,19 @@ freezes the match for a moment.
 
 ## Friends and invites
 
+Open **Messages** from Network or press **Ctrl+M** in the launcher. Select a
+saved friend to see your conversation, and press **Enter** to send. Both
+players must be online with a messaging-capable launcher. The relay carries
+encrypted messages without keeping an offline queue. Windows protects up to
+256 recent messages per local profile. Unread conversations appear first. A
+draft stays with its conversation while the launcher is open.
+
+During play, press **Ctrl+Shift+G** to open the **OpenKai2 Guide**. Switch
+between Notifications, Friends, Messages, and Achievements with the tabs.
+You can accept or decline friend requests and reply to messages. Keep a match
+invitation for later or decline it when another game is running. Press **Esc**
+or the same shortcut to return to play.
+
 - **Pop-out friends:** open a separate Friends window from an Online page.
   Search by name or ID, or select **Available only** to see friends who are
   online or hosting. Double-click a row to open its card. Closing it returns

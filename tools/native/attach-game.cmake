@@ -628,8 +628,8 @@ function(openkai2_attach_generated_sources)
             INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}")
     else()
         target_sources(ps2EntryRunner PRIVATE ${generated_sources} "${project_root}/src/${openkai2_game}_main.cpp"
-            "${project_root}/src/companion_game.cpp")
-        set_source_files_properties("${project_root}/src/${openkai2_game}_main.cpp" "${project_root}/src/companion_game.cpp"
+            "${project_root}/src/companion_game.cpp" "${project_root}/src/ed25519.cpp")
+        set_source_files_properties("${project_root}/src/${openkai2_game}_main.cpp" "${project_root}/src/companion_game.cpp" "${project_root}/src/ed25519.cpp"
             TARGET_DIRECTORY ps2EntryRunner
             PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
         if(openkai2_game STREQUAL "budokai1")
