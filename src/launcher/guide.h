@@ -24,7 +24,7 @@ struct GuideView {
 
 class Guide {
 public:
-    using View = std::function<GuideView(GuideTab, const std::string &)>;
+    using View = std::function<GuideView(GuideTab, const std::string &, const std::wstring &)>;
     using Action = std::function<void(GuideAction, GuideTab, const std::string &, const std::wstring &)>;
     ~Guide();
     void show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTab tab, View view, Action action);
@@ -32,6 +32,7 @@ public:
     void reset();
     void refresh();
     void open_tab(GuideTab tab) { if (hwnd_) switch_to(tab); }
+    void open_conversation(const std::string &peer);
     void sent();
     bool contains(HWND handle) const;
     bool visible() const { return hwnd_ != nullptr; }
@@ -40,6 +41,7 @@ public:
 private:
     static LRESULT CALLBACK procedure(HWND, UINT, WPARAM, LPARAM);
     void build();
+    void update_composer();
     void layout();
     void switch_to(GuideTab tab);
     HWND item(int id) const { return GetDlgItem(hwnd_, id); }
@@ -50,6 +52,8 @@ private:
     Action action_;
     GuideTab tab_ = GuideTab::notifications;
     std::string peer_;
+    std::wstring query_;
+    int draftBytes_ = 0;
     GuideView shown_;
     std::map<std::string, std::wstring> drafts_;
     std::wstring read_draft() const;

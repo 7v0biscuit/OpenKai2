@@ -5,8 +5,7 @@ Wave home's Game menu, or search for "achievements" with Ctrl+K.
 
 ## Built-in achievements
 
-Forty-two OpenKai2 achievements are tracked in the game on your PC. You don't
-need an account for them.
+Budokai 2 has 42 local achievements. You can earn them with your OpenKai2 profile, including while offline.
 
 - **Battles:** 1, 10, 50, 200 and 500 wins; 100 battles fought; 5 wins in a
   row; a flawless win; a comeback with under a tenth of your health and another
@@ -34,6 +33,10 @@ earn them.
 An unlock slides in at the top of the screen with its points. Progress is kept
 in `achievements.ini` next to the launcher settings.
 
+## Budokai 1, 1.5, 2.5 and 3
+
+Each mode tracks five trophies separately for the active local profile. Play for one minute or twenty minutes in one session, enter your first or tenth battle, or spend five minutes in battle across sessions. Pick the game on **Achievements** to see its totals. During play, **Ctrl+Shift+G** opens the Guide to the running game’s progress.
+
 ## RetroAchievements
 
 Sign in on the Achievements page with your free
@@ -41,21 +44,15 @@ Sign in on the Achievements page with your free
 sends your password once to RetroAchievements and keeps only the sign-in token
 it returns. **Sign out** forgets the token and the cached set.
 
-When you play, OpenKai2 identifies the disc the same way RetroAchievements
-emulators do, loads the Dragon Ball Z: Budokai 2 set, watches game memory each
-frame and sends unlocks to your account. Unlocks also slide in at the top of the
-screen. If RetroAchievements can't be reached, unlocks are kept and sent when it
-is back.
+One sign-in lets you browse the official sets and sync account progress for Budokai 1, 2 and 3. Select the game and choose **Open set page** for the official list. Live awards require a disc hash accepted by the service and a revision supported by OpenKai2.
 
-- **Softcore** (the default) allows save states and mods.
-- **Hardcore** turns off save states, mods, CPU difficulty changes and the
-  randomizer while you play, as RetroAchievements' hardcore rules require.
+| Game | Live award support in this release |
+| --- | --- |
+| Budokai 1 | The supported USA disc matches the [official hash list](https://retroachievements.org/game/20444/hashes). |
+| Budokai 2 | The [official set](https://retroachievements.org/game/19174/hashes) uses the Skill Cheat Patch. Stock USA players can browse the set and earn OpenKai2 trophies. |
+| Budokai 3 | The [official set](https://retroachievements.org/game/19193/hashes) uses the USA Greatest Hits revision. The current OpenKai2 runner targets the original USA release and can show the set and account progress. |
 
-The disc OpenKai2 supports (Budokai 2 USA, SLUS-207.79) currently has the hash
-`9358fc389ad2873c0a15653de9b1ce68`, which RetroAchievements has not linked to
-its Budokai 2 set yet. Until it is linked, the Achievements page and the game
-say so and the built-in achievements keep working. **Copy disc hash** and
-**Open set page** help you ask for the hash to be linked.
+The 1.5 and 2.5 variants track local trophies. For supported discs, **Softcore** permits save states and mods. **Hardcore** restricts gameplay changes while earning awards.
 
 ## Unlock all
 

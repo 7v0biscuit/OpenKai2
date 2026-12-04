@@ -364,7 +364,7 @@ enum Id {
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
     OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
-    OpenGuide = 1580, RaGame
+    OpenGuide = 1580, RaGame, DevGuideReport
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -5489,7 +5489,7 @@ struct Window {
                                                           {ClearPeopleSearch,L"Clear"},
                 {NoticePlayer,L"Player card"},{NoticeNext,L"Next request"},{PausePopups,L"Pause pop-ups"},
                 {DevSample,L"Start sampling"},{DevClearSample,L"Clear"},{DevCopyTiming,L"Copy timing"},
-                {DevGuides,L"Show guides"},{DevToastPreview,L"Show pop-up"},{DevApplyLook,L"Preview on profile"},
+                {DevGuideReport,L"Copy Guide report"},{DevGuides,L"Show guides"},{DevToastPreview,L"Show pop-up"},{DevApplyLook,L"Preview on profile"},
                 {DevRenderReport,L"Copy render report"},{DevStyleReport,L"Copy appearance report"},
                                                           {PlayerChannel,L"Open channel"},
                                                           {ProfileSave, L"Save profile"}, {ProfileDiscard,L"Discard edits"},
@@ -5627,7 +5627,7 @@ struct Window {
         list(ActionList, L"Actions", 42, false);
         combo(SetupLook,std::vector<std::wstring>(lookNames.begin()+1,lookNames.end()),0);
         combo(SetupPrivacy,{L"Share card only",L"Keep card on this PC"},0);
-        combo(DevToastKind,{L"Social alert",L"Match alert",L"System alert"},0);
+        combo(DevToastKind,{L"Social alert",L"Match alert",L"System alert",L"Message alert",L"Trophy alert"},0);
         combo(DevLookChoice,{L"Aurora Developer",L"Blueprint Pulse",L"Solar Circuit"},0);
         combo(NotificationFilter,{L"All alerts",L"Social",L"Game & trophies",L"System & tools"},0);
         combo(ModScope,{L"All mods",L"Enabled",L"Disabled"},0);
@@ -6154,7 +6154,7 @@ struct Window {
             row({DevLookChoice,DevApplyLook},430);
             row({DevToastKind,DevToastPreview},568);
             position(DevGuides,left,686,std::min(190,width),38);
-            row({DevRenderReport,DevStyleReport},744);
+            row({DevRenderReport,DevStyleReport,DevGuideReport},744);
         } else if(page==helpPage) {
             const int diagnostics[]={CopySetup,OpenLogs,OpenIsoFolder};
             for (int i=0;i<int(std::size(diagnostics));++i) {
@@ -7220,16 +7220,32 @@ struct Window {
         case DevGuides:
             developerGuides=!developerGuides;
             break;
+        case DevGuideReport: {
+            const auto friends=messageFriends();
+            size_t reachable=0;
+            if (directory) for (const auto &peer:friends) reachable+=directory->can_message(peer);
+            std::wostringstream report;
+            report<<L"OpenKai2 "<<wide(application_version)<<L" Guide diagnostics"
+                  <<L"\r\nRelay: "<<(directory && directory->connected() ? L"connected" : L"offline")
+                  <<L"\r\nFriends available for encrypted messages: "<<reachable<<L" / "<<friends.size()
+                  <<L"\r\nProtected history: "<<(historyReady ? L"available" : L"unavailable")
+                  <<L"\r\nLocal messages: "<<messages.size()<<L" / "<<message_history_limit
+                  <<L"\r\nRetroAchievements account: "<<(settings.raToken.empty() ? L"signed out" : L"linked")
+                  <<L"\r\nGuide shortcut: "<<(guideHotkey ? L"registered" : L"on game focus");
+            error=!copyText(report.str());
+            status=error ? L"Could not access the clipboard." : L"Guide diagnostics copied.";
+            break;
+        }
         case DevToastPreview: {
             if (popupsPaused || !canShowToasts() || toastLayout().visible==0 || waitingToasts.size()>=12) {
                 status=popupsPaused ? L"Resume pop-ups in Notifications to see a preview." : L"No free space for a notification preview.";
                 error=true;
                 break;
             }
-            static constexpr ToastKind kinds[]{ToastKind::friendship,ToastKind::invite,ToastKind::update};
-            static constexpr const wchar_t* titles[]{L"Friend request preview",L"Match invitation preview",L"System update preview"};
-            static constexpr const wchar_t* messages[]{L"Preview the social alert layout.",L"Preview the match accent and icon.",L"Preview the system alert layout."};
-            const size_t sample=size_t(std::clamp(selected(DevToastKind),0,2));
+            static constexpr ToastKind kinds[]{ToastKind::friendship,ToastKind::invite,ToastKind::update,ToastKind::message,ToastKind::achievement};
+            static constexpr const wchar_t* titles[]{L"Friend request preview",L"Match invitation preview",L"System update preview",L"New message preview",L"Trophy unlocked preview"};
+            static constexpr const wchar_t* messages[]{L"Preview the social alert layout.",L"Preview the match accent and icon.",L"Preview the system alert layout.",L"Training partner",L"Ready to Train · 5 pts"};
+            const size_t sample=size_t(std::clamp(selected(DevToastKind),0,int(std::size(kinds))-1));
             Toast toast{kinds[sample],titles[sample],messages[sample],++nextToastId};
             toast.preview=true;
             waitingToasts.push_back(std::move(toast));
@@ -12512,9 +12528,8 @@ struct Window {
         }
         if (arrivals.empty()) return;
         saveGuideHistory();
-        const auto *style=profileStyle(inboxOwner);
         for (const auto &id:arrivals)
-            showToast(L"New message",wide(knownName(id)),ToastKind::message, !running() && (!style || (style->notifications && style->availability!=2)));
+            notify(L"New message",wide(knownName(id)));
         guide.refresh();
     }
     size_t unreadMessages(const std::string &peer={}) const {
@@ -12522,12 +12537,20 @@ struct Window {
             return entry.unread && (peer.empty() || peer==entry.peer);
         }));
     }
-    GuideView guideView(GuideTab tab,const std::string &peer) const {
+    std::string firstUnreadFriend() const {
+        const auto friends=messageFriends();
+        for (const auto &entry:messages)
+            if (entry.unread && friends.count(entry.peer)) return entry.peer;
+        return {};
+    }
+    GuideView guideView(GuideTab tab,const std::string &peer,const std::wstring &query) const {
         GuideView view;
         view.title=L"OpenKai2 Guide";
         const auto unread=unreadMessages();
         if (unread) view.title+=L"  ·  "+std::to_wstring(unread)+L" unread";
-        view.hint=gameGuideOpen ? L"Ctrl+Shift+G or Esc to return to your game" : L"Esc to close  ·  Ctrl+M opens Messages";
+        view.hint=L"Ctrl+1–4 switches tabs  ·  ";
+        if (tab==GuideTab::friends || tab==GuideTab::messages) view.hint+=L"Ctrl+F finds friends  ·  ";
+        view.hint+=gameGuideOpen ? L"Esc returns to game" : L"Esc closes";
         if (!guideStatus.empty()) view.hint=guideStatus;
         if (tab==GuideTab::notifications) {
             if (const auto notice=noticeView()) {
@@ -12538,6 +12561,8 @@ struct Window {
                 view.secondary=L"Decline";
                 if (notice->waiting) view.next=L"Next request";
                 view.detail+=L"\r\n";
+            } else if (unread && !firstUnreadFriend().empty()) {
+                view.primary=L"Read messages";
             }
             view.detail+=L"Recent notifications\r\n\r\n";
             size_t count=0;
@@ -12550,9 +12575,11 @@ struct Window {
             view.detail=guideAchievements();
             if (!running()) view.primary=L"Open achievements";
         } else {
+            const auto filter=searchText(trimmed(query));
             for (const auto &id : messageFriends()) {
                 auto label=wide(knownName(id));
                 if (label.empty()) label=wide(id.substr(0, 12));
+                if (!matchesSearch(searchText(label+L" "+wide(id)),filter)) continue;
                 const auto live=directory ? directory->player(id) : std::nullopt;
                 const auto presence=live ? statusLabel(live->status) : L"Offline";
                 const size_t count=unreadMessages(id);
@@ -12562,7 +12589,9 @@ struct Window {
             std::stable_sort(view.friends.begin(),view.friends.end(),[&](const auto &a,const auto &b) {
                 return std::make_pair(!unreadMessages(a.first),a.second)<std::make_pair(!unreadMessages(b.first),b.second);
             });
-            if (!isFriend(peer) || isBlocked(peer)) {
+            if (!filter.empty() && view.friends.empty()) {
+                view.detail=L"No friends match your search.";
+            } else if (!isFriend(peer) || isBlocked(peer)) {
                 view.detail=activeProfile() ? L"Add friends on Online to start a conversation." : L"Create a profile to use Friends and Messages.";
             } else if (tab==GuideTab::friends) {
                 const auto live=directory ? directory->player(peer) : std::nullopt;
@@ -12599,8 +12628,15 @@ struct Window {
                 text+=(progress.has(entry.id) ? L"✓  " : L"○  ")+wide(entry.title)+L"  ·  "+wide(entry.description)+L"\r\n";
         } else {
             const auto progress=achievements::load_companion(achievements::companion_path(inboxOwner,game));
-            for (const auto &entry:achievements::companion_definitions)
-                text+=(progress.value(entry)>=entry.goal ? L"✓  " : L"○  ")+wide(entry.title)+L"  ·  "+wide(entry.description)+L"\r\n";
+            for (const auto &entry:achievements::companion_definitions) {
+                const auto value=std::min(progress.value(entry),entry.goal);
+                text+=(value==entry.goal ? L"✓  " : L"○  ")+wide(entry.title)+L"  ·  "+wide(entry.description);
+                if (value<entry.goal) {
+                    const bool battles=entry.id==std::string_view("first_battle") || entry.id==std::string_view("ten_battles");
+                    text+=L"  ("+std::to_wstring(value)+L"/"+std::to_wstring(entry.goal)+(battles ? L" battles)" : L" sec)");
+                }
+                text+=L"\r\n";
+            }
         }
         if (!settings.raToken.empty()) {
             const auto set=retro::load_cache(retro::cache_path(achievements::disc_number(game)));
@@ -12632,7 +12668,10 @@ struct Window {
                     saveGuideHistory();
                 } else guideStatus=L"Message could not be sent. Your draft is still here.";
             } else if (tab==GuideTab::notifications) {
-                if (action==GuideAction::next) command(NoticeNext,BN_CLICKED);
+                if (action==GuideAction::primary && !noticeView()) {
+                    const auto unread=firstUnreadFriend();
+                    if (!unread.empty()) guide.open_conversation(unread);
+                } else if (action==GuideAction::next) command(NoticeNext,BN_CLICKED);
                 else if (action==GuideAction::primary || action==GuideAction::secondary) {
                     answerNotice(action==GuideAction::primary);
                     guideStatus=status;
@@ -12654,7 +12693,7 @@ struct Window {
         }
         guideStatus.clear();
         guide.show(game ? game : hwnd,gameGuideOpen,fonts.body,orange,tab,
-            [this](GuideTab current,const std::string &peer) { return guideView(current,peer); },
+            [this](GuideTab current,const std::string &peer,const std::wstring &query) { return guideView(current,peer,query); },
             [this](GuideAction action,GuideTab current,const std::string &peer,const std::wstring &text) { guideAction(action,current,peer,text); });
     }
     HWND foregroundGame() const {
@@ -13262,6 +13301,7 @@ struct Window {
         fill(dc,{p(12),client.bottom-p(4),client.right-p(12),client.bottom-p(2)},mix(base,accent,142));
     }
     static ToastKind toastKindFor(const std::wstring& title) {
+        if(title==L"New message")return ToastKind::message;
         if(title==L"Invite")return ToastKind::invite;
         if(title==L"Friend request" || title==L"Friend added")return ToastKind::friendship;
         if(title.find(L"online")!=std::wstring::npos)return ToastKind::online;
@@ -13282,7 +13322,8 @@ struct Window {
             data.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
         wcsncpy_s(data.szTip, L"OpenKai2", _TRUNCATE);
         wcsncpy_s(data.szInfoTitle, title.c_str(), _TRUNCATE);
-        wcsncpy_s(data.szInfo, message.c_str(), _TRUNCATE);
+        const auto hint=running() ? message+L"  ·  Ctrl+Shift+G opens the Guide." : message;
+        wcsncpy_s(data.szInfo, hint.c_str(), _TRUNCATE);
         data.dwInfoFlags = NIIF_INFO;
         Shell_NotifyIconW(trayAdded ? NIM_MODIFY : NIM_ADD, &data);
         trayAdded = true;
@@ -14095,7 +14136,7 @@ struct Window {
             applyGalleryDesign();
             return;
         }
-        if (id>=DevSample && id<=DevApplyLook) {
+        if ((id>=DevSample && id<=DevApplyLook) || id==DevGuideReport) {
             if (notification==BN_CLICKED && id!=DevToastKind && id!=DevLookChoice) developerAction(id);
             return;
         }

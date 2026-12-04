@@ -831,7 +831,21 @@ int main(int argc,char** argv) {
                         GetWindowTextW(GetDlgItem(guide,111),transcript,1024);
                         return std::wcsstr(transcript,L"Sparring later?")!=nullptr;
                     },"The Guide did not show the incoming conversation");
-                    SetWindowTextW(GetDlgItem(guide,112),L"See you at seven.");
+                    const auto draft=GetDlgItem(guide,112), send=GetDlgItem(guide,113), filter=GetDlgItem(guide,117);
+                    require(!IsWindowEnabled(send),"An empty message enabled Send");
+                    const std::wstring tooLong(200,L'界');
+                    SetWindowTextW(draft,tooLong.c_str());
+                    require(!IsWindowEnabled(send),"The composer accepted an over-limit UTF-8 draft");
+                    SetWindowTextW(draft,L"See you at seven.");
+                    SetWindowTextW(filter,L"Nobody by this name");
+                    require(SendMessageW(GetDlgItem(guide,110),LB_GETCOUNT,0,0)==0 && !IsWindowEnabled(send),
+                            "A filtered-out conversation was still available to message");
+                    const std::wstring prefix(friendProfile.id.begin(),friendProfile.id.begin()+14);
+                    SetWindowTextW(filter,prefix.c_str());
+                    wchar_t restored[64]{};
+                    GetWindowTextW(draft,restored,int(std::size(restored)));
+                    require(SendMessageW(GetDlgItem(guide,110),LB_GETCOUNT,0,0)==1 && IsWindowEnabled(send) &&
+                            std::wstring(restored)==L"See you at seven.","Searching by ID did not restore the friend's draft");
                     SendMessageW(guide,WM_COMMAND,MAKEWPARAM(113,BN_CLICKED),0);
                     wait_until([&]{return receivedChat.load();},"The launcher did not send the typed reply");
                     const auto stored=load_messages(owner.id);
@@ -839,6 +853,10 @@ int main(int argc,char** argv) {
                             "The encrypted local conversation did not round-trip");
                     PostMessageW(guide,WM_CLOSE,0,0);
                     wait_until([&]{return !IsWindow(guide);},"The Guide did not close");
+                    auto fullHistory=std::vector<online::DirectMessage>(message_history_limit,stored.front());
+                    for (auto &message:fullHistory) message.text=std::string(online::message_limit,'"');
+                    save_messages(recipient.id,fullHistory);
+                    require(load_messages(recipient.id).size()==message_history_limit,"Full protected history could not be reloaded");
                     chatDirectory.close();
                     command(players,LBN_DBLCLK);
                     wait_until([&]{return IsWindowVisible(card());},"Returning from Messages did not allow the friend card to reopen");
@@ -1162,7 +1180,11 @@ int main(int argc,char** argv) {
                                 RECT field{};GetClientRect(child,&field);
                                 const auto dc=GetDC(child);const auto pixel=GetPixel(dc,MulDiv(8,s.dpi,96),field.bottom/2);ReleaseDC(child,dc);
                                 ++s.checked;
-                                if(pixel!=s.field && !s.bad)s.bad=child;
+                                if(pixel!=s.field && !s.bad) {
+                                    s.bad=child;
+                                    std::cerr<<"[ui:scroll] control="<<GetDlgCtrlID(child)<<" top="<<box.top
+                                             <<" sampled="<<pixel<<" expected="<<s.field<<std::endl;
+                                }
                                 return TRUE;
                             },reinterpret_cast<LPARAM>(&scan));
                             require(!scan.bad,"A dropdown showed stale page content right after a wheel scroll");
