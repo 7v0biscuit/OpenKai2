@@ -15,6 +15,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "launcher/guide.h"
+#include "launcher/controller_keyboard.h"
 #include "win32_test_crash.h"
 #include <commctrl.h>
 #include <shellapi.h>
@@ -486,6 +487,25 @@ int main(int argc,char** argv) {
         struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove_all(path,ec);}} cleanup{root};
         require(SetEnvironmentVariableW(L"LOCALAPPDATA",root.c_str())!=FALSE,"Cannot isolate settings");
         if (argc==2 && std::string(argv[1])=="--game-guide") {
+            {
+                auto edit=CreateWindowExW(0,L"EDIT",L"",WS_POPUP|WS_VISIBLE,40,40,260,30,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+                require(edit!=nullptr,"Controller text field did not open");
+                SetFocus(edit);
+                ControllerKeyboard keyboard;
+                require(keyboard.open(edit,HFONT(GetStockObject(DEFAULT_GUI_FONT))),"Controller keyboard did not open");
+                keyboard.type();
+                keyboard.changePage();
+                keyboard.move(1,0);
+                keyboard.type();
+                wchar_t result[8]{};
+                GetWindowTextW(edit,result,8);
+                require(std::wstring(result)==L"qW","Controller keyboard lost its selection or case");
+                keyboard.erase();
+                GetWindowTextW(edit,result,8);
+                require(std::wstring(result)==L"q","Controller backspace did not edit the target");
+                keyboard.close();
+                DestroyWindow(edit);
+            }
             Settings settings;
             settings.autoUpdates=false;
             settings.onlineLobby="127.0.0.1:9";

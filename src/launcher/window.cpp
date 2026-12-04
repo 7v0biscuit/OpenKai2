@@ -43,6 +43,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include "launcher/guide.h"
+#include "launcher/controller_keyboard.h"
 
 #include <algorithm>
 #include <array>
@@ -1747,6 +1748,16 @@ struct Window {
     void controllerInput(ui::PadEvent event,HWND foreground) {
         using Direction=ui::PadDirection;
         constexpr auto accept=XINPUT_GAMEPAD_A, back=XINPUT_GAMEPAD_B;
+        if (padKeyboard.active()) {
+            if (!padKeyboard.valid() || (event.pressed & back)) padKeyboard.close();
+            else if (event.pressed & accept) padKeyboard.type();
+            else if (event.pressed & XINPUT_GAMEPAD_X) padKeyboard.erase();
+            else if (event.pressed & XINPUT_GAMEPAD_Y) padKeyboard.changePage();
+            else padKeyboard.move(int(event.direction==Direction::right)-int(event.direction==Direction::left),
+                                  int(event.direction==Direction::down)-int(event.direction==Direction::up));
+            return;
+        }
+        if ((event.pressed & accept) && padKeyboard.open(GetFocus(),fonts.body)) return;
         if (guide.contains(foreground)) {
             const auto focus=GetFocus();
             if (event.pressed & back) guide.close();
@@ -1805,9 +1816,11 @@ struct Window {
         else if (_wcsicmp(type,L"COMBOBOX")==0) SendMessageW(focused,CB_SHOWDROPDOWN,TRUE,0);
         else controllerKey(focused,VK_RETURN);
     }
+    ControllerKeyboard padKeyboard;
     bool guideChordHeld=false;
     void pollController() {
         const auto foreground=GetForegroundWindow();
+        if(padKeyboard.active() && (!padKeyboard.valid() || GetAncestor(GetFocus(),GA_ROOT)!=foreground)) padKeyboard.close();
         const bool inGuide=guide.contains(foreground);
         const bool inGame=running() && foregroundGame();
         if (!foreground || capturing>=0 || (!inGuide && !inGame && ((!appActive && foreground!=friendsWindow && foreground!=playerCard) || IsIconic(hwnd) || (foreground!=hwnd && foreground!=playerCard && foreground!=friendsWindow)))) {
@@ -4749,6 +4762,13 @@ struct Window {
         };
         const auto& light=finish.light;
         const auto edge=mix(tone,finish.edge,188);
+        if (page!=wavePage && page!=0 && radius>=p(28)) {
+            const float tilt=float(int(frame%7)*9-28);
+            orbit(79,49,tilt,turn,125,81,1.1f);
+            orbit(79,49,tilt,turn+180,66,101,1.2f);
+            facet(74,turn*.8f+tilt,4.2f,light,232);
+            facet(76,turn*.8f+tilt+16,1.8f,light,181);
+        }
         arc(66,RGB(0,0,0),172,8,0,360);
         arc(66,edge,215,5.4f,0,360);
         arc(63.1f,light,155,1.25f,0,360);
@@ -8371,7 +8391,7 @@ struct Window {
             if (modRows.empty())
                 waveEmpty(dc,contentLeft,right,328,528,modList.empty() ? L"No mods yet" : L"No matching mods",
                           modList.empty() ? L"Create a mod below or install a package." : L"Clear the search or choose All mods.",false);
-            waveSection(dc,648,956,content,L"Installed content",selectedInfo);
+            waveSection(dc,648,956,content,L"Package contents",selectedInfo);
             return;
         }
         panelBox(dc, contentLeft, 124, right, 196);
@@ -9351,6 +9371,8 @@ struct Window {
             const int top=grid.sections[group];
             if (top<0) continue;
             panelBox(dc,gl,top,gl+gw,grid.bottom(top,grid.visibleCount[group]));
+            const COLORREF sectionColors[]{sky,green,gold,orange};
+            fill(dc,{p(gl+10),p(top+16),p(gl+13),p(top+47)},sectionColors[group]);
             text(dc,titles[group],gl+24,top+14,200,30,fonts.brand,ink);
             text(dc,notes[group],gl+24,top+46,gw-48,20,fonts.caption,muted,
                  DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -15920,10 +15942,11 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
     case WM_SIZE: {
         RECT client{};GetClientRect(hwnd,&client);
         const int width=int(client.right),height=int(client.bottom),margin=scale(16),inner=std::max(0,width-2*margin);
-        MoveWindow(GetDlgItem(hwnd,FriendsQuery),margin,scale(59),inner,scale(32),TRUE);
+        const int rail=width>=scale(650) ? scale(180):0;
+        MoveWindow(GetDlgItem(hwnd,FriendsQuery),margin,scale(59),rail ? rail-scale(8):inner,scale(32),TRUE);
         MoveWindow(GetDlgItem(hwnd,FriendsAvailable),margin,scale(102),scale(132),scale(32),TRUE);
-        MoveWindow(GetDlgItem(hwnd,FriendsPaste),scale(156),scale(102),scale(86),scale(32),TRUE);
-        MoveWindow(GetDlgItem(hwnd,FriendsRows),margin,scale(146),inner,std::max(0,height-scale(278)),TRUE);
+        MoveWindow(GetDlgItem(hwnd,FriendsPaste),rail ? margin:scale(156),scale(rail ? 146:102),scale(86),scale(32),TRUE);
+        MoveWindow(GetDlgItem(hwnd,FriendsRows),margin+rail,scale(rail ? 59:146),inner-rail,std::max(0,height-scale(rail ? 191:278)),TRUE);
         const int actions[][3]={{FriendsCard,FriendsMatch,FriendsCopy},{FriendsBrowse,FriendsSend,FriendsClear}};
         for (int row=0;row<2;++row) {
             for (int column=0;column<3;++column) {
@@ -16027,7 +16050,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             text(L"Friends",{scale(22),scale(8),client.right/2,scale(48)},window->friendsFonts.brand,ink,DT_LEFT);
             text(std::to_wstring(window->friendsAvailableCount)+L" available",
                  {client.right/2,scale(8),client.right-scale(23),scale(48)},window->friendsFonts.caption,green,DT_RIGHT);
-            text(std::to_wstring(window->friendsWindowRows.size())+L" shown",
+            if(client.right<scale(650)) text(std::to_wstring(window->friendsWindowRows.size())+L" shown",
                  {scale(252),scale(102),client.right-scale(16),scale(134)},window->friendsFonts.caption,muted,DT_RIGHT);
             const auto footer=window->friendsWindowStatus.empty() ?
                 (window->friendsWindowRows.empty() ? (window->friendsAvailableOnly ?
