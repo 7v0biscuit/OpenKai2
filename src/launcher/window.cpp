@@ -1747,6 +1747,22 @@ struct Window {
     void controllerInput(ui::PadEvent event,HWND foreground) {
         using Direction=ui::PadDirection;
         constexpr auto accept=XINPUT_GAMEPAD_A, back=XINPUT_GAMEPAD_B;
+        if (guide.contains(foreground)) {
+            const auto focus=GetFocus();
+            if (event.pressed & back) guide.close();
+            else if (event.pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER)) guide.cycle(event.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER ? -1:1);
+            else if (event.direction!=Direction::none) {
+                if (focus==GetDlgItem(foreground,110) && (event.direction==Direction::up || event.direction==Direction::down))
+                    controllerKey(focus,event.direction==Direction::up ? VK_UP:VK_DOWN);
+                else moveControllerFocus(foreground,event.direction);
+            } else if (event.pressed & accept) {
+                wchar_t kind[20]{};GetClassNameW(focus,kind,20);
+                if (_wcsicmp(kind,L"BUTTON")==0) PostMessageW(focus,BM_CLICK,0,0);
+                else if (focus==GetDlgItem(foreground,110)) {guide.open_tab(GuideTab::messages);SetFocus(GetDlgItem(foreground,112));}
+                else controllerKey(focus,VK_RETURN);
+            }
+            return;
+        }
         if (const auto combo=controllerDropdown()) {
             if (event.pressed & back) controllerKey(combo,VK_ESCAPE);
             else if (event.pressed & accept) controllerKey(combo,VK_RETURN);
@@ -1789,10 +1805,12 @@ struct Window {
         else if (_wcsicmp(type,L"COMBOBOX")==0) SendMessageW(focused,CB_SHOWDROPDOWN,TRUE,0);
         else controllerKey(focused,VK_RETURN);
     }
+    bool guideChordHeld=false;
     void pollController() {
         const auto foreground=GetForegroundWindow();
-        if (!foreground || !appActive || IsIconic(hwnd) || running() || capturing>=0 ||
-            (foreground!=hwnd && foreground!=friendsWindow)) {
+        const bool inGuide=guide.contains(foreground);
+        const bool inGame=running() && foregroundGame();
+        if (!foreground || capturing>=0 || (!inGuide && !inGame && ((!appActive && foreground!=friendsWindow && foreground!=playerCard) || IsIconic(hwnd) || (foreground!=hwnd && foreground!=playerCard && foreground!=friendsWindow)))) {
             controller.reset();
             controllerCadence(200);
             return;
@@ -1808,6 +1826,12 @@ struct Window {
         if (controllerSlot>=XUSER_MAX_COUNT) {controllerCadence(240);return;}
         controllerCadence(16);
         const auto buttons=sample.Gamepad.wButtons;
+        const bool chord=(buttons&(XINPUT_GAMEPAD_START|XINPUT_GAMEPAD_BACK))==(XINPUT_GAMEPAD_START|XINPUT_GAMEPAD_BACK);
+        if (chord && !guideChordHeld && (inGuide || inGame)) {
+            if (inGuide) guide.close(); else openGuide(GuideTab::notifications,foreground);
+        }
+        guideChordHeld=chord;
+        if (inGame || chord) {controller.reset();return;}
         using Direction=ui::PadDirection;
         const auto direction=buttons & XINPUT_GAMEPAD_DPAD_UP ? Direction::up :
              buttons & XINPUT_GAMEPAD_DPAD_DOWN ? Direction::down :
@@ -2022,7 +2046,7 @@ struct Window {
     std::wstring retroStatus;
     unsigned retroGame=0;
     bool retroBusy=false,retroChecked=false,retroLookupFailed=false;
-    static constexpr int achievementRow=58,achievementsTop=464;
+    static constexpr int achievementRow=58,achievementsTop=600;
     int nativeAchievementCount() const {
         return int(achievementGame==achievements::Game::budokai2 ? achievements::definition_count : std::size(achievements::companion_definitions));
     }
@@ -2033,6 +2057,7 @@ struct Window {
     }
     void openAchievements() {
         if(page!=achievementsPage)page=achievementsPage;
+        refreshCareer();
         loadAchievementGame();
         SendMessageW(controls[RaGame],CB_SETCURSEL,unsigned(achievementGame),0);
         SetWindowTextW(controls[RaUser],wide(settings.raUser).c_str());
@@ -3924,6 +3949,13 @@ struct Window {
             {0xffa6d9,1.2f,.48f,.40f}, {0xf2cf9d,.56f,.18f,.26f},
             {0xa4daff,1.3f,.67f,.18f}, {0xfbbf94,.86f,.27f,.45f}
         }};
+        for (unsigned i=0;i<18;++i) {
+            const float phase=float(motionTicks()%64000)/64000.f;
+            const float sx=x+width*std::fmod(i*.618034f+design*.037f+phase*.12f,1.f);
+            const float sy=y+height*std::fmod(i*.41421f+design*.091f,1.f);
+            Gdiplus::SolidBrush star(Gdiplus::Color(BYTE(100+55*std::sin(phase*6.283f+i)),185,219,255));
+            graphics.FillEllipse(&star,sx,sy,float(p(i%6==0?3:1)),float(p(i%6==0?3:1)));
+        }
         const auto& shape=styles[design%styles.size()];
         const double phase=profileClock()*shape.speed/1000;
         const auto tint=mix(accent,layoutColor(shape.tint),170);
@@ -4028,6 +4060,16 @@ struct Window {
              DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         text(dc,value,left+12,y+22,width-24,22,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
+    unsigned careerXp=0;
+    std::wstring ownCareerLabel(const std::string &id) const {
+        if (id.empty() || id!=inboxOwner) return {};
+        return wide(achievements::rank_title(careerXp))+L"   ·   Level "+std::to_wstring(1+careerXp/100)+L"   ·   "+std::to_wstring(careerXp)+L" XP";
+    }
+    void refreshCareer() {
+        careerXp=0;
+        if (inboxOwner.empty()) return;
+        for (unsigned i=0;i<5;++i) careerXp+=achievements::load_companion(achievements::companion_path(inboxOwner,achievements::Game(i))).xp;
+    }
     void paintPlayerCard(HDC dc,const RECT& client,bool headerOnly) {
         if (playerCardId.empty()) return;
         const auto live=directory && directory->connected() ? directory->player(playerCardId) : std::nullopt;
@@ -4089,7 +4131,8 @@ struct Window {
                 live ? (live->impostor ? L"Name not verified" : statusLabel(live->status)) :
                 isFriend(playerCardId) ? seenText(friendSeen(playerCardId)) : std::wstring(L"Offline");
             profilePill(dc,availability,copyX,91,copyWidth,presenceTone,base,true);
-            const auto identityLine=tagKey ? wide(identity::tag_label(*tagKey))+L"  ·  Verified identity" :
+            const auto careerLabel=ownCareerLabel(playerCardId);
+            const auto identityLine=!careerLabel.empty() ? careerLabel : tagKey ? wide(identity::tag_label(*tagKey))+L"  ·  Verified identity" :
                 L"Profile ID  ·  "+wide(playerCardId.substr(0,12))+L"…";
             const unsigned title=playerCardPreview ? unsigned(std::max(0,selected(ProfileTitle))) :
                 remote ? remote->card.title : style && style->sharing!=2 ? style->title : 0u;
@@ -5095,13 +5138,13 @@ struct Window {
         if (waveStyle()) {
             Gdiplus::Graphics graphics(dc);
             graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-            const Gdiplus::REAL x=Gdiplus::REAL(p(left)),y=Gdiplus::REAL(p(top)),w=Gdiplus::REAL(p(right)-p(left)),h=Gdiplus::REAL(p(bottom)-p(top)),r=Gdiplus::REAL(p(14));
+            const Gdiplus::REAL x=Gdiplus::REAL(p(left)),y=Gdiplus::REAL(p(top)),w=Gdiplus::REAL(p(right)-p(left)),h=Gdiplus::REAL(p(bottom)-p(top)),r=Gdiplus::REAL(p(7));
             Gdiplus::GraphicsPath rounded;
             rounded.AddArc(x,y,r*2,r*2,180,90);rounded.AddArc(x+w-r*2,y,r*2,r*2,270,90);
             rounded.AddArc(x+w-r*2,y+h-r*2,r*2,r*2,0,90);rounded.AddArc(x,y+h-r*2,r*2,r*2,90,90);rounded.CloseFigure();
             const bool tinted=settings.launcherColors[2]>=0;
             const COLORREF sky=waveSkyTop();
-            const COLORREF tone=tinted ? panel : mix(sky,RGB(14,12,24),120),lower=tinted ? mix(panel,RGB(0,0,0),40) : mix(sky,RGB(4,4,10),170);
+            const COLORREF tone=tinted ? panel : mix(sky,RGB(13,34,67),170),lower=tinted ? mix(panel,RGB(0,0,0),40) : mix(sky,RGB(5,13,35),197);
             const double rise=pageEnter(std::clamp(double(top-124)*0.25,0.0,160.0));
             const BYTE upper=BYTE(176*(0.45+0.55*rise)),bottomAlpha=BYTE(150*(0.45+0.55*rise));
             Gdiplus::LinearGradientBrush glass(Gdiplus::PointF(0,y),Gdiplus::PointF(0,y+h+1),Gdiplus::Color(upper,GetRValue(tone),GetGValue(tone),GetBValue(tone)),Gdiplus::Color(bottomAlpha,GetRValue(lower),GetGValue(lower),GetBValue(lower)));
@@ -5110,7 +5153,7 @@ struct Window {
             Gdiplus::LinearGradientBrush shine(Gdiplus::PointF(0,y-1),Gdiplus::PointF(0,y+Gdiplus::REAL(p(48))),Gdiplus::Color(BYTE(18+60*(1.0-rise)),255,240,220),Gdiplus::Color(0,255,240,220));
             graphics.FillRectangle(&shine,x,y,w,Gdiplus::REAL(p(48)));
             graphics.ResetClip();
-            Gdiplus::Pen edge(Gdiplus::Color(64,255,232,200),float(std::max(1,p(1))));
+            Gdiplus::Pen edge(Gdiplus::Color(85,128,190,237),float(std::max(1,p(1))));
             graphics.DrawPath(&edge,&rounded);
             if(rise<1.0) {
                 const Gdiplus::REAL glint=x+w*Gdiplus::REAL(rise)*1.2f-w*0.1f,span=std::max<Gdiplus::REAL>(Gdiplus::REAL(p(60)),w*0.18f);
@@ -6486,7 +6529,12 @@ struct Window {
                              hub.inner-filter-clear-40,22);
                     position(people ? ClearPeopleSearch : ClearOnlineSearch,right-20-filter-clear-10,hub.search,clear,34);
                     position(people ? peopleScope() : RoomFilter,right-20-filter,hub.search,filter,34);
-                    position(people ? PlayerList : RoomList,contentLeft+20,hub.list,hub.inner,hub.listBottom-hub.list);
+                    const int rail=content>=760 ? 166 : 0;
+                    if (rail) {
+                        for (int i=0;i<int(onlineTabs.size());++i)
+                            position(onlineTabs[size_t(i)],contentLeft+20,hub.list+i*44,rail-10,38);
+                    }
+                    position(people ? PlayerList : RoomList,contentLeft+20+rail,hub.list,hub.inner-rail,hub.listBottom-hub.list);
                     if (people) {
                         if (playerRows.empty()) conceal(PlayerList);
                         placeCell(PlayerProfile,hub.action(hub.peopleActions,0,3));
@@ -7415,6 +7463,14 @@ struct Window {
         if(!retroHash.empty())
             text(dc,L"Disc hash "+wide(retroHash)+(retroGame ? L" \u00b7 game "+std::to_wstring(retroGame) : std::wstring()),
                  contentLeft+24,416,content-48,20,fonts.caption,faint,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        panelBox(dc,contentLeft,462,right,586);
+        const auto week=achievements::circuit_week(std::time(nullptr));
+        const auto &drill=achievements::weekly_drill(achievementGame,week);
+        heading(dc,L"Weekly circuit",contentLeft+24,471,content/2);
+        text(dc,ownCareerLabel(inboxOwner),contentLeft+content/2,482,content/2-24,22,fonts.caption,gold,DT_RIGHT|DT_END_ELLIPSIS|DT_SINGLELINE);
+        text(dc,wide(drill.label)+L"   ·   "+std::to_wstring(companionProgress.week==week ? companionProgress.weeklyCount:0)+L" / "+std::to_wstring(drill.goal)+L"   ·   "+std::to_wstring(drill.reward)+L" XP",contentLeft+24,509,content-48,22,fonts.body,ink);
+        const std::wstring extra=main ? (week%3==0 ? L"Bonus: win a randomizer fight (+100 XP)" : week%3==1 ? L"Bonus: finish a verified permadeath run (+175 XP)" : L"Bonus: finish a verified run without a loss (+175 XP)") : L"Enter each input separately in battle, within one second of the previous input.";
+        text(dc,extra,contentLeft+24,541,content-48,36,fonts.caption,muted,DT_WORDBREAK);
         panelBox(dc,contentLeft,achievementsTop,right,retroTop()-16);
         heading(dc,L"Built-in",contentLeft+24,achievementsTop+16,content-48);
         text(dc,main ? L"Tracked in the game on this PC." : L"Tracked separately for your active profile.",contentLeft+140,achievementsTop+19,content-164,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -7425,14 +7481,14 @@ struct Window {
             if(found!=achievementProgress.unlocked.end())state=L"Unlocked "+dateText(found->second);
             else if(definition.goal>1)state=std::to_wstring(achievementProgress.count(definition))+L" / "+std::to_wstring(definition.goal);
             else state=L"Locked";
-            achievementRowPaint(dc,y,content,found!=achievementProgress.unlocked.end(),wide(definition.title),wide(definition.description),definition.points,state,gold);
+            achievementRowPaint(dc,y,content,found!=achievementProgress.unlocked.end(),wide(definition.title),wide(achievements::rarity(definition.points))+L"   ·   "+wide(definition.description),definition.points,state,gold);
             y+=achievementRow;
         } else for (const auto &definition:achievements::companion_definitions) {
             const auto value=companionProgress.value(definition);
             const bool unlocked=value>=definition.goal;
             const bool time=definition.goal>=60;
             const auto state=unlocked ? L"Unlocked" : time ? durationText(value)+L" / "+durationText(definition.goal) : std::to_wstring(value)+L" / "+std::to_wstring(definition.goal);
-            achievementRowPaint(dc,y,content,unlocked,wide(definition.title),wide(definition.description),definition.points,state,gold);
+            achievementRowPaint(dc,y,content,unlocked,wide(definition.title),wide(achievements::rarity(definition.points))+L"   ·   "+wide(definition.description),definition.points,state,gold);
             y+=achievementRow;
         }
         if(!retroSet.entries.empty()) {
@@ -9114,16 +9170,16 @@ struct Window {
         const bool people=peoplePage();
         const auto count=people ? playerRows.size() : roomRows.size();
         const std::wstring heading=people ? pageTitle(page) : L"Match rooms";
-        const std::wstring hint=people ? L"Open a player card for their presence, profile and match actions."
+        const std::wstring hint=people ? L"Find a player, then open their card to message, invite or view their profile."
                                        : L"Pick a room to see its connection and access details.";
         waveSection(dc,hub.top,hub.height(onlineView())-18,content,heading,hint,count);
         if (count==0) {
             if (people) {
                 const bool savedList=page==friendsPage || selected(OnlinePlayerScope)==1;
-                waveEmpty(dc,hub.left,hub.right,hub.list,hub.listBottom,
+                waveEmpty(dc,hub.left+(content>=760 ? 166:0),hub.right,hub.list,hub.listBottom,
                     !online && !savedList ? L"You're offline" : L"No matching players",
                     savedList ? L"Clear the search or choose another list." : L"Reconnect for live player listings, or open Friends for saved profiles.",false);
-            } else waveEmpty(dc,hub.left,hub.right,hub.list,hub.listBottom,
+            } else waveEmpty(dc,hub.left+(content>=760 ? 166:0),hub.right,hub.list,hub.listBottom,
                 online ? L"No matching rooms" : L"You're offline",
                 online ? L"Try a different filter or open Host & direct join." : L"Reconnect to see room listings. Direct join is also available.",true);
         }
@@ -11707,6 +11763,7 @@ struct Window {
             } catch (const std::exception &) {}
             if (code) showToast(L"The game closed with an error",L"Details are in startup.log.",ToastKind::game);
             else if (played >= 5) showToast(L"Session ended",L"Played "+durationText(played)+L" \u00b7 "+durationText(settings.playSeconds)+L" in total",ToastKind::game);
+            refreshCareer();
             if (gameGuideOpen) guide.close();
             if (!closing) { ShowWindow(hwnd, SW_RESTORE); SetForegroundWindow(hwnd); }
             if (settings.autoBackups && disc) start(Job::afterExit);
@@ -12365,6 +12422,7 @@ struct Window {
             profileInboxes.erase(existing);
         }
         inboxOwner=owner;
+        refreshCareer();
         guide.reset();
         gameGuideOpen=false;
         guideStatus.clear();
@@ -12622,6 +12680,10 @@ struct Window {
     std::wstring guideAchievements() const {
         const auto game=running() ? gameGuideGame : achievementGame;
         auto text=wide(achievements::game_name(game))+L" trophies\r\n\r\n";
+        const auto weekly=achievements::load_companion(achievements::companion_path(inboxOwner,game));
+        const auto week=achievements::circuit_week(std::time(nullptr));
+        const auto &drill=achievements::weekly_drill(game,week);
+        text+=L"Weekly circuit  ·  "+wide(drill.label)+L"  ·  "+std::to_wstring(weekly.week==week ? weekly.weeklyCount:0)+L"/"+std::to_wstring(drill.goal)+L"  ·  "+std::to_wstring(drill.reward)+L" XP\r\n\r\n";
         if (game==achievements::Game::budokai2) {
             const auto progress=achievements::load(achievements::progress_path());
             for (const auto &entry:achievements::definitions)
@@ -12632,8 +12694,8 @@ struct Window {
                 const auto value=std::min(progress.value(entry),entry.goal);
                 text+=(value==entry.goal ? L"✓  " : L"○  ")+wide(entry.title)+L"  ·  "+wide(entry.description);
                 if (value<entry.goal) {
-                    const bool battles=entry.id==std::string_view("first_battle") || entry.id==std::string_view("ten_battles");
-                    text+=L"  ("+std::to_wstring(value)+L"/"+std::to_wstring(entry.goal)+(battles ? L" battles)" : L" sec)");
+                    const bool seconds=entry.goal>=60;
+                    text+=L"  ("+std::to_wstring(value)+L"/"+std::to_wstring(entry.goal)+(seconds ? L" sec)" : L")");
                 }
                 text+=L"\r\n";
             }
@@ -15961,7 +16023,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 DrawTextW(dc,value.c_str(),-1,&area,flags|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 SelectObject(dc,previous);
             };
-            smoothBox(dc,{scale(10),scale(8),client.right-scale(10),scale(48)},mix(base,accent,24),mix(border,accent,38),float(scale(10)));
+            smoothBox(dc,{scale(10),scale(8),client.right-scale(10),scale(48)},mix(RGB(18,35,68),accent,36),mix(border,accent,38),float(scale(10)));
             text(L"Friends",{scale(22),scale(8),client.right/2,scale(48)},window->friendsFonts.brand,ink,DT_LEFT);
             text(std::to_wstring(window->friendsAvailableCount)+L" available",
                  {client.right/2,scale(8),client.right-scale(23),scale(48)},window->friendsFonts.caption,green,DT_RIGHT);

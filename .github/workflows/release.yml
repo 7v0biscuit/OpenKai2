@@ -123,12 +123,12 @@ jobs:
           import json, re, subprocess
           from pathlib import Path
           version = json.loads(Path('../packaging/windows/release-input.json').read_text())['version']
-          current = tuple(map(int, version.split('.')))
+          current = tuple(map(int, (version.split('.') + ['0'])[:4]))
           releases = json.loads(subprocess.check_output([
               'gh', 'release', 'list', '--limit', '100', '--json', 'tagName,isDraft']))
           for release in releases:
-              match = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z0-9.-]+)?', release['tagName'])
-              if not release['isDraft'] and match and tuple(map(int, match.groups())) > current:
+              match = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(?:-[A-Za-z0-9.-]+)?', release['tagName'])
+              if not release['isDraft'] and match and tuple(map(int, match.groups('0'))) > current:
                   raise SystemExit('A newer release is already published: ' + release['tagName'])
           PY
           VERSION=$(python -c 'import json; print(json.load(open("../packaging/windows/release-input.json"))["version"])')

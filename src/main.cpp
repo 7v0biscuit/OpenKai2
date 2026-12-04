@@ -15,6 +15,7 @@
 #include "display_settings.h"
 #include "graphics_settings.h"
 #include "launcher/settings.h"
+#include "ed25519.h"
 #include "launcher/session.h"
 #include "launcher/speedrun_session.h"
 #include "launcher/version.h"
@@ -280,6 +281,11 @@ int main(int argc, char* argv[]) {
         {
             namespace run=openkai2::speedrun;
             run::OverlayOptions overlay;
+            openkai2::crypto::Seed seed{};
+            if (openkai2::crypto::from_hex(preferences.onlineKeys[*openkai2::launcher::active_profile_index(preferences)],seed.data(),seed.size())) {
+                const auto key=openkai2::crypto::public_key(seed);
+                overlay.profile=openkai2::crypto::to_hex(key.data(),key.size());
+            }
             overlay.category=category;
             overlay.permadeath=speedrun && !run::tournament(category) && preferences.permadeath;
             overlay.fps_counter=preferences.fpsCounter;

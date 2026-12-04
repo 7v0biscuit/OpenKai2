@@ -116,6 +116,13 @@ int main(int argc, char *argv[]) {
         work &= 0x1ffffffu;
         return work >= 0x100000u && work < PS2_RAM_SIZE - 0xd03cu && memory[work + 0xd03cu] == 2u;
     };
+    game.opponentHealth=[](const uint8_t *memory) {
+        uint32_t work=0;
+        std::memcpy(&work,memory+battle_pointer,4);
+        work &= 0x1ffffffu;
+        if (work<0x100000u || work>=PS2_RAM_SIZE-0xd03cu) return -1.f;
+        return guestFloat(memory,work+first_player+player_stride+0x4f50u);
+    };
     game.variantFlag = "--budokai1.5";
     game.variantMode = "Budokai 1.5 gameplay";
     game.prepareVariant = openkai2::install_budokai15;

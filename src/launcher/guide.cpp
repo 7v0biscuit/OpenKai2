@@ -8,6 +8,7 @@
 #include <tuple>
 #include <dpapi.h>
 #include <commctrl.h>
+#include <richedit.h>
 
 namespace openkai2::launcher {
 namespace {
@@ -97,7 +98,7 @@ void Guide::show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTa
         RegisterClassW(&type);
         hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT | (overlay ? WS_EX_TOPMOST : 0), window_class,
                                 L"OpenKai2 Guide", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
-                                CW_USEDEFAULT, CW_USEDEFAULT, 780, 510, nullptr, nullptr, type.hInstance, this);
+                                CW_USEDEFAULT, CW_USEDEFAULT, 960, 580, nullptr, nullptr, type.hInstance, this);
         if (!hwnd_) return;
         build();
     }
@@ -106,8 +107,8 @@ void Guide::show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTa
     if (GetMonitorInfoW(monitor, &area)) {
         const auto scale = window_dpi(hwnd_);
         const auto &work = area.rcWork;
-        const auto width = std::min(work.right - work.left, MulDiv(780, scale, 96) * 1L);
-        const auto height = std::min(work.bottom - work.top, MulDiv(510, scale, 96) * 1L);
+        const auto width = std::min(work.right - work.left, MulDiv(960, scale, 96) * 1L);
+        const auto height = std::min(work.bottom - work.top, MulDiv(580, scale, 96) * 1L);
         SetWindowPos(hwnd_, overlay ? HWND_TOPMOST : HWND_NOTOPMOST, work.left + (work.right - work.left - width) / 2,
                      work.top + (work.bottom - work.top - height) / 2, width, height, SWP_NOACTIVATE);
     }
@@ -163,6 +164,7 @@ void Guide::sent() {
 void Guide::switch_to(GuideTab tab) {
     if (!peer_.empty() && shown_.title.size()) drafts_[peer_] = read_draft();
     tab_ = tab;
+    for(int i=0;i<4;++i) InvalidateRect(item(first_tab+i),nullptr,FALSE);
     for (int i = 0; i < 4; ++i) SendMessageW(item(first_tab + i), BM_SETCHECK, i == int(tab_) ? BST_CHECKED : BST_UNCHECKED, 0);
     if (!peer_.empty()) SetWindowTextW(item(compose), drafts_.count(peer_) ? drafts_[peer_].c_str() : L"");
     SendMessageW(item(list), LB_RESETCONTENT, 0, 0);
@@ -204,7 +206,30 @@ void Guide::refresh() {
         const auto firstLine = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
         DWORD begin = 0, end = 0;
         SendMessageW(edit, EM_GETSEL, WPARAM(&begin), LPARAM(&end));
+        SendMessageW(edit,WM_SETREDRAW,FALSE,0);
         SetWindowTextW(edit, model.detail.c_str());
+        CHARFORMATW format{};
+        format.cbSize=sizeof(format);
+        format.dwMask=CFM_COLOR|CFM_BOLD;
+        format.crTextColor=ink;
+        SendMessageW(edit,EM_SETCHARFORMAT,SCF_ALL,LPARAM(&format));
+        const auto lines=SendMessageW(edit,EM_GETLINECOUNT,0,0);
+        for (int line=0;line<lines;++line) {
+            wchar_t sample[160]{};
+            sample[0]=159;
+            const auto count=SendMessageW(edit,EM_GETLINE,line,LPARAM(sample));
+            const std::wstring_view value(sample,size_t(std::clamp<LRESULT>(count,0,159)));
+            const bool heading=line==0 || (tab_==GuideTab::messages && value.find(L"  ·  ")!=value.npos);
+            if (!heading) continue;
+            const auto start=SendMessageW(edit,EM_LINEINDEX,line,0);
+            SendMessageW(edit,EM_SETSEL,start,start+count);
+            format.dwEffects=CFE_BOLD;
+            format.crTextColor=line==0 ? RGB(239,209,153) : RGB(157,210,251);
+            SendMessageW(edit,EM_SETCHARFORMAT,SCF_SELECTION,LPARAM(&format));
+        }
+        SendMessageW(edit,EM_SETSEL,0,0);
+        SendMessageW(edit,WM_SETREDRAW,TRUE,0);
+        InvalidateRect(edit,nullptr,FALSE);
         if (readingBack) {
             SendMessageW(edit, EM_SETSEL, begin, end);
             SendMessageW(edit, EM_LINESCROLL, 0, firstLine - SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0));
@@ -218,7 +243,9 @@ void Guide::refresh() {
     for (const auto &[id, label, old] : {std::tuple{primary, &model.primary, &shown_.primary}, {secondary, &model.secondary, &shown_.secondary}, {next, &model.next, &shown_.next}})
         if (*label != *old) SetWindowTextW(item(id), label->c_str());
     EnableWindow(item(primary), model.canAct);
+    const bool listChanged=shown_.friends!=model.friends;
     shown_ = std::move(model);
+    if(listChanged) InvalidateRect(item(list),nullptr,FALSE);
     update_composer();
     if (reposition) layout();
     if (repaint) InvalidateRect(hwnd_, nullptr, FALSE);
@@ -245,20 +272,24 @@ void Guide::build() {
         SendMessageW(control, WM_SETFONT, WPARAM(font_), TRUE);
     };
     const wchar_t *tabs[]{L"Notifications", L"Friends", L"Messages", L"Achievements"};
-    for (int i = 0; i < 4; ++i) make(first_tab + i, L"BUTTON", tabs[i], BS_PUSHLIKE | BS_RADIOBUTTON | WS_TABSTOP);
+    for (int i = 0; i < 4; ++i) make(first_tab + i, L"BUTTON", tabs[i], BS_OWNERDRAW | WS_TABSTOP);
     make(search, L"EDIT", query_.c_str(), WS_TABSTOP | ES_AUTOHSCROLL);
     SendMessageW(item(search), EM_SETLIMITTEXT, 127, 0);
     SendMessageW(item(search), EM_SETCUEBANNER, TRUE, LPARAM(L"Find friend or ID"));
-    make(list, L"LISTBOX", L"Friends", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT);
-    make(details, L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL);
+    make(list, L"LISTBOX", L"Friends", WS_TABSTOP | WS_VSCROLL | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT);
+    SendMessageW(item(list), LB_SETITEMHEIGHT, 0, MulDiv(46,window_dpi(hwnd_),96));
+    static const auto rich=LoadLibraryW(L"Msftedit.dll");
+    make(details, rich ? L"RICHEDIT50W" : L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL);
+    SendMessageW(item(details), EM_SETBKGNDCOLOR,0,RGB(18,31,53));
+    SendMessageW(item(details), EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(14,14));
     SendMessageW(item(details), EM_SETLIMITTEXT, 360000, 0);
     make(compose, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL);
     SendMessageW(item(compose), EM_SETLIMITTEXT, online::message_limit, 0);
     SendMessageW(item(compose), EM_SETCUEBANNER, TRUE, LPARAM(L"Write a message"));
-    make(send, L"BUTTON", L"Send", WS_TABSTOP);
-    make(primary, L"BUTTON", L"", WS_TABSTOP);
-    make(secondary, L"BUTTON", L"", WS_TABSTOP);
-    make(next, L"BUTTON", L"", WS_TABSTOP);
+    make(send, L"BUTTON", L"Send", BS_OWNERDRAW | WS_TABSTOP);
+    make(primary, L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP);
+    make(secondary, L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP);
+    make(next, L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP);
 }
 
 void Guide::layout() {
@@ -271,17 +302,22 @@ void Guide::layout() {
         SetWindowPos(item(id), nullptr, x, y, std::max(0, width), std::max(0, height),
                      SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
-    for (int i = 0; i < 4; ++i) place(first_tab + i, margin + i * (tabWidth + gap), p(52), tabWidth, p(34));
+    const bool rail=w>=p(810);
+    const int railWidth=rail ? p(149) : 0;
+    for (int i=0;i<4;++i) {
+        if (rail) place(first_tab+i,margin,p(78)+i*p(49),railWidth-gap,p(43));
+        else place(first_tab+i,margin+i*(tabWidth+gap),p(52),tabWidth,p(34));
+    }
     const bool messages = tab_ == GuideTab::messages, people = messages || tab_ == GuideTab::friends;
     const int left = people ? std::max(p(154), w / 4) : 0;
-    const int textLeft = margin + (people ? left + gap : 0), width = w - textLeft - margin;
-    const int top = p(99), bottom = h - p(60);
-    place(search, margin, top, left, p(28), people);
-    place(list, margin, top + p(34), left, bottom - top - p(34), people);
+    const int textLeft = margin + railWidth + (people ? left + gap : 0), width = w - textLeft - margin;
+    const int top = p(rail ? 78 : 99), bottom = h - p(60);
+    place(search, margin+railWidth, top, left, p(28), people);
+    place(list, margin+railWidth, top + p(34), left, bottom - top - p(34), people);
     place(details, textLeft, top, width, bottom - top, true);
     place(compose, textLeft, bottom + gap, width - p(94), p(31), messages);
     place(send, w - margin - p(86), bottom + gap, p(86), p(31), messages);
-    const int actionWidth = p(125);
+    const int actionWidth = std::min(p(146),(width-2*gap)/3);
     for (int i = 0; i < 3; ++i) {
         const auto &label = i == 0 ? shown_.primary : i == 1 ? shown_.secondary : shown_.next;
         place(primary + i, textLeft + i * (actionWidth + gap), bottom + gap, actionWidth, p(31), !messages && !label.empty());
@@ -358,6 +394,35 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         }
         return 0;
     }
+    case WM_DRAWITEM: {
+        const auto &d=*reinterpret_cast<DRAWITEMSTRUCT *>(lp);
+        const bool roster=d.CtlID==list;
+        const bool active=roster ? (d.itemState&ODS_SELECTED)!=0 : int(d.CtlID)==first_tab+int(self->tab_);
+        if (roster && d.itemID==UINT(-1)) return TRUE;
+        RECT row=d.rcItem;
+        const auto fill=[&](RECT r,COLORREF color) {
+            SetDCBrushColor(d.hDC,color);
+            FillRect(d.hDC,&r,HBRUSH(GetStockObject(DC_BRUSH)));
+        };
+        const int unit=MulDiv(8,window_dpi(handle),96);
+        const bool focus=(d.itemState&ODS_FOCUS)!=0;
+        fill(row,active || focus ? RGB(36,65,99) : roster ? RGB(19,33,56) : RGB(28,43,68));
+        RECT line=row;line.top=line.bottom-1;fill(line,RGB(53,75,102));
+        if (active || focus) {line=row;line.right=line.left+3;fill(line,self->accent_);}
+        std::wstring label;
+        if (roster && d.itemID<self->shown_.friends.size()) label=self->shown_.friends[d.itemID].second;
+        else {wchar_t name[96]{};GetWindowTextW(d.hwndItem,name,96);label=name;}
+        SetBkMode(d.hDC,TRANSPARENT);SelectObject(d.hDC,self->font_);
+        SetTextColor(d.hDC,d.itemState&ODS_DISABLED ? RGB(138,150,167) : ink);
+        row.left+=unit*2;row.right-=unit;
+        if (roster) {
+            const auto split=label.find(L"  ");
+            RECT name=row;name.bottom=(row.top+row.bottom)/2+2;
+            DrawTextW(d.hDC,label.c_str(),int(split==label.npos ? label.size():split),&name,DT_BOTTOM|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            if (split!=label.npos) {row.top=name.bottom;SetTextColor(d.hDC,RGB(161,196,222));DrawTextW(d.hDC,label.c_str()+split+2,-1,&row,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);}
+        } else DrawTextW(d.hDC,label.c_str(),-1,&row,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+        return TRUE;
+    }
     case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC: case WM_CTLCOLORLISTBOX: {
         const auto dc = HDC(wp);
         SetTextColor(dc, ink);
@@ -375,6 +440,16 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         FillRect(dc, &view, brush);
         DeleteObject(brush);
         const auto p = [dpi = window_dpi(handle)](int value) { return MulDiv(value, dpi, 96); };
+        for (int y=0;y<p(64);++y) {
+            RECT band{0,y,view.right,y+1};
+            SetDCBrushColor(dc,RGB(17+y*9/p(64),30+y*15/p(64),56+y*21/p(64)));
+            FillRect(dc,&band,HBRUSH(GetStockObject(DC_BRUSH)));
+        }
+        for (int star=0;star<42;++star) {
+            const int x=view.right/2+(star*7919) % std::max(1L,view.right/2);
+            const int y=p(5+(star*53)%46);
+            SetPixelV(dc,x,y,RGB(87+star%49,125+star%55,166+star%60));
+        }
         auto bar = CreateSolidBrush(self->accent_);
         RECT accentRect{0, 0, view.right, p(3)};
         FillRect(dc, &accentRect, bar);

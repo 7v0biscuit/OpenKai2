@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 
 namespace openkai2 {
+inline std::atomic<uint16_t> primary_pad_buttons{};
 struct HostPadStats { uint64_t polls=0,reads=0;uint16_t pressed=0,delivered=0; };
 class LatchedPadState {
 public:

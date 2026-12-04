@@ -128,7 +128,7 @@ Version version(std::string s) {
     }
     const auto dash=s.find('-');Version v;
     if(dash!=s.npos) {v.pre=identifiers(s.substr(dash+1),false);s.resize(dash);}
-    v.core=identifiers(s,true);if(v.core.size()!=3)invalid();return v;
+    v.core=identifiers(s,true);if(v.core.size()==3)v.core.push_back("0");if(v.core.size()!=4)invalid();return v;
 }
 int numeric(const std::string &a,const std::string &b) {
     return a.size()!=b.size()?(a.size()<b.size()?-1:1):a==b?0:a<b?-1:1;
@@ -136,7 +136,7 @@ int numeric(const std::string &a,const std::string &b) {
 }
 int compare_versions(const std::string &a,const std::string &b) {
     auto x=version(a),y=version(b);
-    for(size_t i=0;i<3;++i)if(auto c=numeric(x.core[i],y.core[i]))return c;
+    for(size_t i=0;i<4;++i)if(auto c=numeric(x.core[i],y.core[i]))return c;
     if(x.pre.empty()||y.pre.empty())return x.pre.empty()==y.pre.empty()?0:x.pre.empty()?1:-1;
     for(size_t i=0;i<std::min(x.pre.size(),y.pre.size());++i) {
         const auto &p=x.pre[i],&q=y.pre[i];const bool pn=p.find_first_not_of("0123456789")==p.npos,qn=q.find_first_not_of("0123456789")==q.npos;

@@ -16,6 +16,7 @@ struct OverlayOptions {
     bool permadeath = false;
     bool fps_counter = false;
     bool achievements_paused = false, ra_hardcore = false;
+    std::string profile;
     std::string ra_user, ra_token, ra_hash;
     bool randomizer = false;
     bool skip_to_menu = false;
