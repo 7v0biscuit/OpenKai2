@@ -9,8 +9,8 @@ import time
 
 
 def version(tag):
-    match = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z0-9.-]+)?', tag)
-    return tuple(map(int, match.groups())) if match else None
+    match = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(?:-[A-Za-z0-9.-]+)?', tag)
+    return tuple(map(int, match.groups('0'))) if match else None
 
 
 def gh(*args, missing_ok=False):

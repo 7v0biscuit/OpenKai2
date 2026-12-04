@@ -102,7 +102,52 @@ unsigned disc_number(Game game) {
     return game == Game::budokai2 ? 2u : game == Game::budokai1 || game == Game::budokai15 ? 1u : 3u;
 }
 
+int64_t circuit_week(int64_t stamp) { return (stamp + 3 * 86400) / 604800; }
+
+const Drill &weekly_drill(Game game,int64_t week) {
+    static constexpr Drill drills[]{
+        {"SPTC","Square, Circle, Triangle, Cross",3,75},
+        {"CSTP","Cross, Square, Triangle, Circle",4,100},
+        {"TPSC","Triangle, Circle, Square, Cross",3,75},
+        {"SCPS","Square, Cross, Circle, Square",5,125},
+        {"CTSP","Cross, Triangle, Square, Circle",4,100},
+        {"PSCT","Circle, Square, Cross, Triangle",5,125}
+    };
+    return drills[(uint64_t(week)+unsigned(game))%std::size(drills)];
+}
+const char *rank_title(unsigned xp) {
+    return xp>=2000 ? "Supernova" : xp>=1000 ? "Nova" : xp>=500 ? "Pulsar" : xp>=200 ? "Comet" : "Spark";
+}
+const char *rarity(unsigned points) {
+    return points>=45 ? "Legendary" : points>=25 ? "Rare" : points>=15 ? "Uncommon" : "Common";
+}
+bool DrillInput::sample(const Drill &drill,bool battle,uint16_t held,double now) {
+    const unsigned edge=(held & ~held_) & 0xf000;
+    held_=held;
+    if (!battle || now-last_>1.0 || now<last_) step_=0;
+    if (!battle || !edge) return false;
+    last_=now;
+    const char button=edge==0x8000 ? 'S' : edge==0x4000 ? 'C' : edge==0x2000 ? 'P' : edge==0x1000 ? 'T' : 0;
+    if (button==drill.sequence[step_]) ++step_;
+    else step_=button==drill.sequence[0] ? 1 : 0;
+    if (step_<4) return false;
+    step_=0;
+    return true;
+}
+bool record_drill(CompanionProgress &p,Game game,int64_t week) {
+    if (week<p.week) return false;
+    if (week!=p.week) { p.week=week;p.weeklyCount=0;p.special=false; }
+    const auto &d=weekly_drill(game,week);
+    ++p.drills;
+    if (p.weeklyCount>=d.goal) return false;
+    if (++p.weeklyCount!=d.goal) return false;
+    ++p.circuits;
+    p.xp+=d.reward;
+    return true;
+}
 unsigned CompanionProgress::value(const Definition &definition) const {
+    if (std::strncmp(definition.id,"form_",5)==0) return drills;
+    if (std::strcmp(definition.id,"weekly_three")==0) return circuits;
     if (std::strcmp(definition.id, "battle_time") == 0) return battle_seconds;
     if (std::strcmp(definition.id, "first_battle") == 0 || std::strcmp(definition.id, "ten_battles") == 0) return battles;
     return best_session;
@@ -117,6 +162,7 @@ CompanionProgress load_companion(const std::filesystem::path &file) {
     CompanionProgress progress;
     std::ifstream in(file);
     if (!(in >> progress.best_session >> progress.battles >> progress.battle_seconds)) return {};
+    in >> progress.drills >> progress.circuits >> progress.xp >> progress.week >> progress.weeklyCount >> progress.wins >> progress.special;
     return progress;
 }
 
@@ -128,7 +174,7 @@ bool save_companion(const std::filesystem::path &file, const CompanionProgress &
     auto temporary = file;
     temporary += ".tmp";
     std::ofstream out(temporary, std::ios::trunc);
-    out << progress.best_session << ' ' << progress.battles << ' ' << progress.battle_seconds << '\n';
+    out << progress.best_session << ' ' << progress.battles << ' ' << progress.battle_seconds << ' ' << progress.drills << ' ' << progress.circuits << ' ' << progress.xp << ' ' << progress.week << ' ' << progress.weeklyCount << ' ' << progress.wins << ' ' << progress.special << '\n';
     out.close();
     if (!out) return false;
 #ifdef _WIN32

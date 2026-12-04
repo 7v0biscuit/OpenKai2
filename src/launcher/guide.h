@@ -33,6 +33,7 @@ public:
     void refresh();
     void open_tab(GuideTab tab) { if (hwnd_) switch_to(tab); }
     void open_conversation(const std::string &peer);
+    void cycle(int direction) { switch_to(GuideTab((int(tab_)+direction+4)%4)); SetFocus(item(100+int(tab_))); }
     void sent();
     bool contains(HWND handle) const;
     bool visible() const { return hwnd_ != nullptr; }

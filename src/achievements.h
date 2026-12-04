@@ -85,9 +85,16 @@ inline constexpr Definition companion_definitions[] = {
     {"long_session", "The Long Road", "Play for 20 minutes in a single session.", 15, 1200},
     {"first_battle", "Battle Ready", "Enter your first battle.", 5, 1},
     {"ten_battles", "Ten Encounters", "Enter 10 battles.", 15, 10},
+    {"form_one", "First Form", "Perform the featured four-input drill during battle.", 10, 1},
+    {"form_five", "Master of Forms", "Perform five featured drills.", 25, 5},
+    {"form_twenty", "Constellation", "Perform twenty featured drills.", 45, 20},
+    {"weekly_three", "Circuit Champion", "Complete three weekly circuits in this mode.", 65, 3},
     {"battle_time", "Training Circuit", "Spend five minutes in battle across your sessions.", 20, 300},
 };
 struct CompanionProgress {
+    unsigned drills=0, circuits=0, xp=0, weeklyCount=0, wins=0;
+    int64_t week=-1;
+    bool special=false;
     unsigned best_session = 0, battles = 0, battle_seconds = 0;
     unsigned value(const Definition &definition) const;
 };
@@ -95,10 +102,28 @@ std::filesystem::path companion_path(const std::string &profile, Game game);
 CompanionProgress load_companion(const std::filesystem::path &file);
 bool save_companion(const std::filesystem::path &file, const CompanionProgress &progress);
 
+struct Drill {
+    const char *sequence;
+    const char *label;
+    unsigned goal, reward;
+};
+int64_t circuit_week(int64_t stamp);
+const Drill &weekly_drill(Game game,int64_t week);
+const char *rank_title(unsigned xp);
+const char *rarity(unsigned points);
+class DrillInput {
+    unsigned step_=0;
+    uint16_t held_=0;
+    double last_=0;
+public:
+    bool sample(const Drill &,bool battle,uint16_t held,double now);
+};
+bool record_drill(CompanionProgress &,Game,int64_t week);
 class CompanionTracker {
 public:
     explicit CompanionTracker(CompanionProgress progress) : progress_(progress) {}
     std::vector<const Definition *> update(double seconds, bool battle);
+    CompanionProgress &progress() { return progress_; }
     const CompanionProgress &progress() const { return progress_; }
 
 private:

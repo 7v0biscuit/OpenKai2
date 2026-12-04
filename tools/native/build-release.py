@@ -110,7 +110,7 @@ def main():
     parser.add_argument('--version', required=True)
     parser.add_argument('--makensis', default='makensis')
     args = parser.parse_args()
-    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?', args.version):
+    if not re.fullmatch(r'\d+\.\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.-]+)?', args.version):
         parser.error('--version must be a semantic version without a leading v')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -122,7 +122,7 @@ def main():
         delete_files = temporary / 'delete-files.nsh'
         delete_files.write_text(uninstall_commands(payload), encoding='utf-8')
         installed_kib = sum(path.stat().st_size for path in payload.rglob('*') if path.is_file()) // 1024 + 1
-        numeric = args.version.split('-')[0] + '.0'
+        numeric = '.'.join((args.version.split('-')[0].split('.') + ['0'])[:4])
         for template, filename in [('portable.nsi', 'OpenKai2.exe'), ('installer.nsi', 'OpenKai2-Setup.exe')]:
             script = temporary / template
             values = {'VERSION': args.version, 'VERSION_NUMERIC': numeric,

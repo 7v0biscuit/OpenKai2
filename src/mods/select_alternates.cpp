@@ -91,8 +91,10 @@ void install_alternates(uint8_t *memory, size_t bytes, SelectAlternates alternat
 
 namespace openkai2 {
 void observe_pad_packet(int port, const uint8_t *packet) {
-    if (port == 0)
+    if (port == 0) {
+        primary_pad_buttons.store(uint16_t(~(packet[2] | packet[3] << 8)),std::memory_order_relaxed);
         cpu::on_frame();
+    }
     auto &state = mods::installed();
     std::lock_guard lock(state.mutex);
     if (!state.memory || port < 0 || port > 1)

@@ -15,6 +15,7 @@
 #include "render/gpu_backend.h"
 #include "render/hd_textures.h"
 #include "randomizer.h"
+#include "host_input.h"
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -270,6 +271,9 @@ struct Overlay {
     double skip_started = 0, last_press = 0;
     uint64_t last_fields = 0;
     bool own_font = false, own_label = false;
+    std::filesystem::path careerFile;
+    openkai2::achievements::CompanionProgress career;
+    openkai2::achievements::DrillInput drillInput;
     std::unique_ptr<openkai2::achievements::Tracker> tracker;
     std::unique_ptr<openkai2::retro::Session> retro;
     uint64_t achievement_fields = 0;
@@ -305,8 +309,26 @@ struct Overlay {
         achievement_fields = fields;
         if (tracker) {
             const auto state = read_guest(runtime.memory().getRDRAM(), PS2_RAM_SIZE);
+            const auto oldWins=tracker->progress().wins, oldBattles=tracker->progress().battles;
             tracker->set_cpu(openkai2::cpu::active_level());
             const auto unlocked = tracker->update(state, now, openkai2::netplay::active() != nullptr, int64_t(std::time(nullptr)));
+            namespace a=openkai2::achievements;
+            const auto week=a::circuit_week(std::time(nullptr));
+            const auto &drill=a::weekly_drill(a::Game::budokai2,week);
+            bool changed=drillInput.sample(drill,state.battle && !state.battle_over,openkai2::primary_pad_buttons.load(),now);
+            if (changed && a::record_drill(career,a::Game::budokai2,week))
+                banners.push_back({"WEEKLY CIRCUIT","Circuit complete",drill.label,drill.reward,false,-1});
+            if (tracker->progress().battles>oldBattles) {career.xp+=10;changed=true;}
+            if (tracker->progress().wins>oldWins) {
+                ++career.wins;career.xp+=25;changed=true;
+                if (week>=career.week && week%3==0 && options.randomizer && (week!=career.week || !career.special)) {
+                    if (week!=career.week) career.weeklyCount=0;
+                    career.week=week;career.special=true;career.xp+=100;
+                    banners.push_back({"WEEKLY CHALLENGE","Wild card","Win with the randomizer enabled",100,false,-1});
+                }
+            }
+            for (const auto *d:unlocked) career.xp+=d->points;
+            if (changed || !unlocked.empty()) a::save_companion(careerFile,career);
             if (!unlocked.empty()) {
                 for (const auto *definition : unlocked)
                     banners.push_back({"ACHIEVEMENT UNLOCKED", definition->title, definition->description, definition->points, false, -1});
@@ -490,7 +512,16 @@ struct Overlay {
                     run.verified = flags.empty();
                     run.personal_best = personal_best;
                     run.losses = run_losses;
+                    const auto week=openkai2::achievements::circuit_week(std::time(nullptr));
+                    if (week>=career.week && (week!=career.week || !career.special) && run.verified &&
+                        ((week%3==1 && run.permadeath) || (week%3==2 && !run.losses))) {
+                        if (week!=career.week) career.weeklyCount=0;
+                        career.week=week;career.special=true;career.xp+=175;
+                        banners.push_back({"WEEKLY CHALLENGE","Clear run","Verified run challenge complete",175,false,-1});
+                    }
                     const auto unlocked = tracker->finished(run, int64_t(std::time(nullptr)));
+                    for (const auto *d:unlocked) career.xp+=d->points;
+                    openkai2::achievements::save_companion(careerFile,career);
                     for (const auto *definition : unlocked)
                         banners.push_back({"ACHIEVEMENT UNLOCKED", definition->title, definition->description, definition->points, false, -1});
                     if (!unlocked.empty())
@@ -1136,6 +1167,8 @@ void install_overlay(PS2Runtime &runtime, OverlayOptions options, DiscordPresenc
                   << " splits=" << overlay->options.splits.string() << std::endl;
     }
     if (!overlay->options.achievements_paused) {
+        overlay->careerFile=openkai2::achievements::companion_path(overlay->options.profile,openkai2::achievements::Game::budokai2);
+        overlay->career=openkai2::achievements::load_companion(overlay->careerFile);
         overlay->tracker = std::make_unique<openkai2::achievements::Tracker>(openkai2::achievements::load(openkai2::achievements::progress_path()));
         if (!overlay->options.ra_token.empty() && !overlay->options.ra_hash.empty()) {
             openkai2::retro::Session::Config config;

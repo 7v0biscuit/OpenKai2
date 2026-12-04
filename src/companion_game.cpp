@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "companion_game.h"
+#include "host_input.h"
+#include <ctime>
 #include "disc_image.h"
 #include "host_audio.h"
 #include "host_session.h"
@@ -112,6 +114,11 @@ void bindDiscReads(PS2Runtime &runtime, const CompanionGame &game) {
 struct GameTrophies {
     std::filesystem::path file;
     achievements::CompanionTracker tracker;
+    achievements::Game game{};
+    achievements::DrillInput input;
+    std::function<float(const uint8_t *)> opponent;
+    float previousHP=-1;
+    bool performed=false;
     std::function<bool(const uint8_t *)> battle;
     std::unique_ptr<retro::Session> retro;
     std::deque<std::string> notices;
@@ -129,9 +136,27 @@ struct GameTrophies {
         if (state.field != tick && !high_frame_rate_drawing()) {
             state.field = tick;
             if (IsWindowFocused() && state.previous && state.battle) {
-                const auto unlocked = state.tracker.update(now - state.previous, state.battle(runtime.memory().getRDRAM()));
-                for (const auto *trophy : unlocked) state.enqueue(std::string("Trophy unlocked: ") + trophy->title);
-                if (!unlocked.empty() || now - state.saved >= 10.0) {
+                const auto mem=runtime.memory().getRDRAM();
+                const bool fighting=state.battle(mem);
+                auto &p=state.tracker.progress();
+                const auto before=p;
+                state.tracker.update(now-state.previous,fighting);
+                const auto week=achievements::circuit_week(std::time(nullptr));
+                const bool drill=state.input.sample(achievements::weekly_drill(state.game,week),fighting,primary_pad_buttons.load(),now);
+                if (drill) {
+                    state.performed=true;
+                    if (achievements::record_drill(p,state.game,week)) state.enqueue("Weekly circuit complete  +"+std::to_string(achievements::weekly_drill(state.game,week).reward)+" XP");
+                }
+                if (!fighting && state.performed) { p.xp+=10;state.performed=false; }
+                const float hp=state.opponent && fighting ? state.opponent(mem) : -1.f;
+                if (state.previousHP>0 && hp==0) { ++p.wins;p.xp+=25;state.enqueue("Knockout  +25 XP"); }
+                state.previousHP=hp;
+                for (const auto &trophy:achievements::companion_definitions) {
+                    if (before.value(trophy)>=trophy.goal || p.value(trophy)<trophy.goal) continue;
+                    p.xp+=trophy.points;
+                    state.enqueue(std::string(achievements::rarity(trophy.points))+"  /  "+trophy.title+"  +"+std::to_string(trophy.points)+" XP");
+                }
+                if (drill || before.xp!=p.xp || now - state.saved >= 10.0) {
                     achievements::save_companion(state.file, state.tracker.progress());
                     state.saved = now;
                 }
@@ -160,7 +185,9 @@ struct GameTrophies {
         const int size = std::max(15, GetScreenHeight()/42);
         const int width = std::min(GetScreenWidth()-36, MeasureText(notices.front().c_str(), size)+36);
         if (width < 40) return;
-        const int left = (GetScreenWidth()-width)/2, top = GetScreenHeight()-size*4;
+        const float enter=std::clamp(float((now-shown)*5.0),0.f,1.f);
+        const int left=GetScreenWidth()-width-18+int((1-enter)*(1-enter)*width), top=size;
+        DrawRectangle(left,top-3,int(width*(1-(now-shown)/4.5)),3,Color{110,196,255,245});
         DrawRectangle(left, top, width, size*2+12, Color{13,24,46,232});
         DrawRectangle(left, top, 4, size*2+12, Color{245,180,85,255});
         BeginScissorMode(left+14, top, width-24, size*2+12);
@@ -251,6 +278,8 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         crypto::from_hex(preferences.onlineKeys[*profile],seed.data(),seed.size());
         const auto key=crypto::public_key(seed);
         GameTrophies trophies(achievements::companion_path(crypto::to_hex(key.data(),key.size()),gameMode));
+        trophies.game=gameMode;
+        trophies.opponent=game.opponentHealth;
         trophies.battle = game.battleActive ? game.battleActive : [layout=game.highFrameRate](const uint8_t *memory) {
             return has_battle_task(memory,layout);
         };
