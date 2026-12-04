@@ -297,6 +297,19 @@ void service_format() {
         require(decoded && *decoded == bytes, "base64 round trips");
     }
     require(!on::from_base64("abc") && !on::from_base64("ab=c") && !on::from_base64("a*cd"), "damaged base64 is refused");
+    const auto secret = on::new_seed();
+    const auto publicKey = on::message_public_key(secret);
+    const std::string greeting = "Ready for a rematch?";
+    const auto sealed = on::seal_message(greeting, publicKey, "conversation");
+    require(!sealed.empty() && sealed.find(greeting)==std::string::npos &&
+            on::open_message(sealed, secret, "conversation")==greeting, "message encryption round trips");
+    require(!on::open_message(sealed, on::new_seed(), "conversation") &&
+            !on::open_message(sealed, secret, "a different conversation"), "message ciphertext is bound to its recipient and context");
+    auto altered = *on::from_base64(sealed);
+    altered.back() ^= 1;
+    require(!on::open_message(on::to_base64(altered), secret, "conversation") &&
+            on::seal_message(greeting, on::MessageKey{}, "conversation").empty() &&
+            !on::valid_message("A\nB") && !on::valid_message("\xed\xa0\x80"), "reject invalid keys, tampering and malformed text");
     const auto owner = on::make_profile(on::new_seed(), "Bulma");
     on::Card card;
     card.accent = 5;
@@ -409,12 +422,30 @@ void service_rooms_invites_passwords() {
     std::string error;
     const auto piccoloProfile = on::make_profile(on::new_seed(), "Piccolo");
     const auto krillinProfile = on::make_profile(on::new_seed(), "Krillin");
+    std::atomic<bool> received_message{false}, encrypted_on_wire{false};
+    krillin.on_message([&](const on::DirectMessage &message) {
+        received_message = message.peer==piccoloProfile.id && message.text=="Sparring at seven?" && message.unread;
+    });
+    piccolo.on_message([](const on::DirectMessage &) {});
+    krillin.set_message_friends({piccoloProfile.id});
     require(piccolo.open(service, piccoloProfile, "0.1.67", error), "first launcher connects: " + error);
     require(krillin.open(service, krillinProfile, "0.1.67", error), "second launcher connects: " + error);
     require(piccolo.id() == piccoloProfile.id && piccolo.id().size() == 64, "players are known by their profile key");
     require(wait_for([&] { return piccolo.players().size() == 1 && krillin.players().size() == 1; }),
             "launchers see each other");
     require(krillin.players()[0].name == "Piccolo", "player names are shown");
+    openkai2::mqtt::Client relayObserver;
+    relayObserver.on_message([&](const std::string &, const std::string &payload) {
+        encrypted_on_wire = payload.find("Sparring at seven?")==std::string::npos;
+    });
+    require(relayObserver.connect(service,"message-observer",{},error) &&
+            relayObserver.subscribe(std::string(on::prefix)+"messages/#"), "relay observer connects");
+    require(!piccolo.send_message(krillin.id(),"Sparring at seven?"),"only saved friends are messageable");
+    piccolo.set_message_friends({krillin.id()});
+    require(wait_for([&]{return piccolo.can_message(krillin.id());}),"a friend's verified encryption key becomes available");
+    require(piccolo.send_message(krillin.id(),"Sparring at seven?").has_value() &&
+            wait_for([&]{return received_message && encrypted_on_wire;}),"direct messages arrive without exposing text at the relay");
+    relayObserver.close();
     {
         on::Card card;
         card.accent = 3;

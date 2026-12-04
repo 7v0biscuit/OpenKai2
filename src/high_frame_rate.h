@@ -24,6 +24,7 @@ struct HighFrameRateGame {
 unsigned high_frame_rate_limit(unsigned requested, const std::string &fpsLimit);
 void install_high_frame_rate(PS2Runtime &runtime, HighFrameRateGame game, unsigned rate);
 bool high_frame_rate_drawing();
+bool has_battle_task(const uint8_t *memory, const HighFrameRateGame &game);
 void reset_high_frame_rate();
 
 }

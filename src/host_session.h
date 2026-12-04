@@ -32,4 +32,5 @@ public:
 };
 
 void use_full_host_performance();
+void attach_game_guide(void *window, unsigned mode);
 }

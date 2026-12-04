@@ -14,6 +14,7 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "launcher/guide.h"
 #include "win32_test_crash.h"
 #include <commctrl.h>
 #include <shellapi.h>
@@ -503,7 +504,12 @@ int main(int argc,char** argv) {
             const auto host=online::make_profile(online::new_seed(),"Room Host");
             const auto recipient=online::make_profile(online::new_seed(),"Request Recipient");
             std::atomic<bool> receivedRequest{false};
-            online::Directory hostDirectory,recipientDirectory;
+            online::Directory hostDirectory,recipientDirectory,chatDirectory;
+            std::atomic<bool> receivedChat{false};
+            chatDirectory.set_message_friends({owner.id});
+            chatDirectory.on_message([&](const online::DirectMessage &message) {
+                receivedChat=message.peer==owner.id && message.text=="See you at seven.";
+            });
             online::Listing privateRoom,publicRoom;
             recipientDirectory.on_friend([&](const online::FriendMessage& message) {
                 if (message.from_id==owner.id && message.kind==online::FriendKind::request)
@@ -774,7 +780,29 @@ int main(int argc,char** argv) {
                     wait_until([&]{return IsWindowVisible(card());},"The saved friend's card did not open");
                     const auto removeFriend=GetDlgItem(card(),1472);
                     require(IsWindowEnabled(removeFriend),"The offline friend could not be removed from their card");
-                    SendMessageW(removeFriend,BM_CLICK,0,0);
+                    require(chatDirectory.open(service,friendProfile,application_version,issue),"Chat friend could not connect");
+                    wait_until([&]{return chatDirectory.can_message(owner.id);},"Chat friend did not receive the launcher's encryption key");
+                    require(chatDirectory.send_message(owner.id,"Sparring later?").has_value(),"Chat friend could not send a message");
+                    command(1580);
+                    HWND guide{};
+                    wait_until([&]{guide=FindWindowW(L"OpenKai2.Guide",nullptr);return IsWindowVisible(guide);},"Messages did not open the Guide");
+                    wait_until([&]{
+                        wchar_t transcript[1024]{};
+                        GetWindowTextW(GetDlgItem(guide,111),transcript,1024);
+                        return std::wcsstr(transcript,L"Sparring later?")!=nullptr;
+                    },"The Guide did not show the incoming conversation");
+                    SetWindowTextW(GetDlgItem(guide,112),L"See you at seven.");
+                    SendMessageW(guide,WM_COMMAND,MAKEWPARAM(113,BN_CLICKED),0);
+                    wait_until([&]{return receivedChat.load();},"The launcher did not send the typed reply");
+                    const auto stored=load_messages(owner.id);
+                    require(stored.size()==2 && !stored.front().outgoing && stored.back().outgoing && stored.back().text=="See you at seven.",
+                            "The encrypted local conversation did not round-trip");
+                    PostMessageW(guide,WM_CLOSE,0,0);
+                    wait_until([&]{return !IsWindow(guide);},"The Guide did not close");
+                    chatDirectory.close();
+                    command(players,LBN_DBLCLK);
+                    wait_until([&]{return IsWindowVisible(card());},"Returning from Messages did not allow the friend card to reopen");
+                    SendMessageW(GetDlgItem(card(),1472),BM_CLICK,0,0);
                     wait_until([&]{return SendMessageW(ctl(players),LB_GETCOUNT,0,0)==1;},"Removing a friend did not refresh the list");
                     command(1210);
                     SendMessageW(ctl(1492),CB_SETCURSEL,0,0);

@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+#include "online.h"
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+namespace openkai2::launcher {
+
+inline constexpr size_t message_history_limit = 256;
+std::vector<online::DirectMessage> load_messages(const std::string &profile);
+void save_messages(const std::string &profile, const std::vector<online::DirectMessage> &messages);
+
+enum class GuideTab { notifications, friends, messages, achievements };
+enum class GuideAction { select, send, primary, secondary, next };
+
+struct GuideView {
+    std::wstring title, hint, detail, primary, secondary, next;
+    std::vector<std::pair<std::string, std::wstring>> friends;
+    bool canSend = false, canAct = true;
+};
+
+class Guide {
+public:
+    using View = std::function<GuideView(GuideTab, const std::string &)>;
+    using Action = std::function<void(GuideAction, GuideTab, const std::string &, const std::wstring &)>;
+    ~Guide();
+    void show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTab tab, View view, Action action);
+    void close();
+    void reset();
+    void refresh();
+    void open_tab(GuideTab tab) { if (hwnd_) switch_to(tab); }
+    void sent();
+    bool contains(HWND handle) const;
+    bool visible() const { return hwnd_ != nullptr; }
+    bool route(MSG &message);
+
+private:
+    static LRESULT CALLBACK procedure(HWND, UINT, WPARAM, LPARAM);
+    void build();
+    void layout();
+    void switch_to(GuideTab tab);
+    HWND item(int id) const { return GetDlgItem(hwnd_, id); }
+    HWND hwnd_{}, anchor_{};
+    HFONT font_{};
+    COLORREF accent_{};
+    View view_;
+    Action action_;
+    GuideTab tab_ = GuideTab::notifications;
+    std::string peer_;
+    GuideView shown_;
+    std::map<std::string, std::wstring> drafts_;
+    std::wstring read_draft() const;
+    void select_peer(std::string peer);
+};
+}

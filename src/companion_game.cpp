@@ -14,6 +14,11 @@
 #include "ps2_runtime.h"
 #include "runtime/ee_scheduler.h"
 #include "frame_presenter.h"
+#include "runtime/ps2_memory.h"
+#include "launcher/session.h"
+#include "achievements.h"
+#include "ed25519.h"
+#include "retroachievements.h"
 #include <raylib.h>
 #include <algorithm>
 #include <cstdlib>
@@ -24,6 +29,7 @@
 #include <string>
 #include <thread>
 #include <chrono>
+#include <deque>
 #include <vector>
 
 namespace openkai2 {
@@ -102,6 +108,66 @@ void bindDiscReads(PS2Runtime &runtime, const CompanionGame &game) {
     if (game.cdSeek) bound = bound && originalCdSeek && runtime.replaceFunction(game.cdSeek, timedCdSeek);
     if (!bound) throw std::runtime_error("Cannot bind the " + game.name + " disc reads");
 }
+
+struct GameTrophies {
+    std::filesystem::path file;
+    achievements::CompanionTracker tracker;
+    std::function<bool(const uint8_t *)> battle;
+    std::unique_ptr<retro::Session> retro;
+    std::deque<std::string> notices;
+    uint64_t field = 0;
+    double previous = 0, shown = 0, saved = 0;
+
+    explicit GameTrophies(std::filesystem::path path)
+        : file(std::move(path)), tracker(achievements::load_companion(file)) {}
+
+    static void render(PS2Runtime &runtime, void *user) {
+        auto &state = *static_cast<GameTrophies *>(user);
+        drawFpsCounter(runtime, nullptr);
+        const auto tick = runtime.memory().gs().vsyncTick.load(std::memory_order_acquire);
+        const double now = GetTime();
+        if (state.field != tick && !high_frame_rate_drawing()) {
+            state.field = tick;
+            if (IsWindowFocused() && state.previous && state.battle) {
+                const auto unlocked = state.tracker.update(now - state.previous, state.battle(runtime.memory().getRDRAM()));
+                for (const auto *trophy : unlocked) state.enqueue(std::string("Trophy unlocked: ") + trophy->title);
+                if (!unlocked.empty() || now - state.saved >= 10.0) {
+                    achievements::save_companion(state.file, state.tracker.progress());
+                    state.saved = now;
+                }
+            }
+            state.previous = now;
+            if (state.retro) {
+                state.retro->frame();
+                for (auto &event : state.retro->take()) {
+                    if (event.kind == retro::Event::Kind::unlocked) state.enqueue("RetroAchievement unlocked: " + event.title);
+                    else if (event.kind == retro::Event::Kind::completed) state.enqueue("Set mastered: " + event.title);
+                    else state.enqueue(std::move(event.title));
+                }
+            }
+        }
+        state.draw_notice(now);
+    }
+
+    void enqueue(std::string value) {
+        if (notices.size() < 12) notices.push_back(std::move(value));
+    }
+
+    void draw_notice(double now) {
+        if (notices.empty()) { shown = 0; return; }
+        if (!shown) shown = now;
+        if (now - shown > 4.5) { notices.pop_front(); shown = 0; return; }
+        const int size = std::max(15, GetScreenHeight()/42);
+        const int width = std::min(GetScreenWidth()-36, MeasureText(notices.front().c_str(), size)+36);
+        if (width < 40) return;
+        const int left = (GetScreenWidth()-width)/2, top = GetScreenHeight()-size*4;
+        DrawRectangle(left, top, width, size*2+12, Color{13,24,46,232});
+        DrawRectangle(left, top, 4, size*2+12, Color{245,180,85,255});
+        BeginScissorMode(left+14, top, width-24, size*2+12);
+        DrawText(notices.front().c_str(), left+16, top+(size+12)/2, size, RAYWHITE);
+        EndScissorMode();
+    }
+};
 }
 
 int run_companion_game(int argc, char *argv[], CompanionGame game) {
@@ -126,8 +192,14 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         launcher::Settings preferences;
         try { preferences = launcher::read_settings(launcher::settings_path()); }
         catch (const std::exception &error) { std::cerr << "[settings] " << error.what() << "; using defaults\n"; }
-        if (!launcher::active_profile_index(preferences))
+        const auto profile = launcher::active_profile_index(preferences);
+        if (!profile)
             throw std::runtime_error(launcher::profile_required);
+        const auto gameMode = game.tag == "budokai1" ? (variant && !original ? achievements::Game::budokai15 : achievements::Game::budokai1)
+                            : original ? achievements::Game::budokai3 : achievements::Game::budokai25;
+        const bool useRetro = gameMode == achievements::Game::budokai1 || gameMode == achievements::Game::budokai3;
+        const bool hardcore = useRetro && !preferences.raToken.empty() && preferences.raHardcore;
+        launcher::SessionLock gameSession;
         if (original) {
             preferences.highFrameRate = 1u;
             preferences.fpsCounter = false;
@@ -175,14 +247,45 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         const auto disc = prepare_disc(image, default_cache_directory(), options);
         std::cout << "[disc] Verified " << disc.files.size() << " files; ISO SHA-256: " << disc.image_sha256 << std::endl;
         PS2Runtime runtime;
+        crypto::Seed seed{};
+        crypto::from_hex(preferences.onlineKeys[*profile],seed.data(),seed.size());
+        const auto key=crypto::public_key(seed);
+        GameTrophies trophies(achievements::companion_path(crypto::to_hex(key.data(),key.size()),gameMode));
+        trophies.battle = game.battleActive ? game.battleActive : [layout=game.highFrameRate](const uint8_t *memory) {
+            return has_battle_task(memory,layout);
+        };
+        if (useRetro && !preferences.raToken.empty()) {
+            retro::Session::Config config;
+            config.user=preferences.raUser;
+            config.token=preferences.raToken;
+            config.hash=retro::disc_hash(image);
+            config.hardcore=hardcore;
+            config.cache=retro::cache_path(achievements::disc_number(gameMode));
+            config.read=[&runtime](uint32_t address,uint8_t *buffer,uint32_t bytes) -> uint32_t {
+                if (address<PS2_RAM_SIZE) {
+                    const auto amount=std::min(bytes, uint32_t(PS2_RAM_SIZE-address));
+                    std::memcpy(buffer,runtime.memory().getRDRAM()+address,amount);
+                    return amount;
+                }
+                if (address>=0x02000000u && address<0x02004000u) {
+                    const auto offset=address-0x02000000u, amount=std::min(bytes,0x4000u-offset);
+                    if (const auto *scratch=ps2GetScratchpadHostPtr()) {
+                        std::memcpy(buffer,scratch+offset,amount);
+                        return amount;
+                    }
+                }
+                return 0;
+            };
+            if (!config.hash.empty()) trophies.retro=std::make_unique<retro::Session>(std::move(config));
+        }
         showFpsCounter = preferences.fpsCounter;
         if (variant && !original) gameOverlay = game.variantOverlay;
-        if (showFpsCounter || gameOverlay)
-            runtime.setDebugUiCallbacks([](PS2Runtime &, void *) {}, drawFpsCounter, nullptr, nullptr);
+        runtime.setDebugUiCallbacks([](PS2Runtime &, void *) {}, GameTrophies::render, nullptr, &trophies);
         if (!runtime.initialize(game.windowTitle.c_str()))
             throw std::runtime_error("Runtime initialization failed");
         if (!runtime.loadELF(disc.executable.string()))
             throw std::runtime_error("Cannot load the verified " + game.name + " executable");
+        attach_game_guide(GetWindowHandle(),unsigned(gameMode));
         auto paths = PS2Runtime::getIoPaths();
         paths.cdImage = std::filesystem::absolute(image);
         PS2Runtime::setIoPaths(paths);
@@ -191,7 +294,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         const char *discMode = std::getenv("OPENKAI2_DISC_TIMING");
         eeDisc.enable(!(discMode && std::string(discMode) == "instant") && preferences.ps2LoadTimes);
         bindDiscReads(runtime, game);
-        install_high_frame_rate(runtime, std::move(game.highFrameRate), original ? 1u : high_frame_rate_limit(preferences.highFrameRate, fpsLimit));
+        install_high_frame_rate(runtime, std::move(game.highFrameRate), original || hardcore ? 1u : high_frame_rate_limit(preferences.highFrameRate, fpsLimit));
         std::cout << "[cdvd:timing] game reads " << (eeDisc.enabled() ? "take PS2 drive time (4x DVD CAV, 30/100 ms seeks)"
                                                                        : "are as fast as this PC allows") << std::endl;
         presence->update(game.playing);
@@ -202,6 +305,8 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             }
         }).detach();
         runtime.run();
+        achievements::save_companion(trophies.file,trophies.tracker.progress());
+        trophies.retro.reset();
         presence.reset();
         std::cout.flush();
         std::cerr.flush();

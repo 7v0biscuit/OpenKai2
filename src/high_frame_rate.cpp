@@ -74,14 +74,6 @@ bool drawTask(const uint8_t *memory, uint32_t task) {
     return game.drawTask && game.drawTask(name, guestWord(memory, task + task_flags));
 }
 
-bool battleRunning(const uint8_t *memory) {
-    bool found = false;
-    forEachTask(memory, [&](uint32_t task) {
-        if (std::strncmp(reinterpret_cast<const char *>(memory + (task & 0x1ffffffu)), game.battleTask.c_str(), 16) == 0) found = true;
-    });
-    return found;
-}
-
 void restoreDrawPass(uint8_t *memory) {
     if (!restorePending.load(std::memory_order_relaxed)) return;
     for (const auto &[task, function] : heldTasks)
@@ -130,7 +122,7 @@ void drawPass(uint8_t *memory, unsigned phase, unsigned rate, bool resumeFromDra
 void scheduleTasks(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     const bool resumeFromDraw = restorePending.load(std::memory_order_relaxed);
     restoreDrawPass(memory);
-    const bool battle = highFps > 1u && battleRunning(memory);
+    const bool battle = highFps > 1u && has_battle_task(memory, game);
     const unsigned rate = battle ? highFps : 1u;
     if (ps2VBlankRate() != rate) {
         ps2SetVBlankRate(rate);
@@ -155,6 +147,17 @@ void scheduleTasks(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) 
     }
     originalScheduler(memory, context, runtime);
 }
+}
+
+bool has_battle_task(const uint8_t *memory, const HighFrameRateGame &layout) {
+    if (!memory || !layout.taskHead || layout.battleTask.empty()) return false;
+    uint32_t task = guestWord(memory, layout.taskHead) & 0x1ffffffu;
+    for (unsigned count = 0; count < 1024u && task && task != layout.taskSentinel && task <= PS2_RAM_SIZE - task_next - 4u; ++count) {
+        if (std::strncmp(reinterpret_cast<const char *>(memory + task), layout.battleTask.c_str(), 16) == 0)
+            return true;
+        task = guestWord(memory, task + task_next) & 0x1ffffffu;
+    }
+    return false;
 }
 
 unsigned high_frame_rate_limit(unsigned requested, const std::string &fpsLimit) {

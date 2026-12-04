@@ -110,6 +110,12 @@ int main(int argc, char *argv[]) {
     game.cdRead = 0x10d2f0u;
     game.cdSync = 0x10cad0u;
     game.prepare = prepareBudokai1;
+    game.battleActive = [](const uint8_t *memory) {
+        uint32_t work = 0;
+        std::memcpy(&work, memory + battle_pointer, sizeof(work));
+        work &= 0x1ffffffu;
+        return work >= 0x100000u && work < PS2_RAM_SIZE - 0xd03cu && memory[work + 0xd03cu] == 2u;
+    };
     game.variantFlag = "--budokai1.5";
     game.variantMode = "Budokai 1.5 gameplay";
     game.prepareVariant = openkai2::install_budokai15;

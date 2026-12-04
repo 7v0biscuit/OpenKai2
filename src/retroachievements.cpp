@@ -287,7 +287,10 @@ SetInfo fetch_set(const std::string &user, const std::string &token, unsigned ga
     return set;
 }
 
-std::filesystem::path cache_path() { return default_cache_directory().parent_path() / "retroachievements.txt"; }
+std::filesystem::path cache_path(unsigned disc) {
+    return default_cache_directory().parent_path() /
+           (disc == 1 ? "retroachievements-budokai1.txt" : disc == 3 ? "retroachievements-budokai3.txt" : "retroachievements.txt");
+}
 
 SetInfo load_cache(const std::filesystem::path &file) {
     SetInfo set;

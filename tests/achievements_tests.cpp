@@ -159,6 +159,21 @@ int main() {
                     read.battles == tracker.progress().battles && read.online_wins == tracker.progress().online_wins && read.points() == tracker.progress().points(),
                 "Achievement progress did not round-trip");
         require(read.count(*achievements::find("wins_50")) == read.wins, "Win progress toward Elite Warrior is wrong");
+        achievements::CompanionTracker companion({});
+        std::set<std::string> unlocked;
+        for (int i=0;i<240;++i) {
+            const auto frame=ids(companion.update(0.25,i<220));
+            unlocked.insert(frame.begin(),frame.end());
+        }
+        require(unlocked.count("first_session") && unlocked.count("first_battle") && companion.progress().battles==1,
+                "Companion trophies count play time and sustained entries without repeating in a battle");
+        const auto companionFile=root/"companion.txt";
+        require(achievements::save_companion(companionFile,companion.progress()) &&
+                achievements::load_companion(companionFile).best_session==60,
+                "Companion trophy counters survive restart");
+        require(achievements::disc_number(achievements::Game::budokai15)==1 &&
+                achievements::disc_number(achievements::Game::budokai25)==3,
+                "Variants use their actual discs for RetroAchievements set browsing");
         std::filesystem::remove_all(root);
         std::cout << "Achievement tests passed." << std::endl;
         return 0;

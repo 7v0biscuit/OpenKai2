@@ -3,6 +3,8 @@
 #include "disc_image.h"
 #include <cstdio>
 #include <cstring>
+#include <cstdint>
+#include <iterator>
 #include <stdexcept>
 #include <thread>
 #ifndef _WIN32
@@ -24,6 +26,34 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #endif
 
 namespace openkai2 {
+void attach_game_guide(void *window, unsigned mode) {
+#ifdef _WIN32
+    const auto game = static_cast<HWND>(window);
+    if (!game || !SetPropW(game,L"OpenKai2.GameMode",reinterpret_cast<HANDLE>(uintptr_t(mode+1))) ||
+        FindWindowW(L"OpenKai2.Launcher",nullptr)) return;
+    wchar_t module[32768]{};
+    const auto size=GetModuleFileNameW(nullptr,module,DWORD(std::size(module)));
+    if (!size || size>=std::size(module)) return;
+    const auto folder=std::filesystem::path(module).parent_path();
+    auto launcher=folder/L"OpenKai2.exe";
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(launcher,error)) launcher=folder.parent_path()/L"OpenKai2.exe";
+    if (!std::filesystem::is_regular_file(launcher,error)) return;
+    auto command=L"\""+launcher.wstring()+L"\" --guide-host "+std::to_wstring(GetCurrentProcessId());
+    STARTUPINFOW startup{};
+    startup.cb=sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (CreateProcessW(launcher.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,
+                       launcher.parent_path().c_str(),&startup,&process)) {
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    }
+#else
+    (void)window;
+    (void)mode;
+#endif
+}
+
 namespace {
 char crashLogPath[1024]{};
 

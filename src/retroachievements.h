@@ -52,7 +52,7 @@ struct SetInfo {
     unsigned earned() const;
 };
 SetInfo fetch_set(const std::string &user, const std::string &token, unsigned game);
-std::filesystem::path cache_path();
+std::filesystem::path cache_path(unsigned disc = 2);
 SetInfo load_cache(const std::filesystem::path &file);
 void save_cache(const std::filesystem::path &file, const SetInfo &set);
 
