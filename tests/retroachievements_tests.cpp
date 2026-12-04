@@ -52,6 +52,8 @@ retro::Http fake(const std::string &url, const std::string &post, const std::str
     }
     if (post.find("r=startsession") != std::string::npos)
         return {200, "{\"Success\":true,\"Unlocks\":[{\"ID\":7002,\"When\":1700000000}],\"HardcoreUnlocks\":[],\"ServerNow\":1700000100}"};
+    if (post.find("r=unlocks") != std::string::npos)
+        return {200, post.find("h=1") != std::string::npos ? "{\"Success\":true,\"UserUnlocks\":[7002]}" : "{\"Success\":true,\"UserUnlocks\":[]}"};
     if (post.find("r=awardachievement") != std::string::npos)
         return {200, "{\"Success\":true,\"Score\":130,\"SoftcoreScore\":50,\"AchievementID\":7001,\"AchievementsRemaining\":0}"};
     return {200, "{\"Success\":true}"};
@@ -83,6 +85,9 @@ int main() {
         const auto set = retro::fetch_set("Goku", "TOKEN123", 19174);
         require(set.ok && set.title == "Dragon Ball Z: Budokai 2" && set.entries.size() == 2 && set.points() == 15,
                 "The achievement set was not read");
+        require(set.unlocks_known && set.entries[1].hardcore && set.earned() == 5 &&
+                retro::set_id(1) == 20444 && retro::set_id(2) == 19174 && retro::set_id(3) == 19193,
+                "Official sets can show account progress independently of the running game");
 
         const auto root = std::filesystem::temp_directory_path() / "openkai2-retro-tests";
         std::filesystem::remove_all(root);
