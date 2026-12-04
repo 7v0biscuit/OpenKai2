@@ -69,10 +69,11 @@ Choose widescreen, upscaling or a display cap up to 240 FPS. Game simulation kee
 
 - **Saves** imports supported memory-card saves and makes ZIP backups. In regular offline play, **F5** saves a state and **F9** loads it. Save states require the same build and disc. [Memory-card backups](docs/windows.md#save-import-and-backups) · [Save states](docs/save-states.md)
 - **Speedrun** times Dragon World and World Tournament runs, with automatic splits, optional permadeath and a checksummed run log. Use the category rules to check what counts for a leaderboard submission. [Speedrun guide](docs/speedrun.md)
-- **Achievements** tracks built-in goals for battles, story progress and speedruns on your PC without an account. RetroAchievements requires a supported set and matching disc hash. [Achievements guide](docs/achievements.md)
+- **Achievements** tracks 42 Budokai 2 goals and five trophies each for Budokai 1, 1.5, 2.5 and 3. Select a title to see local trophies and linked RetroAchievements progress. [Achievements guide](docs/achievements.md)
 
 ## Experimental features
 
+- **Friends and messages.** Press **Ctrl+M** to message online friends. During play, **Ctrl+Shift+G** opens friend requests, conversations and trophies over the game. [Guide controls](docs/online.md#friends-and-invites)
 - **Online versus and rollback.** Host a room, accept an invite, or join by address. Use the same OpenKai2 version and Budokai 2 USA disc on both PCs. Relayed matches can add latency, and the game may briefly resync after a desync. Online play uses a copy of the host's memory card and disables mods, save states, randomizer and speedrun mode. [Online play guide](docs/online.md#in-the-match)
 - **Cross-game imports.** The Mods page manages packages and load order. Budokai 3 movesets, stage imports, and adding dedicated roster slots are experimental. Imported fighters can use basic Budokai 3 animations, while ki blasts may fail to fire. Moving stage objects and some stage-wide effects are still unsupported. [Modding and import limits](docs/modding.md#what-can-be-imported-so-far)
 - **Native Budokai 3.** Set Gameplay to **Budokai 3 (original)** to play it from your Budokai 3 USA ISO without OpenKai2 enhancements. Main menu modes run in development testing, with longer Dragon Universe playthroughs still being tested. [Budokai 3 development status](docs/budokai-2.5.md#status)
@@ -82,7 +83,7 @@ Choose widescreen, upscaling or a display cap up to 240 FPS. Game simulation kee
 
 - **Music may go quiet after a fight or on returning to character selection.** For offline play, set **Music** to **Off** if the interruptions are distracting. Voices, sound effects, and video audio stay enabled. [Music playback](docs/known-issues.md#music-playback)
 - **Heavy fights can slow down at high internal resolutions.** If you set a fixed 2×–4× resolution, try **Auto** or **Native**. Lowering resolution helps when graphics rendering is the bottleneck. [Internal resolution](docs/graphics.md#internal-resolution)
-- **RetroAchievements may show that the disc isn't supported by its set.** The supported Budokai 2 USA disc hash is currently unlinked from the set. Built-in achievements still work. [RetroAchievements status](docs/achievements.md#retroachievements)
+- **RetroAchievements may show that the disc isn't supported by its set.** The official Budokai 2 set requires the Skill Cheat Patch, and Budokai 3 requires USA Greatest Hits. The stock releases can show account progress and earn local trophies. [RetroAchievements status](docs/achievements.md#retroachievements)
 
 [Full known-issues and compatibility guide](docs/known-issues.md)
 

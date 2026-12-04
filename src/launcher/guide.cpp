@@ -12,7 +12,7 @@
 namespace openkai2::launcher {
 namespace {
 constexpr wchar_t window_class[] = L"OpenKai2.Guide";
-constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116;
+constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116, search = 117;
 constexpr COLORREF surface = RGB(14, 23, 44), field = RGB(23, 38, 66), ink = RGB(235, 242, 255);
 
 UINT window_dpi(HWND hwnd) {
@@ -41,7 +41,7 @@ std::vector<online::DirectMessage> load_messages(const std::string &profile) {
     const auto path = message_path(profile);
     std::error_code error;
     const auto size = std::filesystem::file_size(path, error);
-    if (error || !size || size > 200000) return result;
+    if (error || !size || size > message_history_limit * (2 * online::message_limit + 192) + 4096) return result;
     std::ifstream file(path, std::ios::binary);
     std::string encrypted(size_t(size), '\0');
     if (!file.read(encrypted.data(), std::streamsize(size))) return result;
@@ -130,6 +130,7 @@ void Guide::reset() {
     close();
     peer_.clear();
     drafts_.clear();
+    query_.clear();
 }
 
 std::wstring Guide::read_draft() const {
@@ -142,8 +143,16 @@ void Guide::select_peer(std::string peer) {
     if (peer == peer_) return;
     if (!peer_.empty()) drafts_[peer_] = read_draft();
     peer_ = std::move(peer);
+    shown_.detail.clear();
     SetWindowTextW(item(compose), peer_.empty() ? L"" : drafts_[peer_].c_str());
-    action_(GuideAction::select, tab_, peer_, {});
+}
+
+void Guide::open_conversation(const std::string &peer) {
+    if (!hwnd_) return;
+    SetWindowTextW(item(search), L"");
+    select_peer(peer);
+    switch_to(GuideTab::messages);
+    SetFocus(item(compose));
 }
 
 void Guide::sent() {
@@ -156,7 +165,6 @@ void Guide::switch_to(GuideTab tab) {
     tab_ = tab;
     for (int i = 0; i < 4; ++i) SendMessageW(item(first_tab + i), BM_SETCHECK, i == int(tab_) ? BST_CHECKED : BST_UNCHECKED, 0);
     if (!peer_.empty()) SetWindowTextW(item(compose), drafts_.count(peer_) ? drafts_[peer_].c_str() : L"");
-    action_(GuideAction::select, tab_, peer_, {});
     SendMessageW(item(list), LB_RESETCONTENT, 0, 0);
     SetWindowTextW(item(details), L"");
     shown_.friends.clear();
@@ -167,14 +175,15 @@ void Guide::switch_to(GuideTab tab) {
 
 void Guide::refresh() {
     if (!hwnd_ || !view_) return;
-    if (tab_ == GuideTab::messages && !peer_.empty() && contains(GetForegroundWindow()))
-        action_(GuideAction::select, tab_, peer_, {});
-    auto model = view_(tab_, peer_);
+    auto model = view_(tab_, peer_, query_);
     const auto row = [&] { return std::find_if(model.friends.begin(), model.friends.end(), [&](const auto &friendRow) { return friendRow.first == peer_; }); };
-    if (!model.friends.empty() && row() == model.friends.end()) {
-        select_peer(model.friends.front().first);
-        model = view_(tab_, peer_);
+    const bool people = tab_ == GuideTab::friends || tab_ == GuideTab::messages;
+    if (people && row() == model.friends.end() && (!peer_.empty() || !model.friends.empty())) {
+        select_peer(model.friends.empty() ? std::string{} : model.friends.front().first);
+        model = view_(tab_, peer_, query_);
     }
+    if (tab_ == GuideTab::messages && !peer_.empty() && contains(GetForegroundWindow()) && GetFocus() != item(search))
+        action_(GuideAction::select, tab_, peer_, {});
     if (model.friends != shown_.friends) {
         const auto box = item(list);
         const auto top = SendMessageW(box, LB_GETTOPINDEX, 0, 0);
@@ -189,8 +198,17 @@ void Guide::refresh() {
     }
     if (model.detail != shown_.detail) {
         const auto edit = item(details);
+        SCROLLINFO scroll{sizeof(scroll), SIF_PAGE | SIF_POS | SIF_RANGE};
+        const bool readingBack = tab_ == GuideTab::messages && !shown_.detail.empty() &&
+            GetScrollInfo(edit, SB_VERT, &scroll) && scroll.nPos + int(scroll.nPage) < scroll.nMax;
+        const auto firstLine = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
+        DWORD begin = 0, end = 0;
+        SendMessageW(edit, EM_GETSEL, WPARAM(&begin), LPARAM(&end));
         SetWindowTextW(edit, model.detail.c_str());
-        if (tab_ == GuideTab::messages) {
+        if (readingBack) {
+            SendMessageW(edit, EM_SETSEL, begin, end);
+            SendMessageW(edit, EM_LINESCROLL, 0, firstLine - SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0));
+        } else if (tab_ == GuideTab::messages) {
             SendMessageW(edit, EM_SETSEL, model.detail.size(), model.detail.size());
             SendMessageW(edit, EM_SCROLLCARET, 0, 0);
         }
@@ -199,11 +217,25 @@ void Guide::refresh() {
     const bool repaint = model.title != shown_.title || model.hint != shown_.hint;
     for (const auto &[id, label, old] : {std::tuple{primary, &model.primary, &shown_.primary}, {secondary, &model.secondary, &shown_.secondary}, {next, &model.next, &shown_.next}})
         if (*label != *old) SetWindowTextW(item(id), label->c_str());
-    EnableWindow(item(send), model.canSend);
     EnableWindow(item(primary), model.canAct);
     shown_ = std::move(model);
+    update_composer();
     if (reposition) layout();
     if (repaint) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void Guide::update_composer() {
+    if (tab_ != GuideTab::messages || !item(send)) return;
+    const auto draft = read_draft();
+    const int bytes = draft.empty() ? 0 : WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, draft.data(),
+        int(draft.size()), nullptr, 0, nullptr, nullptr);
+    const bool valid = bytes > 0 && size_t(bytes) <= online::message_limit &&
+        draft.find_first_not_of(L" \t\r\n") != std::wstring::npos;
+    EnableWindow(item(send), shown_.canSend && valid);
+    if (bytes != draftBytes_) {
+        draftBytes_ = bytes;
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
 }
 
 void Guide::build() {
@@ -214,6 +246,9 @@ void Guide::build() {
     };
     const wchar_t *tabs[]{L"Notifications", L"Friends", L"Messages", L"Achievements"};
     for (int i = 0; i < 4; ++i) make(first_tab + i, L"BUTTON", tabs[i], BS_PUSHLIKE | BS_RADIOBUTTON | WS_TABSTOP);
+    make(search, L"EDIT", query_.c_str(), WS_TABSTOP | ES_AUTOHSCROLL);
+    SendMessageW(item(search), EM_SETLIMITTEXT, 127, 0);
+    SendMessageW(item(search), EM_SETCUEBANNER, TRUE, LPARAM(L"Find friend or ID"));
     make(list, L"LISTBOX", L"Friends", WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT);
     make(details, L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL);
     SendMessageW(item(details), EM_SETLIMITTEXT, 360000, 0);
@@ -241,7 +276,8 @@ void Guide::layout() {
     const int left = people ? std::max(p(154), w / 4) : 0;
     const int textLeft = margin + (people ? left + gap : 0), width = w - textLeft - margin;
     const int top = p(99), bottom = h - p(60);
-    place(list, margin, top, left, bottom - top, people);
+    place(search, margin, top, left, p(28), people);
+    place(list, margin, top + p(34), left, bottom - top - p(34), people);
     place(details, textLeft, top, width, bottom - top, true);
     place(compose, textLeft, bottom + gap, width - p(94), p(31), messages);
     place(send, w - margin - p(86), bottom + gap, p(86), p(31), messages);
@@ -255,7 +291,17 @@ void Guide::layout() {
 
 bool Guide::route(MSG &message) {
     if (!contains(message.hwnd)) return false;
-    if (message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) close();
+    const bool key = message.message == WM_KEYDOWN;
+    const bool ctrl = key && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0;
+    if (ctrl && message.wParam >= '1' && message.wParam <= '4') {
+        switch_to(GuideTab(message.wParam - '1'));
+        SetFocus(item(first_tab + int(tab_)));
+    } else if (ctrl && message.wParam == 'F' && IsWindowVisible(item(search))) {
+        SetFocus(item(search));
+        SendMessageW(item(search), EM_SETSEL, 0, -1);
+    } else if (key && message.wParam == VK_ESCAPE && message.hwnd == item(search) && !query_.empty()) {
+        SetWindowTextW(item(search), L"");
+    } else if (key && message.wParam == VK_ESCAPE) close();
     else if (message.message == WM_KEYDOWN && message.hwnd == item(compose) && message.wParam == VK_RETURN) {
         if (IsWindowEnabled(item(send))) action_(GuideAction::send, tab_, peer_, read_draft());
     } else if (!IsDialogMessageW(hwnd_, &message)) {
@@ -292,7 +338,13 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
     case WM_COMMAND: {
         const int id = LOWORD(wp), event = HIWORD(wp);
         if (id >= first_tab && id < first_tab + 4 && event == BN_CLICKED) self->switch_to(GuideTab(id - first_tab));
-        else if (id == list && event == LBN_SELCHANGE) {
+        else if (id == compose && event == EN_CHANGE) self->update_composer();
+        else if (id == search && event == EN_CHANGE && self->item(send)) {
+            wchar_t query[128]{};
+            GetWindowTextW(self->item(search), query, int(std::size(query)));
+            self->query_ = query;
+            self->refresh();
+        } else if (id == list && event == LBN_SELCHANGE) {
             const auto row = SendMessageW(self->item(list), LB_GETCURSEL, 0, 0);
             if (row >= 0 && size_t(row) < self->shown_.friends.size())
                 self->select_peer(self->shown_.friends[size_t(row)].first);
@@ -334,6 +386,15 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         DrawTextW(dc, self->shown_.title.c_str(), -1, &header, DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
         SetTextColor(dc, RGB(174, 193, 220));
         RECT hint{p(18), view.bottom-p(20), view.right-p(18), view.bottom};
+        if (self->tab_ == GuideTab::messages) {
+            RECT counter = hint;
+            counter.left = std::max(hint.left, hint.right - p(130));
+            const auto count = std::to_wstring(self->draftBytes_) + L" / " + std::to_wstring(online::message_limit) + L" bytes";
+            if (size_t(self->draftBytes_) > online::message_limit) SetTextColor(dc, RGB(255, 171, 138));
+            DrawTextW(dc, count.c_str(), -1, &counter, DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+            hint.right = counter.left - p(6);
+            SetTextColor(dc, RGB(174, 193, 220));
+        }
         DrawTextW(dc, self->shown_.hint.c_str(), -1, &hint, DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         EndPaint(handle, &ps);
         return 0;

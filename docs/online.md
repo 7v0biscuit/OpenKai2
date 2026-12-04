@@ -111,8 +111,8 @@ encrypted messages without keeping an offline queue. Windows protects up to
 draft stays with its conversation while the launcher is open.
 
 During play, press **Ctrl+Shift+G** to open the **OpenKai2 Guide**. Switch
-between Notifications, Friends, Messages, and Achievements with the tabs.
-You can accept or decline friend requests and reply to messages. Keep a match
+between Notifications, Friends, Messages, and Achievements with **Ctrl+1** through **Ctrl+4**. Use **Ctrl+F** in Friends or Messages to filter by name or profile ID. The composer shows the UTF-8 byte count, and incoming replies preserve your place while you read older messages.
+You can accept or decline friend requests and reply to messages. With requests cleared, **Read messages** jumps directly to the oldest unread conversation. Keep a match
 invitation for later or decline it when another game is running. Press **Esc**
 or the same shortcut to return to play.
 
@@ -256,7 +256,7 @@ up to 480 recent paints. It records launcher paint activity, while GPU and
 display timing require a separate capture.
 
 Show guides outlines the scrollable content on launcher pages. Preview social,
-match, or system alerts without adding an inbox entry. The render and appearance
+match, system, message, and trophy alerts without adding an inbox entry. **Copy Guide report** copies relay status, messaging availability, local history counts, shortcut status and RetroAchievements sign-in state. The report omits names, messages, profile IDs and account tokens. The render and appearance
 reports are copied to the clipboard. Choose Aurora Developer, Blueprint Pulse,
 or Solar Circuit to stage its frame, card backdrop, accent, and animated name
 effect in your profile. Use **Undo look** to revert or **Save profile** to keep it.

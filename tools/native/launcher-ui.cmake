@@ -55,7 +55,7 @@ function(openkai2_add_launcher_ui project_root enable_tests)
         add_test(NAME launcher_wave_templates COMMAND openkai2_launcher_ui_tests --wave-templates)
         add_test(NAME launcher_online_hub COMMAND openkai2_launcher_ui_tests --online-hub)
         add_test(NAME launcher_game_guide COMMAND openkai2_launcher_ui_tests --game-guide)
-        set_tests_properties(launcher_native_interaction launcher_wave_templates launcher_online_hub
+        set_tests_properties(launcher_native_interaction launcher_wave_templates launcher_online_hub launcher_game_guide
             PROPERTIES RUN_SERIAL TRUE TIMEOUT 90)
     endif()
 endfunction()

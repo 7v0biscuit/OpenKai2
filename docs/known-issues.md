@@ -62,10 +62,7 @@ See [Modding](modding.md) for the supported import workflow and current limits.
 
 ## RetroAchievements
 
-The supported Budokai 2 USA disc hash is currently unlinked from the
-RetroAchievements set. Built-in achievements work without an account. Use
-**Copy disc hash** and **Open set page** in the launcher if you want to request
-that the disc be linked. [Achievements guide](achievements.md#retroachievements)
+Budokai 1 USA matches the official set. The stock USA discs supported by the Budokai 2 and 3 runners differ from the revisions used for live awards. Budokai 2 requires the Skill Cheat Patch, and Budokai 3 requires USA Greatest Hits. You can still view your account progress for both sets and earn their local trophies. [Disc compatibility](achievements.md#retroachievements)
 
 ## Save states and updates
 
