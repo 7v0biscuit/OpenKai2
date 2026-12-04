@@ -486,26 +486,28 @@ int main(int argc,char** argv) {
         std::filesystem::create_directories(root);
         struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove_all(path,ec);}} cleanup{root};
         require(SetEnvironmentVariableW(L"LOCALAPPDATA",root.c_str())!=FALSE,"Cannot isolate settings");
+        if (argc==2 && std::string(argv[1])=="--controller-keyboard") {
+            auto edit=CreateWindowExW(0,L"EDIT",L"",WS_POPUP|WS_VISIBLE,40,40,260,30,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+            require(edit!=nullptr,"Controller text field did not open");
+            SetFocus(edit);
+            ControllerKeyboard keyboard;
+            require(keyboard.open(edit,HFONT(GetStockObject(DEFAULT_GUI_FONT))),"Controller keyboard did not open");
+            keyboard.type();
+            keyboard.changePage();
+            keyboard.move(1,0);
+            keyboard.type();
+            wchar_t result[8]{};
+            GetWindowTextW(edit,result,8);
+            require(std::wstring(result)==L"qW","Controller keyboard lost its selection or case");
+            keyboard.erase();
+            GetWindowTextW(edit,result,8);
+            require(std::wstring(result)==L"q","Controller backspace did not edit the target");
+            keyboard.close();
+            DestroyWindow(edit);
+            std::cout<<"Controller keyboard typing, case and deletion passed.\n";
+            return 0;
+        }
         if (argc==2 && std::string(argv[1])=="--game-guide") {
-            {
-                auto edit=CreateWindowExW(0,L"EDIT",L"",WS_POPUP|WS_VISIBLE,40,40,260,30,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
-                require(edit!=nullptr,"Controller text field did not open");
-                SetFocus(edit);
-                ControllerKeyboard keyboard;
-                require(keyboard.open(edit,HFONT(GetStockObject(DEFAULT_GUI_FONT))),"Controller keyboard did not open");
-                keyboard.type();
-                keyboard.changePage();
-                keyboard.move(1,0);
-                keyboard.type();
-                wchar_t result[8]{};
-                GetWindowTextW(edit,result,8);
-                require(std::wstring(result)==L"qW","Controller keyboard lost its selection or case");
-                keyboard.erase();
-                GetWindowTextW(edit,result,8);
-                require(std::wstring(result)==L"q","Controller backspace did not edit the target");
-                keyboard.close();
-                DestroyWindow(edit);
-            }
             Settings settings;
             settings.autoUpdates=false;
             settings.onlineLobby="127.0.0.1:9";
@@ -523,7 +525,27 @@ int main(int argc,char** argv) {
                     SetPropW(game,L"OpenKai2.GameMode",reinterpret_cast<HANDLE>(4));
                     ShowWindow(game,SW_SHOW);
                     SetForegroundWindow(game);
-                    wait_until([&]{return GetForegroundWindow()==game;},"The game window did not receive focus");
+                    if (GetForegroundWindow()!=game) {
+                        // Hosted Windows desktops can reserve foreground activation for user input.
+                        POINT previous{},point{30,30};
+                        GetCursorPos(&previous);
+                        ClientToScreen(game,&point);
+                        SetCursorPos(point.x,point.y);
+                        INPUT click[2]{};
+                        click[0].type=click[1].type=INPUT_MOUSE;
+                        click[0].mi.dwFlags=MOUSEEVENTF_LEFTDOWN;
+                        click[1].mi.dwFlags=MOUSEEVENTF_LEFTUP;
+                        require(SendInput(2,click,sizeof(INPUT))==2,"Could not activate the test game with a click");
+                        wait_until([&] {
+                            MSG input;
+                            while (PeekMessageW(&input,game,0,0,PM_REMOVE)) {
+                                TranslateMessage(&input);
+                                DispatchMessageW(&input);
+                            }
+                            return GetForegroundWindow()==game;
+                        },"The game window did not receive focus");
+                        SetCursorPos(previous.x,previous.y);
+                    }
                     PostMessageW(launcher,WM_HOTKEY,40,0);
                     HWND guide{};
                     wait_until([&]{guide=FindWindowW(L"OpenKai2.Guide",nullptr);return IsWindowVisible(guide);},"In-game shortcut did not show the Guide");
