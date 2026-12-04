@@ -142,6 +142,28 @@ int main() {
         clean.category = speedrun::Category::any;
         require(ids(skill.finished(clean, 1)).count("clean_sweep"), "A speedrun without a loss did not unlock Clean Sweep");
 
+        for (unsigned mode=0;mode<5;++mode) {
+            using namespace achievements;
+            const auto game=Game(mode);
+            CompanionProgress career;
+            for (int week=2040;week<2046;++week) {
+                const auto &drill=weekly_drill(game,week);
+                const auto startingXp=career.xp;
+                DrillInput input;
+                double clock=0;
+                for (unsigned attempt=0;attempt<=drill.goal;++attempt) {
+                    for (unsigned step=0;step<4;++step) {
+                        const auto button=drill.sequence[step];
+                        const uint16_t mask=button=='S'?0x8000:button=='C'?0x4000:button=='P'?0x2000:0x1000;
+                        input.sample(drill,true,0,clock+=.05);
+                        require(input.sample(drill,true,mask,clock+=.05)==(step==3),"Drill sequence did not match the displayed week");
+                        require(!input.sample(drill,true,mask,clock+=.05),"Holding a button repeated a drill");
+                    }
+                    require(record_drill(career,game,week)==(attempt+1==drill.goal),"Incorrect weekly payout");
+                }
+                require(career.xp==startingXp+drill.reward,"XP was awarded twice for a weekly circuit");
+            }
+        }
         speedrun::GuestState idle;
         require(tracker.update(idle, 0, false, 1).empty(), "An idle frame unlocked something");
         speedrun::GuestState unknown = fighting(0.0f, 0.0f, 0.0f);
