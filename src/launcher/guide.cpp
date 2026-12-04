@@ -122,6 +122,7 @@ void Guide::close() {
     if (!peer_.empty()) drafts_[peer_] = read_draft();
     const bool restore = contains(GetForegroundWindow());
     DestroyWindow(hwnd_);
+    shown_ = {};
     if (restore && IsWindow(anchor_) && !IsIconic(anchor_)) SetForegroundWindow(anchor_);
 }
 
@@ -166,6 +167,8 @@ void Guide::switch_to(GuideTab tab) {
 
 void Guide::refresh() {
     if (!hwnd_ || !view_) return;
+    if (tab_ == GuideTab::messages && !peer_.empty() && contains(GetForegroundWindow()))
+        action_(GuideAction::select, tab_, peer_, {});
     auto model = view_(tab_, peer_);
     const auto row = [&] { return std::find_if(model.friends.begin(), model.friends.end(), [&](const auto &friendRow) { return friendRow.first == peer_; }); };
     if (!model.friends.empty() && row() == model.friends.end()) {

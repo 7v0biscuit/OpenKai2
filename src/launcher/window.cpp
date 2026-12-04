@@ -2061,10 +2061,8 @@ struct Window {
             auto* reply=new RetroReply;reply->kind=1;reply->game=game;
             std::error_code missing;
             reply->hash=!iso.empty() && std::filesystem::is_regular_file(iso,missing) ? retro::disc_hash(iso) : std::string();
-            if(!reply->hash.empty()) {
-                reply->lookup=retro::resolve(reply->hash);
-                if(reply->lookup.ok && reply->lookup.game && !token.empty())reply->set=retro::fetch_set(user,token,reply->lookup.game);
-            }
+            if(!reply->hash.empty()) reply->lookup=retro::resolve(reply->hash);
+            if(!token.empty()) reply->set=retro::fetch_set(user,token,reply->lookup.game ? reply->lookup.game : retro::set_id(achievements::disc_number(game)));
             if(!PostMessageW(target,retroMessage,0,reinterpret_cast<LPARAM>(reply)))delete reply;
         }).detach();
         if(page==achievementsPage)(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
@@ -2102,26 +2100,31 @@ struct Window {
         } else {
             if (reply->game!=achievementGame) { checkRetro(); return; }
             retroChecked=true;retroHash=reply->hash;retroLookupFailed=false;
-            retroGame=0;
+            const auto number=achievements::disc_number(achievementGame);
+            const bool variant=achievementGame==achievements::Game::budokai15 || achievementGame==achievements::Game::budokai25;
+            retroGame=reply->lookup.game;
             if(retroHash.empty()) {
-                const auto number=achievements::disc_number(achievementGame);
                 retroStatus=number==1 ? L"Choose your Budokai USA ISO from Play." : number==3 ? L"Choose your Budokai 3 USA ISO under Import." : L"Choose your Budokai 2 USA ISO from Play.";
             }
             else if(!reply->lookup.ok){retroStatus=wide(reply->lookup.error);retroLookupFailed=true;}
-            else {
-                retroGame=reply->lookup.game;
-                if(!retroGame)retroStatus=L"This disc is not linked on RetroAchievements yet. Built-in achievements work now; the set loads once RetroAchievements links this disc's hash.";
-                else if(settings.raToken.empty())retroStatus=L"This disc is linked on RetroAchievements. Sign in to load its achievements.";
-                else if(reply->set.ok) {
-                    const auto cached=retro::load_cache(retro::cache_path(achievements::disc_number(achievementGame)));
-                    if (cached.game==retroGame && cached.hash==retroHash)
-                        for(auto& entry:reply->set.entries)
-                            for(const auto& known:cached.entries)
-                                if(known.id==entry.id){entry.unlocked=known.unlocked;entry.hardcore=known.hardcore;entry.when=known.when;}
-                    reply->set.hash=retroHash;
-                    retroSet=std::move(reply->set);
-                    retroStatus=wide(retroSet.title)+L": "+std::to_wstring(retroSet.entries.size())+L" achievements, "+std::to_wstring(retroSet.earned())+L" of "+std::to_wstring(retroSet.points())+L" points earned.";
-                } else retroStatus=wide(reply->set.error);
+            else if(!retroGame) retroStatus=L"This disc can browse the official set. Live awards require a RetroAchievements-supported disc build.";
+            else if(variant) retroStatus=L"Viewing the original game's set. This mode earns OpenKai2 trophies.";
+            else if(settings.raToken.empty()) retroStatus=L"This disc supports live awards. Sign in to track your RetroAchievements.";
+            else retroStatus=L"This disc supports live RetroAchievements awards.";
+            if (reply->set.ok) {
+                const auto cached=retro::load_cache(retro::cache_path(number));
+                if (cached.game==reply->set.game)
+                    for(auto& entry:reply->set.entries)
+                        for(const auto& known:cached.entries)
+                            if(known.id==entry.id && known.unlocked) {
+                                if (!reply->set.unlocks_known) { entry.unlocked|=known.unlocked;entry.hardcore|=known.hardcore; }
+                                if (entry.unlocked) entry.when=known.when;
+                            }
+                reply->set.hash=retroHash;
+                retroSet=std::move(reply->set);
+                if (!running()) retro::save_cache(retro::cache_path(number),retroSet);
+            } else if (!reply->set.error.empty() && retroStatus.empty()) {
+                retroStatus=wide(reply->set.error);
             }
         }
         if(page==achievementsPage){layout();refreshEnabled();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);}
@@ -6174,6 +6177,7 @@ struct Window {
                 position(RaPassword,contentLeft+34+field+gap,row,field-20,40);
                 position(RaSignIn,contentLeft+24+2*(field+gap),row,160,40);
                 position(RaOpenSite,contentLeft+24+2*(field+gap)+160+gap,row,190,40);
+                position(RaOpenSet,right-174,398,150,32);
             } else {
                 const int combo=std::clamp(content-48-4*(150+gap),260,440);
                 position(RaHardcore,contentLeft+24,row,combo,40);
@@ -7391,7 +7395,7 @@ struct Window {
         const bool signedIn=!settings.raToken.empty();
         text(dc,signedIn ? L"Signed in as "+wide(settings.raUser) : std::wstring(L"Sign in with your free retroachievements.org account to earn their achievements too."),
              contentLeft+24,292,content-48,20,fonts.caption,signedIn ? green : muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        text(dc,retroStatus,contentLeft+24,394,content-48,20,fonts.caption,retroLookupFailed ? red : muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,retroStatus,contentLeft+24,382,content-(signedIn ? 48 : 216),22,fonts.caption,retroLookupFailed ? red : muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if(!retroHash.empty())
             text(dc,L"Disc hash "+wide(retroHash)+(retroGame ? L" \u00b7 game "+std::to_wstring(retroGame) : std::wstring()),
                  contentLeft+24,416,content-48,20,fonts.caption,faint,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -12610,11 +12614,15 @@ struct Window {
     }
     void guideAction(GuideAction action,GuideTab tab,const std::string &peer,const std::wstring &text) {
         try {
+            if (action==GuideAction::select) {
+                if (tab==GuideTab::messages && !peer.empty() && unreadMessages(peer)) {
+                    for (auto &entry:messages) if (entry.peer==peer) entry.unread=false;
+                    saveGuideHistory();
+                }
+                return;
+            }
             guideStatus.clear();
-            if (action==GuideAction::select && tab==GuideTab::messages && unreadMessages(peer) && !peer.empty()) {
-                for (auto &entry:messages) if (entry.peer==peer) entry.unread=false;
-                saveGuideHistory();
-            } else if (action==GuideAction::send && tab==GuideTab::messages) {
+            if (action==GuideAction::send && tab==GuideTab::messages) {
                 const auto body=utf8(trimmed(text));
                 if (!online::valid_message(body)) guideStatus=L"Enter a message of up to 480 UTF-8 bytes.";
                 else if (!directory || !isFriend(peer) || isBlocked(peer)) guideStatus=L"Connect with an online friend to send a message.";
@@ -14182,7 +14190,7 @@ struct Window {
             (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;
         }
         if(id==RaOpenSet && notification==BN_CLICKED) {
-            const auto url=retroGame ? L"https://retroachievements.org/game/"+std::to_wstring(retroGame) : wide(retro::site);
+            const auto url=L"https://retroachievements.org/game/"+std::to_wstring(retroGame ? retroGame : retro::set_id(achievements::disc_number(achievementGame)));
             ShellExecuteW(hwnd,L"open",url.c_str(),nullptr,nullptr,SW_SHOWNORMAL);return;
         }
         if(id==RaOpenSite && notification==BN_CLICKED) {ShellExecuteW(hwnd,L"open",wide(retro::site).c_str(),nullptr,nullptr,SW_SHOWNORMAL);return;}

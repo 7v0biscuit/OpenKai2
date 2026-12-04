@@ -485,6 +485,46 @@ int main(int argc,char** argv) {
         std::filesystem::create_directories(root);
         struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove_all(path,ec);}} cleanup{root};
         require(SetEnvironmentVariableW(L"LOCALAPPDATA",root.c_str())!=FALSE,"Cannot isolate settings");
+        if (argc==2 && std::string(argv[1])=="--game-guide") {
+            Settings settings;
+            settings.autoUpdates=false;
+            settings.onlineLobby="127.0.0.1:9";
+            create_first_profile(settings,"Guide Tester");
+            write_settings(settings_path(),settings);
+            std::exception_ptr failure;
+            std::thread driver([&] {
+                HWND launcher{}, game{};
+                try {
+                    wait_until([&]{launcher=FindWindowW(L"OpenKai2.Launcher",nullptr);return launcher!=nullptr;},"Guide host did not start");
+                    require(!IsWindowVisible(launcher),"Direct play showed the background launcher");
+                    game=CreateWindowExW(0,L"STATIC",L"OpenKai2 test game",WS_OVERLAPPEDWINDOW,100,100,640,440,
+                                        nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+                    require(game!=nullptr,"Could not create the game window fixture");
+                    SetPropW(game,L"OpenKai2.GameMode",reinterpret_cast<HANDLE>(4));
+                    ShowWindow(game,SW_SHOW);
+                    SetForegroundWindow(game);
+                    wait_until([&]{return GetForegroundWindow()==game;},"The game window did not receive focus");
+                    PostMessageW(launcher,WM_HOTKEY,40,0);
+                    HWND guide{};
+                    wait_until([&]{guide=FindWindowW(L"OpenKai2.Guide",nullptr);return IsWindowVisible(guide);},"In-game shortcut did not show the Guide");
+                    require((GetWindowLongPtrW(guide,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0,"Game Guide was not layered over the game");
+                    SendMessageW(guide,WM_COMMAND,MAKEWPARAM(103,BN_CLICKED),0);
+                    wchar_t trophies[2048]{};
+                    GetWindowTextW(GetDlgItem(guide,111),trophies,2048);
+                    require(std::wcsstr(trophies,L"Budokai 3 trophies") && std::wcsstr(trophies,L"Ready to Train"),
+                            "The Guide did not show the running game's trophies");
+                    PostMessageW(GetDlgItem(guide,111),WM_KEYDOWN,VK_ESCAPE,1);
+                    wait_until([&]{return !IsWindow(guide);},"Escape did not return from the overlay");
+                } catch (...) {failure=std::current_exception();}
+                if (game) DestroyWindow(game);
+                if (launcher) PostMessageW(launcher,WM_CLOSE,0,0);
+            });
+            try {run_window({},GetCurrentProcessId());} catch (...) {driver.join();throw;}
+            driver.join();
+            if (failure) std::rethrow_exception(failure);
+            std::cout<<"Hidden Guide host, in-game window layering, game-specific trophies, and Escape return passed.\n";
+            return 0;
+        }
         if (argc==2 && std::string(argv[1])=="--online-hub") {
             namespace online=openkai2::online;
             struct LocalService {

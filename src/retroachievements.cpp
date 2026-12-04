@@ -284,8 +284,27 @@ SetInfo fetch_set(const std::string &user, const std::string &token, unsigned ga
         set.error = response.response.error_message ? response.response.error_message : "RetroAchievements did not send the set.";
     }
     rc_api_destroy_fetch_game_sets_response(&response);
+    if (set.ok && !token.empty()) {
+        set.unlocks_known = true;
+        for (const bool hardcore : {false,true}) {
+            rc_api_fetch_user_unlocks_request_t request{user.c_str(),token.c_str(),game,hardcore ? 1u : 0u};
+            const auto result=call([&](rc_api_request_t &api) { return rc_api_init_fetch_user_unlocks_request(&api,&request); });
+            const auto rawUnlocks=server(result);
+            rc_api_fetch_user_unlocks_response_t unlocks{};
+            if (rc_api_process_fetch_user_unlocks_server_response(&unlocks,&rawUnlocks)==RC_OK && unlocks.response.succeeded) {
+                for (uint32_t i=0;i<unlocks.num_achievement_ids;++i) {
+                    const auto id=unlocks.achievement_ids[i];
+                    const auto row=std::find_if(set.entries.begin(),set.entries.end(),[&](const auto &entry) { return entry.id==id; });
+                    if (row!=set.entries.end()) { row->unlocked=true;row->hardcore=hardcore; }
+                }
+            } else set.unlocks_known=false;
+            rc_api_destroy_fetch_user_unlocks_response(&unlocks);
+        }
+    }
     return set;
 }
+
+unsigned set_id(unsigned disc) { return disc==1 ? 20444u : disc==3 ? 19193u : budokai2_game; }
 
 std::filesystem::path cache_path(unsigned disc) {
     return default_cache_directory().parent_path() /

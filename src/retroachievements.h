@@ -12,6 +12,7 @@ namespace openkai2::retro {
 inline constexpr unsigned budokai2_game = 19174;
 inline constexpr const char *set_page = "https://retroachievements.org/game/19174";
 inline constexpr const char *site = "https://retroachievements.org/";
+unsigned set_id(unsigned disc);
 
 struct Http {
     int status = 0;
@@ -48,6 +49,7 @@ struct SetInfo {
     unsigned game = 0;
     std::string title, hash, error;
     std::vector<Entry> entries;
+    bool unlocks_known = false;
     unsigned points() const;
     unsigned earned() const;
 };
