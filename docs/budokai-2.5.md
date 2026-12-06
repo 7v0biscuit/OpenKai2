@@ -32,8 +32,9 @@ effect, brightness, game audio and volume, controller bindings, Discord
 activity, PS2 load times, high frame rate and the FPS counter (F7 hides it). The keyboard direction keys also steer the left
 stick, so Goku can fly across the Dragon Universe map without a controller.
 HD texture packs are made for Budokai 2 and stay off. The Budokai 2 mod
-tools, CPU difficulty levels, randomizer, run-ahead, speedrun splits and save
-states are not available in Budokai 2.5.
+tools, CPU difficulty levels, randomizer, run-ahead and speedrun splits are
+not available in Budokai 2.5. **F5** saves a state and **F9** loads it; see
+[Save states](save-states.md). Budokai 3 (original) has no save states.
 
 ## High frame rate
 

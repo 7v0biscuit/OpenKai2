@@ -10,6 +10,10 @@ VU1, sound, and timers. Loading one puts the game back exactly where it was.
 
 A short message shows when the state is saved or loaded.
 
+Budokai 1, Budokai 1.5 and Budokai 2.5 have save states too, with F5 and F9 and
+one slot each, stored separately from Budokai 2's slot. Budokai 3 (original)
+has none. Load state on the Play page applies to Budokai 2 only.
+
 **Load state** on the launcher's Play page starts the game and loads slot 1 as
 soon as the game is running. If the state cannot load yet (for example while
 the opening movie plays), it tries again every second for up to 30 seconds.

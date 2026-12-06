@@ -5,6 +5,7 @@
 #include "vblank_rate.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -24,6 +25,37 @@ std::atomic<bool> restorePending{false};
 uint32_t battleBase = 0;
 std::vector<uint8_t> battlePrevious, battleCurrent, battleHeld;
 std::vector<std::pair<uint32_t, uint32_t>> heldTasks;
+constexpr unsigned speed_window = 120u, slow_windows_to_lower = 2u;
+constexpr double full_speed_seconds = speed_window / 60.0, slow_ratio = 1.06, pause_seconds = 1.0;
+std::chrono::steady_clock::time_point lastLogicFrame{};
+double windowSeconds = 0.0;
+unsigned windowFrames = 0, slowWindows = 0;
+
+void resetSpeedWindow() {
+    lastLogicFrame = {};
+    windowSeconds = 0.0;
+    windowFrames = 0;
+    slowWindows = 0;
+}
+
+void checkBattleSpeed() {
+    const auto now = std::chrono::steady_clock::now();
+    const bool first = lastLogicFrame == std::chrono::steady_clock::time_point{};
+    const double gap = first ? 0.0 : std::chrono::duration<double>(now - lastLogicFrame).count();
+    lastLogicFrame = now;
+    if (first || gap > pause_seconds) return;
+    windowSeconds += gap;
+    if (++windowFrames < speed_window) return;
+    const double seconds = windowSeconds;
+    windowSeconds = 0.0;
+    windowFrames = 0;
+    slowWindows = seconds > full_speed_seconds * slow_ratio ? slowWindows + 1u : 0u;
+    if (slowWindows < slow_windows_to_lower || highFps <= 1u) return;
+    slowWindows = 0;
+    --highFps;
+    std::cout << "[highfps] lowered to " << 60u * highFps << " frames per second to keep battles at full speed (game logic ran at "
+              << unsigned(speed_window / seconds + 0.5) << " frames per second)" << std::endl;
+}
 
 uint32_t guestWord(const uint8_t *memory, uint32_t address) {
     uint32_t value = 0;
@@ -129,6 +161,7 @@ void scheduleTasks(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) 
         phaseCounter = 0;
         battleCurrent.clear();
         lastLogicTick = 0;
+        resetSpeedWindow();
         std::cout << "[highfps] " << (battle ? "battle" : "scene") << " presents " << 60u * rate
                   << " frames per second with game logic at 60" << std::endl;
         if (battle)
@@ -142,7 +175,10 @@ void scheduleTasks(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) 
     if (battle) {
         const unsigned phase = phaseCounter;
         phaseCounter = (phaseCounter + 1u) % rate;
-        if (phase == 0u) setFrameStep(memory, runtime->eeScheduler().currentVSyncTick(), rate);
+        if (phase == 0u) {
+            setFrameStep(memory, runtime->eeScheduler().currentVSyncTick(), rate);
+            checkBattleSpeed();
+        }
         else drawPass(memory, phase, rate, resumeFromDraw);
     }
     originalScheduler(memory, context, runtime);
@@ -188,6 +224,7 @@ void reset_high_frame_rate() {
     restorePending.store(false, std::memory_order_relaxed);
     phaseCounter = 0;
     lastLogicTick = 0;
+    resetSpeedWindow();
 }
 
 }

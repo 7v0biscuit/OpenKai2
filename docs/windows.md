@@ -291,8 +291,10 @@ back before the next game frame. The extra frames show the game up to one game
 frame later than it would otherwise appear.
 
 Menus, story maps and movies stay at 60 FPS. The rate never goes above the
-frame rate cap, and each extra frame is a full render, so a slower graphics
-card may not hold 240. High frame rate is off online, in speedrun mode, with
+frame rate cap, and each extra frame is a full render, so a slower PC may not
+hold 240. When a battle runs below full speed for a few seconds, OpenKai2
+lowers the rate one step at a time (240, 180, 120, then 60) so the fight stays
+at full speed, and the log shows `[highfps] lowered to N frames per second`. High frame rate is off online, in speedrun mode, with
 run-ahead on and in RetroAchievements hardcore mode, where every frame must
 match the original game. F5 save states wait for the next game frame, so they
 never store a blended picture. The log shows
