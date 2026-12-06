@@ -2057,18 +2057,18 @@ struct Window {
         const int titleTop=int(logicalHeight*0.2);
         text(dc,users.empty() ? L"Welcome to OpenKai2" : L"Who's playing?",0,titleTop-6,logicalWidth,48,fonts.title,fade(RGB(250,246,236),enter),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
         text(dc,users.empty() ? L"Create a profile to start playing." : L"Choose your profile to sign in.",0,titleTop+48,logicalWidth,24,fonts.body,fade(RGB(222,214,200),enter),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
-        const double small=p(132),large=p(168),gap=p(34);
+        const double tileSize=p(132),focusSize=p(168),gap=p(34);
         const double row=height*0.53;
-        const double span=(count-1)*(small+gap);
+        const double span=(count-1)*(tileSize+gap);
         double first=width*0.5-span*0.5;
-        if (span>width-p(240)) first=width*0.5-signInAt*(small+gap);
+        if (span>width-p(240)) first=width*0.5-signInAt*(tileSize+gap);
         Gdiplus::Graphics graphics(dc);
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         for (int i=0;i<count;++i) {
             const double focus=std::max(0.0,1.0-std::fabs(i-signInAt));
-            const double size=small+(large-small)*focus;
-            const double cx=first+i*(small+gap);
-            if (cx<-large || cx>width+large) continue;
+            const double size=tileSize+(focusSize-tileSize)*focus;
+            const double cx=first+i*(tileSize+gap);
+            if (cx<-focusSize || cx>width+focusSize) continue;
             const double alpha=enter*(0.55+0.45*focus);
             const RECT tile{LONG(cx-size/2),LONG(row-size/2),LONG(cx+size/2),LONG(row+size/2)};
             signInHits.push_back({tile,i});
