@@ -21,6 +21,7 @@ struct HighFrameRateGame {
     std::function<bool(const char *name, uint32_t flags)> drawTask;
 };
 
+bool high_frame_rate_blends(float before, float after);
 unsigned high_frame_rate_limit(unsigned requested, const std::string &fpsLimit);
 void install_high_frame_rate(PS2Runtime &runtime, HighFrameRateGame game, unsigned rate);
 bool high_frame_rate_drawing();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "runtime_checks.h"
 #include "machine_state.h"
+#include "high_frame_rate.h"
 #include "runtime_layout.h"
 #include "sound_checks.h"
 #include "dma_checks.h"
@@ -389,6 +390,10 @@ int run_runtime_checks() {
         throw std::runtime_error("Speedrun mode accepted a manual save or load request");
     enable_manual_machine_states(true);
     std::cout << "Runtime speedrun state policy passed: manual save/load requests rejected without queuing.\n";
+    if (!high_frame_rate_blends(1.0f, 1.5f) || !high_frame_rate_blends(-40.0f, -38.0f) || high_frame_rate_blends(3.1f, -3.1f) ||
+        high_frame_rate_blends(-1.0f, 1.0f) || high_frame_rate_blends(2.0f, 500.0f) || high_frame_rate_blends(0.0f, 1.0f))
+        throw std::runtime_error("High frame rate blended a turn, a facing flip or a camera cut");
+    std::cout << "Runtime high frame rate regression passed: smooth motion blends, sign flips and cuts snap.\n";
     verify_runtime_layout(sizeof(VU1Interpreter),sizeof(PS2Runtime));
     verify_vector_runtime();
     verify_vector_backend();

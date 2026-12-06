@@ -74,10 +74,6 @@ uint32_t battleAddress(const uint8_t *memory) {
     return base >= 0x100000u && base <= PS2_RAM_SIZE - game.battleBytes ? base : 0u;
 }
 
-bool interpolable(float value) {
-    const float magnitude = std::fabs(value);
-    return std::isfinite(value) && magnitude > 1e-6f && magnitude < 1e6f;
-}
 
 void blendBattle(uint8_t *memory, float weight) {
     float *target = reinterpret_cast<float *>(memory + battleBase);
@@ -85,8 +81,7 @@ void blendBattle(uint8_t *memory, float weight) {
     const float *after = reinterpret_cast<const float *>(battleCurrent.data());
     for (size_t i = 0; i < game.battleBytes / 4u; ++i) {
         const float a = before[i], b = after[i];
-        if (a == b || target[i] != b || !interpolable(a) || !interpolable(b)) continue;
-        if (std::fabs(b - a) > 64.0f + 0.5f * std::fabs(b)) continue;
+        if (a == b || target[i] != b || !high_frame_rate_blends(a, b)) continue;
         target[i] = a + (b - a) * weight;
     }
 }
@@ -194,6 +189,15 @@ bool has_battle_task(const uint8_t *memory, const HighFrameRateGame &layout) {
         task = guestWord(memory, task + task_next) & 0x1ffffffu;
     }
     return false;
+}
+
+bool high_frame_rate_blends(float before, float after) {
+    const auto interpolable = [](float value) {
+        const float magnitude = std::fabs(value);
+        return std::isfinite(value) && magnitude > 1e-6f && magnitude < 1e6f;
+    };
+    if (!interpolable(before) || !interpolable(after) || std::signbit(before) != std::signbit(after)) return false;
+    return std::fabs(after - before) <= 64.0f + 0.5f * std::fabs(after);
 }
 
 unsigned high_frame_rate_limit(unsigned requested, const std::string &fpsLimit) {
