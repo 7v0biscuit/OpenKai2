@@ -4,6 +4,7 @@
 #include "cpu_difficulty.h"
 #include "disc_image.h"
 #include "ps2_runtime.h"
+#include "state_archive.h"
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -317,7 +318,10 @@ int main(int argc, char *argv[]) {
     game.variantMode = "Budokai 1.5 gameplay";
     game.prepareVariant = openkai2::install_budokai15;
     game.variantOverlay = openkai2::draw_budokai15;
-    game.variantReset = openkai2::reset_budokai15;
+    game.variantState = openkai2::serialize_budokai15;
+    game.hostState = [](StateArchive &archive) {
+        archive(humanSide, computerSide, computerRuns, cpuTracker, tournamentPicked, randomState, lastRandom);
+    };
     game.randomizer = [](bool on) {
         randomState ^= uint64_t(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
         randomizing.store(on, std::memory_order_relaxed);

@@ -248,6 +248,18 @@ unsigned active_level() {
     return state.memory && state.level && state.tracker.versus_cpu() ? state.level : 0u;
 }
 
+Tracker active_tracker() {
+    auto &state = installed();
+    std::lock_guard lock(state.mutex);
+    return state.tracker;
+}
+
+void set_active_tracker(const Tracker &tracker) {
+    auto &state = installed();
+    std::lock_guard lock(state.mutex);
+    state.tracker = tracker;
+}
+
 void on_frame() {
     speedrun::enforce_run_settings();
     auto &state = installed();

@@ -31,6 +31,7 @@ class Randomizer {
     unsigned prepare(uint8_t *memory, size_t bytes, uint32_t request);
     uint8_t last() const { return last_.load(std::memory_order_relaxed); }
     uint64_t changes() const { return changes_.load(std::memory_order_acquire); }
+    template <typename Archive> void serializeState(Archive &archive) { archive(state_, last_); }
 
   private:
     uint8_t pick();

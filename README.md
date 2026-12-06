@@ -69,7 +69,7 @@ Choose widescreen, upscaling or a display cap up to 240 FPS. Game simulation kee
 
 - **Saves** imports supported memory-card saves and makes ZIP backups. In regular offline play, **F5** saves a state and **F9** loads it. Save states require the same build and disc. [Memory-card backups](docs/windows.md#save-import-and-backups) · [Save states](docs/save-states.md)
 - **Speedrun** times Dragon World and World Tournament runs, with automatic splits, optional permadeath and a checksummed run log. Use the category rules to check what counts for a leaderboard submission. [Speedrun guide](docs/speedrun.md)
-- **Achievements** tracks 42 Budokai 2 goals and five trophies each for Budokai 1, 1.5, 2.5 and 3. Select a title to see local trophies and linked RetroAchievements progress. [Achievements guide](docs/achievements.md)
+- **Achievements** tracks 46 Budokai 2 goals and 15 trophies each for Budokai 1, 1.5, 2.5 and 3, plus weekly challenges and monthly challenges that rotate each month. Select a title to see local trophies and linked RetroAchievements progress. [Achievements guide](docs/achievements.md)
 
 ## Experimental features
 

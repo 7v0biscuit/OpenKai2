@@ -5,7 +5,7 @@ Wave home's Game menu, or search for "achievements" with Ctrl+K.
 
 ## Built-in achievements
 
-Budokai 2 has 42 local achievements. You can earn them with your OpenKai2 profile, including while offline.
+Budokai 2 has 46 local achievements. You can earn them with your OpenKai2 profile, including while offline.
 
 - **Battles:** 1, 10, 50, 200 and 500 wins; 100 battles fought; 5 wins in a
   row; a flawless win; a comeback with under a tenth of your health and another
@@ -25,6 +25,9 @@ Budokai 2 has 42 local achievements. You can earn them with your OpenKai2 profil
   quarter while your opponent had over three quarters, winning in under 6
   seconds, winning a time-out by less than 5% of your health, a flawless online
   win and three online wins in a row.
+- **Challenges:** completing a weekly challenge, completing 10 weekly
+  challenges, completing a monthly challenge, and completing all three monthly
+  challenges in the same month.
 
 Z level achievements count the lowest level used during the fight, and only
 when you fight the CPU, so changing the level with F6 partway through doesn't
@@ -35,7 +38,25 @@ in `achievements.ini` next to the launcher settings.
 
 ## Budokai 1, 1.5, 2.5 and 3
 
-Each mode tracks five trophies separately for the active local profile. Play for one minute or twenty minutes in one session, enter your first or tenth battle, or spend five minutes in battle across sessions. Pick the game on **Achievements** to see its totals. During play, **Ctrl+Shift+G** opens the Guide to the running game’s progress.
+Each mode tracks 15 trophies separately for the active local profile. Play for one minute or twenty minutes in one session, enter your first or tenth battle, spend five minutes in battle across sessions, knock out your first or 25th opponent, perform the featured drill once, five times or twenty times, finish three weekly circuits, and complete weekly and monthly challenges. Pick the game on **Achievements** to see its totals.
+
+## Weekly and monthly challenges
+
+The **Achievements** page shows a challenge board for each game and profile.
+
+- **Weekly challenges** reset every Monday at 00:00 UTC. Each week has a
+  featured four-button drill (the weekly circuit) plus three challenges, each
+  with a different goal: knock out opponents, enter battles, spend time in
+  battle, perform the featured drill, or play for a set time. Each challenge
+  says what it needs, shows your progress and pays its XP once.
+- **Monthly challenges** follow the calendar month in UTC. Each month has a
+  theme and three larger challenges, including ones that count weekly circuits
+  and weekly challenges finished that month. Completing all three earns the
+  **Full Moon** trophy.
+
+Each game and month gets its own set, so the boards differ between games and
+change every week and month. A pop-up names each challenge you complete during
+play, and the Guide (Ctrl+Shift+G) lists the current boards. During play, **Ctrl+Shift+G** opens the Guide to the running game’s progress.
 
 ## RetroAchievements
 

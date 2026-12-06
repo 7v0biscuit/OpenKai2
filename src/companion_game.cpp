@@ -209,7 +209,8 @@ struct GameTrophies {
     achievements::DrillInput input;
     std::function<float(const uint8_t *)> opponent;
     float previousHP=-1;
-    bool performed=false;
+    bool performed=false, entered=false;
+    double playClock=0, fightClock=0, fightRun=0, calm=0;
     std::function<bool(const uint8_t *)> battle;
     std::unique_ptr<retro::Session> retro;
     std::deque<std::string> notices;
@@ -231,23 +232,48 @@ struct GameTrophies {
                 const bool fighting=state.battle(mem);
                 auto &p=state.tracker.progress();
                 const auto before=p;
+                const double step=std::clamp(now-state.previous,0.0,0.25);
                 state.tracker.update(now-state.previous,fighting);
-                const auto week=achievements::circuit_week(std::time(nullptr));
+                const auto stamp=int64_t(std::time(nullptr));
+                const auto week=achievements::circuit_week(stamp);
+                const auto challenge=[&](achievements::Measure measure,unsigned amount) {
+                    for (const auto &done:achievements::record(p,state.game,stamp,measure,amount))
+                        state.enqueue(std::string(done.monthly ? "Monthly challenge  /  " : "Weekly challenge  /  ")+done.challenge->title+"  +"+std::to_string(done.challenge->reward)+" XP");
+                };
+                const auto seconds=[&](double &clock) {
+                    clock+=step;
+                    const unsigned whole=unsigned(clock);
+                    clock-=whole;
+                    return whole;
+                };
+                if (const unsigned played=seconds(state.playClock)) challenge(achievements::Measure::play_seconds,played);
+                if (fighting) {
+                    state.calm=0;
+                    state.fightRun+=step;
+                    if (const unsigned fought=seconds(state.fightClock)) challenge(achievements::Measure::battle_seconds,fought);
+                    if (!state.entered && state.fightRun>=1.0) { state.entered=true;challenge(achievements::Measure::battles,1); }
+                } else if ((state.calm+=step)>=2.0) {
+                    state.entered=false;
+                    state.fightRun=0;
+                }
                 const bool drill=state.input.sample(achievements::weekly_drill(state.game,week),fighting,primary_pad_buttons.load(),now);
                 if (drill) {
                     state.performed=true;
-                    if (achievements::record_drill(p,state.game,week)) state.enqueue("Weekly circuit complete  +"+std::to_string(achievements::weekly_drill(state.game,week).reward)+" XP");
+                    const bool circuit=achievements::record_drill(p,state.game,week);
+                    if (circuit) state.enqueue("Weekly circuit complete  +"+std::to_string(achievements::weekly_drill(state.game,week).reward)+" XP");
+                    challenge(achievements::Measure::drills,1);
+                    if (circuit) challenge(achievements::Measure::circuits,1);
                 }
                 if (!fighting && state.performed) { p.xp+=10;state.performed=false; }
                 const float hp=state.opponent && fighting ? state.opponent(mem) : -1.f;
-                if (state.previousHP>0 && hp==0) { ++p.wins;p.xp+=25;state.enqueue("Knockout  +25 XP"); }
+                if (state.previousHP>0 && hp==0) { ++p.wins;p.xp+=25;state.enqueue("Knockout  +25 XP");challenge(achievements::Measure::knockouts,1); }
                 state.previousHP=hp;
                 for (const auto &trophy:achievements::companion_definitions) {
                     if (before.value(trophy)>=trophy.goal || p.value(trophy)<trophy.goal) continue;
                     p.xp+=trophy.points;
                     state.enqueue(std::string(achievements::rarity(trophy.points))+"  /  "+trophy.title+"  +"+std::to_string(trophy.points)+" XP");
                 }
-                if (drill || before.xp!=p.xp || now - state.saved >= 10.0) {
+                if (drill || before.xp!=p.xp || before.weekly.done!=p.weekly.done || before.monthly.done!=p.monthly.done || now - state.saved >= 10.0) {
                     achievements::save_companion(state.file, state.tracker.progress());
                     state.saved = now;
                 }
@@ -411,12 +437,8 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
                 if (archive.loading()) reset_high_frame_rate();
             }), true);
             (void)parts;
-            if (variant && game.variantReset) {
-                auto reset = game.variantReset;
-                add_machine_state_part([reset](StateArchive &archive) {
-                    if (archive.loading()) reset();
-                });
-            }
+            if (game.hostState) add_machine_state_part(game.hostState);
+            if (variant && game.variantState) add_machine_state_part(game.variantState);
         }
         runtime.setDebugUiCallbacks([](PS2Runtime &, void *) {}, GameTrophies::render, nullptr, &trophies);
         if (!runtime.initialize(game.windowTitle.c_str()))
@@ -444,7 +466,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             takeNotice = game.takeNotice;
             std::cout << "[randomizer] on: " << game.randomizerModes << " fights use a random character" << std::endl;
         }
-        if (!original && !variant && !hardcore) {
+        if (!original && !hardcore) {
             const char *runAheadEnvironment = std::getenv("OPENKAI2_RUNAHEAD");
             configure_run_ahead(runAheadEnvironment && *runAheadEnvironment ? unsigned(std::strtoul(runAheadEnvironment, nullptr, 10))
                                                                              : preferences.runAhead);

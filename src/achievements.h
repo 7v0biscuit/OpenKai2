@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "speedrun.h"
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -60,6 +61,10 @@ inline constexpr Definition definitions[] = {
     {"online_flawless", "Online Untouchable", "Win an online battle without losing any health.", 30, 1},
     {"online_streak", "Online Rampage", "Win 3 online battles in a row.", 25, 3},
     {"clean_sweep", "Clean Sweep", "Finish a speedrun without losing a battle.", 25, 1},
+    {"weekly_challenge", "Weekly Warrior", "Complete a weekly challenge.", 10, 1},
+    {"weekly_challenge_10", "Seasoned Fighter", "Complete 10 weekly challenges.", 30, 10},
+    {"monthly_challenge", "Monthly Medalist", "Complete a monthly challenge.", 20, 1},
+    {"monthly_sweep", "Full Moon", "Complete all three monthly challenges in the same month.", 50, 1},
 };
 inline constexpr size_t definition_count = sizeof(definitions) / sizeof(definitions[0]);
 const Definition *find(const std::string &id);
@@ -90,12 +95,58 @@ inline constexpr Definition companion_definitions[] = {
     {"form_twenty", "Constellation", "Perform twenty featured drills.", 45, 20},
     {"weekly_three", "Circuit Champion", "Complete three weekly circuits in this mode.", 65, 3},
     {"battle_time", "Training Circuit", "Spend five minutes in battle across your sessions.", 20, 300},
+    {"first_knockout", "Down for the Count", "Knock out an opponent.", 5, 1},
+    {"knockouts_25", "Knockout Artist", "Knock out 25 opponents.", 25, 25},
+    {"weekly_challenge", "Weekly Warrior", "Complete a weekly challenge.", 10, 1},
+    {"weekly_challenge_10", "Seasoned Fighter", "Complete 10 weekly challenges.", 30, 10},
+    {"monthly_challenge", "Monthly Medalist", "Complete a monthly challenge.", 20, 1},
+    {"monthly_sweep", "Full Moon", "Complete all three monthly challenges in the same month.", 50, 1},
+};
+
+enum class Measure : unsigned { drills, knockouts, battles, battle_seconds, play_seconds, circuits, challenges, count };
+inline constexpr size_t measure_count = size_t(Measure::count);
+struct Challenge {
+    const char *id;
+    const char *title;
+    const char *description;
+    Measure measure;
+    unsigned goal, reward;
+};
+inline constexpr Challenge weekly_pool[] = {
+    {"week_knockouts_3", "Opening Rounds", "Knock out 3 opponents this week.", Measure::knockouts, 3, 60},
+    {"week_knockouts_8", "Heavy Hitter", "Knock out 8 opponents this week.", Measure::knockouts, 8, 120},
+    {"week_battles_5", "Sparring Partner", "Enter 5 battles this week.", Measure::battles, 5, 50},
+    {"week_battles_12", "Daily Training", "Enter 12 battles this week.", Measure::battles, 12, 110},
+    {"week_battle_minutes_5", "Gravity Chamber", "Spend 5 minutes in battle this week.", Measure::battle_seconds, 300, 60},
+    {"week_battle_minutes_15", "Endurance Test", "Spend 15 minutes in battle this week.", Measure::battle_seconds, 900, 130},
+    {"week_drills_6", "Form Practice", "Perform the featured drill 6 times in battle this week.", Measure::drills, 6, 90},
+    {"week_play_30", "Dedicated Student", "Play for 30 minutes this week.", Measure::play_seconds, 1800, 70},
+    {"week_play_60", "Hyperbolic Hour", "Play for an hour this week.", Measure::play_seconds, 3600, 120},
+};
+inline constexpr Challenge monthly_pool[] = {
+    {"month_knockouts_20", "Tournament Season", "Knock out 20 opponents this month.", Measure::knockouts, 20, 250},
+    {"month_knockouts_40", "Saga Finale", "Knock out 40 opponents this month.", Measure::knockouts, 40, 400},
+    {"month_battles_30", "Battle Calendar", "Enter 30 battles this month.", Measure::battles, 30, 250},
+    {"month_battle_minutes_45", "Room of Spirit and Time", "Spend 45 minutes in battle this month.", Measure::battle_seconds, 2700, 300},
+    {"month_drills_20", "Kata Master", "Perform the featured drill 20 times in battle this month.", Measure::drills, 20, 300},
+    {"month_circuits_2", "Circuit Regular", "Complete 2 weekly circuits this month.", Measure::circuits, 2, 250},
+    {"month_challenges_5", "Challenge Hunter", "Complete 5 weekly challenges this month.", Measure::challenges, 5, 350},
+    {"month_play_180", "Long Haul", "Play for 3 hours this month.", Measure::play_seconds, 10800, 300},
+};
+inline constexpr size_t weekly_challenge_count = 3, monthly_challenge_count = 3;
+struct Period {
+    int64_t id = -1;
+    std::array<unsigned, measure_count> counts{};
+    unsigned done = 0;
+    unsigned value(Measure measure) const { return counts[size_t(measure)]; }
 };
 struct CompanionProgress {
     unsigned drills=0, circuits=0, xp=0, weeklyCount=0, wins=0;
     int64_t week=-1;
     bool special=false;
     unsigned best_session = 0, battles = 0, battle_seconds = 0;
+    Period weekly, monthly;
+    unsigned weekly_challenges = 0, monthly_challenges = 0, monthly_sweeps = 0;
     unsigned value(const Definition &definition) const;
 };
 std::filesystem::path companion_path(const std::string &profile, Game game);
@@ -119,6 +170,18 @@ public:
     bool sample(const Drill &,bool battle,uint16_t held,double now);
 };
 bool record_drill(CompanionProgress &,Game,int64_t week);
+int64_t challenge_month(int64_t stamp);
+std::string month_name(int64_t month);
+const char *month_theme(int64_t month);
+std::array<const Challenge *, weekly_challenge_count> weekly_challenges(Game game, int64_t week);
+std::array<const Challenge *, monthly_challenge_count> monthly_challenges(Game game, int64_t month);
+unsigned weekly_value(const CompanionProgress &progress, const Challenge &challenge, int64_t week);
+unsigned monthly_value(const CompanionProgress &progress, const Challenge &challenge, int64_t month);
+struct Completion {
+    const Challenge *challenge;
+    bool monthly;
+};
+std::vector<Completion> record(CompanionProgress &progress, Game game, int64_t stamp, Measure measure, unsigned amount = 1);
 class CompanionTracker {
 public:
     explicit CompanionTracker(CompanionProgress progress) : progress_(progress) {}
@@ -141,6 +204,7 @@ struct Run {
 class Tracker {
   public:
     std::vector<const Definition *> finished(const Run &run, int64_t stamp);
+    std::vector<const Definition *> challenges(unsigned weekly, unsigned monthly, unsigned sweeps, int64_t stamp);
     void set_cpu(unsigned level) { cpu_ = level; }
     explicit Tracker(Progress progress = {}) : progress_(std::move(progress)) {}
     std::vector<const Definition *> update(const speedrun::GuestState &state, double now, bool online, int64_t stamp);

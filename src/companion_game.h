@@ -7,6 +7,8 @@
 #include <functional>
 #include <string>
 
+class StateArchive;
+
 class PS2Runtime;
 
 namespace openkai2 {
@@ -28,7 +30,8 @@ struct CompanionGame {
     std::string variantMode;
     std::function<void(PS2Runtime &)> prepareVariant;
     std::function<void()> variantOverlay;
-    std::function<void()> variantReset;
+    std::function<void(StateArchive &)> variantState;
+    std::function<void(StateArchive &)> hostState;
     std::function<void(unsigned)> cpuDifficulty;
     std::function<void(bool)> randomizer;
     std::string randomizerModes;
