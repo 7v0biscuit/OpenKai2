@@ -7,5 +7,6 @@ namespace openkai2 {
 
 void install_budokai15(PS2Runtime &runtime);
 void draw_budokai15();
+void reset_budokai15();
 
 }

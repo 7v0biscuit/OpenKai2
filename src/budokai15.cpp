@@ -423,6 +423,18 @@ void install_budokai15(PS2Runtime &runtime) {
     std::cout << "[budokai1.5] ki charging, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters enabled" << std::endl;
 }
 
+void reset_budokai15() {
+    for (int i = 0; i < 2; ++i) {
+        fighters[i] = Fighter{};
+        computerPlayer[i] = humanPlayer[i] = false;
+        computerStreak[i] = 0u;
+    }
+    rush.active = false;
+    rush.showing = false;
+    rush.strike = false;
+    rush.hold = 0u;
+}
+
 void draw_budokai15() {
     if (!rush.active) return;
     static constexpr const char *names[3] = {"Square", "Triangle", "Circle"};

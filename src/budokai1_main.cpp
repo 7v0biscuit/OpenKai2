@@ -127,5 +127,6 @@ int main(int argc, char *argv[]) {
     game.variantMode = "Budokai 1.5 gameplay";
     game.prepareVariant = openkai2::install_budokai15;
     game.variantOverlay = openkai2::draw_budokai15;
+    game.variantReset = openkai2::reset_budokai15;
     return openkai2::run_companion_game(argc, argv, std::move(game));
 }

@@ -5,6 +5,8 @@
 #include "disc_image.h"
 #include "host_audio.h"
 #include "host_session.h"
+#include "machine_state.h"
+#include "state_archive.h"
 #include "input_bindings.h"
 #include "openkai2_build_revision.h"
 #include "display_settings.h"
@@ -26,6 +28,9 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <mutex>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -75,9 +80,84 @@ struct FpsCounter {
 } fpsCounter;
 bool showFpsCounter = false;
 std::function<void()> gameOverlay;
+std::filesystem::path stateFile;
+std::mutex toastMutex;
+std::string toastText;
+double toastUntil = 0.0;
+
+void toast(std::string text) {
+    std::lock_guard lock(toastMutex);
+    toastText = std::move(text);
+    toastUntil = GetTime() + 2.5;
+}
+
+void saveState() {
+    request_machine_save([](MachineStateResult result) {
+        if (!result.ok) {
+            toast("Could not save state: " + result.message);
+            return;
+        }
+        std::thread([data = std::move(result.data)]() {
+            try {
+                std::filesystem::create_directories(stateFile.parent_path());
+                const auto wrapped = wrap_machine_state(data);
+                auto temporary = stateFile;
+                temporary += ".tmp";
+                {
+                    std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+                    out.write(reinterpret_cast<const char *>(wrapped.data()), std::streamsize(wrapped.size()));
+                    if (!out) throw std::runtime_error("cannot write the file");
+                }
+                std::filesystem::rename(temporary, stateFile);
+                toast("State saved");
+            } catch (const std::exception &error) {
+                toast(std::string("Could not save state: ") + error.what());
+            }
+        }).detach();
+    });
+}
+
+void loadState() {
+    std::ifstream in(stateFile, std::ios::binary);
+    if (!in) {
+        toast("No saved state yet. F5 saves one");
+        return;
+    }
+    const std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)), {});
+    std::vector<uint8_t> body;
+    std::string problem;
+    if (!unwrap_machine_state(file, body, problem)) {
+        toast("Cannot load the saved state: " + problem);
+        return;
+    }
+    request_machine_load(std::move(body), [](MachineStateResult result) {
+        toast(result.ok ? "State loaded" : "Could not load state: " + result.message);
+    });
+}
+
+void drawStates() {
+    if (stateFile.empty()) return;
+    if (!machine_state_pending()) {
+        if (IsKeyPressed(KEY_F5)) saveState();
+        else if (IsKeyPressed(KEY_F9)) loadState();
+    }
+    std::string text;
+    {
+        std::lock_guard lock(toastMutex);
+        if (GetTime() < toastUntil) text = toastText;
+    }
+    if (text.empty()) return;
+    const float scale = std::max(0.75f, float(GetScreenHeight()) / 1080.0f);
+    const int size = int(24.0f * scale + 0.5f);
+    const float width = float(MeasureText(text.c_str(), size)), pad = 10.0f * scale;
+    const float x = (float(GetScreenWidth()) - width) / 2.0f - pad, y = float(GetScreenHeight()) - float(size) - 40.0f * scale;
+    DrawRectangleRounded({x, y, width + pad * 2.0f, float(size) + pad * 2.0f}, 0.35f, 6, Color{10, 12, 18, 190});
+    DrawText(text.c_str(), int(x + pad), int(y + pad), size, Color{245, 245, 240, 240});
+}
 
 void drawFpsCounter(PS2Runtime &, void *) {
     if (gameOverlay) gameOverlay();
+    drawStates();
     if (!showFpsCounter) return;
     if (IsKeyPressed(KEY_F7)) fpsCounter.hidden = !fpsCounter.hidden;
     const double now = GetTime();
@@ -309,9 +389,28 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         }
         showFpsCounter = preferences.fpsCounter;
         if (variant && !original) gameOverlay = game.variantOverlay;
+        if (!original) {
+            stateFile = default_cache_directory().parent_path() / "states" / (game.tag + (variant ? "-variant" : "") + "-slot1.okstate");
+            set_machine_state_identity(std::string(OPENKAI2_SOURCE_REVISION) + ":" + game.tag + (variant ? ":variant:" : ":") + disc.image_sha256);
+            EeScheduler::setStatePointHook([](EeScheduler &scheduler) {
+                if (!high_frame_rate_drawing()) machine_state_point(scheduler);
+            });
+            static const bool parts = (add_machine_state_part([](StateArchive &archive) {
+                eeDisc.serializeState(archive);
+                if (archive.loading()) reset_high_frame_rate();
+            }), true);
+            (void)parts;
+            if (variant && game.variantReset) {
+                auto reset = game.variantReset;
+                add_machine_state_part([reset](StateArchive &archive) {
+                    if (archive.loading()) reset();
+                });
+            }
+        }
         runtime.setDebugUiCallbacks([](PS2Runtime &, void *) {}, GameTrophies::render, nullptr, &trophies);
         if (!runtime.initialize(game.windowTitle.c_str()))
             throw std::runtime_error("Runtime initialization failed");
+        set_machine_memory(runtime.memory().getRDRAM(), PS2_RAM_SIZE);
         if (!runtime.loadELF(disc.executable.string()))
             throw std::runtime_error("Cannot load the verified " + game.name + " executable");
         attach_game_guide(GetWindowHandle(),unsigned(gameMode));

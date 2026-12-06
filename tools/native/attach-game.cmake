@@ -628,10 +628,17 @@ function(openkai2_attach_generated_sources)
             INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}")
     else()
         target_sources(ps2EntryRunner PRIVATE ${generated_sources} "${project_root}/src/${openkai2_game}_main.cpp"
-            "${project_root}/src/companion_game.cpp" "${project_root}/src/ed25519.cpp")
-        set_source_files_properties("${project_root}/src/${openkai2_game}_main.cpp" "${project_root}/src/companion_game.cpp" "${project_root}/src/ed25519.cpp"
+            "${project_root}/src/companion_game.cpp" "${project_root}/src/ed25519.cpp" "${project_root}/src/machine_state.cpp")
+        set_source_files_properties("${project_root}/src/${openkai2_game}_main.cpp" "${project_root}/src/companion_game.cpp" "${project_root}/src/ed25519.cpp" "${project_root}/src/machine_state.cpp"
             TARGET_DIRECTORY ps2EntryRunner
             PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+        if(NOT WIN32)
+            target_sources(ps2EntryRunner PRIVATE "${project_root}/src/netplay.cpp" "${project_root}/src/room.cpp" "${project_root}/src/relay.cpp"
+                "${project_root}/src/net_socket.cpp" "${project_root}/src/mqtt.cpp" "${project_root}/src/online.cpp" "${project_root}/src/nat.cpp"
+                "${project_root}/src/dev_identity.cpp" "${project_root}/src/private_messages.cpp" "${project_root}/third_party/monocypher/monocypher.c")
+            set_source_files_properties("${project_root}/third_party/monocypher/monocypher.c" TARGET_DIRECTORY ps2EntryRunner
+                PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE SKIP_UNITY_BUILD_INCLUSION TRUE)
+        endif()
         if(openkai2_game STREQUAL "budokai1")
             target_sources(ps2EntryRunner PRIVATE "${project_root}/src/budokai15.cpp")
             set_source_files_properties("${project_root}/src/budokai15.cpp" TARGET_DIRECTORY ps2EntryRunner

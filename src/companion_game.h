@@ -28,6 +28,7 @@ struct CompanionGame {
     std::string variantMode;
     std::function<void(PS2Runtime &)> prepareVariant;
     std::function<void()> variantOverlay;
+    std::function<void()> variantReset;
     std::function<bool(const uint8_t *)> battleActive;
     std::function<float(const uint8_t *)> opponentHealth;
     HighFrameRateGame highFrameRate;

@@ -25,8 +25,9 @@ load times and the FPS counter (F7 hides it). Budokai 1 always runs at its
 original 60 frames per second: its high frame rate mode redrew whole battle
 frames, which slowed battles down and made fighters flash, so the high frame
 rate setting does not apply to it. The keyboard direction keys also
-steer the left stick. The Budokai 2 mod tools, HD texture packs, CPU difficulty
-levels, randomizer, run-ahead, speedrun splits and save states are Budokai 2
+steer the left stick. **F5** saves a state and **F9** loads it, as in Budokai 2;
+see [Save states](save-states.md). The Budokai 2 mod tools, HD texture packs,
+CPU difficulty levels, randomizer, run-ahead and speedrun splits are Budokai 2
 features.
 
 The startup log is `logs/budokai1.log` beside the Budokai 2 `startup.log`.
