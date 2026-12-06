@@ -26,9 +26,10 @@ original 60 frames per second: its high frame rate mode redrew whole battle
 frames, which slowed battles down and made fighters flash, so the high frame
 rate setting does not apply to it. The keyboard direction keys also
 steer the left stick. **F5** saves a state and **F9** loads it, as in Budokai 2;
-see [Save states](save-states.md). The Budokai 2 mod tools, HD texture packs,
-CPU difficulty levels, randomizer, run-ahead and speedrun splits are Budokai 2
-features.
+see [Save states](save-states.md). **Run-ahead** in Settings applies to
+Budokai 1 too (not Budokai 1.5) and turns high frame rate off, as in Budokai 2.
+The Budokai 2 mod tools, HD texture packs, CPU difficulty levels, randomizer
+and speedrun splits are Budokai 2 features.
 
 The startup log is `logs/budokai1.log` beside the Budokai 2 `startup.log`.
 The disc is verified against the Budokai USA executable (`SLUS_205.91`,

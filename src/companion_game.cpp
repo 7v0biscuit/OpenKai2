@@ -389,7 +389,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         }
         showFpsCounter = preferences.fpsCounter;
         if (variant && !original) gameOverlay = game.variantOverlay;
-        if (!original) {
+        if (!original && !hardcore) {
             stateFile = default_cache_directory().parent_path() / "states" / (game.tag + (variant ? "-variant" : "") + "-slot1.okstate");
             set_machine_state_identity(std::string(OPENKAI2_SOURCE_REVISION) + ":" + game.tag + (variant ? ":variant:" : ":") + disc.image_sha256);
             EeScheduler::setStatePointHook([](EeScheduler &scheduler) {
@@ -422,7 +422,15 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         const char *discMode = std::getenv("OPENKAI2_DISC_TIMING");
         eeDisc.enable(!(discMode && std::string(discMode) == "instant") && preferences.ps2LoadTimes);
         bindDiscReads(runtime, game);
-        install_high_frame_rate(runtime, std::move(game.highFrameRate), original || hardcore ? 1u : high_frame_rate_limit(preferences.highFrameRate, fpsLimit));
+        if (!original && !variant && !hardcore) {
+            const char *runAheadEnvironment = std::getenv("OPENKAI2_RUNAHEAD");
+            configure_run_ahead(runAheadEnvironment && *runAheadEnvironment ? unsigned(std::strtoul(runAheadEnvironment, nullptr, 10))
+                                                                             : preferences.runAhead);
+            if (run_ahead_frames())
+                std::cout << "[runahead] showing the game " << run_ahead_frames() << " frame(s) ahead to cut input lag" << std::endl;
+        }
+        install_high_frame_rate(runtime, std::move(game.highFrameRate),
+                                original || hardcore || run_ahead_frames() ? 1u : high_frame_rate_limit(preferences.highFrameRate, fpsLimit));
         std::cout << "[cdvd:timing] game reads " << (eeDisc.enabled() ? "take PS2 drive time (4x DVD CAV, 30/100 ms seeks)"
                                                                        : "are as fast as this PC allows") << std::endl;
         presence->update(game.playing);
