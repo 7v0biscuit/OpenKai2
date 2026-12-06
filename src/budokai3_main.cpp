@@ -4,6 +4,7 @@
 #include "disc_image.h"
 #include "high_frame_rate.h"
 #include "ps2_runtime.h"
+#include "state_archive.h"
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -188,6 +189,7 @@ int main(int argc, char *argv[]) {
         randomizing.store(on, std::memory_order_relaxed);
     };
     game.randomizerModes = "Dragon Universe and World Tournament";
+    game.hostState = [](StateArchive &archive) { archive(cpuTracker, lastSides, sidesStable, randomState, lastRandom); };
     game.takeNotice = [] {
         std::lock_guard lock(noticeMutex);
         return std::exchange(notice, std::string());

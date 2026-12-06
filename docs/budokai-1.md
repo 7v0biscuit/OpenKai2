@@ -27,7 +27,7 @@ frames, which slowed battles down and made fighters flash, so the high frame
 rate setting does not apply to it. The keyboard direction keys also
 steer the left stick. **F5** saves a state and **F9** loads it, as in Budokai 2;
 see [Save states](save-states.md). **Run-ahead** in Settings applies to
-Budokai 1 too (not Budokai 1.5) and turns high frame rate off, as in Budokai 2.
+Budokai 1 and Budokai 1.5 too and turns high frame rate off, as in Budokai 2.
 **CPU difficulty** (Z1 to Z6) applies to Budokai 1 and 1.5 as in Budokai 2:
 it comes from Settings, and **F6** changes it during play. The CPU deals more
 damage, takes less, gains ki faster and recovers health between exchanges at

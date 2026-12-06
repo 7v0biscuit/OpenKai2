@@ -2,6 +2,7 @@
 #include "achievements.h"
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -163,6 +164,68 @@ int main() {
                 }
                 require(career.xp==startingXp+drill.reward,"XP was awarded twice for a weekly circuit");
             }
+        }
+        {
+            using namespace achievements;
+            const int64_t december = 1796515200, january = 1798761600;
+            require(challenge_month(december) == 2026 * 12 + 11 && challenge_month(january) == 2027 * 12, "Challenge months follow the UTC calendar");
+            require(month_name(challenge_month(december)) == "December 2026" && month_name(challenge_month(-1)) == "December 1969", "Month names are wrong");
+            std::set<std::string> boards;
+            for (unsigned mode = 0; mode < 5; ++mode)
+                for (int64_t month = challenge_month(december); month < challenge_month(december) + 12; ++month) {
+                    const auto board = monthly_challenges(Game(mode), month);
+                    std::string key;
+                    for (const auto *challenge : board) {
+                        require(challenge && *challenge->description, "Monthly challenges need descriptions");
+                        require(std::count(board.begin(), board.end(), challenge) == 1, "A monthly challenge repeated on the same board");
+                        key += challenge->id;
+                    }
+                    boards.insert(key);
+                    const auto weekly = weekly_challenges(Game(mode), month);
+                    std::set<Measure> measures;
+                    for (const auto *challenge : weekly) measures.insert(challenge->measure);
+                    require(measures.size() == weekly.size(), "A weekly board repeats the same kind of goal");
+                }
+            require(boards.size() > 12, "Monthly challenges do not rotate");
+            CompanionProgress career;
+            const auto board = monthly_challenges(Game::budokai1, challenge_month(december));
+            unsigned monthlyDone = 0, weeklyDone = 0, rewards = 0;
+            for (Measure measure : {Measure::knockouts, Measure::battles, Measure::battle_seconds, Measure::play_seconds, Measure::drills, Measure::circuits})
+                for (const auto &done : record(career, Game::budokai1, december, measure, 20000)) {
+                    (done.monthly ? monthlyDone : weeklyDone) += 1;
+                    rewards += done.challenge->reward;
+                }
+            require(weeklyDone == weekly_challenge_count && career.weekly_challenges == weekly_challenge_count, "Every weekly challenge pays once");
+            require(monthlyDone == monthly_challenge_count && career.monthly_sweeps == 1 && career.xp == rewards, "Every monthly challenge pays once");
+            require(record(career, Game::budokai1, december + 60, Measure::knockouts, 50).empty(), "A finished challenge paid again");
+            for (const auto *challenge : board) require(monthly_value(career, *challenge, challenge_month(december)) == challenge->goal, "Monthly progress is not capped at its goal");
+            require(monthly_value(career, *board[0], challenge_month(january)) == 0, "Monthly progress leaked into the next month");
+            require(record(career, Game::budokai1, december - 40 * 86400, Measure::knockouts, 99).empty() && career.monthly.id == challenge_month(december),
+                    "A clock set back reopened an old month");
+            record(career, Game::budokai1, january, Measure::knockouts, 1);
+            require(career.monthly.id == challenge_month(january) && career.monthly.value(Measure::knockouts) == 1 && career.monthly.done == 0,
+                    "A new month did not start fresh");
+            const auto periodFile = std::filesystem::temp_directory_path() / "openkai2-challenge-test.txt";
+            require(save_companion(periodFile, career), "Challenge progress did not save");
+            const auto loaded = load_companion(periodFile);
+            require(loaded.monthly.id == career.monthly.id && loaded.monthly.counts == career.monthly.counts && loaded.weekly.done == career.weekly.done &&
+                        loaded.weekly_challenges == career.weekly_challenges && loaded.monthly_sweeps == 1,
+                    "Challenge progress did not round-trip");
+            std::filesystem::remove(periodFile);
+            CompanionProgress older;
+            older.xp = 7;
+            require(save_companion(periodFile, older), "Old progress did not save");
+            {
+                std::ofstream trim(periodFile, std::ios::trunc);
+                trim << "60 1 30 2 0 7 2900 0 0 0\n";
+            }
+            const auto upgraded = load_companion(periodFile);
+            require(upgraded.xp == 7 && upgraded.monthly.id == -1 && upgraded.weekly_challenges == 0, "Progress saved before challenges did not load");
+            std::filesystem::remove(periodFile);
+            Tracker challengeTracker;
+            const auto earned = ids(challengeTracker.challenges(10, 1, 1, 5));
+            require(earned.count("weekly_challenge_10") && earned.count("monthly_sweep") && challengeTracker.challenges(10, 1, 1, 6).empty(),
+                    "Budokai 2 challenge achievements did not unlock exactly once");
         }
         speedrun::GuestState idle;
         require(tracker.update(idle, 0, false, 1).empty(), "An idle frame unlocked something");

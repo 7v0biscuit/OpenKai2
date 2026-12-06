@@ -274,6 +274,12 @@ struct Overlay {
     std::filesystem::path careerFile;
     openkai2::achievements::CompanionProgress career;
     openkai2::achievements::DrillInput drillInput;
+    double challengeAt = 0, playClock = 0, fightClock = 0, careerSaved = 0;
+    void challenge(openkai2::achievements::Measure measure, unsigned amount, int64_t stamp) {
+        for (const auto &done : openkai2::achievements::record(career, openkai2::achievements::Game::budokai2, stamp, measure, amount))
+            banners.push_back({done.monthly ? "MONTHLY CHALLENGE" : "WEEKLY CHALLENGE", done.challenge->title, done.challenge->description,
+                               done.challenge->reward, false, -1});
+    }
     std::unique_ptr<openkai2::achievements::Tracker> tracker;
     std::unique_ptr<openkai2::retro::Session> retro;
     uint64_t achievement_fields = 0;
@@ -311,24 +317,43 @@ struct Overlay {
             const auto state = read_guest(runtime.memory().getRDRAM(), PS2_RAM_SIZE);
             const auto oldWins=tracker->progress().wins, oldBattles=tracker->progress().battles;
             tracker->set_cpu(openkai2::cpu::active_level());
-            const auto unlocked = tracker->update(state, now, openkai2::netplay::active() != nullptr, int64_t(std::time(nullptr)));
+            const auto unlockedNow = tracker->update(state, now, openkai2::netplay::active() != nullptr, int64_t(std::time(nullptr)));
             namespace a=openkai2::achievements;
-            const auto week=a::circuit_week(std::time(nullptr));
+            const auto stamp=int64_t(std::time(nullptr));
+            const auto week=a::circuit_week(stamp);
             const auto &drill=a::weekly_drill(a::Game::budokai2,week);
-            bool changed=drillInput.sample(drill,state.battle && !state.battle_over,openkai2::primary_pad_buttons.load(),now);
-            if (changed && a::record_drill(career,a::Game::budokai2,week))
-                banners.push_back({"WEEKLY CIRCUIT","Circuit complete",drill.label,drill.reward,false,-1});
-            if (tracker->progress().battles>oldBattles) {career.xp+=10;changed=true;}
+            const auto challengesBefore=std::make_pair(career.weekly.done,career.monthly.done);
+            const bool fighting=state.battle && !state.battle_over;
+            const double step=challengeAt>0 ? std::clamp(now-challengeAt,0.0,0.25) : 0.0;
+            challengeAt=now;
+            playClock+=step;
+            if (playClock>=1.0) { const unsigned whole=unsigned(playClock);playClock-=whole;challenge(a::Measure::play_seconds,whole,stamp); }
+            if (fighting) {
+                fightClock+=step;
+                if (fightClock>=1.0) { const unsigned whole=unsigned(fightClock);fightClock-=whole;challenge(a::Measure::battle_seconds,whole,stamp); }
+            }
+            bool changed=drillInput.sample(drill,fighting,openkai2::primary_pad_buttons.load(),now);
+            if (changed) {
+                const bool circuit=a::record_drill(career,a::Game::budokai2,week);
+                if (circuit) banners.push_back({"WEEKLY CIRCUIT","Circuit complete",drill.label,drill.reward,false,-1});
+                challenge(a::Measure::drills,1,stamp);
+                if (circuit) challenge(a::Measure::circuits,1,stamp);
+            }
+            if (tracker->progress().battles>oldBattles) {career.xp+=10;changed=true;challenge(a::Measure::battles,1,stamp);}
             if (tracker->progress().wins>oldWins) {
-                ++career.wins;career.xp+=25;changed=true;
+                ++career.wins;career.xp+=25;changed=true;challenge(a::Measure::knockouts,1,stamp);
                 if (week>=career.week && week%3==0 && options.randomizer && (week!=career.week || !career.special)) {
                     if (week!=career.week) career.weeklyCount=0;
                     career.week=week;career.special=true;career.xp+=100;
                     banners.push_back({"WEEKLY CHALLENGE","Wild card","Win with the randomizer enabled",100,false,-1});
                 }
             }
+            auto unlocked=unlockedNow;
+            for (const auto *d:tracker->challenges(career.weekly_challenges,career.monthly_challenges,career.monthly_sweeps,stamp)) unlocked.push_back(d);
+            if (challengesBefore!=std::make_pair(career.weekly.done,career.monthly.done)) changed=true;
+            if (now-careerSaved>=10.0) changed=true;
             for (const auto *d:unlocked) career.xp+=d->points;
-            if (changed || !unlocked.empty()) a::save_companion(careerFile,career);
+            if (changed || !unlocked.empty()) { a::save_companion(careerFile,career);careerSaved=now; }
             if (!unlocked.empty()) {
                 for (const auto *definition : unlocked)
                     banners.push_back({"ACHIEVEMENT UNLOCKED", definition->title, definition->description, definition->points, false, -1});

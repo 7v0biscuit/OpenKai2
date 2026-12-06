@@ -145,7 +145,137 @@ bool record_drill(CompanionProgress &p,Game game,int64_t week) {
     p.xp+=d.reward;
     return true;
 }
+namespace {
+uint64_t mix(uint64_t value) {
+    value ^= value >> 33;
+    value *= 0xff51afd7ed558ccdull;
+    value ^= value >> 33;
+    value *= 0xc4ceb9fe1a85ec53ull;
+    return value ^ (value >> 33);
+}
+
+template <size_t Count, size_t Pool>
+std::array<const Challenge *, Count> choose(const Challenge (&pool)[Pool], uint64_t seed) {
+    std::array<size_t, Pool> order{};
+    for (size_t i = 0; i < Pool; ++i) order[i] = i;
+    for (size_t i = Pool - 1; i > 0; --i) std::swap(order[i], order[size_t(mix(seed + i) % (i + 1))]);
+    std::array<const Challenge *, Count> chosen{};
+    size_t found = 0;
+    for (size_t pass = 0; pass < 2 && found < Count; ++pass)
+        for (size_t index : order) {
+            const Challenge *candidate = &pool[index];
+            if (found == Count) break;
+            if (std::find(chosen.begin(), chosen.begin() + found, candidate) != chosen.begin() + found) continue;
+            const bool repeated = std::any_of(chosen.begin(), chosen.begin() + found,
+                                              [&](const Challenge *other) { return other->measure == candidate->measure; });
+            if (pass == 0 && repeated) continue;
+            chosen[found++] = candidate;
+        }
+    std::sort(chosen.begin(), chosen.end(), [](const Challenge *a, const Challenge *b) { return a->reward < b->reward; });
+    return chosen;
+}
+
+bool roll(Period &period, int64_t id) {
+    if (id < period.id) return false;
+    if (id != period.id) period = Period{id, {}, 0};
+    return true;
+}
+
+void count(Period &period, Measure measure, unsigned amount) {
+    auto &value = period.counts[size_t(measure)];
+    value = unsigned(std::min<uint64_t>(uint64_t(value) + amount, 100000000ull));
+}
+
+void civil(int64_t stamp, int64_t &year, unsigned &month) {
+    const int64_t days = (stamp >= 0 ? stamp : stamp - 86399) / 86400 + 719468;
+    const int64_t era = (days >= 0 ? days : days - 146096) / 146097;
+    const int64_t day = days - era * 146097;
+    const int64_t yoe = (day - day / 1460 + day / 36524 - day / 146096) / 365;
+    const int64_t doy = day - (365 * yoe + yoe / 4 - yoe / 100);
+    const int64_t mp = (5 * doy + 2) / 153;
+    month = unsigned(mp < 10 ? mp + 3 : mp - 9);
+    year = yoe + era * 400 + (month <= 2 ? 1 : 0);
+}
+}
+
+int64_t challenge_month(int64_t stamp) {
+    int64_t year = 0;
+    unsigned month = 1;
+    civil(stamp, year, month);
+    return year * 12 + int64_t(month) - 1;
+}
+
+std::string month_name(int64_t month) {
+    static constexpr const char *names[]{"January", "February", "March", "April", "May", "June",
+                                         "July", "August", "September", "October", "November", "December"};
+    const int64_t year = month >= 0 ? month / 12 : (month - 11) / 12;
+    return std::string(names[size_t(month - year * 12)]) + " " + std::to_string(year);
+}
+
+const char *month_theme(int64_t month) {
+    static constexpr const char *themes[]{"Saiyan Saga", "Namek Saga", "Android Saga", "Cell Games", "Majin Buu Saga", "World Tournament",
+                                          "Otherworld", "Capsule Corp", "Kame House", "Snake Way", "The Lookout", "Hyperbolic Time Chamber"};
+    return themes[size_t(((month % 12) + 12) % 12)];
+}
+
+std::array<const Challenge *, weekly_challenge_count> weekly_challenges(Game game, int64_t week) {
+    return choose<weekly_challenge_count>(weekly_pool, mix(uint64_t(week) * 8u + unsigned(game)));
+}
+
+std::array<const Challenge *, monthly_challenge_count> monthly_challenges(Game game, int64_t month) {
+    return choose<monthly_challenge_count>(monthly_pool, mix(uint64_t(month) * 8u + unsigned(game) + 0x6d6f6e7468ull));
+}
+
+unsigned weekly_value(const CompanionProgress &progress, const Challenge &challenge, int64_t week) {
+    return progress.weekly.id == week ? std::min(progress.weekly.value(challenge.measure), challenge.goal) : 0u;
+}
+
+unsigned monthly_value(const CompanionProgress &progress, const Challenge &challenge, int64_t month) {
+    return progress.monthly.id == month ? std::min(progress.monthly.value(challenge.measure), challenge.goal) : 0u;
+}
+
+std::vector<Completion> record(CompanionProgress &progress, Game game, int64_t stamp, Measure measure, unsigned amount) {
+    std::vector<Completion> out;
+    if (!amount || measure >= Measure::count) return out;
+    const int64_t week = circuit_week(stamp), month = challenge_month(stamp);
+    const bool weekly = roll(progress.weekly, week), monthly = roll(progress.monthly, month);
+    unsigned finishedWeekly = 0;
+    if (weekly) {
+        count(progress.weekly, measure, amount);
+        const auto board = weekly_challenges(game, week);
+        for (size_t i = 0; i < board.size(); ++i) {
+            const unsigned bit = 1u << i;
+            if (progress.weekly.done & bit || progress.weekly.value(board[i]->measure) < board[i]->goal) continue;
+            progress.weekly.done |= bit;
+            progress.xp += board[i]->reward;
+            ++progress.weekly_challenges;
+            ++finishedWeekly;
+            out.push_back({board[i], false});
+        }
+    }
+    if (monthly) {
+        count(progress.monthly, measure, amount);
+        if (finishedWeekly) count(progress.monthly, Measure::challenges, finishedWeekly);
+        const auto board = monthly_challenges(game, month);
+        const unsigned all = (1u << board.size()) - 1u;
+        for (size_t i = 0; i < board.size(); ++i) {
+            const unsigned bit = 1u << i;
+            if (progress.monthly.done & bit || progress.monthly.value(board[i]->measure) < board[i]->goal) continue;
+            progress.monthly.done |= bit;
+            progress.xp += board[i]->reward;
+            ++progress.monthly_challenges;
+            out.push_back({board[i], true});
+            if (progress.monthly.done == all) ++progress.monthly_sweeps;
+        }
+    }
+    return out;
+}
+
 unsigned CompanionProgress::value(const Definition &definition) const {
+    if (std::strcmp(definition.id, "first_knockout") == 0 || std::strcmp(definition.id, "knockouts_25") == 0) return wins;
+    if (std::strncmp(definition.id, "weekly_challenge", 16) == 0) return weekly_challenges;
+    if (std::strcmp(definition.id, "monthly_challenge") == 0) return monthly_challenges;
+    if (std::strcmp(definition.id, "monthly_sweep") == 0) return monthly_sweeps;
     if (std::strncmp(definition.id,"form_",5)==0) return drills;
     if (std::strcmp(definition.id,"weekly_three")==0) return circuits;
     if (std::strcmp(definition.id, "battle_time") == 0) return battle_seconds;
@@ -163,6 +293,15 @@ CompanionProgress load_companion(const std::filesystem::path &file) {
     std::ifstream in(file);
     if (!(in >> progress.best_session >> progress.battles >> progress.battle_seconds)) return {};
     in >> progress.drills >> progress.circuits >> progress.xp >> progress.week >> progress.weeklyCount >> progress.wins >> progress.special;
+    for (Period *period : {&progress.weekly, &progress.monthly}) {
+        Period read;
+        if (!(in >> read.id)) return progress;
+        for (auto &value : read.counts) in >> value;
+        if (!(in >> read.done)) return progress;
+        *period = read;
+    }
+    in >> progress.weekly_challenges >> progress.monthly_challenges >> progress.monthly_sweeps;
+    if (!in) progress.weekly_challenges = progress.monthly_challenges = progress.monthly_sweeps = 0;
     return progress;
 }
 
@@ -174,7 +313,13 @@ bool save_companion(const std::filesystem::path &file, const CompanionProgress &
     auto temporary = file;
     temporary += ".tmp";
     std::ofstream out(temporary, std::ios::trunc);
-    out << progress.best_session << ' ' << progress.battles << ' ' << progress.battle_seconds << ' ' << progress.drills << ' ' << progress.circuits << ' ' << progress.xp << ' ' << progress.week << ' ' << progress.weeklyCount << ' ' << progress.wins << ' ' << progress.special << '\n';
+    out << progress.best_session << ' ' << progress.battles << ' ' << progress.battle_seconds << ' ' << progress.drills << ' ' << progress.circuits << ' ' << progress.xp << ' ' << progress.week << ' ' << progress.weeklyCount << ' ' << progress.wins << ' ' << progress.special;
+    for (const Period *period : {&progress.weekly, &progress.monthly}) {
+        out << ' ' << period->id;
+        for (const auto value : period->counts) out << ' ' << value;
+        out << ' ' << period->done;
+    }
+    out << ' ' << progress.weekly_challenges << ' ' << progress.monthly_challenges << ' ' << progress.monthly_sweeps << '\n';
     out.close();
     if (!out) return false;
 #ifdef _WIN32
@@ -353,6 +498,15 @@ std::vector<const Definition *> Tracker::update(const speedrun::GuestState &stat
         if (result != 0)
             lost_last_ = result < 0;
     }
+    return out;
+}
+
+std::vector<const Definition *> Tracker::challenges(unsigned weekly, unsigned monthly, unsigned sweeps, int64_t stamp) {
+    std::vector<const Definition *> out;
+    if (weekly >= 1) unlock("weekly_challenge", stamp, out);
+    if (weekly >= 10) unlock("weekly_challenge_10", stamp, out);
+    if (monthly >= 1) unlock("monthly_challenge", stamp, out);
+    if (sweeps >= 1) unlock("monthly_sweep", stamp, out);
     return out;
 }
 

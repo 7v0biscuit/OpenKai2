@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "budokai15.h"
 #include "ps2_runtime.h"
+#include "state_archive.h"
 #include <raylib.h>
 #include <array>
 #include <atomic>
@@ -423,16 +424,10 @@ void install_budokai15(PS2Runtime &runtime) {
     std::cout << "[budokai1.5] ki charging, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters enabled" << std::endl;
 }
 
-void reset_budokai15() {
-    for (int i = 0; i < 2; ++i) {
-        fighters[i] = Fighter{};
-        computerPlayer[i] = humanPlayer[i] = false;
-        computerStreak[i] = 0u;
-    }
-    rush.active = false;
-    rush.showing = false;
-    rush.strike = false;
-    rush.hold = 0u;
+void serialize_budokai15(StateArchive &archive) {
+    archive(fighters, computerPlayer, humanPlayer, computerStreak, randomState);
+    archive(rush.active, rush.attacker, rush.round, rush.attack, rush.guess, rush.landed, rush.timer, rush.hold, rush.showing, rush.strike);
+    archive(rush.x, rush.z, rush.before);
 }
 
 void draw_budokai15() {

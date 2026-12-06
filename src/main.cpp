@@ -422,6 +422,10 @@ int main(int argc, char* argv[]) {
             static const bool hostStateSaved = (openkai2::add_machine_state_part([](StateArchive &archive) {
                 eeDisc.serializeState(archive);
                 archive(openkai2::guest_random_state());
+                openkai2::randomizer::active().serializeState(archive);
+                openkai2::cpu::Tracker tracker = openkai2::cpu::active_tracker();
+                archive(tracker);
+                if (archive.loading()) openkai2::cpu::set_active_tracker(tracker);
             }), true);
             (void)hostStateSaved;
             originalCdRead = runtime.lookupFunction(cd_read_entry);
