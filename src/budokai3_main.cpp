@@ -6,10 +6,14 @@
 #include "ps2_runtime.h"
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <mutex>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace {
 constexpr uint32_t task_scheduler = 0x144ec0u, battle_pointer = 0x470570u, fighter_stride = 0x2020u;
@@ -81,6 +85,85 @@ void runTasks(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     originalScheduler(memory, context, runtime);
     if (!openkai2::high_frame_rate_drawing()) applyCpuDifficulty(memory);
 }
+
+constexpr uint32_t start_battle = 0x1b10d0u, unlocked_fighters = 0x4b4b48u, default_skills = 0x447440u, default_skills_bytes = 0x60u;
+constexpr uint32_t default_skill_count = 0x50u, default_skill_list = 0x52u, request_bytes = 0x180u, request_side_bytes = 0x50u;
+constexpr uint32_t side_character = 0x20u, side_costume = 0x22u, side_pad = 0x2au, side_skill_count = 0x44u, side_skills = 0x46u;
+constexpr uint32_t skill_slots = (request_side_bytes - side_skills) / 2u, request_battle_mode = 0x152u;
+constexpr uint32_t universe_request = 0x5ab490u;
+constexpr int16_t tournament_battle = 2;
+constexpr std::array<uint8_t, 38> random_pool{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18,
+                                              19, 20, 21, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43};
+const char *fighterName(uint8_t id) {
+    static constexpr std::array<const char *, 44> names{
+        "Goku",       "Kid Goku",   "Kid Gohan",   "Teen Gohan",  "Gohan",       "Great Saiyaman", "Goten",       "Vegeta",   "Trunks",
+        "Kid Trunks", "Krillin",    "Piccolo",     "Tien",        "Yamcha",      "Hercule",        "Videl",       "Supreme Kai", "Uub",
+        "Raditz",     "Nappa",      "Ginyu",       "Recoome",     "Guldo",       "Jeice",          "Burter",      "Zarbon",   "Dodoria",
+        "Frieza",     "Android 16", "Android 17",  "Android 18",  "Android 19",  "Dr. Gero",       "Cell",        "Majin Buu", "Super Buu",
+        "Kid Buu",    "Dabura",     "Cooler",      "Bardock",     "Broly",       "Omega Shenron",  "Saibaman",    "Cell Jr."};
+    return id < names.size() ? names[id] : "a random fighter";
+}
+PS2Runtime::RecompiledFunction originalStartBattle = nullptr;
+std::atomic<bool> randomizing{false};
+uint64_t randomState = 0x9e3779b97f4a7c15ull;
+uint8_t lastRandom = 0xffu;
+std::mutex noticeMutex;
+std::string notice;
+
+int pickFighter(const uint8_t *memory, int16_t original, int16_t opponent) {
+    uint64_t unlocked = 0;
+    std::memcpy(&unlocked, memory + unlocked_fighters, 8);
+    std::array<uint8_t, random_pool.size()> choices{};
+    size_t count = 0;
+    for (uint8_t id : random_pool)
+        if ((unlocked >> id) & 1u && id != original && id != opponent && id != lastRandom) choices[count++] = id;
+    if (!count) return -1;
+    randomState ^= randomState << 13;
+    randomState ^= randomState >> 7;
+    randomState ^= randomState << 17;
+    return lastRandom = choices[size_t(randomState % count)];
+}
+
+void startRandomBattle(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint32_t request = getRegU32(context, 4) & 0x1ffffffu;
+    std::array<uint8_t, request_bytes> saved{};
+    bool restore = false;
+    if (randomizing.load(std::memory_order_relaxed) && request >= 0x100000u && request + request_bytes <= PS2_RAM_SIZE) {
+        int16_t mode = 0;
+        std::memcpy(&mode, memory + request + request_battle_mode, 2);
+        const bool universe = request == universe_request;
+        if (universe || mode == tournament_battle) {
+            std::memcpy(saved.data(), memory + request, request_bytes);
+            restore = universe;
+        }
+        const unsigned sides = universe ? 1u : mode == tournament_battle ? 2u : 0u;
+        for (unsigned side = 0; side < sides; ++side) {
+            uint8_t *block = memory + request + side * request_side_bytes;
+            int16_t pad = -1, character = 0, opponent = 0;
+            std::memcpy(&pad, block + side_pad, 2);
+            std::memcpy(&character, block + side_character, 2);
+            std::memcpy(&opponent, memory + request + (side ^ 1u) * request_side_bytes + side_character, 2);
+            if (pad < 0) continue;
+            const int id = pickFighter(memory, character, opponent);
+            if (id < 0) continue;
+            const uint8_t *defaults = memory + default_skills + uint32_t(id) * default_skills_bytes;
+            int16_t count = 0;
+            std::memcpy(&count, defaults + default_skill_count, 2);
+            if (count < 0 || count > int16_t(skill_slots)) count = 0;
+            const int16_t chosen = int16_t(id), costume = 0;
+            std::memcpy(block + side_character, &chosen, 2);
+            std::memcpy(block + side_costume, &costume, 2);
+            std::memcpy(block + side_skill_count, &count, 2);
+            std::memset(block + side_skills, 0, skill_slots * 2u);
+            std::memcpy(block + side_skills, defaults + default_skill_list, size_t(count) * 2u);
+            std::cout << "[randomizer] player is " << fighterName(uint8_t(id)) << std::endl;
+            std::lock_guard lock(noticeMutex);
+            notice = std::string("Randomizer: you are ") + fighterName(uint8_t(id));
+        }
+    }
+    originalStartBattle(memory, context, runtime);
+    if (restore) std::memcpy(memory + request, saved.data(), request_bytes);
+}
 }
 
 int main(int argc, char *argv[]) {
@@ -100,10 +183,22 @@ int main(int argc, char *argv[]) {
         cpuLevel.store(level, std::memory_order_relaxed);
         cpuTracker.reset();
     };
+    game.randomizer = [](bool on) {
+        randomState ^= uint64_t(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
+        randomizing.store(on, std::memory_order_relaxed);
+    };
+    game.randomizerModes = "Dragon Universe and World Tournament";
+    game.takeNotice = [] {
+        std::lock_guard lock(noticeMutex);
+        return std::exchange(notice, std::string());
+    };
     game.prepare = [](PS2Runtime &runtime) {
         originalScheduler = runtime.lookupFunction(task_scheduler);
         if (!originalScheduler || !runtime.replaceFunction(task_scheduler, runTasks))
             throw std::runtime_error("Cannot bind the Budokai 3 task scheduler");
+        originalStartBattle = runtime.lookupFunction(start_battle);
+        if (!originalStartBattle || !runtime.replaceFunction(start_battle, startRandomBattle))
+            throw std::runtime_error("Cannot bind the Budokai 3 battle start");
         Ps2MpegSdkLayout mpeg;
         mpeg.refillDispatcher = 0x00107e58u;
         mpeg.backPointer = 0x868u;

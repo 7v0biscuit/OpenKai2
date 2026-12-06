@@ -80,7 +80,7 @@ The planned Budokai 2.5 fusion will bring Budokai 3 mechanics into Budokai 2.
 | Issue | Current status |
 | --- | --- |
 | Progress | Development testing covers all main menu modes, including Dragon Universe's story screens and world map, Dueling, World Tournament, Practice, Skill Editing and Options. Longer story playthroughs are still being tested. |
-| Budokai 2 options | Mod tools, CPU difficulty levels, randomizer, run-ahead, speedrun splits, save states and HD texture packs apply to Budokai 2 only. |
+| Budokai 2 options | Mod tools, speedrun splits and HD texture packs apply to Budokai 2 only. CPU difficulty, save states and run-ahead also apply to Budokai 2.5; the randomizer applies to Budokai 2.5 and Budokai 3 (original). |
 
 See [Budokai 2.5 gameplay](budokai-2.5.md).
 

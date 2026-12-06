@@ -6,6 +6,10 @@
 #include "ps2_runtime.h"
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <mutex>
+#include <string>
+#include <utility>
 #include <cstring>
 #include <cmath>
 #include <iostream>
@@ -130,6 +134,113 @@ void applyCpuDifficulty(uint8_t *memory, uint32_t work) {
     }
 }
 
+constexpr uint32_t start_battle = 0x1965d0u, roster = 0x355820u, roster_bytes = 0x234u, roster_skill_count = 0x224u, roster_skills = 0x226u;
+constexpr uint32_t request_first_block = 0x10u, request_block_bytes = 0x30u, block_character = 0x10u, block_costume = 0x11u, block_control = 0x13u;
+constexpr uint32_t block_skill_count = 0x1eu, block_skills = 0x20u, block_skill_slots = 7u;
+constexpr uint8_t story_battle = 2u, versus_battle = 0u;
+constexpr uint32_t tournament_match = 0x227de0u, tournament = 0x5e88c0u, tournament_player = 0x72u, tournament_entrants = 0x78u;
+constexpr uint32_t entrant_bytes = 12u, entrant_count = 8u, match_first = 1u, match_second = 2u, match_setup_state = 7u;
+constexpr uint32_t match_left = 8u, match_right = 12u, match_bytes = 16u, bracket_depth = 4u;
+constexpr std::array<uint8_t, 23> random_pool{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24};
+constexpr std::array<const char *, 25> fighter_names{"Goku", "Kid Gohan", "Teen Gohan", "Vegeta", "Krillin", "Trunks", "Piccolo", "Tien", "Yamcha",
+                                                      "Raditz", "Nappa", "Ginyu", "Recoome", "Zarbon", "Dodoria", "Frieza", "Android 16",
+                                                      "Android 17", "Android 18", "Android 19", "Cell", "Hercule", "Saibaman", "Cell Jr.", "Great Saiyaman"};
+PS2Runtime::RecompiledFunction originalStartBattle = nullptr;
+PS2Runtime::RecompiledFunction originalTournamentMatch = nullptr;
+std::atomic<bool> randomizing{false};
+std::atomic<bool> tournamentPicked{false};
+uint64_t randomState = 0x9e3779b97f4a7c15ull;
+uint8_t lastRandom = 0xffu;
+std::mutex noticeMutex;
+std::string notice;
+
+uint8_t pickFighter(uint8_t original, uint8_t opponent) {
+    for (;;) {
+        randomState ^= randomState << 13;
+        randomState ^= randomState >> 7;
+        randomState ^= randomState << 17;
+        const uint8_t id = random_pool[size_t(randomState % random_pool.size())];
+        if (id != lastRandom && id != original && id != opponent) return lastRandom = id;
+    }
+}
+
+void announce(uint8_t id) {
+    std::cout << "[randomizer] player is " << fighter_names[id] << std::endl;
+    std::lock_guard lock(noticeMutex);
+    notice = std::string("Randomizer: you are ") + fighter_names[id];
+}
+
+void giveDefaultSkills(uint8_t *memory, uint8_t *block, uint8_t id) {
+    const uint8_t *record = memory + roster + uint32_t(id) * roster_bytes;
+    uint16_t count = 0;
+    std::memcpy(&count, record + roster_skill_count, 2);
+    if (count > block_skill_slots) count = 0;
+    block[block_character] = id;
+    block[block_costume] = 0;
+    std::memset(block + block_skills, 0, block_skill_slots * 2u);
+    std::memcpy(block + block_skill_count, &count, 2);
+    std::memcpy(block + block_skills, record + roster_skills, size_t(count) * 2u);
+}
+
+uint32_t findPlayerMatch(const uint8_t *memory, uint32_t match, int8_t player, unsigned depth) {
+    if (match < 0x100000u || match + match_bytes > PS2_RAM_SIZE || depth > bracket_depth) return 0;
+    if (int8_t(memory[match + match_first]) == player || int8_t(memory[match + match_second]) == player) return match;
+    for (uint32_t child : {match_left, match_right}) {
+        uint32_t next = 0;
+        std::memcpy(&next, memory + match + child, 4);
+        next &= 0x1ffffffu;
+        if (!next) continue;
+        if (const uint32_t found = findPlayerMatch(memory, next, player, depth + 1u)) return found;
+    }
+    return 0;
+}
+
+void setupTournamentMatch(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const int8_t player = int8_t(memory[tournament + tournament_player]);
+    const uint32_t match = randomizing.load(std::memory_order_relaxed) && (getRegU32(context, 5) & 0xffu) == match_setup_state && player >= 0 &&
+                                   uint32_t(player) < entrant_count
+                               ? findPlayerMatch(memory, getRegU32(context, 4) & 0x1ffffffu, player, 0)
+                               : 0;
+    if (match) {
+        const int8_t first = int8_t(memory[match + match_first]), second = int8_t(memory[match + match_second]);
+        if (first >= 0 && second >= 0 && uint32_t(first) < entrant_count && uint32_t(second) < entrant_count) {
+            const int8_t other = player == first ? second : first;
+            uint8_t *entrant = memory + tournament + tournament_entrants + uint32_t(player) * entrant_bytes;
+            int32_t original = 0, opponent = 0;
+            std::memcpy(&original, entrant, 4);
+            std::memcpy(&opponent, memory + tournament + tournament_entrants + uint32_t(other) * entrant_bytes, 4);
+            if (original >= 0 && size_t(original) < fighter_names.size() && opponent >= 0 && size_t(opponent) < fighter_names.size()) {
+                const int32_t id = pickFighter(uint8_t(original), uint8_t(opponent));
+                std::memcpy(entrant, &id, 4);
+                tournamentPicked.store(true, std::memory_order_relaxed);
+                announce(uint8_t(id));
+            }
+        }
+    }
+    originalTournamentMatch(memory, context, runtime);
+}
+
+void startRandomBattle(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint32_t request = getRegU32(context, 4) & 0x1ffffffu;
+    const uint8_t kind = uint8_t(getRegU32(context, 5));
+    const bool tournament = kind == versus_battle && tournamentPicked.exchange(false, std::memory_order_relaxed);
+    if (randomizing.load(std::memory_order_relaxed) && (kind == story_battle || tournament) && request >= 0x100000u &&
+        request + request_first_block + 2u * request_block_bytes <= PS2_RAM_SIZE) {
+        for (unsigned side = 0; side < 2u; ++side) {
+            uint8_t *block = memory + request + request_first_block + side * request_block_bytes;
+            if (int8_t(block[block_control]) < 0 || block[block_character] >= fighter_names.size()) continue;
+            if (tournament) {
+                giveDefaultSkills(memory, block, block[block_character]);
+                continue;
+            }
+            const uint8_t id = pickFighter(block[block_character], memory[request + request_first_block + (side ^ 1u) * request_block_bytes + block_character]);
+            giveDefaultSkills(memory, block, id);
+            announce(id);
+        }
+    }
+    originalStartBattle(memory, context, runtime);
+}
+
 void watchFighter(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     const uint32_t player = getRegU32(context, 4) & 0x1ffffffu;
     originalApplyHits(memory, context, runtime);
@@ -164,6 +275,12 @@ void prepareBudokai1(PS2Runtime &runtime) {
     if (!originalChooseAction || !originalChooseComputerAction || !runtime.replaceFunction(choose_action, chooseHumanAction) ||
         !runtime.replaceFunction(choose_computer_action, chooseCpuAction))
         throw std::runtime_error("Cannot bind the Budokai fighter controls");
+    originalTournamentMatch = runtime.lookupFunction(tournament_match);
+    if (!originalTournamentMatch || !runtime.replaceFunction(tournament_match, setupTournamentMatch))
+        throw std::runtime_error("Cannot bind the Budokai tournament match");
+    originalStartBattle = runtime.lookupFunction(start_battle);
+    if (!originalStartBattle || !runtime.replaceFunction(start_battle, startRandomBattle))
+        throw std::runtime_error("Cannot bind the Budokai battle start");
     originalSetDoubleBuffers = runtime.lookupFunction(set_double_buffers);
     if (!originalSetDoubleBuffers || !runtime.replaceFunction(set_double_buffers, setFieldDoubleBuffers))
         throw std::runtime_error("Cannot bind the Budokai display buffers");
@@ -201,6 +318,15 @@ int main(int argc, char *argv[]) {
     game.prepareVariant = openkai2::install_budokai15;
     game.variantOverlay = openkai2::draw_budokai15;
     game.variantReset = openkai2::reset_budokai15;
+    game.randomizer = [](bool on) {
+        randomState ^= uint64_t(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
+        randomizing.store(on, std::memory_order_relaxed);
+    };
+    game.randomizerModes = "Story Mode and World Tournament";
+    game.takeNotice = [] {
+        std::lock_guard lock(noticeMutex);
+        return std::exchange(notice, std::string());
+    };
     game.cpuDifficulty = [](unsigned level) {
         cpuLevel.store(level, std::memory_order_relaxed);
         cpuTracker.reset();

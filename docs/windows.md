@@ -57,6 +57,9 @@ same character never comes twice in a row. Only your character changes: the
 CPU's character, skills and difficulty stay as the game set them. Dueling and
 Babidi's Spaceship are not affected, and the randomizer is off in online play.
 A message in the corner names your new character when a fight starts.
+The randomizer also covers Story Mode and the World Tournament in Budokai 1
+and 1.5, and Dragon Universe and the World Tournament in Budokai 3 and 2.5
+(see [Budokai 1](budokai-1.md) and [Budokai 2.5](budokai-2.5.md)).
 
 ### Making the launcher your own
 
