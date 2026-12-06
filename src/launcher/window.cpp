@@ -1960,7 +1960,7 @@ struct Window {
                               {VerifyIso,L"Verify ISO",L"Check the disc against the USA retail release.",FindAction}}},
             {OnlineTab,L"Network",{{OnlineTab,L"Online lobby",L"Find public rooms and join a match.",OnlineTab},
                                    {HomeProfile,L"Profile",L"Picture, name color, effects and player card.",HomeProfile},
-                                   {OpenGuide,L"Messages",L"Talk to friends in the OpenKai2 Guide.",OpenNotifications},
+                                   {OpenGuide,L"Messages",L"Talk to friends in the OpenKai2 Guide.",OpenGuide},
                                    {OpenNotifications,L"Notifications",L"Friend requests and match invitations.",OpenNotifications}}},
             {SpeedrunTab,L"Speedrun",{{SpeedrunTab,L"Speedrun mode",L"Categories, splits and verified timing.",SpeedrunTab},
                                       {OpenOverlay,L"Overlay",L"Split names, images and layout.",SpeedrunTab}}},
@@ -9977,6 +9977,11 @@ struct Window {
         } else if(id==HomeProfile) {g.DrawEllipse(&pen,8.f,3.f,8.f,8.f);g.DrawArc(&pen,4.f,12.f,16.f,16.f,180.f,180.f);}
         else if(id==OpenHelp){g.DrawEllipse(&pen,2.f,2.f,18.f,18.f);line(10,14,10,15);g.DrawArc(&pen,7.f,5.f,7.f,7.f,190.f,240.f);}
         else if(id==FindAction){g.DrawEllipse(&pen,3.f,3.f,12.f,12.f);line(14,14,21,21);}
+        else if(id==OpenGuide){
+            Gdiplus::GraphicsPath bubble;bubble.AddArc(3.f,4.f,6.f,6.f,180.f,90.f);bubble.AddArc(15.f,4.f,6.f,6.f,270.f,90.f);
+            bubble.AddArc(15.f,11.f,6.f,6.f,0.f,90.f);bubble.AddLine(18.f,17.f,11.f,17.f);bubble.AddLine(11.f,17.f,7.f,21.f);bubble.AddLine(7.f,21.f,7.f,17.f);
+            bubble.AddArc(3.f,11.f,6.f,6.f,90.f,90.f);bubble.CloseFigure();g.DrawPath(&pen,&bubble);line(8,11,16,11);
+        }
         else if(id==PlayTab){Gdiplus::PointF p[]={{7,4},{21,12},{7,20}};g.FillPolygon(&brush,p,3);}
         else if(id==OnlineTab){g.DrawEllipse(&pen,2.f,2.f,20.f,20.f);g.DrawEllipse(&pen,8.f,2.f,8.f,20.f);line(2,12,22,12);}
         else if(id==SavesTab){g.DrawRectangle(&pen,4.f,3.f,16.f,18.f);g.DrawRectangle(&pen,8.f,3.f,8.f,6.f);g.DrawRectangle(&pen,8.f,14.f,8.f,7.f);}
