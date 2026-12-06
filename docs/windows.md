@@ -16,8 +16,11 @@ their relative order when the two Play tools move out of the dock.
 Use the arrow keys and Enter to open a result; Esc returns to the previous page.
 Hover over a dock tab to see its keyboard shortcut. **Ctrl+O** selects an ISO,
 **F5** starts the game after verification, and **Ctrl+L** opens logs.
-On the first Play action, create a local profile. If you launch from a terminal,
-`OpenKai2 --create-profile "Player name"` sets up the first profile.
+Each time OpenKai2 opens, the sign-in screen asks who is playing. Pick a profile
+with the arrow keys, the mouse or a controller, then press Enter to sign in. The
+last profile you used is selected first. Choose **New profile** to add another
+one; with no profiles yet, the screen opens profile setup. If you launch from a
+terminal, `OpenKai2 --create-profile "Player name"` sets up the first profile.
 Profile setup works without an internet connection.
 **Alt+Left** or **Esc** returns from a detail page. In dropdowns, Enter confirms
 a choice and Esc cancels it; browsing the list does not change saved settings.
@@ -277,8 +280,8 @@ every frame shown, so it needs a fast PC. If more than a quarter of recent
 frames arrive late, OpenKai2 lowers run-ahead by one frame, and turns it off if
 even 1 frame is too much, so it never slows the game down. The log notes each
 step with `[runahead] ... run-ahead is now N frame(s)`. It is off online, where rollback handles timing, and in speedrun
-mode. Budokai 1 and Budokai 2.5 use the same setting; Budokai 1.5 and
-Budokai 3 (original) do not. During loading screens, memory card saves and other moments the game
+mode. Budokai 1, Budokai 1.5 and Budokai 2.5 use the same setting;
+Budokai 3 (original) does not. During loading screens, memory card saves and other moments the game
 cannot be saved, run-ahead pauses and the game runs normally. The log shows
 `[runahead] showing the game N frame(s) ahead` at startup. Developers can set
 `OPENKAI2_RUNAHEAD=0`, `1` or `2` to override the setting.

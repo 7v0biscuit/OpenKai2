@@ -1757,6 +1757,12 @@ struct Window {
                                   int(event.direction==Direction::down)-int(event.direction==Direction::up));
             return;
         }
+        if (signingIn) {
+            if (event.pressed & accept) signInAccept();
+            else if (event.direction==Direction::left || event.direction==Direction::up) signInMove(-1);
+            else if (event.direction==Direction::right || event.direction==Direction::down) signInMove(1);
+            return;
+        }
         if ((event.pressed & accept) && padKeyboard.open(GetFocus(),fonts.body)) return;
         if (guide.contains(foreground)) {
             const auto focus=GetFocus();
@@ -1977,6 +1983,123 @@ struct Window {
     UINT waveInterval=0;
     struct WaveHit { RECT bounds; int category, item; };
     std::vector<WaveHit> waveHits;
+    bool signingIn=false;
+    int signInChoice=0,signInReturn=0;
+    double signInAt=0.0;
+    std::vector<std::pair<RECT,int>> signInHits;
+    struct SignInUser {std::wstring name;std::string id;};
+    std::vector<SignInUser> signInUsers() const {
+        std::vector<SignInUser> users;
+        for (size_t i=0;i<settings.onlineProfiles.size() && i<settings.onlineKeys.size();++i) {
+            crypto::Seed seed{};
+            if (!crypto::from_hex(settings.onlineKeys[i],seed.data(),seed.size())) continue;
+            users.push_back({wide(settings.onlineProfiles[i]),online::make_profile(seed,settings.onlineProfiles[i]).id});
+        }
+        return users;
+    }
+    void beginSignIn() {
+        const auto users=signInUsers();
+        signInChoice=0;
+        for (size_t i=0;i<users.size();++i)
+            if (utf8(users[i].name)==settings.onlineName) signInChoice=int(i);
+        signInAt=double(signInChoice);
+        signInReturn=page;
+        signingIn=true;
+        page=wavePage;
+    }
+    void signInMove(int step) {
+        const int next=std::clamp(signInChoice+step,0,int(signInUsers().size()));
+        if (next==signInChoice) return;
+        signInChoice=next;
+        startWave(true);
+    }
+    void signInAccept() {
+        const auto users=signInUsers();
+        signingIn=false;
+        signInHits.clear();
+        page=signInReturn==wavePage && !waveStyle() ? 0 : signInReturn;
+        if (signInChoice>=int(users.size())) {
+            if (users.empty()) openProfileSetup();
+            else openProfile(profileUsersPage);
+            return;
+        }
+        const auto name=utf8(users[size_t(signInChoice)].name);
+        if (name!=settings.onlineName) {
+            auto next=settings;
+            useProfile(next,name);
+        }
+        status=L"Signed in as "+users[size_t(signInChoice)].name+L".";
+        error=false;
+        layout();
+        if (page==wavePage) {waveEnter=0.0;waveHits.clear();startWave(true);}
+        SetFocus(waveStyle() ? hwnd : controls.at(PlayTab+navigationPage()));
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
+    }
+    void signInClick(int x,int y) {
+        for (const auto& [bounds,index]:signInHits) {
+            if (!PtInRect(&bounds,{x,y})) continue;
+            if (index==signInChoice) signInAccept();
+            else {signInChoice=index;startWave(true);}
+            return;
+        }
+    }
+    void paintSignIn(HDC dc,int width,int height,COLORREF deep,COLORREF warm) {
+        signInHits.clear();
+        const auto users=signInUsers();
+        const int count=int(users.size())+1;
+        const double enter=animateAmbient() ? 1.0-std::pow(1.0-waveEnter,3.0) : 1.0;
+        const auto fade=[&](COLORREF color,double amount){return mix(mix(deep,warm,110),color,int(std::clamp(amount,0.0,1.0)*255.0));};
+        const int logicalWidth=unscale(width),logicalHeight=unscale(height);
+        SYSTEMTIME clock{};GetLocalTime(&clock);
+        text(dc,L"OpenKai2",48,30,220,30,fonts.brand,fade(RGB(250,246,236),enter*0.9));
+        text(dc,dateClock(clock),logicalWidth-468,24,420,40,fonts.title,fade(RGB(250,246,236),enter),DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+        const int titleTop=int(logicalHeight*0.2);
+        text(dc,users.empty() ? L"Welcome to OpenKai2" : L"Who's playing?",0,titleTop-6,logicalWidth,48,fonts.title,fade(RGB(250,246,236),enter),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
+        text(dc,users.empty() ? L"Create a profile to start playing." : L"Choose your profile to sign in.",0,titleTop+48,logicalWidth,24,fonts.body,fade(RGB(222,214,200),enter),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
+        const double small=p(132),large=p(168),gap=p(34);
+        const double row=height*0.53;
+        const double span=(count-1)*(small+gap);
+        double first=width*0.5-span*0.5;
+        if (span>width-p(240)) first=width*0.5-signInAt*(small+gap);
+        Gdiplus::Graphics graphics(dc);
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        for (int i=0;i<count;++i) {
+            const double focus=std::max(0.0,1.0-std::fabs(i-signInAt));
+            const double size=small+(large-small)*focus;
+            const double cx=first+i*(small+gap);
+            if (cx<-large || cx>width+large) continue;
+            const double alpha=enter*(0.55+0.45*focus);
+            const RECT tile{LONG(cx-size/2),LONG(row-size/2),LONG(cx+size/2),LONG(row+size/2)};
+            signInHits.push_back({tile,i});
+            const COLORREF accent=i==signInChoice ? gold : mix(deep,RGB(255,255,255),70);
+            if (focus>0.05) buffer.frame.halo({LONG(cx),LONG(row),LONG(cx+1),LONG(row+1)},0,int(size*0.62),accent,int(80*focus*enter));
+            const COLORREF face=fade(mix(deep,warm,90),0.55+0.35*alpha);
+            box(dc,tile,face,focus>0.5 ? fade(RGB(250,240,220),alpha) : fade(mix(deep,RGB(255,255,255),60),alpha),p(18));
+            const bool add=i>=int(users.size());
+            if (add) {
+                const int arm=int(size*0.18),thick=std::max(2,int(p(4)));
+                const COLORREF ink2=fade(RGB(240,232,214),alpha);
+                fill(dc,{LONG(cx-arm),LONG(row-thick/2),LONG(cx+arm),LONG(row+thick-thick/2)},ink2);
+                fill(dc,{LONG(cx-thick/2),LONG(row-arm),LONG(cx+thick-thick/2),LONG(row+arm)},ink2);
+            } else {
+                avatar(dc,int(cx),int(row),int(size*0.34),users[size_t(i)].name,users[size_t(i)].id,face,-1,focus<0.5);
+            }
+            const std::wstring label=add ? std::wstring(users.empty() ? L"Create profile" : L"New profile") : users[size_t(i)].name;
+            const int labelTop=unscale(int(row+size/2))+12;
+            const int labelX=unscale(int(cx))-110;
+            if (add) text(dc,label,labelX,labelTop,220,26,focus>0.5 ? fonts.heading : fonts.item,fade(RGB(244,236,220),alpha),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            else nameText(dc,label,labelX,labelTop,220,26,focus>0.5 ? fonts.heading : fonts.item,fade(RGB(244,236,220),alpha),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,users[size_t(i)].id);
+            if (i==signInChoice) {
+                const std::wstring detail=add ? std::wstring(users.empty() ? L"Takes under a minute" : L"Add someone else") :
+                    utf8(users[size_t(i)].name)==settings.onlineName ? std::wstring(L"Last signed in") : std::wstring(L"Press Enter to sign in");
+                text(dc,detail,labelX,labelTop+28,220,20,fonts.caption,fade(RGB(214,204,186),enter),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            }
+        }
+        const bool compact=logicalWidth<1120;
+        keyHints(dc,logicalWidth-(compact ? 28 : 48),logicalHeight-(compact ? 30 : 46),{{L"Enter",L"Sign in"},{L"\u2190 \u2192",L"Choose"}},enter);
+        text(dc,L"Profiles stay on this PC. You sign in each time OpenKai2 opens.",48,logicalHeight-(compact ? 30 : 46),std::max(0,logicalWidth-520),22,fonts.caption,fade(RGB(206,196,180),enter*0.9),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+    }
     void refreshWaveCategories() {
         const int selected = waveCategories.empty() ? PlayTab : waveCategories[size_t(waveCategory)].icon;
         const auto all=waveCategoryList();
@@ -2059,7 +2182,7 @@ struct Window {
     std::wstring retroStatus;
     unsigned retroGame=0;
     bool retroBusy=false,retroChecked=false,retroLookupFailed=false;
-    static constexpr int achievementRow=58,achievementsTop=600;
+    static constexpr int achievementRow=58,challengeRow=46,challengesTop=462,achievementsTop=challengesTop+466;
     int nativeAchievementCount() const {
         return int(achievementGame==achievements::Game::budokai2 ? achievements::definition_count : std::size(achievements::companion_definitions));
     }
@@ -2312,6 +2435,7 @@ struct Window {
             if (std::fabs(target-value)<0.01) value=target;
         };
         approach(waveCategoryAt,waveCategory);
+        approach(signInAt,signInChoice);
         for (size_t i=0;i<waveItem.size();++i) approach(waveItemAt[i],waveItem[i]);
         waveEnter=std::min(1.0,waveEnter+dt*3.4);
         InvalidateRect(hwnd,nullptr,FALSE);
@@ -2725,7 +2849,7 @@ struct Window {
         keyHints(dc,right,height-31,{{L"Enter",L"Open"},{L"Ctrl+K",L"Find"}},1.0);
     }
     void paintWave(HDC dc,int width,int height) {
-        if (const auto* design=launcherLayout()) {paintLayoutHome(dc,width,height,*design);return;}
+        if (const auto* design=launcherLayout(); design && !signingIn) {paintLayoutHome(dc,width,height,*design);return;}
         const bool moving=animateAmbient();
         const double now=moving ? waveSeconds() : 0.0;
         const auto rgb=ui::originalWave.accent;
@@ -2761,6 +2885,7 @@ struct Window {
             std::copy_n(galaxyFrame.data()+size_t(y)*width,width,
                         buffer.frame.pixels+size_t(y)*buffer.frame.width);
         drawSky(buffer.frame.pixels,buffer.frame.width,buffer.frame.height,0,height,[](int,int){return true;});
+        if (signingIn) {paintSignIn(dc,width,height,deep,warm);return;}
         const double enter=moving ? 1.0-std::pow(1.0-waveEnter,3.0) : 1.0;
         const auto backdropAt=[&](double x,double y){
             const int px=std::clamp(int(x),0,width-1),py=std::clamp(int(y),0,height-1);
@@ -5459,6 +5584,7 @@ struct Window {
         if (settings.startPage && settings.lastPage < tab_count && !((settings.hiddenTabs >> settings.lastPage) & 1u))
             page = int(settings.lastPage);
         if (waveStyle() && page == 0) page = wavePage;
+        beginSignIn();
         refreshWaveCategories();
         {
             const auto& categories = waveCategories;
@@ -7454,6 +7580,65 @@ struct Window {
         text(dc,state,right-210,top+32,186,20,fonts.caption,unlocked ? green : faint,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         fill(dc,{p(contentLeft+24),p(top+achievementRow-1),p(right-24),p(top+achievementRow)},mix(panel,border,70));
     }
+    static std::wstring challengeAmount(const achievements::Challenge &challenge,unsigned value) {
+        const bool time=challenge.measure==achievements::Measure::battle_seconds || challenge.measure==achievements::Measure::play_seconds;
+        return time ? std::to_wstring(value/60)+L" / "+std::to_wstring(challenge.goal/60)+L" min" : std::to_wstring(value)+L" / "+std::to_wstring(challenge.goal);
+    }
+    static std::wstring daysLeft(int64_t until) {
+        const auto left=std::max<int64_t>(0,until-int64_t(std::time(nullptr)));
+        const auto days=left/86400;
+        return days>=1 ? std::to_wstring(days)+(days==1 ? L" day left" : L" days left") : std::to_wstring(std::max<int64_t>(1,left/3600))+L" h left";
+    }
+    void challengeRowPaint(HDC dc,int top,int content,const achievements::Challenge &challenge,unsigned value,bool done,COLORREF tone) {
+        const int right=contentLeft+content,cy=top+challengeRow/2;
+        ellipse(dc,p(contentLeft+40),p(cy),p(11),done ? tone : mix(panel,border,140));
+        if(!done)ellipse(dc,p(contentLeft+40),p(cy),p(9),mix(panel,RGB(0,0,0),40));
+        text(dc,wide(challenge.title),contentLeft+64,top+4,content-330,22,fonts.strong,done ? ink : mix(ink,muted,120),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,wide(challenge.description),contentLeft+64,top+25,content-330,18,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const RECT track{p(right-250),p(top+30),p(right-130),p(top+35)};
+        box(dc,track,mix(panel,RGB(0,0,0),60),mix(panel,border,120),2);
+        if(challenge.goal)box(dc,{track.left,track.top,track.left+LONG((track.right-track.left)*double(std::min(value,challenge.goal))/double(challenge.goal)),track.bottom},tone,tone,2);
+        text(dc,done ? std::wstring(L"Complete") : challengeAmount(challenge,value),right-250,top+6,120,20,fonts.caption,done ? green : faint,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
+        text(dc,L"+"+std::to_wstring(challenge.reward)+L" XP",right-120,top+6,96,22,fonts.strong,done ? tone : muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+    }
+    void paintChallenges(HDC dc,int content,bool main) {
+        const int right=contentLeft+content;
+        const auto stamp=int64_t(std::time(nullptr));
+        const auto week=achievements::circuit_week(stamp);
+        const auto month=achievements::challenge_month(stamp);
+        const auto &drill=achievements::weekly_drill(achievementGame,week);
+        panelBox(dc,contentLeft,challengesTop,right,achievementsTop-16);
+        heading(dc,L"Weekly challenges",contentLeft+24,challengesTop+9,content/2);
+        text(dc,ownCareerLabel(inboxOwner),contentLeft+content/2,challengesTop+20,content/2-24,22,fonts.caption,gold,DT_RIGHT|DT_END_ELLIPSIS|DT_SINGLELINE);
+        const auto weekEnd=(week+1)*604800-3*86400;
+        text(dc,L"Featured drill  ·  "+wide(drill.label)+L"  ·  "+std::to_wstring(companionProgress.week==week ? companionProgress.weeklyCount:0)+L" / "+std::to_wstring(drill.goal)+L"  ·  +"+std::to_wstring(drill.reward)+L" XP  ·  "+daysLeft(weekEnd),
+             contentLeft+24,challengesTop+44,content-48,22,fonts.body,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const std::wstring extra=main ? (week%3==0 ? L"Bonus: win a randomizer fight (+100 XP). " : week%3==1 ? L"Bonus: finish a verified permadeath run (+175 XP). " : L"Bonus: finish a verified run without a loss (+175 XP). ") : L"";
+        text(dc,extra+L"Enter each drill input separately in battle, within one second of the previous one.",contentLeft+24,challengesTop+68,content-48,18,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        int y=challengesTop+92;
+        const auto weekly=achievements::weekly_challenges(achievementGame,week);
+        for(size_t i=0;i<weekly.size();++i) {
+            const bool done=companionProgress.weekly.id==week && companionProgress.weekly.done&(1u<<i);
+            challengeRowPaint(dc,y,content,*weekly[i],achievements::weekly_value(companionProgress,*weekly[i],week),done,gold);
+            y+=challengeRow;
+        }
+        fill(dc,{p(contentLeft+24),p(y+6),p(right-24),p(y+7)},mix(panel,border,90));
+        heading(dc,L"Monthly challenges",contentLeft+24,y+14,content/2);
+        const auto monthEnd=[&]{
+            int64_t probe=stamp-stamp%86400;
+            while(achievements::challenge_month(probe)==month)probe+=86400;
+            return probe;
+        }();
+        text(dc,wide(achievements::month_theme(month))+L"  ·  "+wide(achievements::month_name(month))+L"  ·  "+daysLeft(monthEnd),contentLeft+content/2,y+25,content/2-24,22,fonts.caption,sky,DT_RIGHT|DT_END_ELLIPSIS|DT_SINGLELINE|DT_NOPREFIX);
+        text(dc,L"A new set of three every month. Finish all three for Full Moon.",contentLeft+24,y+48,content-48,18,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        y+=70;
+        const auto monthly=achievements::monthly_challenges(achievementGame,month);
+        for(size_t i=0;i<monthly.size();++i) {
+            const bool done=companionProgress.monthly.id==month && companionProgress.monthly.done&(1u<<i);
+            challengeRowPaint(dc,y,content,*monthly[i],achievements::monthly_value(companionProgress,*monthly[i],month),done,sky);
+            y+=challengeRow;
+        }
+    }
     void paintAchievements(HDC dc,int h,int content) {
         const int right=contentLeft+content;
         const bool main=achievementGame==achievements::Game::budokai2;
@@ -7483,14 +7668,7 @@ struct Window {
         if(!retroHash.empty())
             text(dc,L"Disc hash "+wide(retroHash)+(retroGame ? L" \u00b7 game "+std::to_wstring(retroGame) : std::wstring()),
                  contentLeft+24,416,content-48,20,fonts.caption,faint,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        panelBox(dc,contentLeft,462,right,586);
-        const auto week=achievements::circuit_week(std::time(nullptr));
-        const auto &drill=achievements::weekly_drill(achievementGame,week);
-        heading(dc,L"Weekly circuit",contentLeft+24,471,content/2);
-        text(dc,ownCareerLabel(inboxOwner),contentLeft+content/2,482,content/2-24,22,fonts.caption,gold,DT_RIGHT|DT_END_ELLIPSIS|DT_SINGLELINE);
-        text(dc,wide(drill.label)+L"   ·   "+std::to_wstring(companionProgress.week==week ? companionProgress.weeklyCount:0)+L" / "+std::to_wstring(drill.goal)+L"   ·   "+std::to_wstring(drill.reward)+L" XP",contentLeft+24,509,content-48,22,fonts.body,ink);
-        const std::wstring extra=main ? (week%3==0 ? L"Bonus: win a randomizer fight (+100 XP)" : week%3==1 ? L"Bonus: finish a verified permadeath run (+175 XP)" : L"Bonus: finish a verified run without a loss (+175 XP)") : L"Enter each input separately in battle, within one second of the previous input.";
-        text(dc,extra,contentLeft+24,541,content-48,36,fonts.caption,muted,DT_WORDBREAK);
+        paintChallenges(dc,content,main);
         panelBox(dc,contentLeft,achievementsTop,right,retroTop()-16);
         heading(dc,L"Built-in",contentLeft+24,achievementsTop+16,content-48);
         text(dc,main ? L"Tracked in the game on this PC." : L"Tracked separately for your active profile.",contentLeft+140,achievementsTop+19,content-164,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -12706,6 +12884,14 @@ struct Window {
         const auto week=achievements::circuit_week(std::time(nullptr));
         const auto &drill=achievements::weekly_drill(game,week);
         text+=L"Weekly circuit  ·  "+wide(drill.label)+L"  ·  "+std::to_wstring(weekly.week==week ? weekly.weeklyCount:0)+L"/"+std::to_wstring(drill.goal)+L"  ·  "+std::to_wstring(drill.reward)+L" XP\r\n\r\n";
+        const auto month=achievements::challenge_month(std::time(nullptr));
+        text+=L"Weekly challenges\r\n";
+        for (const auto *challenge:achievements::weekly_challenges(game,week))
+            text+=(achievements::weekly_value(weekly,*challenge,week)>=challenge->goal ? L"✓  " : L"○  ")+wide(challenge->title)+L"  ·  "+wide(challenge->description)+L"  ·  "+challengeAmount(*challenge,achievements::weekly_value(weekly,*challenge,week))+L"\r\n";
+        text+=L"\r\nMonthly challenges  ·  "+wide(achievements::month_theme(month))+L"  ·  "+wide(achievements::month_name(month))+L"\r\n";
+        for (const auto *challenge:achievements::monthly_challenges(game,month))
+            text+=(achievements::monthly_value(weekly,*challenge,month)>=challenge->goal ? L"✓  " : L"○  ")+wide(challenge->title)+L"  ·  "+wide(challenge->description)+L"  ·  "+challengeAmount(*challenge,achievements::monthly_value(weekly,*challenge,month))+L"\r\n";
+        text+=L"\r\n";
         if (game==achievements::Game::budokai2) {
             const auto progress=achievements::load(achievements::progress_path());
             for (const auto &entry:achievements::definitions)
@@ -16489,6 +16675,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             break;
         case WM_LBUTTONDOWN:
             if (self->beginScrollRailDrag({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)})) return 0;
+            if (self->signingIn) { self->signInClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0; }
             if (self->page == wavePage) { self->waveClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0; }
             if (self->waveStyle() && GET_Y_LPARAM(lp) < self->p(std::min(62,self->shellHeader)) &&
                 GET_X_LPARAM(lp) < self->p(self->launcherLayout() ? self->contentLeft+180 : 260)) { self->openWaveHome(); return 0; }
@@ -16499,7 +16686,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
                 self->wheelRemainder += GET_WHEEL_DELTA_WPARAM(wp);
                 const int steps = self->wheelRemainder/WHEEL_DELTA;
                 self->wheelRemainder -= steps*WHEEL_DELTA;
-                if (steps) self->waveMove(0,-steps);
+                if (steps && self->signingIn) self->signInMove(-steps);
+                else if (steps) self->waveMove(0,-steps);
                 return 0;
             }
             if (self->routeWheelToControl(wp,lp)) return 0;
@@ -16873,6 +17061,14 @@ int run_window(const std::filesystem::path &initialIso,unsigned guideProcess) {
                 continue;
             }
         }
+        if (state.signingIn && message.message == WM_KEYDOWN) {
+            const auto key = message.wParam;
+            if (key == VK_LEFT || key == VK_UP) state.signInMove(-1);
+            else if (key == VK_RIGHT || key == VK_DOWN || key == VK_TAB) state.signInMove(1);
+            else if ((key == VK_RETURN || key == VK_SPACE) && !(message.lParam & (1l<<30))) state.signInAccept();
+            continue;
+        }
+        if (state.signingIn && message.message == WM_SYSKEYDOWN && message.wParam != VK_F4) continue;
         if (keyDown && state.page == wavePage && !state.dropdownOpen() && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0) {
             const auto key = message.wParam;
             if (key == VK_LEFT || key == VK_RIGHT || key == VK_UP || key == VK_DOWN) {
