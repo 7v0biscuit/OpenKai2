@@ -32,7 +32,17 @@ effect, brightness, game audio and volume, controller bindings, Discord
 activity, PS2 load times, high frame rate and the FPS counter (F7 hides it). The keyboard direction keys also steer the left
 stick, so Goku can fly across the Dragon Universe map without a controller.
 HD texture packs are made for Budokai 2 and stay off. The Budokai 2 mod
-tools, randomizer and speedrun splits are not available in Budokai 2.5.
+tools and speedrun splits are not available in Budokai 2.5.
+**Randomizer: On** in Settings gives you a random character for every
+Dragon Universe and World Tournament fight in Budokai 2.5 and Budokai 3
+(original), with that character's model and default skills. It picks from the
+characters your save has unlocked, never repeats the previous pick, and never
+gives you the character the fight would have used or your opponent's
+character. In Dragon Universe your story character, its level and its skill
+tray are kept for the story; only the fight uses the random character. Only
+your side changes; Dueling and Practice are not affected, and the randomizer
+is off in RetroAchievements hardcore mode. A message in the corner names your character when
+the fight starts.
 **CPU difficulty** (Z1 to Z6) applies as in Budokai 2: it comes from Settings,
 and **F6** changes it during play. **F5** saves a state and **F9** loads it; see
 [Save states](save-states.md). **Run-ahead** in Settings applies to Budokai 2.5

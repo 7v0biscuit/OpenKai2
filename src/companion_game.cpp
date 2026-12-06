@@ -83,6 +83,7 @@ bool showFpsCounter = false;
 std::function<void()> gameOverlay;
 std::filesystem::path stateFile;
 std::function<void(unsigned)> cpuDifficulty;
+std::function<std::string()> takeNotice;
 unsigned cpuLevel = 0;
 std::mutex toastMutex;
 std::string toastText;
@@ -139,6 +140,8 @@ void loadState() {
 }
 
 void drawStates() {
+    if (takeNotice)
+        if (std::string text = takeNotice(); !text.empty()) toast(std::move(text));
     if (cpuDifficulty && IsKeyPressed(KEY_F6)) {
         cpuLevel = (cpuLevel + 1u) % cpu::level_count;
         cpuDifficulty(cpuLevel);
@@ -435,6 +438,11 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             cpuLevel = std::min(preferences.cpuDifficulty, cpu::level_count - 1u);
             cpuDifficulty(cpuLevel);
             std::cout << "[cpu] difficulty=" << cpu::level_name(cpuLevel) << " (F6 changes it)" << std::endl;
+        }
+        if (!hardcore && game.randomizer && preferences.randomizer) {
+            game.randomizer(true);
+            takeNotice = game.takeNotice;
+            std::cout << "[randomizer] on: " << game.randomizerModes << " fights use a random character" << std::endl;
         }
         if (!original && !variant && !hardcore) {
             const char *runAheadEnvironment = std::getenv("OPENKAI2_RUNAHEAD");

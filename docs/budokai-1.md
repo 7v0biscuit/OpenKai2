@@ -31,8 +31,17 @@ Budokai 1 too (not Budokai 1.5) and turns high frame rate off, as in Budokai 2.
 **CPU difficulty** (Z1 to Z6) applies to Budokai 1 and 1.5 as in Budokai 2:
 it comes from Settings, and **F6** changes it during play. The CPU deals more
 damage, takes less, gains ki faster and recovers health between exchanges at
-higher levels. The Budokai 2 mod tools, HD texture packs, randomizer and
-speedrun splits are Budokai 2 features.
+higher levels. **Randomizer: On** in Settings gives you a random character
+for every Story Mode and World Tournament fight in Budokai 1 and 1.5, with that
+character's own model and default skills. In Story Mode the scenes and the
+"Battle!!" briefing still show the story character and the fight then loads the
+random one; in the World Tournament your random character is set when each
+match is drawn up.
+Every fight picks again, never repeats the previous pick and never gives you
+the character the fight would have used. Only your side changes; Duel is not
+affected, and the randomizer is off in RetroAchievements hardcore mode. A message in the corner
+names your character when the fight starts. The Budokai 2 mod tools, HD
+texture packs and speedrun splits are Budokai 2 features.
 
 The startup log is `logs/budokai1.log` beside the Budokai 2 `startup.log`.
 The disc is verified against the Budokai USA executable (`SLUS_205.91`,
