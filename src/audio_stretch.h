@@ -157,6 +157,7 @@ class StretchedPlayback {
 
   private:
     static constexpr size_t history = 16384u;
+    static constexpr size_t lag = 256u, lookBack = 192u, lookAhead = 768u;
     size_t available() const { return input_.size() / 2u - read_; }
     double buffered() const {
         return double(available()) + double(tail_.size() / 2u) + stretch_.numUnprocessedSamples() +
@@ -222,15 +223,20 @@ class StretchedPlayback {
         const size_t held = fed_.size() / 2u, played = tail_.size() / 2u;
         const float *ending = tail_.data() + (played - match) * 2u;
         const size_t lowest = match, highest = held;
-        const size_t from = guess > 6144u + lowest ? guess - 6144u : lowest, to = std::min(highest, guess + 2048u);
+        const size_t center = std::clamp(guess + lag, lowest, highest);
+        const size_t from = center > lookBack + lowest ? center - lookBack : lowest, to = std::min(highest, center + lookAhead);
         double best = -1.0;
-        size_t chosen = std::clamp(guess, lowest, highest);
+        size_t chosen = center;
         double energy = 0.0;
         for (size_t i = 0; i < match * 2u; ++i)
             energy += double(ending[i]) * ending[i];
         if (energy < 1.0e-6)
             return chosen;
-        for (size_t end = from; end <= to; ++end) {
+        for (size_t step = 0; step <= 2u * std::max(lookBack, lookAhead); ++step) {
+            const size_t distance = (step + 1u) / 2u;
+            if (step & 1u ? center + distance > to : distance > center - from)
+                continue;
+            const size_t end = step & 1u ? center + distance : center - distance;
             const float *candidate = fed_.data() + (end - match) * 2u;
             double dot = 0.0, power = 0.0;
             for (size_t i = 0; i < match * 2u; i += 4u) {
@@ -238,7 +244,7 @@ class StretchedPlayback {
                 power += double(candidate[i]) * candidate[i] + double(candidate[i + 1u]) * candidate[i + 1u];
             }
             const double score = power > 0.0 ? dot / std::sqrt(power) : -1.0;
-            if (score > best) {
+            if (score > best + std::abs(best) * 1.0e-4) {
                 best = score;
                 chosen = end;
             }
