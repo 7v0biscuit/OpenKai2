@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "audio_stretch.h"
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -96,6 +97,46 @@ void neverRepeats(double rate) {
     require(backwards == 0, "Music played part of itself a second time");
     require(playback->underruns() == 0, "Steady game audio ran dry");
 }
+void recoversWithoutRepeating(double slow) {
+    StereoAudioQueue queue;
+    auto playback = std::make_unique<StretchedPlayback>();
+    size_t position = 0, backwards = 0, recoveries = 0, pulls = 0;
+    double frame = 0, nextPull = 0;
+    float previous = 0;
+    bool wasStretching = false;
+    while (nextPull < 90.0) {
+        const double rate = std::fmod(nextPull, 30.0) < 10.0 ? slow : 1.0;
+        if (frame <= nextPull) {
+            frame += 1.0 / 60.0 / rate;
+            std::vector<int16_t> data(800 * 2);
+            for (size_t i = 0; i < 800; ++i, ++position) {
+                data[i * 2] = int16_t(12000 * std::sin(2 * 3.141592653589793 * double(position % 96u) / 96.0));
+                data[i * 2 + 1] = int16_t((16383u - position % 16384u) / 8u);
+            }
+            require(queue.push(data) == 800, "Audio producer overflowed");
+            continue;
+        }
+        nextPull += .02;
+        std::vector<float> out(960 * 2);
+        playback->render(queue, out);
+        const bool stretching = playback->stretching();
+        recoveries += wasStretching && !stretching;
+        wasStretching = stretching;
+        if (++pulls <= 200 || stretching) {
+            previous = out[960 * 2 - 1];
+            continue;
+        }
+        for (size_t i = 0; i < 960; ++i) {
+            const float value = out[i * 2 + 1];
+            if (value > previous + .002f && previous > .005f && value < .055f)
+                ++backwards;
+            previous = value;
+        }
+    }
+    std::cout << "slow=" << slow << " recoveries=" << recoveries << " backwards=" << backwards << '\n';
+    require(recoveries > 0, "Playback never left time stretching after the game recovered");
+    require(backwards == 0, "Music repeated itself when the game returned to full speed");
+}
 void driftIsClean(double rate) {
     StereoAudioQueue queue;
     auto playback = std::make_unique<StretchedPlayback>();
@@ -148,6 +189,8 @@ int main() {
         continuous(.93, true);
         for (double rate : {1.0, .99, .98, .97, .96})
             neverRepeats(rate);
+        for (double slow : {.5, .7, .85})
+            recoversWithoutRepeating(slow);
         auto s = std::make_unique<Stream>();
         s->feed(StretchedPlayback::prefill + 512);
         for (unsigned step = 0; step < 80; ++step) {
