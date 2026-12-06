@@ -1998,6 +1998,7 @@ struct Window {
         return users;
     }
     void beginSignIn() {
+        if (wchar_t skip[4]{}; GetEnvironmentVariableW(L"OPENKAI2_SKIP_SIGN_IN",skip,4) && skip[0]==L'1') return;
         const auto users=signInUsers();
         signInChoice=0;
         for (size_t i=0;i<users.size();++i)
