@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Windows development prerelease.** [v0.8.10](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.10) keeps high frame rate battles at full speed and adds save states to Budokai 1, 1.5 and 2.5. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
+> **Windows development prerelease.** [v0.8.11](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.11) keeps high frame rate battles at full speed and brings save states and run-ahead to Budokai 1 and Budokai 2.5, and save states to Budokai 1.5. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
 
 ## Quick start
 
