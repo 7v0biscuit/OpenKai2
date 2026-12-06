@@ -486,6 +486,7 @@ int main(int argc,char** argv) {
         std::filesystem::create_directories(root);
         struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove_all(path,ec);}} cleanup{root};
         require(SetEnvironmentVariableW(L"LOCALAPPDATA",root.c_str())!=FALSE,"Cannot isolate settings");
+        require(SetEnvironmentVariableW(L"OPENKAI2_SKIP_SIGN_IN",L"1")!=FALSE,"Cannot skip sign-in");
         if (argc==2 && std::string(argv[1])=="--controller-keyboard") {
             auto edit=CreateWindowExW(0,L"EDIT",L"",WS_POPUP|WS_VISIBLE,40,40,260,30,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
             require(edit!=nullptr,"Controller text field did not open");
