@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "budokai15.h"
 #include "companion_game.h"
+#include "cpu_difficulty.h"
 #include "disc_image.h"
 #include "ps2_runtime.h"
+#include <array>
+#include <atomic>
 #include <cstring>
 #include <cmath>
 #include <iostream>
@@ -63,6 +66,70 @@ float guestFloat(const uint8_t *memory, uint32_t address) {
     return value;
 }
 
+constexpr uint32_t choose_action = 0x1a7520u, choose_computer_action = 0x1d0560u, fighter_vitals = 0x4f50u, battle_phase = 0xd03cu;
+constexpr unsigned computer_streak = 1800u;
+PS2Runtime::RecompiledFunction originalChooseAction = nullptr, originalChooseComputerAction = nullptr;
+bool humanSide[2]{}, computerSide[2]{};
+unsigned computerRuns[2]{};
+std::atomic<unsigned> cpuLevel{0};
+openkai2::cpu::Tracker cpuTracker;
+
+int fighterIndex(const uint8_t *memory, uint32_t player) {
+    uint32_t work = 0;
+    std::memcpy(&work, memory + battle_pointer, sizeof work);
+    work &= 0x1ffffffu;
+    if (!work || work + first_player + 2u * player_stride > PS2_RAM_SIZE) return -1;
+    return player == work + first_player ? 0 : player == work + first_player + player_stride ? 1 : -1;
+}
+
+void chooseHumanAction(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const int index = fighterIndex(memory, getRegU32(context, 4) & 0x1ffffffu);
+    originalChooseAction(memory, context, runtime);
+    if (index < 0) return;
+    humanSide[index] = true;
+    computerRuns[index] = 0u;
+}
+
+void chooseCpuAction(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const int index = fighterIndex(memory, getRegU32(context, 4) & 0x1ffffffu);
+    originalChooseComputerAction(memory, context, runtime);
+    if (index < 0) return;
+    computerSide[index] = true;
+    if (++computerRuns[index] >= computer_streak) humanSide[index] = false;
+}
+
+bool usable(const openkai2::cpu::Fighter &f) {
+    return std::isfinite(f.health) && std::isfinite(f.ki) && f.max_health > 0.0f && f.max_health <= 100000.0f &&
+           f.health <= f.max_health && f.max_ki > 0.0f && f.max_ki <= 10000.0f && f.ki >= 0.0f && f.ki <= f.max_ki;
+}
+
+void applyCpuDifficulty(uint8_t *memory, uint32_t work) {
+    const unsigned level = cpuLevel.load(std::memory_order_relaxed);
+    if (!level || memory[work + battle_phase] != 2u) {
+        cpuTracker.reset();
+        return;
+    }
+    std::array<openkai2::cpu::Fighter, 2> fighters;
+    for (unsigned side = 0; side < 2u; ++side) {
+        std::memcpy(&fighters[side], memory + work + first_player + side * player_stride + fighter_vitals, sizeof fighters[side]);
+        if (!usable(fighters[side])) {
+            cpuTracker.reset();
+            return;
+        }
+    }
+    const std::array<bool, 2> cpu{computerSide[0] && !humanSide[0], computerSide[1] && !humanSide[1]};
+    const uint64_t key = uint64_t(work) | (uint64_t(level) << 28) | (uint64_t(cpu[0]) << 32) | (uint64_t(cpu[1]) << 33);
+    if (cpuTracker.observe(key))
+        std::cout << "[cpu:battle] difficulty=" << openkai2::cpu::level_name(level) << " cpu_left=" << cpu[0] << " cpu_right=" << cpu[1] << std::endl;
+    const auto before = fighters;
+    cpuTracker.step(fighters, cpu, openkai2::cpu::edge(level));
+    for (unsigned side = 0; side < 2u; ++side) {
+        uint8_t *at = memory + work + first_player + side * player_stride + fighter_vitals;
+        if (fighters[side].health != before[side].health) std::memcpy(at, &fighters[side].health, 4);
+        if (fighters[side].ki != before[side].ki) std::memcpy(at + 8, &fighters[side].ki, 4);
+    }
+}
+
 void watchFighter(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     const uint32_t player = getRegU32(context, 4) & 0x1ffffffu;
     originalApplyHits(memory, context, runtime);
@@ -85,12 +152,18 @@ void watchFighter(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     }
     for (int axis = 0; axis < 3; ++axis) lastPosition[index][axis] = now[axis];
     positionKnown[index] = finite;
+    if (index == 1) applyCpuDifficulty(memory, work);
 }
 
 void prepareBudokai1(PS2Runtime &runtime) {
     originalApplyHits = runtime.lookupFunction(apply_hits);
     if (!originalApplyHits || !runtime.replaceFunction(apply_hits, watchFighter))
         throw std::runtime_error("Cannot bind the Budokai fight watch");
+    originalChooseAction = runtime.lookupFunction(choose_action);
+    originalChooseComputerAction = runtime.lookupFunction(choose_computer_action);
+    if (!originalChooseAction || !originalChooseComputerAction || !runtime.replaceFunction(choose_action, chooseHumanAction) ||
+        !runtime.replaceFunction(choose_computer_action, chooseCpuAction))
+        throw std::runtime_error("Cannot bind the Budokai fighter controls");
     originalSetDoubleBuffers = runtime.lookupFunction(set_double_buffers);
     if (!originalSetDoubleBuffers || !runtime.replaceFunction(set_double_buffers, setFieldDoubleBuffers))
         throw std::runtime_error("Cannot bind the Budokai display buffers");
@@ -128,5 +201,9 @@ int main(int argc, char *argv[]) {
     game.prepareVariant = openkai2::install_budokai15;
     game.variantOverlay = openkai2::draw_budokai15;
     game.variantReset = openkai2::reset_budokai15;
+    game.cpuDifficulty = [](unsigned level) {
+        cpuLevel.store(level, std::memory_order_relaxed);
+        cpuTracker.reset();
+    };
     return openkai2::run_companion_game(argc, argv, std::move(game));
 }
