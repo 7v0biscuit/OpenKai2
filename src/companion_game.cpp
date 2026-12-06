@@ -6,6 +6,7 @@
 #include "host_audio.h"
 #include "host_session.h"
 #include "machine_state.h"
+#include "cpu_difficulty.h"
 #include "state_archive.h"
 #include "input_bindings.h"
 #include "openkai2_build_revision.h"
@@ -81,6 +82,8 @@ struct FpsCounter {
 bool showFpsCounter = false;
 std::function<void()> gameOverlay;
 std::filesystem::path stateFile;
+std::function<void(unsigned)> cpuDifficulty;
+unsigned cpuLevel = 0;
 std::mutex toastMutex;
 std::string toastText;
 double toastUntil = 0.0;
@@ -136,6 +139,11 @@ void loadState() {
 }
 
 void drawStates() {
+    if (cpuDifficulty && IsKeyPressed(KEY_F6)) {
+        cpuLevel = (cpuLevel + 1u) % cpu::level_count;
+        cpuDifficulty(cpuLevel);
+        toast(std::string("CPU difficulty: ") + cpu::level_name(cpuLevel));
+    }
     if (stateFile.empty()) return;
     if (!machine_state_pending()) {
         if (IsKeyPressed(KEY_F5)) saveState();
@@ -422,6 +430,12 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         const char *discMode = std::getenv("OPENKAI2_DISC_TIMING");
         eeDisc.enable(!(discMode && std::string(discMode) == "instant") && preferences.ps2LoadTimes);
         bindDiscReads(runtime, game);
+        if (!original && !hardcore && game.cpuDifficulty) {
+            cpuDifficulty = game.cpuDifficulty;
+            cpuLevel = std::min(preferences.cpuDifficulty, cpu::level_count - 1u);
+            cpuDifficulty(cpuLevel);
+            std::cout << "[cpu] difficulty=" << cpu::level_name(cpuLevel) << " (F6 changes it)" << std::endl;
+        }
         if (!original && !variant && !hardcore) {
             const char *runAheadEnvironment = std::getenv("OPENKAI2_RUNAHEAD");
             configure_run_ahead(runAheadEnvironment && *runAheadEnvironment ? unsigned(std::strtoul(runAheadEnvironment, nullptr, 10))

@@ -28,8 +28,11 @@ rate setting does not apply to it. The keyboard direction keys also
 steer the left stick. **F5** saves a state and **F9** loads it, as in Budokai 2;
 see [Save states](save-states.md). **Run-ahead** in Settings applies to
 Budokai 1 too (not Budokai 1.5) and turns high frame rate off, as in Budokai 2.
-The Budokai 2 mod tools, HD texture packs, CPU difficulty levels, randomizer
-and speedrun splits are Budokai 2 features.
+**CPU difficulty** (Z1 to Z6) applies to Budokai 1 and 1.5 as in Budokai 2:
+it comes from Settings, and **F6** changes it during play. The CPU deals more
+damage, takes less, gains ki faster and recovers health between exchanges at
+higher levels. The Budokai 2 mod tools, HD texture packs, randomizer and
+speedrun splits are Budokai 2 features.
 
 The startup log is `logs/budokai1.log` beside the Budokai 2 `startup.log`.
 The disc is verified against the Budokai USA executable (`SLUS_205.91`,
