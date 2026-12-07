@@ -7,6 +7,7 @@
 #include "ps2_runtime.h"
 #include "state_archive.h"
 #include <array>
+#include <cctype>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -366,6 +367,18 @@ int main(int argc, char *argv[]) {
     game.cpuDifficulty = [](unsigned level) {
         cpuLevel.store(level, std::memory_order_relaxed);
         cpuTracker.reset();
+    };
+    game.highFrameRate.scheduler = 0x1533f0u;
+    game.highFrameRate.taskHead = 0x4e8fd8u;
+    game.highFrameRate.taskSentinel = 0x4e9030u;
+    game.highFrameRate.battlePointer = 0x35e154u;
+    game.highFrameRate.battleBytes = 0xe4e0u;
+    game.highFrameRate.battleTask = "BTL MAIN";
+    game.highFrameRate.drawTask = [](const char *name, uint32_t) {
+        std::string lower(name);
+        for (char &c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
+        return lower.find("draw") != std::string::npos || lower.find("disp") != std::string::npos || lower == "btbaftscr" ||
+               lower == "buf efct";
     };
     return openkai2::run_companion_game(argc, argv, std::move(game));
 }

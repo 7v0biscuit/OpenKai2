@@ -289,7 +289,7 @@ cannot be saved, run-ahead pauses and the game runs normally. The log shows
 ### High frame rate
 
 **Settings > Display > High frame rate** shows fights at 120, 180 or 240 frames
-a second in Budokai 2 and Budokai 2.5. The game still runs its logic 60 times a
+a second in Budokai 2, Budokai 2.5, Budokai 1 and Budokai 1.5. The game still runs its logic 60 times a
 second, so timing, combos and round clocks are unchanged. Between two game
 frames OpenKai2 draws one to three extra frames. Only the game's drawing tasks
 run on those frames, on a copy of the fight blended between the last two game
@@ -300,8 +300,8 @@ frame later than it would otherwise appear.
 Menus, story maps and movies stay at 60 FPS. The rate never goes above the
 frame rate cap, and each extra frame is a full render, so a slower PC may not
 hold 240. When a battle runs below full speed for a few seconds, OpenKai2
-lowers the rate one step at a time (240, 180, 120, then 60) so the fight stays
-at full speed, and the log shows `[highfps] lowered to N frames per second`. High frame rate is off online, in speedrun mode, with
+lowers the rate to the highest one the PC kept up with (180, 120 or 60) so the
+fight stays at full speed, and the log shows `[highfps] lowered to N frames per second`. High frame rate is off online, in speedrun mode, with
 run-ahead on and in RetroAchievements hardcore mode, where every frame must
 match the original game. F5 save states wait for the next game frame, so they
 never store a blended picture. The log shows

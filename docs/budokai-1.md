@@ -21,10 +21,10 @@ Budokai 1 reads the launcher's display, graphics and game settings: window
 mode, resolution, aspect ratio, frame rate cap, vsync, renderer,
 anti-aliasing, texture filtering, upscaling, internal resolution, image effect,
 brightness, game audio and volume, controller bindings, Discord activity, PS2
-load times and the FPS counter (F7 hides it). Budokai 1 always runs at its
-original 60 frames per second: its high frame rate mode redrew whole battle
-frames, which slowed battles down and made fighters flash, so the high frame
-rate setting does not apply to it. The keyboard direction keys also
+load times, high frame rate and the FPS counter (F7 hides it). High frame rate
+draws Budokai 1 and 1.5 battles at 120, 180 or 240 frames per second while the
+game runs at 60, as in Budokai 2; on a PC that cannot draw that fast it lowers
+itself after a few seconds so the fight stays at full speed. The keyboard direction keys also
 steer the left stick. **F5** saves a state and **F9** loads it, as in Budokai 2;
 see [Save states](save-states.md). **Run-ahead** in Settings applies to
 Budokai 1 and Budokai 1.5 too and turns high frame rate off, as in Budokai 2.
