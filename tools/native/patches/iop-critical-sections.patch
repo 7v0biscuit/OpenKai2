@@ -1,0 +1,99 @@
+--- a/emulator/iop_emulator.cpp
++++ b/emulator/iop_emulator.cpp
+@@ -153,6 +153,8 @@
+             schedulerErrors = 0;
+             threadEvents = 0;
+             lastThreadId = 0;
++            criticalThread = 0;
++            criticalSlices = 0;
+             secrMcCommandHandler = {};
+             secrMcDevIdHandler = {};
+             checkKelfPathCallback = {};
+@@ -616,6 +618,10 @@
+             servicingGuestCallbacks = false;
+         }
+ 
++        static constexpr uint32_t kCriticalSliceLimit = 128u;
++        int criticalThread = 0;
++        uint32_t criticalSlices = 0;
++
+         void runCycles(uint64_t cycles, bool stopWhenIdle = false) noexcept
+         {
+             try
+@@ -629,11 +635,18 @@
+                 if(!streamDmaInterrupts.empty())idleUntil=0;
+                 while (totalCycles < target)
+                 {
+-                    followStreamDma();
+-                    servicePendingDmaInterrupts();
+-                    servicePendingGuestCallbacks();
+-                    timrman.serviceDue(totalCycles, *this);
+-                    IopThread *next = kernel.beginNextReady(totalCycles);
++                    IopThread *next = criticalThread != 0 && criticalSlices < kCriticalSliceLimit
++                        ? kernel.resumeReady(criticalThread) : nullptr;
++                    if (!next)
++                    {
++                        criticalThread = 0;
++                        criticalSlices = 0;
++                        followStreamDma();
++                        servicePendingDmaInterrupts();
++                        servicePendingGuestCallbacks();
++                        timrman.serviceDue(totalCycles, *this);
++                        next = kernel.beginNextReady(totalCycles);
++                    }
+                     if (!next)
+                     {
+                         if (stopWhenIdle) return;
+@@ -653,7 +666,20 @@
+                     const uint64_t before = totalCycles;
+                     runCpu(next->cpu, static_cast<uint32_t>(std::min<uint64_t>(kDefaultSlice, target - totalCycles)));
+                     lastThreadId = next->id;
++                    const bool masked = memory.interruptControl() == 0u && !next->cpu.stopped && !next->cpu.yielded
++                        && next->cpu.pc != kThreadReturnSentinel;
++                    const int ranThread = next->id;
+                     kernel.endTimeslice(*next, kThreadReturnSentinel);
++                    if (masked)
++                    {
++                        criticalSlices = criticalThread == ranThread ? criticalSlices + 1u : 1u;
++                        criticalThread = ranThread;
++                    }
++                    else
++                    {
++                        criticalThread = 0;
++                        criticalSlices = 0;
++                    }
+                     if (totalCycles == before)
+                         ++totalCycles;
+                 }
+--- a/emulator/core/iop_kernel.cpp
++++ b/emulator/core/iop_kernel.cpp
+@@ -746,6 +746,19 @@
+         return next;
+     }
+ 
++    IopThread *IopKernel::resumeReady(int id)
++    {
++        const auto found = m_threads.find(id);
++        if (found == m_threads.end() || found->second.state != IopThreadState::Ready)
++            return nullptr;
++        IopThread &thread = found->second;
++        m_currentThread = &thread;
++        thread.state = IopThreadState::Running;
++        thread.cpu.stopped = false;
++        thread.cpu.yielded = false;
++        return &thread;
++    }
++
+     uint64_t IopKernel::nextWakeCycle(uint64_t fallback) const
+     {
+         uint64_t nextWake = fallback;
+--- a/emulator/core/iop_kernel.h
++++ b/emulator/core/iop_kernel.h
+@@ -68,6 +68,7 @@
+             const auto it=m_threads.find(id);return it==m_threads.end() ? nullptr : &it->second.cpu;
+         }
+         [[nodiscard]] IopThread *beginNextReady(uint64_t currentCycle);
++        [[nodiscard]] IopThread *resumeReady(int id);
+         [[nodiscard]] uint64_t nextWakeCycle(uint64_t fallback) const;
+         void endTimeslice(IopThread &thread, uint32_t returnSentinel);
+         void cleanupDeadThreads();

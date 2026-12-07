@@ -119,7 +119,7 @@ function(openkai2_attach_generated_sources)
         else()
             set(generated_patchers vector-macros ee-branches fpu-sqrt)
             if(openkai2_game STREQUAL "budokai1")
-                list(APPEND generated_patchers projection)
+                list(APPEND generated_patchers projection music-stream)
             endif()
         endif()
         foreach(patcher IN LISTS generated_patchers)
@@ -137,6 +137,7 @@ function(openkai2_attach_generated_sources)
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${project_root}/tools/native/patch-projection.py"
+        "${project_root}/tools/native/patch-music-stream.py"
         "${project_root}/tools/native/patch-vector-macros.py"
         "${project_root}/tools/native/patch-select-screen.py"
         "${project_root}/tools/native/patch-capsules.py"
@@ -241,6 +242,7 @@ function(openkai2_attach_generated_sources)
         "${project_root}/tools/native/patches/vblank-rate.patch"
         "${project_root}/tools/native/patches/kernel-interrupts.patch"
         "${project_root}/tools/native/patches/triangle-offsets.patch"
+        "${project_root}/tools/native/patches/iop-critical-sections.patch"
         "${project_root}/tools/native/prepare-overlays.py")
     get_target_property(iop_sources ps2_iop SOURCES)
     set(overlay_iop_sources "")
