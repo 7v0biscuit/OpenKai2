@@ -834,6 +834,9 @@ int main() {
         const auto video = openkai2::display_rectangle(1920,1080,640,448,1);
         require(video.width==1440 && video.x==240 && video.height==1080,
                 "Widescreen stretched the original movie surface");
+        const auto scene = openkai2::display_rectangle(1920,1080,640,448,1,true);
+        require(scene.width==1920 && scene.x==0 && scene.height==1080,
+                "Widescreen kept a projected 640x448 scene at 4:3");
         require(stretch.width == 1280 && stretch.height == 1024,
                 "Stretch mode did not fill the window");
         require(std::abs(native.width / native.height - 512.0f / 448.0f) < 0.0001f,

@@ -118,11 +118,18 @@ function(openkai2_attach_generated_sources)
             set(generated_patchers projection vector-macros select-screen capsules ee-branches tail-jumps fpu-sqrt field-reads)
         else()
             set(generated_patchers vector-macros ee-branches fpu-sqrt)
+            if(openkai2_game STREQUAL "budokai1")
+                list(APPEND generated_patchers projection)
+            endif()
         endif()
         foreach(patcher IN LISTS generated_patchers)
+            set(patcher_arguments "")
+            if(patcher STREQUAL "projection")
+                set(patcher_arguments --game "${openkai2_game}")
+            endif()
             execute_process(COMMAND "${Python3_EXECUTABLE}"
                 "${project_root}/tools/native/patch-${patcher}.py"
-                --directory "${generated_dir}"
+                --directory "${generated_dir}" ${patcher_arguments}
                 COMMAND_ERROR_IS_FATAL ANY)
         endforeach()
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS

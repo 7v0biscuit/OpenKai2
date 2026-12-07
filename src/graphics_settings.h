@@ -18,15 +18,17 @@ constexpr unsigned automatic_internal_scale(unsigned displayHeight, bool hdTextu
 void set_graphics_settings(const GraphicsSettings &settings);
 const GraphicsSettings &graphics_settings() noexcept;
 bool texture_filter_enabled(bool gameFilter, bool sprite = false) noexcept;
+void note_widescreen_scene() noexcept;
+bool widescreen_scene_active() noexcept;
 int test_presentation_filters();
 struct DisplayRectangle {
     float x, y, width, height;
 };
 inline DisplayRectangle display_rectangle(float screenWidth, float screenHeight, float sourceWidth,
-                                          float sourceHeight, unsigned aspect) {
+                                          float sourceHeight, unsigned aspect, bool widescreenScene = false) {
     if (screenWidth <= 0 || screenHeight <= 0 || sourceWidth <= 0 || sourceHeight <= 0)
         return {};
-    const bool originalVideo = aspect == 1 && sourceWidth == 640 && sourceHeight == 448;
+    const bool originalVideo = aspect == 1 && sourceWidth == 640 && sourceHeight == 448 && !widescreenScene;
     const float ratio = aspect == 0 || originalVideo ? 4.0f / 3.0f
                         : aspect == 1 ? 16.0f / 9.0f
                         : aspect == 2 ? screenWidth / screenHeight

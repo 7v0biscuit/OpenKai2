@@ -24,3 +24,13 @@ class ProjectionPatch(unittest.TestCase):
                      PROJECTION.ORIGINAL + PROJECTION.CORRECTION.replace('0.75f', '0.5f')):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 PROJECTION.patch_projection(text)
+
+    def test_budokai1_camera_load_marks_the_widescreen_scene(self):
+        original = '#include "ps2_runtime.h"\n' + PROJECTION.BUDOKAI1_ORIGINAL + '    // next instruction\n'
+        patched = PROJECTION.patch_projection(original, 'budokai1')
+        self.assertEqual(PROJECTION.patch_projection(patched, 'budokai1'), patched)
+        self.assertIn(PROJECTION.BUDOKAI1_ORIGINAL + PROJECTION.BUDOKAI1_CORRECTION, patched)
+        self.assertIn('ctx->f[27] = FPU_MUL_S(ctx->f[27], 0.75f);', patched)
+        self.assertIn('note_widescreen_scene()', patched)
+        with self.assertRaises(ValueError):
+            PROJECTION.patch_projection('#include "ps2_runtime.h"\n' + PROJECTION.ORIGINAL, 'budokai1')
