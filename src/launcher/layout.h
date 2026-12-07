@@ -246,7 +246,7 @@ struct SettingsLayout {
     bool list;
     int start=top;
     std::array<int,4> sections{};
-    static constexpr std::array<int,4> fields{7,9,8,12};
+    static constexpr std::array<int,4> fields{7,9,9,12};
     struct SearchField { const wchar_t *label,*terms; };
     static constexpr SearchField catalog[4][12]={
         {{L"WINDOW MODE",L"window mode fullscreen borderless windowed"},
@@ -272,7 +272,8 @@ struct SettingsLayout {
          {L"FPS COUNTER",L"fps counter frame rate overlay"},
          {L"RANDOMIZER",L"randomizer fighters roster"},
          {L"PS2 LOAD TIMES",L"ps2 load times loading fast disc timing"},
-         {L"RUN-AHEAD",L"run-ahead run ahead input lag latency"}},
+         {L"RUN-AHEAD",L"run-ahead run ahead input lag latency"},
+         {L"BUDOKAI 1 HUD",L"hud layout capsules safe area overscan edges budokai 1"}},
         {{L"THEME",L"theme colors palette appearance"},
          {L"ACCENT COLOR",L"accent color colour rainbow"},
          {L"START ON",L"start on start page startup default tab"},

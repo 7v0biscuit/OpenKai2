@@ -40,7 +40,10 @@ match is drawn up.
 Every fight picks again, never repeats the previous pick and never gives you
 the character the fight would have used. Only your side changes; Duel is not
 affected, and the randomizer is off in RetroAchievements hardcore mode. A message in the corner
-names your character when the fight starts. The Budokai 2 mod tools, HD
+names your character when the fight starts. **Budokai 1 HUD: Inside the
+screen** in Settings moves the capsule rings and their labels in from the
+bottom corners, where the original layout cuts them off at the screen edge, in
+Budokai 1 and 1.5 at either aspect ratio. The Budokai 2 mod tools, HD
 texture packs and speedrun splits are Budokai 2 features.
 
 The startup log is `logs/budokai1.log` beside the Budokai 2 `startup.log`.
