@@ -1,9 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "graphics_settings.h"
+#include <atomic>
+#include <chrono>
 #include <stdexcept>
 namespace openkai2 {
 namespace {
 GraphicsSettings options;
+std::atomic<int64_t> widescreenScene{0};
+int64_t nowMilliseconds() noexcept {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() + 1;
+}
+}
+void note_widescreen_scene() noexcept { widescreenScene.store(nowMilliseconds(), std::memory_order_relaxed); }
+bool widescreen_scene_active() noexcept {
+    const int64_t last = widescreenScene.load(std::memory_order_relaxed);
+    return last && nowMilliseconds() - last < 500;
 }
 void set_graphics_settings(const GraphicsSettings &s) {
     if (s.width < 640 || s.width > 7680 || s.height < 448 || s.height > 4320 ||

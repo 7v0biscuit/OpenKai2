@@ -55,7 +55,7 @@
 -            dstHeight};
 -        DrawTexturePro(frameTex, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
 +        const auto display=openkai2::display_rectangle(screenWidth,screenHeight,srcWidth,srcHeight,
-+            openkai2::graphics_settings().aspect);
++            openkai2::graphics_settings().aspect,openkai2::widescreen_scene_active());
 +        const Rectangle srcRect{0.0f,0.0f,srcWidth,srcHeight};
 +        const Rectangle dstRect{display.x,display.y,display.width,display.height};
 +        try { presentation.draw(frameTex,srcRect,dstRect,completedFrame); }
