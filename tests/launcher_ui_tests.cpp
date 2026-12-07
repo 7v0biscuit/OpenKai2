@@ -1018,7 +1018,13 @@ int main(int argc,char** argv) {
                         return IsWindowVisible(continuePlay) && std::wstring(caption)==L"Continue to Budokai 3";
                     },"Setup forgot the requested game");
                     require(read_settings(settings_path()).gameplay==0,"Setup selected a game before confirmation");
-                    command(1576);
+                    PostMessageW(w,WM_COMMAND,MAKEWPARAM(1576,BN_CLICKED),LPARAM(continuePlay));
+                    HWND disc{};
+                    wait_until([&]{disc=FindWindowW(L"#32770",L"Choose your Budokai 3 USA ISO");return disc!=nullptr;},
+                               "Budokai 3 did not ask for its disc image");
+                    PostMessageW(disc,WM_COMMAND,IDCANCEL,0);
+                    wait_until([&]{return !IsWindow(disc);},"The disc picker stayed open after Cancel");
+                    SendMessageW(w,WM_NULL,0,0);
                     wait_until([&]{return read_settings(settings_path()).gameplay==3;},
                                "Continue did not resume the selected game");
                     command(1000);
