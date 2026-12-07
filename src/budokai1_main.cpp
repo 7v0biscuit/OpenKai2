@@ -321,6 +321,21 @@ void prepareBudokai1(PS2Runtime &runtime) {
 }
 }
 
+constexpr uint32_t task_scheduler = 0x1533f0u, task_head = 0x4e8fd8u, task_sentinel = 0x4e9030u;
+
+openkai2::HighFrameRateGame taskLayout(const char *name) {
+    openkai2::HighFrameRateGame layout;
+    layout.taskHead = task_head;
+    layout.taskSentinel = task_sentinel;
+    layout.battleTask = name;
+    return layout;
+}
+
+bool playerBattle(const uint8_t *memory) {
+    static const auto battle = taskLayout("BTL MAIN"), demo = taskLayout("FIX DEMO DRAW");
+    return openkai2::has_battle_task(memory, battle) && !openkai2::has_battle_task(memory, demo);
+}
+
 int main(int argc, char *argv[]) {
     openkai2::CompanionGame game;
     game.name = "Budokai";
@@ -338,7 +353,7 @@ int main(int argc, char *argv[]) {
         uint32_t work = 0;
         std::memcpy(&work, memory + battle_pointer, sizeof(work));
         work &= 0x1ffffffu;
-        return work >= 0x100000u && work < PS2_RAM_SIZE - 0xd03cu && memory[work + 0xd03cu] == 2u;
+        return work >= 0x100000u && work < PS2_RAM_SIZE - 0xd03cu && memory[work + 0xd03cu] == 2u && playerBattle(memory);
     };
     game.opponentHealth=[](const uint8_t *memory) {
         uint32_t work=0;
@@ -368,9 +383,9 @@ int main(int argc, char *argv[]) {
         cpuLevel.store(level, std::memory_order_relaxed);
         cpuTracker.reset();
     };
-    game.highFrameRate.scheduler = 0x1533f0u;
-    game.highFrameRate.taskHead = 0x4e8fd8u;
-    game.highFrameRate.taskSentinel = 0x4e9030u;
+    game.highFrameRate.scheduler = task_scheduler;
+    game.highFrameRate.taskHead = task_head;
+    game.highFrameRate.taskSentinel = task_sentinel;
     game.highFrameRate.battlePointer = 0x35e154u;
     game.highFrameRate.battleBytes = 0xe4e0u;
     game.highFrameRate.battleTask = "BTL MAIN";
