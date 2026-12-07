@@ -17,8 +17,8 @@ the same way as Budokai 2; no Budokai 3 game data is shipped.
 
 **Budokai 3 (original)** plays the same ISO without OpenKai2's additions:
 no high frame rate or FPS counter, PS2 load times, native internal
-resolution, and no image effect or texture filtering. Window, audio and
-controller settings still apply.
+resolution, and no texture filtering. Window, audio, controller, image effect
+and color correction settings still apply.
 
 Set Gameplay back to **Original (Budokai 2)** to play Budokai 2. Speedrun
 mode and online play always use Original gameplay.

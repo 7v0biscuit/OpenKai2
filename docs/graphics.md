@@ -143,13 +143,32 @@ resolutions.
 | CRT scanlines | Dark gaps between the game's 448 lines and a gentle vignette, like a CRT television |
 | Sharpen + vibrant | Both of the above, sharpening first |
 | Soft glow | Bright areas such as energy blasts, auras and the sky bleed softly into their surroundings |
+| RTX lighting | Screen-space lighting in the style of ray-traced games: corners and contact areas darken like ambient occlusion, nearby colors bounce onto each other, highlights bloom and roll off smoothly instead of clipping |
+
+RTX lighting is a post-process on the finished picture. It does not need an
+NVIDIA RTX card and works on any GPU that runs OpenKai2.
+
+## Color correction
+
+| Choice | What it does |
+|---|---|
+| Off | The game's own colors |
+| Natural | A light saturation and contrast lift for the PS2's slightly flat output |
+| Warm | Warmer whites and skin tones |
+| Cool | Cooler, bluer highlights |
+| Film | Higher contrast with teal shadows and warm highlights, slightly less saturated |
+| Vivid | Strong saturation and contrast |
+
+Color correction stacks with any image effect: the effect runs first, then the
+color correction, then brightness.
 
 **Brightness** (Darker, Normal, Brighter, Much brighter) adjusts the picture's
 gamma: dark areas brighten most while white stays white, so night stages and
 dim monitors become easier to read without washing out the picture.
 
-The effect and brightness are the last steps, after anti-aliasing and scaling, and work with
-every renderer. It is in **Settings > Graphics** and applies at the next launch.
+The effect, color correction and brightness are the last steps, after anti-aliasing and scaling,
+and work with every renderer and every game: Budokai 1, 1.5, 2, 2.5 and 3. They are in
+**Settings > Graphics** and apply at the next launch.
 
 ### Making a texture pack
 
