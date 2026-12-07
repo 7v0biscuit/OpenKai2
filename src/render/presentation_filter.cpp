@@ -76,6 +76,56 @@ void main(){
  finalColor=vec4(pow(clamp(c,0.0,1.0),vec3(exponent)),1.0)*fragColor*colDiffuse;
 }
 )GLSL";
+constexpr const char *lightingSource = R"GLSL(#version 330
+in vec2 fragTexCoord; in vec4 fragColor;
+uniform sampler2D texture0; uniform vec4 colDiffuse;
+uniform vec2 sourceSize; uniform vec2 contentMax;
+out vec4 finalColor;
+vec3 readAt(vec2 uv){vec3 c=texture(texture0,clamp(uv,0.5/sourceSize,contentMax-0.5/sourceSize)).rgb;return c*c;}
+float luma(vec3 c){return dot(c,vec3(0.2126,0.7152,0.0722));}
+void main(){
+ vec2 p=fragTexCoord,d=1.0/sourceSize;
+ float scale=max(sourceSize.y/720.0,0.25);
+ vec3 c=readAt(p);float l=luma(c);
+ vec3 bounce=vec3(0.0),bloom=vec3(0.0);float near=0.0,total=0.0;
+ for(int i=0;i<24;++i){
+  float r=sqrt((float(i)+0.5)/24.0),a=float(i)*2.39996323;
+  vec2 o=vec2(cos(a),sin(a))*r;
+  vec3 n=readAt(p+o*d*7.0*scale),f=readAt(p+o*d*30.0*scale);
+  float w=1.0-0.5*r;
+  near+=luma(n)*w;bounce+=f*w;
+  bloom+=(max(n-vec3(0.62),vec3(0.0))+max(f-vec3(0.62),vec3(0.0)))*w;
+  total+=w;
+ }
+ near/=total;bounce/=total;bloom/=total;
+ float occlusion=clamp((near-l)*2.2,0.0,0.5)*(1.0-0.6*l);
+ vec3 bleed=c*(bounce-vec3(luma(bounce)))*0.9;
+ vec3 lit=max(c*(1.0-occlusion)+bleed,vec3(0.0))+bloom*0.3;
+ vec3 shoulder=vec3(0.82)+0.18*(vec3(1.0)-exp(-(lit-vec3(0.82))/0.18));
+ lit=mix(lit,shoulder,step(vec3(0.82),lit));
+ vec3 v=sqrt(clamp(lit,0.0,1.0));
+ float lv=dot(v,vec3(0.299,0.587,0.114));
+ v=mix(vec3(lv),v,1.12);
+ v=mix(v,v*v*(3.0-2.0*v),0.2);
+ finalColor=vec4(clamp(v,0.0,1.0),1.0)*fragColor*colDiffuse;
+}
+)GLSL";
+constexpr const char *colorSource = R"GLSL(#version 330
+in vec2 fragTexCoord; in vec4 fragColor;
+uniform sampler2D texture0; uniform vec4 colDiffuse;
+uniform vec2 sourceSize; uniform vec2 contentMax;
+uniform vec3 gain; uniform vec3 lift; uniform float saturation; uniform float contrast; uniform float film;
+out vec4 finalColor;
+void main(){
+ vec3 c=texture(texture0,clamp(fragTexCoord,0.5/sourceSize,contentMax-0.5/sourceSize)).rgb;
+ c=c*gain+lift*(vec3(1.0)-c);
+ float l=dot(c,vec3(0.2126,0.7152,0.0722));
+ c=mix(vec3(l),c,saturation);
+ c=(c-vec3(0.5))*contrast+vec3(0.5);
+ c+=(vec3(-0.025,0.004,0.03)*(1.0-l)+vec3(0.03,0.008,-0.03)*l)*film;
+ finalColor=vec4(clamp(c,0.0,1.0),1.0)*fragColor*colDiffuse;
+}
+)GLSL";
 constexpr const char *scanlineSource = R"GLSL(#version 330
 in vec2 fragTexCoord; in vec4 fragColor;
 uniform sampler2D texture0; uniform vec4 colDiffuse;
@@ -318,7 +368,7 @@ void PresentationFilter::drawCached(Rectangle destination) {
 }
 void PresentationFilter::draw(Texture2D frame, Rectangle source, Rectangle destination, uint64_t generation) {
     const auto& settings=graphics_settings();
-    if(!generation || (!settings.antialiasing && settings.upscaler<2u && !settings.effect && settings.brightness==1u) ||
+    if(!generation || (!settings.antialiasing && settings.upscaler<2u && !settings.effect && !settings.color && settings.brightness==1u) ||
        destination.width<=0 || destination.height<=0){
         cacheValid_=false;drawImage(frame,source,destination,false);return;
     }
@@ -326,7 +376,7 @@ void PresentationFilter::draw(Texture2D frame, Rectangle source, Rectangle desti
     const int w=std::max(1,int(std::round(destination.width))),h=std::max(1,int(std::round(destination.height)));
     const std::array<uint64_t,12> key={generation,frame.id,uint64_t(frame.width),uint64_t(frame.height),
         bits(source.x),bits(source.y),bits(source.width),bits(source.height),uint64_t(w),uint64_t(h),
-        settings.antialiasing,settings.upscaler|(uint64_t(settings.effect)<<8u)|(uint64_t(settings.brightness)<<16u)};
+        settings.antialiasing,settings.upscaler|(uint64_t(settings.effect)<<8u)|(uint64_t(settings.brightness)<<16u)|(uint64_t(settings.color)<<24u)};
     if(cacheValid_ && key==cacheKey_){++reused_;drawCached(destination);return;}
     cacheValid_=false;
     if(output_.texture.width!=w || output_.texture.height!=h){
@@ -337,6 +387,7 @@ void PresentationFilter::draw(Texture2D frame, Rectangle source, Rectangle desti
     }
     drawImage(frame,source,{0,0,float(w),float(h)},true);
     if(settings.effect)applyEffect(settings.effect,w,h,std::abs(source.height));
+    if(settings.color)applyEffect(200u+settings.color,w,h,std::abs(source.height));
     if(settings.brightness!=1u)applyEffect(100u+settings.brightness,w,h,std::abs(source.height));
     cacheKey_=key;cacheValid_=true;++processed_;drawCached(destination);
 }
@@ -446,13 +497,28 @@ bool PresentationFilter::sharpenAfterDownsample(Texture2D frame, Rectangle sourc
 }
 void PresentationFilter::applyEffect(unsigned effect, int w, int h, float gameRows) {
     if(effect==4){applyEffect(1,w,h,gameRows);applyEffect(2,w,h,gameRows);return;}
-    const bool grading=effect>=100u;
-    Shader &selected=grading ? gradeFx_ : effect==1 ? sharpenFx_ : effect==2 ? vibranceFx_ : effect==5 ? glowFx_ : scanlineFx_;
-    if(!selected.id)selected=shader(grading ? gradeSource : effect==1 ? sharpenSource : effect==2 ? vibranceSource : effect==5 ? glowSource : scanlineSource);
+    const bool coloring=effect>=200u,grading=effect>=100u && !coloring;
+    Shader &selected=coloring ? colorFx_ : grading ? gradeFx_ : effect==1 ? sharpenFx_ : effect==2 ? vibranceFx_ : effect==5 ? glowFx_ : effect==6 ? lightingFx_ : scanlineFx_;
+    if(!selected.id)selected=shader(coloring ? colorSource : grading ? gradeSource : effect==1 ? sharpenSource : effect==2 ? vibranceSource : effect==5 ? glowSource : effect==6 ? lightingSource : scanlineSource);
     if(grading){
         constexpr float exponents[]={1.18f,1.0f,0.84f,0.7f};
         const float exponent=exponents[std::min(effect-100u,3u)];
         SetShaderValue(selected,GetShaderLocation(selected,"exponent"),&exponent,SHADER_UNIFORM_FLOAT);
+    }
+    if(coloring){
+        struct Grade { float gain[3], lift[3], saturation, contrast, film; };
+        constexpr Grade grades[]={
+            {{1.0f,1.0f,1.0f},{0.0f,0.0f,0.0f},1.08f,1.06f,0.0f},
+            {{1.06f,1.01f,0.92f},{0.01f,0.005f,0.0f},1.04f,1.03f,0.0f},
+            {{0.94f,1.0f,1.07f},{0.0f,0.005f,0.015f},1.0f,1.03f,0.0f},
+            {{1.02f,1.0f,0.97f},{0.02f,0.02f,0.03f},0.92f,1.12f,1.0f},
+            {{1.0f,1.0f,1.0f},{0.0f,0.0f,0.0f},1.3f,1.1f,0.0f}};
+        const auto& grade=grades[std::min(effect-201u,4u)];
+        SetShaderValue(selected,GetShaderLocation(selected,"gain"),grade.gain,SHADER_UNIFORM_VEC3);
+        SetShaderValue(selected,GetShaderLocation(selected,"lift"),grade.lift,SHADER_UNIFORM_VEC3);
+        SetShaderValue(selected,GetShaderLocation(selected,"saturation"),&grade.saturation,SHADER_UNIFORM_FLOAT);
+        SetShaderValue(selected,GetShaderLocation(selected,"contrast"),&grade.contrast,SHADER_UNIFORM_FLOAT);
+        SetShaderValue(selected,GetShaderLocation(selected,"film"),&grade.film,SHADER_UNIFORM_FLOAT);
     }
     if(effectTarget_.texture.width!=w || effectTarget_.texture.height!=h){
         if(effectTarget_.id)UnloadRenderTexture(effectTarget_);
@@ -511,7 +577,7 @@ void PresentationFilter::close() {
     if(output_.id){UnloadRenderTexture(output_);output_={};}
     if(fsrTarget_.id){UnloadRenderTexture(fsrTarget_);fsrTarget_={};}
     if(effectTarget_.id){UnloadRenderTexture(effectTarget_);effectTarget_={};}
-    for(Shader* fx:{&sharpenFx_,&vibranceFx_,&scanlineFx_,&glowFx_,&gradeFx_,&nfaa_,&dlaa_,&mitchell_})if(fx->id){UnloadShader(*fx);*fx={};}
+    for(Shader* fx:{&sharpenFx_,&vibranceFx_,&scanlineFx_,&glowFx_,&gradeFx_,&lightingFx_,&colorFx_,&nfaa_,&dlaa_,&mitchell_})if(fx->id){UnloadShader(*fx);*fx={};}
     if(easu_.id){UnloadShader(easu_);easu_={};}
     if(lanczos_.id){UnloadShader(lanczos_);lanczos_={};}
     if(sharp_.id){UnloadShader(sharp_);sharp_={};}
@@ -557,11 +623,12 @@ int test_presentation_filters() {
         source = LoadTextureFromImage(image);
         UnloadImage(image);
         Rectangle activeSource{0,0,16,16},outputRect{16,8,48,48};
-        auto draw = [&](unsigned aa, unsigned scaler, uint64_t generation = 0, unsigned effect = 0) {
+        auto draw = [&](unsigned aa, unsigned scaler, uint64_t generation = 0, unsigned effect = 0, unsigned color = 0) {
             auto settings = saved;
             settings.antialiasing = aa;
             settings.upscaler = scaler;
             settings.effect = effect;
+            settings.color = color;
             set_graphics_settings(settings);
             BeginDrawing();
             ClearBackground(BLACK);
@@ -575,8 +642,9 @@ int test_presentation_filters() {
             EndDrawing();
             return result;
         };
-        for (unsigned effect = 1; effect < 6; ++effect) {
-            const auto plain = draw(0, 1, 500u + effect * 2u), styled = draw(0, 1, 501u + effect * 2u, effect);
+        for (unsigned look = 1; look < 12; ++look) {
+            const unsigned effect = look < 7 ? look : 0u, color = look < 7 ? 0u : look - 6u;
+            const auto plain = draw(0, 1, 500u + look * 2u), styled = draw(0, 1, 501u + look * 2u, effect, color);
             require(plain.size() == styled.size(), "Image effect changed the output size");
             unsigned changed = 0, lit = 0;
             for (unsigned y = 0; y < 64; ++y)
@@ -765,7 +833,7 @@ int test_presentation_filters() {
         UnloadTexture(source);
         CloseWindow();
         set_graphics_settings(saved);
-        std::cout << "Display filter comparisons passed: sharpen, vibrant colors, CRT scanline, combined and soft glow effects, brightness levels, all forty-eight AA/scaler combinations (FXAA, FXAA High, FXAA Ultra, NFAA and DLAA) (including FSR 1 EASU/RCAS, Lanczos, sharp pixels, Mitchell and integer scaling), every anti-aliasing mode smoothing a hard edge, distinct upscaler output, content "
+        std::cout << "Display filter comparisons passed: sharpen, vibrant colors, CRT scanline, combined, soft glow and RTX lighting effects, five color corrections, brightness levels, all forty-eight AA/scaler combinations (FXAA, FXAA High, FXAA Ultra, NFAA and DLAA) (including FSR 1 EASU/RCAS, Lanczos, sharp pixels, Mitchell and integer scaling), every anti-aliasing mode smoothing a hard edge, distinct upscaler output, content "
                      "bounds, orientation, letterboxing, downscaling of larger frames, native-size edge smoothing and completion-aware filter reuse.\n";
         return 0;
     } catch (...) {

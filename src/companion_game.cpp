@@ -349,7 +349,6 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             preferences.fpsCounter = false;
             preferences.ps2LoadTimes = true;
             preferences.internalScale = 1u;
-            preferences.imageEffect = 0u;
             preferences.textureFilter = 0u;
         }
         set_host_audio_options({preferences.audio, preferences.volume});
@@ -362,7 +361,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         display.textureFilter = preferences.textureFilter; display.upscaler = preferences.upscaler;
         display.antialiasing = preferences.antialiasing; display.aspect = preferences.aspect;
         display.internalScale = preferences.internalScale; display.automaticScale = display.internalScale == 0u;
-        display.effect = std::min(preferences.imageEffect, 5u); display.brightness = std::min(preferences.brightness, 3u);
+        display.effect = std::min(preferences.imageEffect, 6u); display.color = std::min(preferences.colorCorrection, 5u); display.brightness = std::min(preferences.brightness, 3u);
         if (display.internalScale == 0u)
             display.internalScale = automatic_internal_scale(preferences.height, false);
         display.borderless = preferences.windowMode != 0; display.vsync = preferences.vsync;

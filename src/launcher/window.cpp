@@ -226,6 +226,7 @@ enum Id {
     Brightness = 165,
     ModInstall = 166,
     ModExport = 167,
+    ColorCorrection = 168,
     ClearImage = 173,
     DiscordActivity = 174,
     SaveListKind = 175,
@@ -1227,7 +1228,7 @@ struct Window {
         {ModsTab, L"Mods", L"characters stages import"},
         {SettingsTab, L"Settings", L"display graphics audio theme"},
         {SettingsDisplay,L"Display settings",L"window resolution aspect ratio frame rate fps cap high frame rate smooth 120 240 vsync volume audio fullscreen"},
-        {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom brightness gamma"},
+        {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom rtx lighting color correction grading brightness gamma"},
         {SettingsGame,L"Game settings",L"gameplay budokai 1 1.5 3 2.5 story cpu difficulty music textures randomizer load times fps counter run ahead input lag latency"},
         {SettingsLauncher,L"Launcher settings",L"theme accent colors start page discord activity home layout templates wave glass deck orbit prism strata midnight console"},
         {OpenColors,L"Theme colors",L"custom colours palette background text panel accent"},
@@ -1255,7 +1256,7 @@ struct Window {
     static auto preferences(Settings &s) {
         return std::tie(s.renderer, s.fps, s.width, s.height, s.windowMode, s.aspect, s.antialiasing,
             s.textureFilter, s.upscaler, s.internalScale, s.hdTextures, s.music, s.vsync, s.cpuDifficulty,
-            s.audio, s.volume, s.fpsCounter, s.randomizer, s.gameplay, s.ps2LoadTimes, s.runAhead, s.highFrameRate, s.imageEffect, s.brightness, s.launcherTheme, s.launcherAccent,
+            s.audio, s.volume, s.fpsCounter, s.randomizer, s.gameplay, s.ps2LoadTimes, s.runAhead, s.highFrameRate, s.imageEffect, s.colorCorrection, s.brightness, s.launcherTheme, s.launcherAccent,
             s.launcherColors, s.startPage, s.discordPresence, s.discordLauncherActivity, s.helpHints, s.launcherInterface,
             s.waveSky, s.waveEmblem, s.waveBallStars, s.launcherClock, s.waveRibbons, s.waveTemplate);
     }
@@ -5779,7 +5780,8 @@ struct Window {
               int(std::min(settings.hdTextures, 4u)));
         combo(Music, {L"On", L"Off (voices and sound effects stay on)"}, settings.music ? 0 : 1);
         combo(Vsync, {L"Off", L"On"}, settings.vsync ? 1 : 0);
-        combo(ImageEffect, {L"None", L"Sharpen", L"Vibrant colors", L"CRT scanlines", L"Sharpen + vibrant", L"Soft glow"}, int(std::min(settings.imageEffect, 5u)));
+        combo(ImageEffect, {L"None", L"Sharpen", L"Vibrant colors", L"CRT scanlines", L"Sharpen + vibrant", L"Soft glow", L"RTX lighting"}, int(std::min(settings.imageEffect, 6u)));
+        combo(ColorCorrection, {L"Off", L"Natural", L"Warm", L"Cool", L"Film", L"Vivid"}, int(std::min(settings.colorCorrection, 5u)));
         combo(Brightness, {L"Darker", L"Normal", L"Brighter", L"Much brighter"}, int(std::min(settings.brightness, 3u)));
         combo(AutoBackup, {L"Off", L"On"}, settings.autoBackups ? 1 : 0);
         combo(SaveListKind,{L"Backups",L"Game saves"},0);
@@ -6922,7 +6924,7 @@ struct Window {
             }
             const std::array<std::vector<int>,4> fields{{
                 {WindowMode,Resolution,Aspect,Fps,HighFrameRate,Vsync,Audio},
-                {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,Brightness,ClearImage},
+                {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,ColorCorrection,Brightness,ClearImage},
                 {GameplayMode,CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead},
                 {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
             for(size_t group=0;group<fields.size();++group) {
@@ -14200,7 +14202,8 @@ struct Window {
         next.hdTextures = unsigned(std::max(0, selected(HdTextures)));
         next.music = selected(Music) != 1;
         next.vsync = selected(Vsync) != 0;
-        next.imageEffect = unsigned(std::clamp(selected(ImageEffect), 0, 5));
+        next.imageEffect = unsigned(std::clamp(selected(ImageEffect), 0, 6));
+        next.colorCorrection = unsigned(std::clamp(selected(ColorCorrection), 0, 5));
         next.brightness = unsigned(std::clamp(selected(Brightness), 0, 3));
         next.cpuDifficulty = unsigned(std::max(0, selected(CpuDifficulty)));
         next.autoBackups = selected(AutoBackup) != 0;
@@ -14235,7 +14238,7 @@ struct Window {
             {Renderer,settings.renderer=="gpu" ? 1 : settings.renderer=="vulkan" ? 2 : settings.renderer=="cpu" ? 3 : 0},
             {Resolution,int(resolution-sizes.begin())},{Fps,int(rate-rates.begin())},
             {WindowMode,int(settings.windowMode)},{Aspect,int(settings.aspect)},
-            {Vsync,settings.vsync ? 1 : 0},{Audio,audioChoice(settings)},{ImageEffect,int(std::min(settings.imageEffect,5u))},{Brightness,int(std::min(settings.brightness,3u))},
+            {Vsync,settings.vsync ? 1 : 0},{Audio,audioChoice(settings)},{ImageEffect,int(std::min(settings.imageEffect,6u))},{ColorCorrection,int(std::min(settings.colorCorrection,5u))},{Brightness,int(std::min(settings.brightness,3u))},
             {Antialiasing,int(settings.antialiasing)},{Filtering,int(settings.textureFilter)},
             {Upscaler,int(settings.upscaler)},{InternalScale,settings.internalScale ? int(settings.internalScale)-1 : 4},
             {HdTextures,int(settings.hdTextures)},{Music,settings.music ? 0 : 1},
@@ -14873,7 +14876,7 @@ struct Window {
                     L" selected. Ctrl+click or Shift+click selects several; Ctrl+A selects all.";
             refreshEnabled(); return;
         }
-        if (((id >= Renderer && id <= Music) || (id >= SpeedrunMode && id <= FpsCounter) || id == SpeedrunCpu || id == ImageEffect || id == Brightness || id == HighFrameRate) &&
+        if (((id >= Renderer && id <= Music) || (id >= SpeedrunMode && id <= FpsCounter) || id == SpeedrunCpu || id == ImageEffect || id == ColorCorrection || id == Brightness || id == HighFrameRate) &&
             notification == CBN_SELCHANGE) {
             if (id == SpeedrunCpu)
                 SendMessageW(controls[CpuDifficulty], CB_SETCURSEL, selected(SpeedrunCpu), 0);
@@ -15223,12 +15226,12 @@ struct Window {
             next.windowMode = defaults.windowMode; next.antialiasing = defaults.antialiasing;
             next.textureFilter = defaults.textureFilter; next.upscaler = defaults.upscaler;
             next.aspect = defaults.aspect; next.vsync = defaults.vsync; next.renderer = defaults.renderer;
-            next.internalScale = defaults.internalScale; next.hdTextures = defaults.hdTextures; next.imageEffect = defaults.imageEffect; next.brightness = defaults.brightness;
+            next.internalScale = defaults.internalScale; next.hdTextures = defaults.hdTextures; next.imageEffect = defaults.imageEffect; next.colorCorrection = defaults.colorCorrection; next.brightness = defaults.brightness;
             write_settings(settings_path(), next);
             previousSettings = settings;
             settings = std::move(next);
             const std::pair<int, int> choices[] = {{Renderer, 0}, {Fps, 6}, {Resolution, 0},
-                {WindowMode, 0}, {Antialiasing, 0}, {Filtering, 0}, {Upscaler, 1}, {Vsync, 1}, {Aspect, 0}, {InternalScale, 4}, {HdTextures, 0}, {ImageEffect, 0}, {Brightness, 1}};
+                {WindowMode, 0}, {Antialiasing, 0}, {Filtering, 0}, {Upscaler, 1}, {Vsync, 1}, {Aspect, 0}, {InternalScale, 4}, {HdTextures, 0}, {ImageEffect, 0}, {ColorCorrection, 0}, {Brightness, 1}};
             for (auto [control, value] : choices) SendMessageW(controls[control], CB_SETCURSEL, value, 0);
             status = L"Display and graphics settings restored. Your disc, saves and update choices were kept.";
             error = false;

@@ -208,7 +208,8 @@ int main() {
         s.budokai1Iso = root / "Budokai USA.iso";
         s.highFrameRate = 3;
         s.ps2LoadTimes = false;
-        s.imageEffect = 3;
+        s.imageEffect = 6;
+        s.colorCorrection = 4;
         s.brightness = 2;
         s.launcherTheme = 3;
         s.launcherAccent = 7;
@@ -467,7 +468,7 @@ int main() {
                     read.importIso == s.importIso && read.windowLeft == -1200 && read.windowTop == 40 &&
                     read.windowWidth == 1180 && read.windowHeight == 760 && read.windowMaximized &&
                     read.speedrun == 2 && read.permadeath && read.fpsCounter && read.overlayItems == (0x5u | openkai2::speedrun::overlay_required) &&
-                    read.overlayCorner == 3 && read.overlaySize == 3 && read.overlayBackground == 4 && read.overlayMargin == 2 && read.overlayShape == 1 && read.randomizer && read.gameplay == 4 && read.budokai1Iso == s.budokai1Iso && read.highFrameRate == 3 && !read.ps2LoadTimes && read.imageEffect == 3 && read.brightness == 2 && read.launcherTheme == 3 && read.launcherAccent == 7 && read.startPage == 1 && read.lastPage == 4 &&
+                    read.overlayCorner == 3 && read.overlaySize == 3 && read.overlayBackground == 4 && read.overlayMargin == 2 && read.overlayShape == 1 && read.randomizer && read.gameplay == 4 && read.budokai1Iso == s.budokai1Iso && read.highFrameRate == 3 && !read.ps2LoadTimes && read.imageEffect == 6 && read.colorCorrection == 4 && read.brightness == 2 && read.launcherTheme == 3 && read.launcherAccent == 7 && read.startPage == 1 && read.lastPage == 4 &&
                     read.tabOrder == s.tabOrder && read.hiddenTabs == s.hiddenTabs && read.launcherColors == s.launcherColors &&
                     read.overlayTitle == "My \"Any%\" run" && read.overlaySplitNames == "Raditz, Nappa ,Vegeta" &&
                     read.overlaySplits == 3 && read.onlineName == "Son Goku" &&
@@ -511,12 +512,24 @@ int main() {
         }
         require(read_settings(root / "absent.ini").fps == 240, "Default frame rate cap is not 240 FPS");
         require(read_settings(root / "absent.ini").imageEffect == 0, "An image effect is on by default");
+        require(read_settings(root / "absent.ini").colorCorrection == 0, "Color correction is on by default");
         require(read_settings(root / "absent.ini").brightness == 1, "Brightness is not Normal by default");
+        {
+            auto color = s;
+            color.colorCorrection = 6;
+            bool refused = false;
+            try {
+                write_settings(root / "bad-color.ini", color);
+            } catch (const std::exception &) {
+                refused = true;
+            }
+            require(refused, "An unknown color correction was accepted");
+        }
         require(read_settings(root / "absent.ini").gameplay == 0, "Original gameplay is not the default");
         require(read_settings(root / "absent.ini").highFrameRate == 1, "High frame rate is on by default");
         {
             auto effect = s;
-            effect.imageEffect = 6;
+            effect.imageEffect = 7;
             bool refused = false;
             try {
                 write_settings(root / "bad-effect.ini", effect);

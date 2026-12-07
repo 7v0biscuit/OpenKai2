@@ -47,6 +47,7 @@ struct Settings {
     unsigned runAhead = 0;
     unsigned highFrameRate = 1;
     unsigned imageEffect = 0;
+    unsigned colorCorrection = 0;
     unsigned brightness = 1;
     input::Bindings controls;
     unsigned overlayItems = speedrun::overlay_defaults;
