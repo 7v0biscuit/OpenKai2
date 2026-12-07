@@ -427,7 +427,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         showFpsCounter = preferences.fpsCounter;
         if (variant && !original) gameOverlay = game.variantOverlay;
         if (!original && !hardcore) {
-            stateFile = default_cache_directory().parent_path() / "states" / (game.tag + (variant ? "-variant" : "") + "-slot1.okstate");
+            stateFile = data_directory() / "states" / (game.tag + (variant ? "-variant" : "") + "-slot1.okstate");
             set_machine_state_identity(std::string(OPENKAI2_SOURCE_REVISION) + ":" + game.tag + (variant ? ":variant:" : ":") + disc.image_sha256);
             EeScheduler::setStatePointHook([](EeScheduler &scheduler) {
                 if (!high_frame_rate_drawing()) machine_state_point(scheduler);
@@ -449,6 +449,10 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         attach_game_guide(GetWindowHandle(),unsigned(gameMode));
         auto paths = PS2Runtime::getIoPaths();
         paths.cdImage = std::filesystem::absolute(image);
+        if (recomplauncher_data()) {
+            paths.mcRoot = memory_card_directory(disc);
+            std::filesystem::create_directories(paths.mcRoot);
+        }
         PS2Runtime::setIoPaths(paths);
         if (game.prepare) game.prepare(runtime);
         if (variant && !original && game.prepareVariant) game.prepareVariant(runtime);

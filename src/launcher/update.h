@@ -16,6 +16,7 @@ struct UpdateRelease {
     bool prerelease = false;
     std::vector<UpdateAsset> assets;
 };
+bool recomplauncher_updates();
 int compare_versions(const std::string &a, const std::string &b);
 std::optional<UpdateRelease> select_release(const std::string &json,
                                            const std::string &current, bool prereleases);

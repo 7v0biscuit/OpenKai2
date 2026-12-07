@@ -307,7 +307,7 @@ SetInfo fetch_set(const std::string &user, const std::string &token, unsigned ga
 unsigned set_id(unsigned disc) { return disc==1 ? 20444u : disc==3 ? 19193u : budokai2_game; }
 
 std::filesystem::path cache_path(unsigned disc) {
-    return default_cache_directory().parent_path() /
+    return data_directory() /
            (disc == 1 ? "retroachievements-budokai1.txt" : disc == 3 ? "retroachievements-budokai3.txt" : "retroachievements.txt");
 }
 

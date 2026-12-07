@@ -130,7 +130,7 @@ StagedUpdate stage_update(const UpdateRelease &release,const std::function<void(
     if(sums.size>65536)throw std::runtime_error("Release checksum response is too large");
     const auto checksums=fetch(wide(sums.url),65536);
     result.sha256=checksum_for(checksums,name);
-    result.directory=default_cache_directory().parent_path()/"updates"/unique_id();
+    result.directory=data_directory()/"updates"/unique_id();
     std::filesystem::create_directories(result.directory);
     struct Cleanup {std::filesystem::path dir;bool keep=false;~Cleanup(){if(!keep){std::error_code ec;std::filesystem::remove_all(dir,ec);}}} cleanup{result.directory};
     result.package=result.directory/name;

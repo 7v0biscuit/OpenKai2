@@ -113,6 +113,7 @@ struct SplitAppearance {
 SplitAppearance split_appearance(const Settings& settings, const std::string& run, const std::filesystem::path& image_directory);
 
 std::filesystem::path settings_path();
+std::optional<unsigned> gameplay_named(const std::string &name);
 std::filesystem::path textures_directory();
 Settings read_settings(const std::filesystem::path &file);
 void write_settings(const std::filesystem::path &file, const Settings &settings);

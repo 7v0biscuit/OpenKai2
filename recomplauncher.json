@@ -1,0 +1,62 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "OpenKai2",
+  "repo": "7v0biscuit/OpenKai2",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Dragon Ball Z: Budokai 2 disc image (.iso), USA release SLUS-20779.",
+      "help": "OpenKai2 checks every file on the disc before it plays.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }],
+      "check": { "ids": ["SLUS-20779"] }
+    },
+    {
+      "id": "budokai1",
+      "label": "Your Dragon Ball Z: Budokai disc image (.iso), USA release SLUS-20591.",
+      "help": "Plays Budokai 1 and Budokai 1.5.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }],
+      "check": { "ids": ["SLUS-20591"] }
+    },
+    {
+      "id": "budokai3",
+      "label": "Your Dragon Ball Z: Budokai 3 disc image (.iso), USA release SLUS-20998.",
+      "help": "Plays Budokai 3 and Budokai 2.5.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }],
+      "check": { "ids": ["SLUS-20998"] }
+    }
+  ],
+  "start": {
+    "program": ["OpenKai2.exe"],
+    "args": [
+      "--budokai2-iso={input:game}",
+      "--budokai1-iso={input:budokai1}",
+      "--budokai3-iso={input:budokai3}"
+    ]
+  },
+  "games": [
+    { "id": "budokai2", "name": "Dragon Ball Z: Budokai 2", "args": ["--game=budokai2"], "inputs": ["game"] },
+    { "id": "budokai25", "name": "Dragon Ball Z: Budokai 2.5", "args": ["--game=budokai25"], "inputs": ["budokai3"] },
+    { "id": "budokai3", "name": "Dragon Ball Z: Budokai 3", "args": ["--game=budokai3"], "inputs": ["budokai3"] },
+    { "id": "budokai1", "name": "Dragon Ball Z: Budokai", "args": ["--game=budokai1"], "inputs": ["budokai1"] },
+    { "id": "budokai15", "name": "Dragon Ball Z: Budokai 1.5", "args": ["--game=budokai15"], "inputs": ["budokai1"] }
+  ],
+  "saves": ["{data}/memcards", "{data}/profiles"],
+  "folders": {
+    "logs": [{ "path": "{data}/logs" }],
+    "mods": [{ "path": "{data}/mods" }],
+    "states": [{ "path": "{data}/states" }]
+  },
+  "actions": [
+    { "id": "mods", "label": "Open Mods Folder", "open": "mods" },
+    { "id": "states", "label": "Open Save States Folder", "open": "states" }
+  ],
+  "looks": {
+    "allowed": false,
+    "reason": "OpenKai2 has its own image effects and color settings under Display."
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "opengl": "3.3" } }
+  },
+  "retroachievements": true
+}

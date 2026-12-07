@@ -3061,7 +3061,7 @@ struct Window {
         }));
     }
     int onlineFriendCount() const {return friendCount(true);}
-    std::filesystem::path stateSlot() const { return default_cache_directory().parent_path() / "states" / "slot1.okstate"; }
+    std::filesystem::path stateSlot() const { return data_directory() / "states" / "slot1.okstate"; }
     std::optional<std::wstring> stateAge() const {
         std::error_code failed;
         const auto time = std::filesystem::last_write_time(stateSlot(), failed);
@@ -3077,7 +3077,7 @@ struct Window {
         return std::to_wstring(minutes / 1440) + L" days ago";
     }
     static void summarizeGameLog(DWORD code) {
-        std::ifstream log(default_cache_directory().parent_path()/"logs"/"startup.log");
+        std::ifstream log(data_directory()/"logs"/"startup.log");
         if(!log)return;
         const auto starts=[](const std::string& line,const char* prefix){return line.rfind(prefix,0)==0;};
         std::vector<std::string> first,problems;
@@ -3122,10 +3122,10 @@ struct Window {
         return false;
     }
     std::filesystem::path card() const {
-        return disc ? disc->root / "mc0" : std::filesystem::path{};
+        return disc ? memory_card_directory(*disc) : std::filesystem::path{};
     }
     std::filesystem::path backupPath() const {
-        return default_cache_directory().parent_path() / "backups" /
+        return data_directory() / "backups" /
                (disc ? disc->image_sha256 : "unselected");
     }
     int contentWidth() const {
@@ -11654,6 +11654,10 @@ struct Window {
     }
     void start(Job kind, std::filesystem::path source = {}) {
         const bool background = kind == Job::checkUpdate || kind == Job::downloadUpdate;
+        if (background && recomplauncher_updates()) {
+            updateStatus = L"RecompLauncher installs OpenKai2 updates.";
+            return;
+        }
         if (background ? updating() : (busy() || child)) return;
         if (kind==Job::launch && !profileReady()) return;
         if (background) activeUpdateJob = kind; else activeJob = kind;
@@ -11711,8 +11715,8 @@ struct Window {
                 };
                 result.disc = prepare_disc(result.image, default_cache_directory(), options);
                 if (kind == Job::launch && prefs.autoBackups)
-                    backup_card(result.disc->root / "mc0",
-                                default_cache_directory().parent_path() / "backups" / result.disc->image_sha256);
+                    backup_card(memory_card_directory(*result.disc),
+                                data_directory() / "backups" / result.disc->image_sha256);
                 result.message = L"Disc verified.";
             } else if (kind == Job::deleteSaves) {
                 delete_card_saves(save, archive, selectedGames);
@@ -15368,7 +15372,7 @@ struct Window {
             return;
         }
         if (id == OpenLogs && notification == BN_CLICKED) {
-            const auto folder = default_cache_directory().parent_path() / "logs";
+            const auto folder = data_directory() / "logs";
             std::error_code ignored;
             std::filesystem::create_directories(folder, ignored);
             ShellExecuteW(hwnd, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -16834,7 +16838,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, message, wp, lp);
 }
 }
-int run_window(const std::filesystem::path &initialIso,unsigned guideProcess) {
+int run_window(const LaunchDiscs &discs,unsigned guideProcess) {
     auto singleton = CreateMutexW(nullptr, TRUE, L"Local\\OpenKai2.Launcher");
     if (!singleton)
         throw std::runtime_error("Cannot open the launcher session");
@@ -16896,9 +16900,17 @@ int run_window(const std::filesystem::path &initialIso,unsigned guideProcess) {
         state.status = wide(e.what()) + L". Default settings are in use.";
         state.error = true;
     }
-    if (!initialIso.empty())
-        state.settings.iso = initialIso;
-    if (!state.settings.autoUpdates)
+    if (!discs.budokai2.empty())
+        state.settings.iso = discs.budokai2;
+    if (!discs.budokai1.empty())
+        state.settings.budokai1Iso = discs.budokai1;
+    if (!discs.budokai3.empty())
+        state.settings.importIso = discs.budokai3;
+    if (discs.gameplay)
+        state.settings.gameplay = *discs.gameplay;
+    if (recomplauncher_updates())
+        state.updateStatus = L"RecompLauncher installs OpenKai2 updates.";
+    else if (!state.settings.autoUpdates)
         state.updateStatus = L"Automatic updates are off. Use Check now to look for a release.";
     WNDCLASSEXW type{};
     type.cbSize = sizeof(type);

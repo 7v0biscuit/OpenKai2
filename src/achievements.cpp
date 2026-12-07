@@ -48,7 +48,7 @@ unsigned Progress::count(const Definition &definition) const {
     return 0;
 }
 
-std::filesystem::path progress_path() { return default_cache_directory().parent_path() / "achievements.ini"; }
+std::filesystem::path progress_path() { return data_directory() / "achievements.ini"; }
 
 Progress load(const std::filesystem::path &file) {
     Progress progress;
@@ -285,7 +285,7 @@ unsigned CompanionProgress::value(const Definition &definition) const {
 
 std::filesystem::path companion_path(const std::string &profile, Game game) {
     if (profile.size() != 64 || profile.find_first_not_of("0123456789abcdef") != std::string::npos) return {};
-    return default_cache_directory().parent_path() / "profiles" / profile / ("trophies-" + std::to_string(unsigned(game)) + ".txt");
+    return data_directory() / "profiles" / profile / ("trophies-" + std::to_string(unsigned(game)) + ".txt");
 }
 
 CompanionProgress load_companion(const std::filesystem::path &file) {

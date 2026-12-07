@@ -2,6 +2,7 @@
 #include "launcher/update.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <map>
 #include <sstream>
 #include <stdexcept>
@@ -185,5 +186,9 @@ std::string checksum_for(const std::string &data,const std::string &name) {
     }
     if(result.empty())throw std::runtime_error("Update checksum is missing");
     std::transform(result.begin(),result.end(),result.begin(),[](unsigned char c){return char(std::tolower(c));});return result;
+}
+bool recomplauncher_updates() {
+    const char *value = std::getenv("RECOMPLAUNCHER");
+    return value && std::string_view(value) == "1";
 }
 }

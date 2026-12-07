@@ -547,13 +547,32 @@ DiscMount prepare_disc(const std::filesystem::path& image, const std::filesystem
     return result;
 }
 
-std::filesystem::path default_cache_directory() {
+bool recomplauncher_data() {
 #ifdef _WIN32
-    if (const auto* root=_wgetenv(L"LOCALAPPDATA")) return std::filesystem::path(root)/"OpenKai2/discs";
+    const auto* data=_wgetenv(L"RECOMPLAUNCHER_DATA");
 #else
-    if (const auto* root=std::getenv("XDG_CACHE_HOME")) return std::filesystem::path(root)/"openkai2/discs";
-    if (const auto* root=std::getenv("HOME")) return std::filesystem::path(root)/".cache/openkai2/discs";
+    const auto* data=std::getenv("RECOMPLAUNCHER_DATA");
 #endif
-    return std::filesystem::temp_directory_path()/"openkai2/discs";
+    return data && *data;
+}
+
+std::filesystem::path data_directory() {
+#ifdef _WIN32
+    if (recomplauncher_data()) return std::filesystem::path(_wgetenv(L"RECOMPLAUNCHER_DATA"));
+    if (const auto* root=_wgetenv(L"LOCALAPPDATA")) return std::filesystem::path(root)/"OpenKai2";
+#else
+    if (recomplauncher_data()) return std::filesystem::path(std::getenv("RECOMPLAUNCHER_DATA"));
+    if (const auto* root=std::getenv("XDG_CACHE_HOME")) return std::filesystem::path(root)/"openkai2";
+    if (const auto* root=std::getenv("HOME")) return std::filesystem::path(root)/".cache/openkai2";
+#endif
+    return std::filesystem::temp_directory_path()/"openkai2";
+}
+
+std::filesystem::path default_cache_directory() {
+    return recomplauncher_data() ? data_directory()/"cache"/"discs" : data_directory()/"discs";
+}
+
+std::filesystem::path memory_card_directory(const DiscMount& disc) {
+    return recomplauncher_data() ? data_directory()/"memcards"/disc.image_sha256/"mc0" : disc.root/"mc0";
 }
 }

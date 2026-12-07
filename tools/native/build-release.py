@@ -44,7 +44,7 @@ def extract_verified_bundle(bundle, destination):
     for name, digest in expected.items():
         if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest:
             raise ValueError(f'Bundle hash mismatch: {name}')
-    for required in ('OpenKai2.exe', 'LICENSE', 'NOTICE', 'README.txt'):
+    for required in ('OpenKai2.exe', 'LICENSE', 'NOTICE', 'README.txt', 'recomplauncher.json'):
         if required not in actual:
             raise ValueError(f'Bundle is missing {required}')
     if manifest.get('architecture') != 'windows-x64':

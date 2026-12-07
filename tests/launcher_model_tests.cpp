@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -42,6 +43,16 @@ void put(const fs::path &p, const std::vector<uint8_t> &b) {
 std::vector<uint8_t> bytes(const fs::path &p) {
     std::ifstream in(p, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
+}
+void set_variable(const char *name, const fs::path &value) {
+#ifdef _WIN32
+    const std::wstring wide(name, name + std::char_traits<char>::length(name));
+    _wputenv_s(wide.c_str(), value.wstring().c_str());
+    _putenv_s(name, value.string().c_str());
+#else
+    if (value.empty()) unsetenv(name);
+    else setenv(name, value.string().c_str(), 1);
+#endif
 }
 void word(std::vector<uint8_t> &b, size_t at, uint32_t v) {
     for (unsigned i = 0; i < 4; ++i)
@@ -722,6 +733,35 @@ int main() {
         }
         require(compare_versions("1.0.0+build.01", "1.0.0+other") == 0,
                 "Build metadata changed version precedence");
+        require(gameplay_named("budokai2") == 0u && gameplay_named("budokai25") == 1u &&
+                gameplay_named("budokai1") == 2u && gameplay_named("budokai3") == 3u &&
+                gameplay_named("budokai15") == 4u && !gameplay_named("budokai") && !gameplay_named(""),
+                "Game names map to the wrong launcher choice");
+        set_variable("RECOMPLAUNCHER", "1");
+        require(recomplauncher_updates(), "RecompLauncher update hand-off was not detected");
+        set_variable("RECOMPLAUNCHER", "0");
+        require(!recomplauncher_updates(), "RecompLauncher hand-off accepted a disabled value");
+        set_variable("RECOMPLAUNCHER", {});
+        require(!recomplauncher_updates(), "RecompLauncher hand-off was detected without the launcher");
+        {
+            openkai2::DiscMount disc;
+            disc.root = fs::temp_directory_path() / "openkai2-disc-root" / "game";
+            disc.image_sha256 = "abc123";
+            const auto managed = fs::temp_directory_path() / "openkai2-recomplauncher-data";
+            set_variable("RECOMPLAUNCHER_DATA", managed);
+            require(openkai2::recomplauncher_data() && openkai2::data_directory() == managed,
+                    "RecompLauncher data folder was ignored");
+            require(openkai2::default_cache_directory() == managed / "cache" / "discs" &&
+                    settings_path() == managed / "settings.ini",
+                    "RecompLauncher data layout is wrong");
+            require(openkai2::memory_card_directory(disc) == managed / "memcards" / "abc123" / "mc0",
+                    "RecompLauncher memory cards are not kept with saves");
+            set_variable("RECOMPLAUNCHER_DATA", {});
+            require(!openkai2::recomplauncher_data() &&
+                    openkai2::default_cache_directory() == openkai2::data_directory() / "discs" &&
+                    openkai2::memory_card_directory(disc) == disc.root / "mc0",
+                    "Standalone data layout changed");
+        }
         for (const auto &bad : {"1.0", "v1.0.0", "01.0.0", "1.0.0-01", "1.0.0-", "1.0.0+", "1.0.0-x..y"})
             rejects([&] { compare_versions(bad, "1.0.0"); });
         auto releaseJson = [](const std::string &tag, bool pre, bool draft = false) {

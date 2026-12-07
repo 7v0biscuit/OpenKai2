@@ -208,10 +208,10 @@ std::optional<crypto::Seed> read_developer_key(const std::filesystem::path &file
     return seed;
 }
 
-std::filesystem::path developer_key_file() { return default_cache_directory().parent_path() / "dev.key"; }
+std::filesystem::path developer_key_file() { return data_directory() / "dev.key"; }
 
 namespace {
-std::filesystem::path tag_key_file(Tag tag) { return default_cache_directory().parent_path() / info(tag).file; }
+std::filesystem::path tag_key_file(Tag tag) { return data_directory() / info(tag).file; }
 std::optional<crypto::Seed> read_tag_key(const std::filesystem::path &file, Tag tag) {
     std::ifstream in(file);
     std::string text;
