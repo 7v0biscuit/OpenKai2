@@ -532,8 +532,8 @@ struct GpuRasterBackend::Impl {
         float minX=0,maxX=0,minY=0,maxY=0;const unsigned width=std::max<unsigned>(c.frame.fbw,1u);
         for(unsigned i=0;i<batch.vertexCount;++i){const auto& v=batch.vertices[i];
             if(!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) || !std::isfinite(v.s) || !std::isfinite(v.t) || !std::isfinite(v.q) || std::abs(v.x)>65536.0f || std::abs(v.y)>65536.0f || v.z<0.0 || v.z>(triangle && !flatDepth ? 4294901760.0 : 4294967295.0))return false;
-            const float x=(point || line ? float(int(v.x)) : v.x)-(sprite ? float(c.xyoffset.ofx)/16.0f : float(c.xyoffset.ofx>>4u));
-            const float y=(point || line ? float(int(v.y)) : v.y)-(sprite ? float(c.xyoffset.ofy)/16.0f : float(c.xyoffset.ofy>>4u));
+            const float x=(point || line ? float(int(v.x)) : v.x)-(point || line ? float(c.xyoffset.ofx>>4u) : float(c.xyoffset.ofx)/16.0f);
+            const float y=(point || line ? float(int(v.y)) : v.y)-(point || line ? float(c.xyoffset.ofy>>4u) : float(c.xyoffset.ofy)/16.0f);
             if(!i){minX=maxX=x;minY=maxY=y;}else{minX=std::min(minX,x);maxX=std::max(maxX,x);minY=std::min(minY,y);maxY=std::max(maxY,y);}
             const unsigned at=gpu::VertexWord+i*gpu::VertexWords;cmd[at]=bits(x);cmd[at+1u]=bits(y);cmd[at+2u]=uint32_t(v.z);cmd[at+3u]=0u;
             cmd[at+4u]=rgba(v);cmd[at+5u]=v.fog;cmd[at+6u]=bits(v.s);cmd[at+7u]=bits(v.t);cmd[at+8u]=bits(v.q);cmd[at+9u]=v.u;cmd[at+10u]=v.v;

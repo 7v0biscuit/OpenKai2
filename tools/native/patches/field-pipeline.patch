@@ -226,7 +226,7 @@
 +        GS &gs;
 +        ~FieldLink() { gs.setFieldCallback({}); }
 +    } fieldLink{m_gs};
-+    m_gs.setFieldCallback([&presenter](uint64_t tick) { openkai2::present_field(presenter, tick); });
++    m_gs.setFieldCallback([&presenter](uint64_t tick) { openkai2::present_field(presenter, tick); presenter.wait_latched(std::chrono::milliseconds(100)); });
      openkai2::reset_host_input();
      openkai2::poll_host_input();
      std::atomic<bool> gameThreadFinished{false};
