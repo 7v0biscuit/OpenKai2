@@ -233,6 +233,7 @@ function(openkai2_attach_generated_sources)
         "${project_root}/tools/native/patches/mpeg-sdk-layout.patch"
         "${project_root}/tools/native/patches/vblank-rate.patch"
         "${project_root}/tools/native/patches/kernel-interrupts.patch"
+        "${project_root}/tools/native/patches/triangle-offsets.patch"
         "${project_root}/tools/native/prepare-overlays.py")
     get_target_property(iop_sources ps2_iop SOURCES)
     set(overlay_iop_sources "")
