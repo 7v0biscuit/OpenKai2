@@ -64,7 +64,7 @@ ModInfo read_mod(const fs::path &folder) {
 }
 }
 
-fs::path default_mods_directory() { return default_cache_directory().parent_path() / "mods"; }
+fs::path default_mods_directory() { return data_directory() / "mods"; }
 
 std::vector<ModInfo> scan_mods(const fs::path &directory) {
     std::map<std::string, ModInfo> found;

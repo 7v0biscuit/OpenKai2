@@ -51,10 +51,16 @@ SplitAppearance split_appearance(const Settings& settings, const std::string& ru
 }
 
 std::filesystem::path textures_directory() {
-    return default_cache_directory().parent_path() / "textures";
+    return data_directory() / "textures";
+}
+std::optional<unsigned> gameplay_named(const std::string &name) {
+    static const std::array<const char *, 5> names{"budokai2", "budokai25", "budokai1", "budokai3", "budokai15"};
+    for (unsigned i = 0; i < names.size(); ++i)
+        if (name == names[i]) return i;
+    return std::nullopt;
 }
 std::filesystem::path settings_path() {
-    return default_cache_directory().parent_path() / "settings.ini";
+    return data_directory() / "settings.ini";
 }
 std::optional<size_t> active_profile_index(const Settings& settings) {
     const auto count=std::min(settings.onlineProfiles.size(),settings.onlineKeys.size());

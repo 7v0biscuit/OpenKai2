@@ -122,6 +122,8 @@ void usage() {
               << "OpenKai2 --audio-test checks the audio mixer without opening a playback device.\n";
 #ifdef _WIN32
     std::cout << "Double-click OpenKai2.exe to open the launcher, choose an ISO, and manage settings and saves.\n";
+    std::cout << "OpenKai2 --budokai2-iso=PATH --budokai1-iso=PATH --budokai3-iso=PATH opens the launcher with those discs chosen.\n";
+    std::cout << "OpenKai2 --game=budokai2|budokai25|budokai1|budokai15|budokai3 opens the launcher with that game selected.\n";
 #endif
 }
 
@@ -149,6 +151,7 @@ int main(int argc, char* argv[]) {
         auto arguments=CommandLineToArgvW(GetCommandLineW(),&count);
         if (!arguments) throw std::runtime_error("Cannot read command line");
         std::vector<std::wstring> positional;
+        openkai2::launcher::LaunchDiscs discs;
         for(int i=1;i<count;++i)positional.emplace_back(arguments[i]);
         LocalFree(arguments);
         for(auto i=positional.begin();i!=positional.end();){
@@ -157,6 +160,17 @@ int main(int argc, char* argv[]) {
             }else if(i->rfind(L"--fps-limit=",0u)==0u){
                 const auto value=i->substr(12u);
                 fpsLimit=std::string(value.begin(),value.end());
+                i=positional.erase(i);
+            }else if(i->rfind(L"--budokai2-iso=",0u)==0u){
+                discs.budokai2=i->substr(15u);i=positional.erase(i);
+            }else if(i->rfind(L"--budokai1-iso=",0u)==0u){
+                discs.budokai1=i->substr(15u);i=positional.erase(i);
+            }else if(i->rfind(L"--budokai3-iso=",0u)==0u){
+                discs.budokai3=i->substr(15u);i=positional.erase(i);
+            }else if(i->rfind(L"--game=",0u)==0u){
+                const auto value=i->substr(7u);
+                discs.gameplay=openkai2::launcher::gameplay_named(std::string(value.begin(),value.end()));
+                if(!discs.gameplay)throw std::runtime_error("unknown game "+std::string(value.begin(),value.end()));
                 i=positional.erase(i);
             }else if(i->rfind(L"--load-state=",0u)==0u){
                 loadState=unsigned(std::wcstoul(i->c_str()+13,nullptr,10));
@@ -191,7 +205,7 @@ int main(int argc, char* argv[]) {
         }
         if (count>2) { usage(); return 2; }
         interactive=count==1;
-        if(interactive) {log.open("launcher.log");FreeConsole();return openkai2::launcher::run_window();}
+        if(interactive) {log.open("launcher.log");FreeConsole();return openkai2::launcher::run_window(discs);}
         if (!interactive) image=argument;
 #else
         std::vector<std::string> positional;
@@ -355,6 +369,10 @@ int main(int argc, char* argv[]) {
 #endif
         auto paths=PS2Runtime::getIoPaths();
         paths.cdImage=std::filesystem::absolute(image);
+        if (openkai2::recomplauncher_data()) {
+            paths.mcRoot=openkai2::memory_card_directory(disc);
+            std::filesystem::create_directories(paths.mcRoot);
+        }
         if (speedrun) {
             paths.mcRoot=runCards.prepare(paths.mcRoot,runProfile);
             std::cout << "[speedrun] fresh attempt; separate memory card; manual save states disabled" << std::endl;

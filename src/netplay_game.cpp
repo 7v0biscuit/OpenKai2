@@ -27,7 +27,7 @@ void setStableCardDates(bool stable);
 namespace openkai2::netplay {
 namespace {
 std::filesystem::path card_root(const Arguments &arguments) {
-    return default_cache_directory().parent_path() / "netplay" / (arguments.host ? "host" : "join");
+    return data_directory() / "netplay" / (arguments.host ? "host" : "join");
 }
 
 bool pad_source(int port, LatchedPadState::Packet &packet) {

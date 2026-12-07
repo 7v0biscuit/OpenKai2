@@ -651,6 +651,6 @@ bool unwrap_machine_state(const std::vector<uint8_t> &file, std::vector<uint8_t>
 }
 
 std::filesystem::path machine_state_file(unsigned slot) {
-    return default_cache_directory().parent_path() / "states" / ("slot" + std::to_string(slot) + ".okstate");
+    return data_directory() / "states" / ("slot" + std::to_string(slot) + ".okstate");
 }
 }

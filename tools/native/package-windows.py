@@ -220,7 +220,7 @@ def main():
             expected_revision = reused_runners.get(executable, {}).get('source_revision', source_revision)
             if binary_source_revision(runner) != expected_revision:
                 raise ValueError('Stripped native build revision changed')
-        for name in ('LICENSE', 'NOTICE'):
+        for name in ('LICENSE', 'NOTICE', 'recomplauncher.json'):
             shutil.copy2(ROOT / name, root / name)
         notices = ROOT / 'third_party/licenses'
         if notices.is_dir():

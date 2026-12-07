@@ -125,7 +125,7 @@ int TeeBuffer::sync() {
 }
 
 void StartupLog::open(const char* filename) {
-    path=default_cache_directory().parent_path()/"logs"/filename;
+    path=data_directory()/"logs"/filename;
     std::filesystem::create_directories(path.parent_path());
     file_.open(path,std::ios::out|std::ios::trunc);
     if (!file_) throw std::runtime_error("Cannot write startup log: "+path.string());

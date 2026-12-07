@@ -20,9 +20,11 @@ class ReleasePackaging(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
 
-    def bundle(self, changed=None, extra=None, imports=(), revision="a"*40, reused_revision=None, companion_dll=True):
+    def bundle(self, changed=None, extra=None, imports=(), revision="a"*40, reused_revision=None, companion_dll=True, omit=()):
         files = {'OpenKai2.exe': bytes(pe_fixture(imports))+b'[build] source_revision='+b'a'*40+b' renderer=cpu', 'LICENSE': b'license',
-                 'NOTICE': b'notice', 'README.txt': b'readme'}
+                 'NOTICE': b'notice', 'README.txt': b'readme', 'recomplauncher.json': b'{"format": 1}'}
+        for name in omit:
+            files.pop(name)
         manifest = {'architecture': 'windows-x64', 'source_revision': revision,
                     'files_sha256': {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}}
         if reused_revision:
@@ -49,6 +51,10 @@ class ReleasePackaging(unittest.TestCase):
         root, manifest = RELEASE.extract_verified_bundle(self.bundle(), self.root / 'unpacked')
         self.assertTrue((root / 'OpenKai2.exe').is_file())
         self.assertEqual(manifest['architecture'], 'windows-x64')
+
+    def test_launcher_manifest_required(self):
+        with self.assertRaisesRegex(ValueError, 'missing recomplauncher.json'):
+            RELEASE.extract_verified_bundle(self.bundle(omit=['recomplauncher.json']), self.root / 'unpacked')
 
     def test_stale_native_revision_rejected(self):
         with self.assertRaisesRegex(ValueError,'native build revision does not match'):

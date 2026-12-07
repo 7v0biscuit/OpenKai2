@@ -69,7 +69,10 @@ DiscMount prepare_disc(const std::filesystem::path& image,
                        const std::filesystem::path& cache,
                        const DiscOptions& options = {});
 
+bool recomplauncher_data();
+std::filesystem::path data_directory();
 std::filesystem::path default_cache_directory();
+std::filesystem::path memory_card_directory(const DiscMount& disc);
 std::string sha256_file(const std::filesystem::path& file);
 std::string sha256_text(const std::string& text);
 
