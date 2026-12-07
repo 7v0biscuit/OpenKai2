@@ -105,7 +105,7 @@ void validate_settings(const Settings &s) {
         throw std::runtime_error("Invalid graphics settings");
     if (s.raUser.size() > 64 || s.raToken.size() > 128 || s.raUser.find_first_of("\r\n") != std::string::npos || s.raToken.find_first_of("\r\n") != std::string::npos)
         throw std::runtime_error("Invalid RetroAchievements sign-in");
-    if (s.onlinePort < 1 || s.onlinePort > 65535 || s.onlineDelay > 8 || s.runAhead > 2 || s.highFrameRate < 1 || s.highFrameRate > 4 || s.imageEffect > 6 || s.colorCorrection > 5 || s.brightness > 3 || s.onlineVisibility > 2 || s.onlineKeys.size() > 32 || s.onlineName.size() > 64 ||
+    if (s.onlinePort < 1 || s.onlinePort > 65535 || s.onlineDelay > 8 || s.runAhead > 2 || s.highFrameRate < 1 || s.highFrameRate > 4 || s.imageEffect > 6 || s.colorCorrection > 5 || s.hudLayout > 1 || s.brightness > 3 || s.onlineVisibility > 2 || s.onlineKeys.size() > 32 || s.onlineName.size() > 64 ||
         s.onlineAddress.size() > 255 || s.onlineRoom.size() > 64 || s.onlinePassword.size() > 64 ||
         s.onlineLobby.size() > 255 || s.onlineProfiles.size() > 32 || s.onlineRoomFilter > 2 || s.onlinePlayerFilter > 3 || s.homeFriendScope > 3)
         throw std::runtime_error("Invalid online settings");
@@ -336,6 +336,8 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> s.imageEffect;
         else if (key == "color_correction")
             row >> s.colorCorrection;
+        else if (key == "hud_layout")
+            row >> s.hudLayout;
         else if (key == "brightness")
             row >> s.brightness;
         else if (key == "overlay")
@@ -574,7 +576,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
     for (int32_t value : s.launcherColors)
         out << ' ' << value;
     out << "\nspeedrun " << s.speedrun << ' ' << s.permadeath
-        << "\nrandomizer " << s.randomizer << "\ngameplay " << s.gameplay << "\nps2_load_times " << s.ps2LoadTimes << "\nrun_ahead " << s.runAhead << "\nhigh_frame_rate " << s.highFrameRate << "\nimage_effect " << s.imageEffect << "\ncolor_correction " << s.colorCorrection << "\nbrightness " << s.brightness;
+        << "\nrandomizer " << s.randomizer << "\ngameplay " << s.gameplay << "\nps2_load_times " << s.ps2LoadTimes << "\nrun_ahead " << s.runAhead << "\nhigh_frame_rate " << s.highFrameRate << "\nimage_effect " << s.imageEffect << "\ncolor_correction " << s.colorCorrection << "\nhud_layout " << s.hudLayout << "\nbrightness " << s.brightness;
     for (const auto &[name, values] : {std::pair{"controls_keys", &s.controls.keys}, {"controls_alternate", &s.controls.alternate},
                                        {"controls_pad", &s.controls.pad}}) {
         out << '\n' << name;

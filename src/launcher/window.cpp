@@ -337,6 +337,7 @@ enum Id {
     OpenLogs,
     GameplayMode,
     HighFrameRate,
+    HudLayout,
     ControlsReset = 400,
     ControlKey = 410,
     ControlAlternate = 430,
@@ -1229,7 +1230,7 @@ struct Window {
         {SettingsTab, L"Settings", L"display graphics audio theme"},
         {SettingsDisplay,L"Display settings",L"window resolution aspect ratio frame rate fps cap high frame rate smooth 120 240 vsync volume audio fullscreen"},
         {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom rtx lighting color correction grading brightness gamma"},
-        {SettingsGame,L"Game settings",L"gameplay budokai 1 1.5 3 2.5 story cpu difficulty music textures randomizer load times fps counter run ahead input lag latency"},
+        {SettingsGame,L"Game settings",L"gameplay budokai 1 1.5 3 2.5 story cpu difficulty music textures randomizer load times fps counter run ahead input lag latency hud layout capsules safe area"},
         {SettingsLauncher,L"Launcher settings",L"theme accent colors start page discord activity home layout templates wave glass deck orbit prism strata midnight console"},
         {OpenColors,L"Theme colors",L"custom colours palette background text panel accent"},
         {ArrangeTabs, L"Arrange tabs", L"dock navigation order hide"},
@@ -1256,7 +1257,7 @@ struct Window {
     static auto preferences(Settings &s) {
         return std::tie(s.renderer, s.fps, s.width, s.height, s.windowMode, s.aspect, s.antialiasing,
             s.textureFilter, s.upscaler, s.internalScale, s.hdTextures, s.music, s.vsync, s.cpuDifficulty,
-            s.audio, s.volume, s.fpsCounter, s.randomizer, s.gameplay, s.ps2LoadTimes, s.runAhead, s.highFrameRate, s.imageEffect, s.colorCorrection, s.brightness, s.launcherTheme, s.launcherAccent,
+            s.audio, s.volume, s.fpsCounter, s.randomizer, s.gameplay, s.ps2LoadTimes, s.runAhead, s.highFrameRate, s.imageEffect, s.colorCorrection, s.hudLayout, s.brightness, s.launcherTheme, s.launcherAccent,
             s.launcherColors, s.startPage, s.discordPresence, s.discordLauncherActivity, s.helpHints, s.launcherInterface,
             s.waveSky, s.waveEmblem, s.waveBallStars, s.launcherClock, s.waveRibbons, s.waveTemplate);
     }
@@ -5940,6 +5941,7 @@ struct Window {
         combo(RandomizerMode, {L"Off", L"On"}, settings.randomizer ? 1 : 0);
         combo(LoadTimes, {L"Fastest (this PC)", L"Accurate (PS2)"}, settings.ps2LoadTimes ? 1 : 0);
         combo(RunAhead, {L"Off", L"1 frame", L"2 frames"}, int(std::min(settings.runAhead, 2u)));
+        combo(HudLayout, {L"Original", L"Inside the screen"}, int(std::min(settings.hudLayout, 1u)));
         combo(GameplayMode, {L"Original (Budokai 2)", L"Budokai 2.5 (Budokai 3)", L"Budokai 1", L"Budokai 3 (original)", L"Budokai 1.5 (Budokai 3 mechanics)"}, int(std::min(settings.gameplay, 4u)));
         combo(HighFrameRate, {L"Off (60 FPS)", L"120 FPS", L"180 FPS", L"240 FPS"}, int(std::clamp(settings.highFrameRate, 1u, 4u) - 1u));
         {
@@ -6925,7 +6927,7 @@ struct Window {
             const std::array<std::vector<int>,4> fields{{
                 {WindowMode,Resolution,Aspect,Fps,HighFrameRate,Vsync,Audio},
                 {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,ColorCorrection,Brightness,ClearImage},
-                {GameplayMode,CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead},
+                {GameplayMode,CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead,HudLayout},
                 {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
             for(size_t group=0;group<fields.size();++group) {
                 const int top=grid.sections[group];if(top<0)continue;
@@ -14204,6 +14206,7 @@ struct Window {
         next.vsync = selected(Vsync) != 0;
         next.imageEffect = unsigned(std::clamp(selected(ImageEffect), 0, 6));
         next.colorCorrection = unsigned(std::clamp(selected(ColorCorrection), 0, 5));
+        next.hudLayout = unsigned(std::clamp(selected(HudLayout), 0, 1));
         next.brightness = unsigned(std::clamp(selected(Brightness), 0, 3));
         next.cpuDifficulty = unsigned(std::max(0, selected(CpuDifficulty)));
         next.autoBackups = selected(AutoBackup) != 0;
@@ -14238,7 +14241,7 @@ struct Window {
             {Renderer,settings.renderer=="gpu" ? 1 : settings.renderer=="vulkan" ? 2 : settings.renderer=="cpu" ? 3 : 0},
             {Resolution,int(resolution-sizes.begin())},{Fps,int(rate-rates.begin())},
             {WindowMode,int(settings.windowMode)},{Aspect,int(settings.aspect)},
-            {Vsync,settings.vsync ? 1 : 0},{Audio,audioChoice(settings)},{ImageEffect,int(std::min(settings.imageEffect,6u))},{ColorCorrection,int(std::min(settings.colorCorrection,5u))},{Brightness,int(std::min(settings.brightness,3u))},
+            {Vsync,settings.vsync ? 1 : 0},{Audio,audioChoice(settings)},{ImageEffect,int(std::min(settings.imageEffect,6u))},{ColorCorrection,int(std::min(settings.colorCorrection,5u))},{HudLayout,int(std::min(settings.hudLayout,1u))},{Brightness,int(std::min(settings.brightness,3u))},
             {Antialiasing,int(settings.antialiasing)},{Filtering,int(settings.textureFilter)},
             {Upscaler,int(settings.upscaler)},{InternalScale,settings.internalScale ? int(settings.internalScale)-1 : 4},
             {HdTextures,int(settings.hdTextures)},{Music,settings.music ? 0 : 1},
@@ -14573,7 +14576,7 @@ struct Window {
         if ((id == ResetDisplay || id == ResetGame) && notification == BN_CLICKED) {
             const std::vector<std::pair<int,int>> choices = id == ResetDisplay ?
                 std::vector<std::pair<int,int>>{{WindowMode,0},{Resolution,0},{Aspect,0},{Fps,6},{HighFrameRate,0},{Vsync,1},{Audio,1}} :
-                std::vector<std::pair<int,int>>{{CpuDifficulty,0},{HdTextures,0},{Music,0},{FpsCounter,0},{RandomizerMode,0},{LoadTimes,1},{RunAhead,0},{GameplayMode,0}};
+                std::vector<std::pair<int,int>>{{CpuDifficulty,0},{HdTextures,0},{Music,0},{FpsCounter,0},{RandomizerMode,0},{LoadTimes,1},{RunAhead,0},{GameplayMode,0},{HudLayout,0}};
             for (auto [control, value] : choices) SendMessageW(controls[control], CB_SETCURSEL, value, 0);
             saveOptions();
             if (id == ResetGame) { settings.randomizer=false; settings.ps2LoadTimes=true; settings.runAhead=0; settings.gameplay=0; refreshWaveCategories();
@@ -14876,7 +14879,7 @@ struct Window {
                     L" selected. Ctrl+click or Shift+click selects several; Ctrl+A selects all.";
             refreshEnabled(); return;
         }
-        if (((id >= Renderer && id <= Music) || (id >= SpeedrunMode && id <= FpsCounter) || id == SpeedrunCpu || id == ImageEffect || id == ColorCorrection || id == Brightness || id == HighFrameRate) &&
+        if (((id >= Renderer && id <= Music) || (id >= SpeedrunMode && id <= FpsCounter) || id == SpeedrunCpu || id == ImageEffect || id == ColorCorrection || id == HudLayout || id == Brightness || id == HighFrameRate) &&
             notification == CBN_SELCHANGE) {
             if (id == SpeedrunCpu)
                 SendMessageW(controls[CpuDifficulty], CB_SETCURSEL, selected(SpeedrunCpu), 0);

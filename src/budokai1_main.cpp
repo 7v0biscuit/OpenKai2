@@ -3,6 +3,7 @@
 #include "companion_game.h"
 #include "cpu_difficulty.h"
 #include "disc_image.h"
+#include "graphics_settings.h"
 #include "ps2_runtime.h"
 #include "state_archive.h"
 #include <array>
@@ -221,7 +222,36 @@ void setupTournamentMatch(uint8_t *memory, R5900Context *context, PS2Runtime *ru
     originalTournamentMatch(memory, context, runtime);
 }
 
+constexpr uint32_t hud_bottom_left = 0x335550u, hud_bottom_right = 0x335b10u, hud_bottom_rows = 19u, hud_row_bytes = 16u;
+constexpr float hud_bottom_line = 399.0f, hud_right_edge = 639.0f, hud_inset_x = 36.0f, hud_inset_y = 27.0f;
+std::array<std::array<float, 2>, 2u * hud_bottom_rows> hudOriginal{};
+bool hudKnown = false;
+
+void readHud(const uint8_t *memory) {
+    for (unsigned side = 0; side < 2u; ++side)
+        for (unsigned row = 0; row < hud_bottom_rows; ++row)
+            std::memcpy(hudOriginal[side * hud_bottom_rows + row].data(),
+                        memory + (side ? hud_bottom_right : hud_bottom_left) + row * hud_row_bytes, 8);
+    hudKnown = true;
+}
+
+void placeHud(uint8_t *memory) {
+    if (!hudKnown) return;
+    const bool inside = openkai2::graphics_settings().hud == 1u;
+    for (unsigned side = 0; side < 2u; ++side)
+        for (unsigned row = 0; row < hud_bottom_rows; ++row) {
+            auto [x, y] = hudOriginal[side * hud_bottom_rows + row];
+            if (inside && y >= hud_bottom_line) {
+                if (x > 0.0f && x < hud_right_edge) x += side ? -hud_inset_x : hud_inset_x;
+                y -= hud_inset_y;
+            }
+            const float place[2]{x, y};
+            std::memcpy(memory + (side ? hud_bottom_right : hud_bottom_left) + row * hud_row_bytes, place, sizeof place);
+        }
+}
+
 void startRandomBattle(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    placeHud(memory);
     const uint32_t request = getRegU32(context, 4) & 0x1ffffffu;
     const uint8_t kind = uint8_t(getRegU32(context, 5));
     const bool tournament = kind == versus_battle && tournamentPicked.exchange(false, std::memory_order_relaxed);
@@ -285,6 +315,8 @@ void prepareBudokai1(PS2Runtime &runtime) {
     originalSetDoubleBuffers = runtime.lookupFunction(set_double_buffers);
     if (!originalSetDoubleBuffers || !runtime.replaceFunction(set_double_buffers, setFieldDoubleBuffers))
         throw std::runtime_error("Cannot bind the Budokai display buffers");
+    readHud(runtime.memory().getRDRAM());
+    placeHud(runtime.memory().getRDRAM());
 }
 }
 
