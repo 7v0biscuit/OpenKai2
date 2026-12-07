@@ -45,16 +45,16 @@ void checkBattleSpeed() {
     lastLogicFrame = now;
     if (first || gap > pause_seconds) return;
     windowSeconds += gap;
-    if (++windowFrames < speed_window) return;
-    const double seconds = windowSeconds;
+    if (++windowFrames < speed_window && windowSeconds < full_speed_seconds) return;
+    const double logicRate = windowFrames / windowSeconds, presented = logicRate * highFps;
     windowSeconds = 0.0;
     windowFrames = 0;
-    slowWindows = seconds > full_speed_seconds * slow_ratio ? slowWindows + 1u : 0u;
+    slowWindows = logicRate * slow_ratio < 60.0 ? slowWindows + 1u : 0u;
     if (slowWindows < slow_windows_to_lower || highFps <= 1u) return;
     slowWindows = 0;
-    --highFps;
+    highFps = std::clamp(unsigned(presented / 60.0 + 0.25), 1u, highFps - 1u);
     std::cout << "[highfps] lowered to " << 60u * highFps << " frames per second to keep battles at full speed (game logic ran at "
-              << unsigned(speed_window / seconds + 0.5) << " frames per second)" << std::endl;
+              << unsigned(logicRate + 0.5) << " frames per second)" << std::endl;
 }
 
 uint32_t guestWord(const uint8_t *memory, uint32_t address) {
