@@ -8,11 +8,13 @@ the same way as Budokai 2; no Budokai 3 game data is shipped.
 
 ## Turning it on
 
-1. Under **Import**, choose your Budokai 3 USA ISO (the same file the
-   character importer uses).
-2. On the home screen, choose **Play Budokai 2.5** (or **Play Budokai 3** for
+1. On the home screen, choose **Play Budokai 2.5** (or **Play Budokai 3** for
    the original game) under **Game**. You can also set **Gameplay** in
    **Settings → Game** and press **Play**.
+2. The first time, the launcher asks for your Budokai 3 USA ISO. It checks
+   that the file can be read and holds the Budokai 3 USA executable, then
+   remembers it. The character importer under **Import** uses the same file,
+   so a disc chosen there works too.
 3. The launcher starts `OpenKai2-Budokai3.exe` with that ISO.
 
 **Budokai 3 (original)** plays the same ISO without OpenKai2's additions:

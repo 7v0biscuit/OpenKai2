@@ -175,7 +175,7 @@ struct HostRow {
     static constexpr int label = onlineHostTop + 44, field = onlineHostTop + 62;
 };
 constexpr UINT onlineChanged = WM_APP + 30, onlineNotice = WM_APP + 31;
-constexpr UINT_PTR controllerTimer=15;
+constexpr UINT_PTR controllerTimer=15,toastExpiryTimer=16;
 
 enum Id {
     PlayTab = 101,
@@ -408,6 +408,25 @@ RECT fitWindowToMonitor(RECT target) {
     target.top=std::clamp(target.top,work.top,work.bottom-height);
     target.right=target.left+width;target.bottom=target.top+height;
     return target;
+}
+
+std::wstring disc_problem(const std::filesystem::path &image, const char *executable, const wchar_t *game) {
+    const std::wstring wanted = std::wstring(L"your ") + game + L" USA ISO";
+    std::error_code missing;
+    if (image.empty()) return L"Choose " + wanted;
+    if (!std::filesystem::is_regular_file(image, missing)) return L"Cannot find " + wanted + L" at " + image.wstring();
+    {
+        std::ifstream in(image, std::ios::binary);
+        char sector[2048]{};
+        if (!in || !in.seekg(16 * 2048) || !in.read(sector, sizeof(sector)))
+            return L"Cannot read " + image.wstring() + L". Check the file is not in use and that OpenKai2 can open it.";
+    }
+    try {
+        if (!IsoIndex(image).find(executable)) return image.filename().wstring() + L" is not the " + game + L" USA disc";
+    } catch (const std::exception &) {
+        return L"Cannot read " + image.wstring() + L" as a PS2 disc image.";
+    }
+    return {};
 }
 
 std::wstring wide(const std::string &s) {
@@ -1059,7 +1078,9 @@ struct Window {
     int peopleScope() const {return page==friendsPage ? OnlineFriendScope : OnlinePlayerScope;}
     int onlineListHeight() const {
         constexpr std::array heights{208,246,190,224,280,180};
-        return heights[ui::waveTemplateIndex(waveStyle() ? settings.waveTemplate : 0)]+(page==friendsPage ? 52 : 0);
+        const int base=heights[ui::waveTemplateIndex(waveStyle() ? settings.waveTemplate : 0)]+(page==friendsPage ? 52 : 0);
+        if (!hwnd || !networkPage(page) || !splitNetwork()) return base;
+        return std::max(base,pageVisibleHeight()-ui::OnlineLayout(0,contentLeft,0).height(onlineView())-6);
     }
     std::array<std::wstring,2> peopleQueries;
     int lastPeoplePage=playersPage;
@@ -6040,7 +6061,7 @@ struct Window {
         EnableWindow(controls[Play], !busy() && !running() && !room);
         SetWindowTextW(controls[ChooseIso], L"Choose ISO…");
         SetWindowTextW(controls[VerifyIso], L"Verify ISO");
-        SetWindowTextW(controls[Play], !active_profile_index(settings) ? L"Create profile" : disc ? L"Play game" : L"Choose ISO");
+        SetWindowTextW(controls[Play], !active_profile_index(settings) ? L"Create profile" : disc || (settings.gameplay != 0 && settings.speedrun == 0) ? L"Play game" : L"Choose ISO");
         SetWindowTextW(controls[HostGame], room && roomHost ? L"Close room" : L"Host room");
         SetWindowTextW(controls[JoinRoom], room && !roomHost && !directJoin ? L"Cancel" : L"Join room");
         SetWindowTextW(controls[JoinGame], room && !roomHost && directJoin ? L"Cancel" : L"Join address");
@@ -6680,12 +6701,7 @@ struct Window {
                              hub.inner-filter-clear-40,22);
                     position(people ? ClearPeopleSearch : ClearOnlineSearch,right-20-filter-clear-10,hub.search,clear,34);
                     position(people ? peopleScope() : RoomFilter,right-20-filter,hub.search,filter,34);
-                    const int rail=content>=760 ? 166 : 0;
-                    if (rail) {
-                        for (int i=0;i<int(onlineTabs.size());++i)
-                            position(onlineTabs[size_t(i)],contentLeft+20,hub.list+i*44,rail-10,38);
-                    }
-                    position(people ? PlayerList : RoomList,contentLeft+20+rail,hub.list,hub.inner-rail,hub.listBottom-hub.list);
+                    position(people ? PlayerList : RoomList,contentLeft+20,hub.list,hub.inner,hub.listBottom-hub.list);
                     if (people) {
                         if (playerRows.empty()) conceal(PlayerList);
                         placeCell(PlayerProfile,hub.action(hub.peopleActions,0,3));
@@ -9379,10 +9395,10 @@ struct Window {
         if (count==0) {
             if (people) {
                 const bool savedList=page==friendsPage || selected(OnlinePlayerScope)==1;
-                waveEmpty(dc,hub.left+(content>=760 ? 166:0),hub.right,hub.list,hub.listBottom,
+                waveEmpty(dc,hub.left,hub.right,hub.list,hub.listBottom,
                     !online && !savedList ? L"You're offline" : L"No matching players",
                     savedList ? L"Clear the search or choose another list." : L"Reconnect for live player listings, or open Friends for saved profiles.",false);
-            } else waveEmpty(dc,hub.left+(content>=760 ? 166:0),hub.right,hub.list,hub.listBottom,
+            } else waveEmpty(dc,hub.left,hub.right,hub.list,hub.listBottom,
                 online ? L"No matching rooms" : L"You're offline",
                 online ? L"Try a different filter or open Host & direct join." : L"Reconnect to see room listings. Direct join is also available.",true);
         }
@@ -11768,15 +11784,15 @@ struct Window {
             program = companionPath(L"OpenKai2-Budokai3.exe");
             if (!std::filesystem::is_regular_file(program))
                 throw std::runtime_error("Budokai 3 runtime missing. Extract the complete OpenKai2 ZIP or run the installer again.");
-            if (settings.importIso.empty() || !std::filesystem::is_regular_file(settings.importIso))
-                throw std::runtime_error("Budokai 3 needs your Budokai 3 USA ISO; choose it under Import first");
+            if (const auto problem = disc_problem(settings.importIso, "SLUS_209.98", L"Budokai 3"); !problem.empty())
+                throw std::runtime_error(utf8(problem));
             disc = settings.importIso;
         } else if (budokai1) {
             program = companionPath(L"OpenKai2-Budokai1.exe");
             if (!std::filesystem::is_regular_file(program))
                 throw std::runtime_error("Budokai 1 runtime missing. Extract the complete OpenKai2 ZIP or run the installer again.");
-            if (settings.budokai1Iso.empty() || !std::filesystem::is_regular_file(settings.budokai1Iso))
-                throw std::runtime_error("Budokai 1 needs your Budokai USA ISO; press Play to choose it");
+            if (const auto problem = disc_problem(settings.budokai1Iso, "SLUS_205.91", L"Budokai"); !problem.empty())
+                throw std::runtime_error(utf8(problem));
             disc = settings.budokai1Iso;
         }
         std::wstring command = quote_argument(program.wstring()) + (original ? L" --original" : L"") + (budokai15 ? L" --budokai1.5" : L"") + L" --fps-limit=" +
@@ -13349,7 +13365,7 @@ struct Window {
         return view;
     }
     enum class ToastKind { info, online, friendship, invite, game, achievement, update, mods, message };
-    struct Toast { ToastKind kind; std::wstring title,text; UINT_PTR id; double age=0,closeFrom=-1,y=-1; bool preview=false; };
+    struct Toast { ToastKind kind; std::wstring title,text; UINT_PTR id; double age=0,closeFrom=-1,y=-1; ULONGLONG shown=0; bool preview=false; };
     struct ToastRecord { ToastKind kind; std::wstring title,text; std::chrono::steady_clock::time_point when; };
     struct ProfileInbox {
         std::deque<ToastRecord> history;
@@ -13381,7 +13397,8 @@ struct Window {
     int noticePanelBottom() const {return hasNotice() ? 428 : 236;}
     int recentTop() const {return noticePanelBottom()+16;}
     int notificationsHeight() const {return recentTop()+80+std::max(1,int(visibleNotificationCount()))*notificationRow+40;}
-    static constexpr double toastLife=6500,toastIn=190,toastOut=165;
+    static constexpr double toastIn=190,toastOut=165;
+    static constexpr ULONGLONG toastLife=10000;
     static COLORREF toastAccent(ToastKind kind) {
         switch(kind){case ToastKind::online:return RGB(80,228,150);case ToastKind::friendship:return RGB(120,180,255);case ToastKind::invite:return RGB(255,200,90);
             case ToastKind::game:return RGB(170,140,255);case ToastKind::achievement:return RGB(255,206,110);case ToastKind::update:return RGB(110,220,255);case ToastKind::mods:return RGB(255,150,200);default:return RGB(200,212,240);}
@@ -13479,6 +13496,7 @@ struct Window {
         }
     }
     void clearVisibleToasts() {
+        if (hwnd) KillTimer(hwnd,toastExpiryTimer);
         toasts.clear();
         waitingToasts.clear();
         toastHot=-1;
@@ -13516,8 +13534,12 @@ struct Window {
         const double dt=std::clamp(double(now-toastTick),0.0,120.0);
         toastTick=now;
         if (toasts.empty() && waitingToasts.empty()) {clearVisibleToasts();return;}
+        SetTimer(hwnd,toastExpiryTimer,1000,nullptr);
+        const auto expired=[now](const Toast& toast){return toast.shown && now-toast.shown>=toastLife;};
         const auto layout=toastLayout();
         if (!canShowToasts() || layout.visible==0) {
+            toasts.erase(std::remove_if(toasts.begin(),toasts.end(),expired),toasts.end());
+            if (toasts.empty() && waitingToasts.empty()) {clearVisibleToasts();return;}
             positionToasts(false);
             toastCadence(250);
             return;
@@ -13532,11 +13554,13 @@ struct Window {
         const bool motion=animateAmbient();
         for (size_t i=0;i<toasts.size();++i) {
             auto& toast=toasts[i];
-            if (toast.closeFrom>=0 || (i<size_t(layout.visible) && (int(i)!=toastHot || toast.age<toastIn))) toast.age+=dt;
-            if (toast.closeFrom<0 && toast.age>=toastLife) toast.closeFrom=toast.age;
+            if (i>=size_t(layout.visible) && toast.closeFrom<0) continue;
+            if (!toast.shown) toast.shown=now;
+            toast.age+=dt;
+            if (toast.closeFrom<0 && expired(toast)) toast.closeFrom=toast.age;
         }
-        toasts.erase(std::remove_if(toasts.begin(),toasts.end(),[motion](const Toast& toast) {
-            return toast.closeFrom>=0 && (!motion || toast.age-toast.closeFrom>=toastOut);
+        toasts.erase(std::remove_if(toasts.begin(),toasts.end(),[motion,now,&expired](const Toast& toast) {
+            return (expired(toast) && now-toast.shown>=toastLife+ULONGLONG(toastOut)+500) || (toast.closeFrom>=0 && (!motion || toast.age-toast.closeFrom>=toastOut));
         }),toasts.end());
         while (int(toasts.size())<layout.visible && !waitingToasts.empty()) {
             toasts.push_back(std::move(waitingToasts.front()));
@@ -15750,10 +15774,16 @@ struct Window {
             else if (release) start(Job::downloadUpdate);
         } else if (id == Play && settings.gameplay != 0 && settings.speedrun == 0) {
             try {
-                if ((settings.gameplay == 2 || settings.gameplay == 4) && (settings.budokai1Iso.empty() || !std::filesystem::is_regular_file(settings.budokai1Iso))) {
-                    const auto chosen = choose(false, true, L"Choose your Budokai USA ISO");
+                const bool budokai1 = settings.gameplay == 2 || settings.gameplay == 4;
+                auto &image = budokai1 ? settings.budokai1Iso : settings.importIso;
+                const auto executable = budokai1 ? "SLUS_205.91" : "SLUS_209.98";
+                const auto game = budokai1 ? L"Budokai" : L"Budokai 3";
+                if (!disc_problem(image, executable, game).empty()) {
+                    const auto chosen = choose(false, true, budokai1 ? L"Choose your Budokai USA ISO" : L"Choose your Budokai 3 USA ISO");
                     if (chosen.empty()) return;
-                    settings.budokai1Iso = chosen;
+                    if (const auto problem = disc_problem(chosen, executable, game); !problem.empty())
+                        throw std::runtime_error(utf8(problem));
+                    image = chosen;
                     write_settings(settings_path(), settings);
                 }
                 launchState = 0;
@@ -16581,7 +16611,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
                 self->animateImages();
             else if (wp == 6)
                 self->animateWave();
-            else if (wp == 7)
+            else if (wp == 7 || wp == toastExpiryTimer)
                 self->animateToast();
             else if (wp == 8)
                 self->animatePageEnter();
