@@ -18,6 +18,7 @@
 
 namespace {
 constexpr uint32_t task_scheduler = 0x144ec0u, battle_pointer = 0x470570u, fighter_stride = 0x2020u;
+constexpr uint32_t task_head = 0x47e458u, task_sentinel = 0x47e470u;
 constexpr uint32_t fighter_health = 0x1ff0u, fighter_max_health = 0x1ff4u, fighter_ki = 0x2000u, fighter_max_ki = 0x2004u, fighter_control = 0x14a4u;
 PS2Runtime::RecompiledFunction originalScheduler = nullptr;
 constexpr unsigned stable_frames = 600u;
@@ -165,6 +166,19 @@ void startRandomBattle(uint8_t *memory, R5900Context *context, PS2Runtime *runti
     originalStartBattle(memory, context, runtime);
     if (restore) std::memcpy(memory + request, saved.data(), request_bytes);
 }
+
+openkai2::HighFrameRateGame taskLayout(const char *name) {
+    openkai2::HighFrameRateGame layout;
+    layout.taskHead = task_head;
+    layout.taskSentinel = task_sentinel;
+    layout.battleTask = name;
+    return layout;
+}
+
+bool playerBattle(const uint8_t *memory) {
+    static const auto battle = taskLayout("[BTL] MAIN"), demo = taskLayout("FIX MAIN[DEMO]");
+    return openkai2::has_battle_task(memory, battle) && !openkai2::has_battle_task(memory, demo);
+}
 }
 
 int main(int argc, char *argv[]) {
@@ -212,10 +226,11 @@ int main(int argc, char *argv[]) {
         mpeg.picturesServed = 0x128u;
         ps2SetMpegSdkLayout(mpeg);
     };
+    game.battleActive = playerBattle;
     auto &frames = game.highFrameRate;
-    frames.scheduler = 0x144ec0u;
-    frames.taskHead = 0x47e458u;
-    frames.taskSentinel = 0x47e470u;
+    frames.scheduler = task_scheduler;
+    frames.taskHead = task_head;
+    frames.taskSentinel = task_sentinel;
     frames.battlePointer = 0x470570u;
     frames.battleBytes = 0x9000u;
     frames.frameStep = 0x4703c0u;
