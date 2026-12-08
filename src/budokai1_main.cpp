@@ -6,6 +6,7 @@
 #include "graphics_settings.h"
 #include "ps2_runtime.h"
 #include "state_archive.h"
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <atomic>
@@ -298,6 +299,60 @@ void watchFighter(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     if (index == 1) applyCpuDifficulty(memory, work);
 }
 
+constexpr uint32_t battle_camera = 0x191080u, camera_work = 0x761cu, camera_eye = 0x110u, camera_target = 0x120u, camera_fov = 0x144u;
+constexpr float fighter_half_height = 9.0f, fighter_radius = 6.0f, view_room_x = 0.9f, view_room_y = 0.8f, camera_reach = 400.0f;
+PS2Runtime::RecompiledFunction originalBattleCamera = nullptr;
+
+struct Vec3 {
+    float x, y, z;
+};
+
+Vec3 guestVec(const uint8_t *memory, uint32_t address) {
+    return {guestFloat(memory, address), guestFloat(memory, address + 4u), guestFloat(memory, address + 8u)};
+}
+
+float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+bool sane(Vec3 v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::fabs(v.x) < watch_limit && std::fabs(v.y) < watch_limit &&
+           std::fabs(v.z) < watch_limit;
+}
+
+void keepFightersInView(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    const uint32_t pointer = (getRegU32(context, 28) - camera_work) & 0x1ffffffu;
+    originalBattleCamera(memory, context, runtime);
+    if (pointer + 4u > PS2_RAM_SIZE) return;
+    uint32_t work = 0;
+    std::memcpy(&work, memory + pointer, sizeof work);
+    work &= 0x1ffffffu;
+    if (work < 0x100000u || work + first_player + 2u * player_stride > PS2_RAM_SIZE) return;
+    const Vec3 eye = guestVec(memory, work + camera_eye), target = guestVec(memory, work + camera_target);
+    const float fov = guestFloat(memory, work + camera_fov);
+    if (!sane(eye) || !sane(target) || !std::isfinite(fov) || fov < 0.1f || fov > 2.5f) return;
+    Vec3 forward{target.x - eye.x, target.y - eye.y, target.z - eye.z};
+    const float distance = std::sqrt(dot(forward, forward));
+    const float flat = std::hypot(forward.x, forward.z);
+    if (distance < 1.0f || flat < 0.05f * distance) return;
+    forward = {forward.x / distance, forward.y / distance, forward.z / distance};
+    const Vec3 right{-forward.z * distance / flat, 0.0f, forward.x * distance / flat};
+    const Vec3 up{-right.z * forward.y, right.z * forward.x - right.x * forward.z, right.x * forward.y};
+    const float tall = std::tan(fov * 0.5f) * view_room_y, wide = std::tan(fov * 0.5f) * 4.0f / 3.0f * view_room_x;
+    float needed = distance;
+    for (unsigned side = 0; side < 2u; ++side) {
+        const Vec3 fighter = guestVec(memory, work + first_player + side * player_stride);
+        if (!sane(fighter)) return;
+        for (const float lift : {-fighter_half_height, fighter_half_height}) {
+            const Vec3 point{fighter.x - target.x, fighter.y + lift - target.y, fighter.z - target.z};
+            const float depth = dot(point, forward);
+            needed = std::max({needed, (std::fabs(dot(point, right)) + fighter_radius) / wide - depth, std::fabs(dot(point, up)) / tall - depth});
+        }
+    }
+    needed = std::min(needed, camera_reach);
+    if (needed <= distance) return;
+    const float placed[3]{target.x - forward.x * needed, std::max(eye.y, target.y - forward.y * needed), target.z - forward.z * needed};
+    std::memcpy(memory + work + camera_eye, placed, sizeof placed);
+}
+
 void prepareBudokai1(PS2Runtime &runtime) {
     originalApplyHits = runtime.lookupFunction(apply_hits);
     if (!originalApplyHits || !runtime.replaceFunction(apply_hits, watchFighter))
@@ -316,6 +371,9 @@ void prepareBudokai1(PS2Runtime &runtime) {
     originalSetDoubleBuffers = runtime.lookupFunction(set_double_buffers);
     if (!originalSetDoubleBuffers || !runtime.replaceFunction(set_double_buffers, setFieldDoubleBuffers))
         throw std::runtime_error("Cannot bind the Budokai display buffers");
+    originalBattleCamera = runtime.lookupFunction(battle_camera);
+    if (!originalBattleCamera || !runtime.replaceFunction(battle_camera, keepFightersInView))
+        throw std::runtime_error("Cannot bind the Budokai battle camera");
     readHud(runtime.memory().getRDRAM());
     placeHud(runtime.memory().getRDRAM());
 }
