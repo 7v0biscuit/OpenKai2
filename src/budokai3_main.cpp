@@ -2,14 +2,18 @@
 #include "companion_game.h"
 #include "cpu_difficulty.h"
 #include "disc_image.h"
+#include "fight_link.h"
 #include "high_frame_rate.h"
 #include "ps2_runtime.h"
 #include "state_archive.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
+#include <optional>
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
@@ -83,9 +87,13 @@ void applyCpuDifficulty(uint8_t *memory) {
     }
 }
 
+void serveFights(uint8_t *memory, R5900Context *context);
+
 void runTasks(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     originalScheduler(memory, context, runtime);
-    if (!openkai2::high_frame_rate_drawing()) applyCpuDifficulty(memory);
+    if (openkai2::high_frame_rate_drawing()) return;
+    serveFights(memory, context);
+    applyCpuDifficulty(memory);
 }
 
 constexpr uint32_t start_battle = 0x1b10d0u, unlocked_fighters = 0x4b4b48u, default_skills = 0x447440u, default_skills_bytes = 0x60u;
@@ -126,8 +134,204 @@ int pickFighter(const uint8_t *memory, int16_t original, int16_t opponent) {
     return lastRandom = choices[size_t(randomState % count)];
 }
 
+constexpr uint32_t task_name_bytes = 16u, task_function = 0x1cu, task_next = 0x28u;
+constexpr uint32_t scene_now = 0x4b4b40u, scene_reset = 0x4b4bb1u, scene_reset_target = 0x4b4bb2u;
+constexpr uint32_t scene_commit = 0x76f8u, scene_ready = 0x76f4u, scene_next = 0x76f0u, scene_argument = 0x76e8u;
+constexpr uint32_t menu_idle = 0x1ee6d0u, menu_leaving = 0x1ee530u, versus_idle = 0x1ecf70u, fight_loading = 0x1ecea0u;
+constexpr uint32_t fight_running = 0x1ecd10u, fight_leaving = 0x1ecc50u;
+constexpr int32_t main_menu_scene = 5, versus_scene = 14, fight_scene = 15;
+constexpr uint32_t dragon_rush_command = 0x25b120u;
+constexpr uint32_t request_health = 0x34u, request_health_limit = 0x38u, request_stage = 0x154u;
+constexpr unsigned outcome_linger = 150u;
+
+enum class Serving { off, boot, menu, versus, idle, starting, fighting };
+
+struct FightServer {
+    openkai2::fight_link::Channel channel;
+    uint16_t port = 0;
+    Serving stage = Serving::off;
+    unsigned frames = 0;
+    std::optional<openkai2::fight_link::Fight> fight;
+    bool swapPending = false, announced = false;
+    int winner = -2;
+    openkai2::fight_link::Outcome outcome;
+    std::atomic<bool> visible{false};
+} server;
+
+uint32_t findTask(const uint8_t *memory, const char *name) {
+    uint32_t task = 0;
+    std::memcpy(&task, memory + task_head, 4);
+    for (unsigned guard = 0; guard < 512u; ++guard) {
+        task &= 0x1ffffffu;
+        if (!task || task == task_sentinel || task + 0x40u > PS2_RAM_SIZE) return 0;
+        if (std::strncmp(reinterpret_cast<const char *>(memory + task), name, task_name_bytes) == 0) return task;
+        std::memcpy(&task, memory + task + task_next, 4);
+    }
+    return 0;
+}
+
+int announcedWinner(const uint8_t *memory, const openkai2::fight_link::Fight &fight) {
+    if (findTask(memory, "[MSG]Win00")) return 0;
+    if (findTask(memory, "[MSG]Win01")) return 1;
+    if (findTask(memory, "[MSG]Draw")) return -1;
+    if (findTask(memory, "[MSG]Lose")) return fight.sides[0].pad >= 0 ? 1 : 0;
+    return -2;
+}
+
+void putScene(uint8_t *memory, R5900Context *context, uint32_t offset, int32_t value) {
+    std::memcpy(memory + ((getRegU32(context, 28) - offset) & 0x1ffffffu), &value, 4);
+}
+
+float fighterHealth(const uint8_t *memory, unsigned side) {
+    uint32_t work = 0;
+    std::memcpy(&work, memory + battle_pointer, 4);
+    work &= 0x1ffffffu;
+    if (work < 0x100000u || work + 2u * fighter_stride > PS2_RAM_SIZE) return 0.0f;
+    const float health = readFloat(memory, work + side * fighter_stride + fighter_health);
+    return std::isfinite(health) ? std::max(health, 0.0f) : 0.0f;
+}
+
+void serveFights(uint8_t *memory, R5900Context *context) {
+    auto &link = server;
+    if (link.stage == Serving::off) return;
+    if (!link.channel.connected()) {
+        std::cout << "[fight-server] Budokai 2 closed the link" << std::endl;
+        std::_Exit(0);
+    }
+    const uint32_t task = findTask(memory, "# SYSTEM #");
+    uint32_t scene = 0;
+    if (task) std::memcpy(&scene, memory + task + task_function, 4);
+    const int current = int8_t(memory[scene_now]);
+    ++link.frames;
+    switch (link.stage) {
+    case Serving::off:
+        break;
+    case Serving::boot:
+        if (scene && link.frames > 30u) {
+            memory[scene_reset_target] = uint8_t(main_menu_scene);
+            memory[scene_reset] = 1u;
+            link.stage = Serving::menu;
+        }
+        break;
+    case Serving::menu:
+        if (scene == menu_idle) {
+            putScene(memory, context, scene_argument, 0);
+            putScene(memory, context, scene_next, versus_scene);
+            link.stage = Serving::versus;
+        }
+        break;
+    case Serving::versus:
+        if (scene == menu_leaving || scene == fight_leaving) putScene(memory, context, scene_ready, 1);
+        if (scene == versus_idle && current == versus_scene) {
+            link.stage = Serving::idle;
+            link.visible = false;
+            if (!link.announced) {
+                link.announced = link.channel.send("ready\n");
+                std::cout << "[fight-server] ready" << std::endl;
+            } else {
+                link.channel.send(openkai2::fight_link::format(link.outcome));
+                std::cout << "[fight-server] fight " << link.outcome.id << " winner=" << link.outcome.winner << std::endl;
+            }
+        }
+        break;
+    case Serving::idle:
+        if (scene == menu_idle) {
+            link.stage = Serving::menu;
+            break;
+        }
+        while (auto line = link.channel.take()) {
+            if (*line == "quit") {
+                std::cout << "[fight-server] closing" << std::endl;
+                std::_Exit(0);
+            }
+            if (auto fight = openkai2::fight_link::parse_fight(*line)) {
+                link.fight = *fight;
+                link.swapPending = true;
+                link.winner = -2;
+                putScene(memory, context, scene_next, fight_scene);
+                link.stage = Serving::starting;
+                std::cout << "[fight-server] fight " << fight->id << ": " << fighterName(uint8_t(fight->sides[0].character)) << " vs "
+                          << fighterName(uint8_t(fight->sides[1].character)) << std::endl;
+                break;
+            }
+            std::cerr << "[fight-server] ignored: " << *line << std::endl;
+        }
+        break;
+    case Serving::starting:
+        if (scene == fight_loading) putScene(memory, context, scene_ready, 1);
+        if (scene == fight_running) {
+            link.stage = Serving::fighting;
+            link.frames = 0;
+            link.visible = true;
+        }
+        break;
+    case Serving::fighting:
+        if (scene != fight_running) {
+            link.outcome = {link.fight ? link.fight->id : 0u, -1, {fighterHealth(memory, 0), fighterHealth(memory, 1)}};
+            link.stage = scene == menu_idle ? Serving::menu : Serving::versus;
+            link.visible = false;
+            break;
+        }
+        if (link.winner == -2 && link.fight) {
+            link.winner = announcedWinner(memory, *link.fight);
+            if (link.winner != -2) {
+                link.frames = 0;
+                link.outcome = {link.fight->id, link.winner, {fighterHealth(memory, 0), fighterHealth(memory, 1)}};
+            }
+        }
+        if (link.winner >= -1 && link.frames >= outcome_linger) {
+            putScene(memory, context, scene_argument, 0);
+            putScene(memory, context, scene_next, versus_scene);
+            link.stage = Serving::versus;
+            link.visible = false;
+        }
+        break;
+    }
+}
+
+void skipDragonRush(uint8_t *, R5900Context *context, PS2Runtime *) {
+    context->r[2] = _mm_cvtsi32_si128(1);
+    context->pc = getRegU32(context, 31);
+}
+
+void applyServedFight(uint8_t *memory, uint32_t request) {
+    const auto &fight = *server.fight;
+    uint8_t *live = memory + request;
+    for (unsigned side = 0; side < 2u; ++side) {
+        const auto &want = fight.sides[side];
+        uint8_t *block = live + side * request_side_bytes;
+        const int16_t character = want.character, costume = want.costume, pad = want.pad;
+        std::memcpy(block + side_character, &character, 2);
+        std::memcpy(block + side_costume, &costume, 2);
+        std::memcpy(block + side_pad, &pad, 2);
+        if (want.health > 0.0f) {
+            const int32_t health = int32_t(want.health);
+            std::memcpy(block + request_health, &health, 4);
+            std::memcpy(block + request_health_limit, &health, 4);
+        }
+        int16_t count = 0;
+        std::memset(block + side_skills, 0, skill_slots * 2u);
+        if (!want.skills.empty()) {
+            count = int16_t(std::min<size_t>(want.skills.size(), skill_slots));
+            std::memcpy(block + side_skills, want.skills.data(), size_t(count) * 2u);
+        } else if (uint32_t(want.character) < 44u) {
+            const uint8_t *defaults = memory + default_skills + uint32_t(want.character) * default_skills_bytes;
+            std::memcpy(&count, defaults + default_skill_count, 2);
+            if (count < 0 || count > int16_t(skill_slots)) count = 0;
+            std::memcpy(block + side_skills, defaults + default_skill_list, size_t(count) * 2u);
+        }
+        std::memcpy(block + side_skill_count, &count, 2);
+    }
+    const int16_t stage = fight.stage;
+    std::memcpy(live + request_stage, &stage, 2);
+}
+
 void startRandomBattle(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     const uint32_t request = getRegU32(context, 4) & 0x1ffffffu;
+    if (server.swapPending && server.fight && request >= 0x100000u && request + request_bytes <= PS2_RAM_SIZE) {
+        server.swapPending = false;
+        applyServedFight(memory, request);
+    }
     std::array<uint8_t, request_bytes> saved{};
     bool restore = false;
     if (randomizing.load(std::memory_order_relaxed) && request >= 0x100000u && request + request_bytes <= PS2_RAM_SIZE) {
@@ -208,7 +412,26 @@ int main(int argc, char *argv[]) {
         std::lock_guard lock(noticeMutex);
         return std::exchange(notice, std::string());
     };
+    game.option = [](const std::string &argument) {
+        constexpr const char *flag = "--fight-server=";
+        if (argument.rfind(flag, 0) != 0) return false;
+        const unsigned long port = std::strtoul(argument.c_str() + std::strlen(flag), nullptr, 10);
+        if (port == 0 || port > 65535u) throw std::runtime_error("The fight server needs a port from 1 to 65535");
+        server.port = uint16_t(port);
+        return true;
+    };
+    game.serving = [] { return server.port != 0; };
+    game.serverWindow = [] { return server.visible.load(); };
     game.prepare = [](PS2Runtime &runtime) {
+        if (server.port) {
+            std::string error;
+            if (!openkai2::fight_link::connect_server(server.channel, server.port, error))
+                throw std::runtime_error("Cannot reach Budokai 2 on port " + std::to_string(server.port) + ": " + error);
+            if (!runtime.replaceFunction(dragon_rush_command, skipDragonRush))
+                throw std::runtime_error("Cannot bind the Budokai 3 fight server");
+            server.stage = Serving::boot;
+            std::cout << "[fight-server] linked to Budokai 2 on port " << server.port << std::endl;
+        }
         originalScheduler = runtime.lookupFunction(task_scheduler);
         if (!originalScheduler || !runtime.replaceFunction(task_scheduler, runTasks))
             throw std::runtime_error("Cannot bind the Budokai 3 task scheduler");
