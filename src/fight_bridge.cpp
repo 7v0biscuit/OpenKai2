@@ -156,11 +156,23 @@ bool Bridge::adopt() {
             channel_.attach(std::move(*pending_));
             pending_.reset();
             linked_ = true;
+            retries_ = 0;
             std::cout << "[fight-bridge] Budokai 3 fight engine linked" << std::endl;
         }
     } else if (state == -1 && started_) {
         started_ = false;
-        fallBack("the Budokai 3 fight engine stopped; see logs/budokai3.log");
+        if (linker_.joinable()) linker_.join();
+        reap(std::exchange(process_, 0));
+        if (retries_++ < start_retries) {
+            std::cout << "[fight-bridge] the Budokai 3 fight engine stopped while starting; starting it again" << std::endl;
+            try {
+                start(engine_config_);
+            } catch (const std::exception &error) {
+                fallBack(error.what());
+            }
+        } else {
+            fallBack("the Budokai 3 fight engine stopped; see logs/budokai3.log");
+        }
     }
     return linked_;
 }
