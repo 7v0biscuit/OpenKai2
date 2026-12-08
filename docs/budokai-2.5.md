@@ -51,7 +51,8 @@ progress, Dragon World and Dueling results are therefore kept by Budokai 2.
 After each fight Budokai 2 closes the Budokai 3 engine and starts a fresh one
 in the background, so every fight begins from a clean Budokai 3 state. The
 new engine is usually ready well before the next fight; if not, Budokai 2
-waits for it.
+waits for it. A fresh engine that closes before it is ready is started again,
+up to two more times.
 
 If the Budokai 3 engine cannot start or stops, Budokai 2 plays its own fights
 and `logs/startup.log` says why; the Budokai 3 log is `logs/budokai3.log`.
