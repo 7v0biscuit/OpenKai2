@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "fight_bridge.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -70,6 +71,9 @@ std::optional<std::array<Health, 2>> fighterHealth(const uint8_t *memory, size_t
 }
 
 void Bridge::start(const Engine &engine) {
+    engine_config_ = engine;
+    stopping_ = false;
+    engine_ = 0;
     listener_ = net::Socket::listen(0, true);
     const uint16_t port = listener_.local_port();
     std::vector<std::string> arguments{engine.program.string(), "--fight-server=" + std::to_string(port)};
@@ -113,7 +117,20 @@ bool Bridge::engineRunning() {
 #endif
 }
 
+void Bridge::reap(long long process) {
+    if (!process) return;
+#ifdef _WIN32
+    WaitForSingleObject(reinterpret_cast<HANDLE>(process), 10000);
+    CloseHandle(reinterpret_cast<HANDLE>(process));
+#else
+    int status = 0;
+    for (unsigned tries = 0; tries < 200u && waitpid(pid_t(process), &status, WNOHANG) == 0; ++tries)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+#endif
+}
+
 void Bridge::link() {
+    reap(std::exchange(retired_, 0));
     while (!stopping_.load()) {
         auto socket = listener_.accept(500);
         if (socket.valid()) {
@@ -193,6 +210,7 @@ bool Bridge::send(uint8_t *memory, size_t bytes) {
         return false;
     }
     waiting_ = fight.id;
+    used_ = true;
     hidden_ = true;
     std::cout << "[fight-bridge] fight " << fight.id << " sent to Budokai 3" << std::endl;
     return true;
@@ -226,27 +244,55 @@ bool Bridge::frame(uint8_t *memory, size_t bytes) {
     return true;
 }
 
+void Bridge::release() {
+    hidden_ = false;
+    if (used_) restart();
+}
+
+void Bridge::restart() {
+    if (!linked_) return;
+    used_ = false;
+    stopping_ = true;
+    if (linker_.joinable()) linker_.join();
+    if (channel_.connected()) channel_.send("quit\n");
+    channel_.close();
+    linked_ = false;
+    retired_ = std::exchange(process_, 0);
+    try {
+        start(engine_config_);
+    } catch (const std::exception &error) {
+        fallBack(error.what());
+    }
+}
+
 void Bridge::settle(uint8_t *memory, size_t bytes) {
     if (!battleRunning(memory, bytes)) {
+        if (hidden_) release();
         phase_ = Phase::idle;
         outcome_.reset();
-        hidden_ = false;
         return;
     }
     const uint32_t work = battleWork(memory, bytes);
     const auto health = fighterHealth(memory, bytes);
     if (!work || !health) return;
     const bool down = (*health)[0].health <= 0.0f || (*health)[1].health <= 0.0f;
+    const uint8_t state = memory[work + battle_state];
     if (knocked_) {
-        if (!down && read32(memory, bytes, battle_over) != 1u && fighting(memory, bytes)) {
+        if (!down && read32(memory, bytes, battle_over) != 1u && state == battle_fighting) {
+            release();
+            outcome_.reset();
+            waiting_ = 0;
+            knocked_ = false;
             phase_ = Phase::sent;
-            hidden_ = true;
+            hidden_ = linked_;
+            return;
         }
+        if (hidden_ && ((state != battle_fighting && state != battle_knockout) || ++knockedFrames_ >= release_frames)) release();
         return;
     }
     if (down || read32(memory, bytes, battle_over) == 1u) {
         knocked_ = true;
-        hidden_ = false;
+        knockedFrames_ = 0;
         return;
     }
     const auto settled = settled_health(*outcome_, *health);
@@ -272,6 +318,7 @@ void Bridge::stop() {
     channel_.close();
     linked_ = false;
     started_ = false;
+    reap(std::exchange(retired_, 0));
 #ifdef _WIN32
     if (process_) CloseHandle(reinterpret_cast<HANDLE>(process_));
 #endif

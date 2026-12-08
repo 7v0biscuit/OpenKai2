@@ -73,6 +73,8 @@ void bridge_maps_requests() {
     require(fight.sides[0].character == 4 && fight.sides[0].costume == 1 && fight.sides[0].pad == 0, "adult Gohan plays for side one");
     require(fight.sides[1].character == 18 && fight.sides[1].costume == 0 && fight.sides[1].pad == -1, "Raditz is the computer");
     require(budokai3_fighter(13) == 20 && budokai3_fighter(36) == 6 && budokai3_fighter(52) == 35 && budokai3_fighter(200) == 0, "fighter stand-ins");
+    require(budokai3_stage(0) == 2 && budokai3_stage(3) == 0 && budokai3_stage(7) == 7 && budokai3_stage(8) == 15 && budokai3_stage(10) == 12,
+            "stages by name");
     require(budokai3_stage(99) == 0, "unknown stage");
     require(parse_fight(line(format(fight))).has_value(), "mapped fight is valid on the wire");
 }
