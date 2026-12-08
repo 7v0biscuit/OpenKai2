@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Windows development prerelease.** [v0.8.15](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.15) adds RTX lighting and color correction to every game, a true 16:9 mode and a music channel fix for Budokai 1 and 1.5, and RecompLauncher support, after the sign-in screen and run-ahead in Budokai 1.5 in v0.8.14. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
+> **Windows development prerelease.** [v0.8.16](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.8.16) brings back high frame rate fights in Budokai 1 and 1.5, adds a Budokai 1 HUD that stays inside the screen, checks each game's disc before it starts, and closes notification pop-ups after 10 seconds, after RTX lighting, color correction and RecompLauncher support in v0.8.15. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
 
 ## Quick start
 
@@ -91,9 +91,9 @@ Choose widescreen, upscaling or a display cap up to 240 FPS. Game simulation kee
 
 | Project | Direction |
 | --- | --- |
-| **Dragon Ball Z: Budokai** | **Playable in testing.** Menus, Story Mode, Duel and saves run from your own Budokai USA ISO at the original 60 FPS or with high frame rate battles, in 4:3 or true 16:9, with the launcher's settings. World Tournament, Practice and Edit Skills work too, and the randomizer covers Story Mode and World Tournament. Next: fixing reported mid-fight crashes, fighters and the camera flying away, and crackling audio (logs from v0.8.1 or later record these). [Development notes](docs/budokai-1.md) |
+| **Dragon Ball Z: Budokai** | **Playable in testing.** Menus, Story Mode, Duel and saves run from your own Budokai USA ISO at the original 60 FPS or with high frame rate battles, in 4:3 or true 16:9, with the launcher's settings and an optional HUD that stays inside the screen. World Tournament, Practice and Edit Skills work too, and the randomizer covers Story Mode and World Tournament. Next: fixing reported mid-fight crashes, fighters and the camera flying away, and crackling audio (logs from v0.8.1 or later record these). [Development notes](docs/budokai-1.md) |
 | **Budokai 1.5** | **In development.** Budokai with Budokai 3 battle mechanics rebuilt on its own moves: ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, used by the computer too. Dragon Rush exchanges play Budokai's own strike for each button. Tested in Duel and Story Mode; the randomizer and run-ahead work as in Budokai. Next: balancing from player feedback. [Development notes](docs/budokai-1.5.md) |
-| **Dragon Ball Z: Budokai 3** | **In testing.** Choose **Budokai 3 (original)** to run the third game through OpenKai2 at its original 60 FPS, including Dragon Universe, Dueling, World Tournament, and Practice, with save states and the randomizer. Longer Dragon Universe playthroughs are still being tested. [Development notes](docs/budokai-2.5.md) |
+| **Dragon Ball Z: Budokai 3** | **In testing.** Choose **Budokai 3 (original)** to run the third game through OpenKai2 at its original 60 FPS, including Dragon Universe, Dueling, World Tournament, and Practice, with save states and the randomizer. The launcher asks for your Budokai 3 USA ISO and checks it before starting. Longer Dragon Universe playthroughs are still being tested. [Development notes](docs/budokai-2.5.md) |
 | **Budokai 2.5** | **In development.** Budokai 3’s engine with OpenKai2 enhancements, including high frame rate fights. Next: bringing Budokai 2’s Dragon World and roster onto it. [Development notes](docs/budokai-2.5.md) |
 
 ## Support
