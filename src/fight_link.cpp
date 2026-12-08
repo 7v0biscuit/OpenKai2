@@ -79,7 +79,8 @@ std::string format(const Fight &fight) {
 
 std::string format(const Outcome &outcome) {
     return "outcome id=" + std::to_string(outcome.id) + " winner=" + std::to_string(outcome.winner) + " health=" +
-           std::to_string(whole(outcome.health[0])) + "/" + std::to_string(whole(outcome.health[1])) + "\n";
+           std::to_string(whole(outcome.health[0])) + "/" + std::to_string(whole(outcome.health[1])) + " limit=" +
+           std::to_string(whole(outcome.limit[0])) + "/" + std::to_string(whole(outcome.limit[1])) + "\n";
 }
 
 std::optional<Fight> parse_fight(const std::string &line) {
@@ -109,11 +110,11 @@ std::optional<Outcome> parse_outcome(const std::string &line) {
         long n = 0;
         if (key == "id" && number(value, n) && n >= 0) { outcome.id = uint32_t(n); seen |= 1u; return true; }
         if (key == "winner" && number(value, n) && n >= -1 && n <= 1) { outcome.winner = int(n); seen |= 2u; return true; }
-        if (key == "health") {
+        if (key == "health" || key == "limit") {
             const auto parts = split(value, '/');
             long a = 0, b = 0;
-            if (parts.size() != 2u || !number(parts[0], a) || !number(parts[1], b)) return false;
-            outcome.health = {float(a), float(b)};
+            if (parts.size() != 2u || !number(parts[0], a) || !number(parts[1], b) || a < 0 || b < 0) return false;
+            (key == "health" ? outcome.health : outcome.limit) = {float(a), float(b)};
             return true;
         }
         return false;
@@ -179,6 +180,10 @@ void Channel::close() {
 bool connect_server(Channel &channel, uint16_t port, std::string &error) {
     auto socket = net::Socket::connect("127.0.0.1", port, error, 5000);
     if (!socket.valid()) return false;
+    if (socket.local_port() == port) {
+        error = "nothing is listening on that port";
+        return false;
+    }
     channel.attach(std::move(socket));
     return true;
 }

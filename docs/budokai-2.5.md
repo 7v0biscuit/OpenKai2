@@ -1,33 +1,64 @@
 # Budokai 2.5 gameplay
 
-Budokai 2.5 runs Dragon Ball Z: Budokai 3 (USA) through the OpenKai2
-runtime, so its fighting system, Dragon Universe story mode and other
-features play with OpenKai2's renderer, audio and launcher settings.
-It is a separate native translation of the Budokai 3 executable, built
-the same way as Budokai 2; no Budokai 3 game data is shipped.
+Budokai 2.5 is Budokai 2 with Budokai 3's fighting. Everything outside a
+fight is Budokai 2: the Dragon World story, Dueling, World Tournament,
+Training, Edit Skills, menus, saves and the board. Every fight is played on
+the Budokai 3 engine, with Budokai 3's characters, move sets, stages and
+mechanics. Dragon Rush is turned off.
+
+Both games are native translations run by the OpenKai2 runtime; no game data
+is shipped.
 
 ## Turning it on
 
-1. On the home screen, choose **Play Budokai 2.5** (or **Play Budokai 3** for
-   the original game) under **Game**. You can also set **Gameplay** in
-   **Settings → Game** and press **Play**.
-2. The first time, the launcher asks for your Budokai 3 USA ISO. It checks
-   that the file can be read and holds the Budokai 3 USA executable, then
-   remembers it. The character importer under **Import** uses the same file,
-   so a disc chosen there works too.
-3. The launcher starts `OpenKai2-Budokai3.exe` with that ISO.
+1. On the home screen, choose **Play Budokai 2.5** under **Game**, or set
+   **Gameplay** in **Settings → Game** to **Budokai 2.5 (Budokai 3 fights)**
+   and press **Play**.
+2. Budokai 2.5 needs two discs: your Budokai 2 USA ISO and your Budokai 3 USA
+   ISO. The launcher asks for any it does not have yet, checks that each holds
+   the right USA executable, and remembers them. The character importer under
+   **Import** uses the same Budokai 3 file.
+3. The launcher starts `OpenKai2.exe` with the Budokai 2 ISO and tells it where
+   `OpenKai2-Budokai3.exe` and the Budokai 3 ISO are.
 
-**Budokai 3 (original)** plays the same ISO without OpenKai2's additions:
-no high frame rate or FPS counter, PS2 load times, native internal
-resolution, and no texture filtering. Window, audio, controller, image effect
-and color correction settings still apply.
+## How fights work
 
-Set Gameplay back to **Original (Budokai 2)** to play Budokai 2. Speedrun
-mode and online play always use Original gameplay.
+Budokai 2 starts the Budokai 3 engine in the background when it boots. The
+engine checks its disc first, which can take a minute; if a fight starts
+before it is ready, Budokai 2 waits.
+
+When Budokai 2 starts a fight, its window hides and the Budokai 3 window
+shows the same matchup: both fighters, their costumes, the stage, and who
+is played by a controller or by the computer. Budokai 2 characters that
+Budokai 3 does not have are played by the closest Budokai 3 character
+(for example Zarbon by Ginyu, Android 19 by Dr. Gero, Majin Vegeta by
+Vegeta and the fusions by their Budokai 3 base characters).
+
+When the Budokai 3 fight ends, Budokai 2 takes the result: the loser is
+knocked out, the winner keeps the same share of health they had left, and
+Budokai 2 shows its own victory, story scenes, menus and rewards as usual.
+Story progress, Dragon World and Dueling results are therefore kept by
+Budokai 2.
+
+If the Budokai 3 engine cannot start or stops, Budokai 2 plays its own fights
+and `logs/startup.log` says why; the Budokai 3 log is `logs/budokai3.log`.
+Budokai 3 fights are off in speedrun mode, online play and RetroAchievements
+hardcore mode, which always use Budokai 2 fights.
+
+## Budokai 3 (original)
+
+**Budokai 3 (original)** plays the Budokai 3 ISO on its own, without
+OpenKai2's additions: no high frame rate or FPS counter, PS2 load times,
+native internal resolution, and no texture filtering. Window, audio,
+controller, image effect and color correction settings still apply.
+
+Set Gameplay back to **Original (Budokai 2)** to play Budokai 2 with its own
+fights.
 
 ## Settings that apply
 
-Budokai 2.5 reads the launcher's display, graphics and game settings:
+The sections below describe the Budokai 3 runtime, which plays Budokai 2.5
+fights. It reads the launcher's display, graphics and game settings:
 window mode, resolution, aspect ratio, frame rate cap, vsync, renderer,
 anti-aliasing, texture filtering, upscaling, internal resolution, image
 effect, brightness, game audio and volume, controller bindings, Discord

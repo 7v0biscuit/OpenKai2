@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "fight_bridge.h"
 #include "fight_link.h"
+#include <array>
+#include <cstdint>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -34,11 +37,11 @@ void fights_round_trip() {
 }
 
 void outcomes_round_trip() {
-    const Outcome outcome{9, 1, {0.0f, 1234.4f}};
+    const Outcome outcome{9, 1, {0.0f, 1234.4f}, {3000.0f, 4000.0f}};
     const auto text = format(outcome);
-    require(text == "outcome id=9 winner=1 health=0/1234\n", "outcome text: " + text);
+    require(text == "outcome id=9 winner=1 health=0/1234 limit=3000/4000\n", "outcome text: " + text);
     const auto back = parse_outcome(line(text));
-    require(back && back->id == 9 && back->winner == 1 && back->health[1] == 1234.0f, "outcome parses");
+    require(back && back->id == 9 && back->winner == 1 && back->health[1] == 1234.0f && back->limit[1] == 4000.0f, "outcome parses");
     require(parse_outcome("outcome id=3 winner=-1")->winner == -1, "draw parses");
 }
 
@@ -52,10 +55,41 @@ void rejects_bad_lines() {
     require(!parse_fight("outcome id=1 winner=0"), "wrong kind");
     require(!parse_outcome("outcome id=1 winner=2"), "winner range");
     require(!parse_outcome("outcome winner=0"), "outcome id");
+    require(!parse_outcome("outcome id=1 winner=0 health=-5/2"), "negative health");
+}
+
+void bridge_maps_requests() {
+    using namespace openkai2::fight_bridge;
+    std::array<uint8_t, request_bytes> request{};
+    uint8_t *left = request.data() + request_header_bytes, *right = left + request_side_bytes;
+    left[side_character] = 28;
+    left[side_costume] = 1;
+    left[side_port] = 0;
+    right[side_character] = 9;
+    right[side_costume] = 3;
+    right[side_port] = 0xff;
+    const auto fight = fight_from_request(request.data(), 0, 7);
+    require(fight.id == 7 && fight.stage == budokai3_stage(0), "fight header from request");
+    require(fight.sides[0].character == 4 && fight.sides[0].costume == 1 && fight.sides[0].pad == 0, "adult Gohan plays for side one");
+    require(fight.sides[1].character == 18 && fight.sides[1].costume == 0 && fight.sides[1].pad == -1, "Raditz is the computer");
+    require(budokai3_fighter(13) == 20 && budokai3_fighter(36) == 6 && budokai3_fighter(52) == 35 && budokai3_fighter(200) == 0, "fighter stand-ins");
+    require(budokai3_stage(99) == 0, "unknown stage");
+    require(parse_fight(line(format(fight))).has_value(), "mapped fight is valid on the wire");
+}
+
+void bridge_settles_health() {
+    using namespace openkai2::fight_bridge;
+    const std::array<Health, 2> budokai2{Health{1000.0f, 3000.0f}, Health{2000.0f, 3000.0f}};
+    const auto settled = settled_health(Outcome{1, 0, {1500.0f, 0.0f}, {4000.0f, 4000.0f}}, budokai2);
+    require(settled[0] == 1125.0f && settled[1] == 0.0f, "winner keeps its share of health");
+    require(settled_health(Outcome{1, 1, {0.0f, 0.0f}, {4000.0f, 4000.0f}}, budokai2)[1] == 1.0f, "winner always keeps one point");
+    require(losers(Outcome{1, 0, {}, {}}) == std::array<bool, 2>{false, true}, "side two lost");
+    require(losers(Outcome{1, -1, {}, {}}) == std::array<bool, 2>{true, true}, "a draw knocks out both");
+    require(quote_argument("plain") == "plain" && quote_argument("a b") == "\"a b\"" && quote_argument("x\\\"y") == "\"x\\\\\\\"y\"", "arguments are quoted");
 }
 
 void channel_carries_lines() {
-    auto listener = openkai2::net::Socket::listen(0);
+    auto listener = openkai2::net::Socket::listen(0, true);
     const uint16_t port = listener.local_port();
     Channel server;
     std::string error;
@@ -82,6 +116,8 @@ int main() {
         fights_round_trip();
         outcomes_round_trip();
         rejects_bad_lines();
+        bridge_maps_requests();
+        bridge_settles_health();
         channel_carries_lines();
         std::cout << "Fight link checks passed\n";
         return 0;

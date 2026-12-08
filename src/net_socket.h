@@ -19,7 +19,7 @@ class Socket {
     Socket(Socket &&other) noexcept;
     Socket &operator=(Socket &&other) noexcept;
 
-    static Socket listen(uint16_t port);
+    static Socket listen(uint16_t port, bool local_only = false);
     static Socket connect(const std::string &host, uint16_t port, std::string &error, int timeout_ms = 5000);
     Socket accept(int timeout_ms);
     bool valid() const { return handle_ >= 0; }

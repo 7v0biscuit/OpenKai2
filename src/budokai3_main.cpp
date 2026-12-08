@@ -182,13 +182,18 @@ void putScene(uint8_t *memory, R5900Context *context, uint32_t offset, int32_t v
     std::memcpy(memory + ((getRegU32(context, 28) - offset) & 0x1ffffffu), &value, 4);
 }
 
-float fighterHealth(const uint8_t *memory, unsigned side) {
+float fighterValue(const uint8_t *memory, unsigned side, uint32_t field) {
     uint32_t work = 0;
     std::memcpy(&work, memory + battle_pointer, 4);
     work &= 0x1ffffffu;
     if (work < 0x100000u || work + 2u * fighter_stride > PS2_RAM_SIZE) return 0.0f;
-    const float health = readFloat(memory, work + side * fighter_stride + fighter_health);
-    return std::isfinite(health) ? std::max(health, 0.0f) : 0.0f;
+    const float value = readFloat(memory, work + side * fighter_stride + field);
+    return std::isfinite(value) ? std::max(value, 0.0f) : 0.0f;
+}
+
+openkai2::fight_link::Outcome measuredOutcome(const uint8_t *memory, uint32_t id, int winner) {
+    return {id, winner, {fighterValue(memory, 0, fighter_health), fighterValue(memory, 1, fighter_health)},
+            {fighterValue(memory, 0, fighter_max_health), fighterValue(memory, 1, fighter_max_health)}};
 }
 
 void serveFights(uint8_t *memory, R5900Context *context) {
@@ -267,7 +272,7 @@ void serveFights(uint8_t *memory, R5900Context *context) {
         break;
     case Serving::fighting:
         if (scene != fight_running) {
-            link.outcome = {link.fight ? link.fight->id : 0u, -1, {fighterHealth(memory, 0), fighterHealth(memory, 1)}};
+            link.outcome = measuredOutcome(memory, link.fight ? link.fight->id : 0u, -1);
             link.stage = scene == menu_idle ? Serving::menu : Serving::versus;
             link.visible = false;
             break;
@@ -276,7 +281,7 @@ void serveFights(uint8_t *memory, R5900Context *context) {
             link.winner = announcedWinner(memory, *link.fight);
             if (link.winner != -2) {
                 link.frames = 0;
-                link.outcome = {link.fight->id, link.winner, {fighterHealth(memory, 0), fighterHealth(memory, 1)}};
+                link.outcome = measuredOutcome(memory, link.fight->id, link.winner);
             }
         }
         if (link.winner >= -1 && link.frames >= outcome_linger) {

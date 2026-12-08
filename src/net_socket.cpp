@@ -115,7 +115,7 @@ Socket &Socket::operator=(Socket &&other) noexcept {
     return *this;
 }
 
-Socket Socket::listen(uint16_t port) {
+Socket Socket::listen(uint16_t port, bool local_only) {
     startup();
     const SocketHandle handle = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (handle == OK_INVALID)
@@ -126,7 +126,7 @@ Socket Socket::listen(uint16_t port) {
 #endif
     sockaddr_in address{};
     address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_ANY);
+    address.sin_addr.s_addr = htonl(local_only ? INADDR_LOOPBACK : INADDR_ANY);
     address.sin_port = htons(port);
     if (::bind(handle, reinterpret_cast<sockaddr *>(&address), sizeof address) != 0 || ::listen(handle, 1) != 0) {
         OK_CLOSE(handle);

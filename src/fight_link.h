@@ -35,6 +35,7 @@ struct Outcome {
     uint32_t id = 0;
     int winner = -1;
     std::array<float, 2> health{};
+    std::array<float, 2> limit{};
 };
 
 std::string format(const Fight &fight);
