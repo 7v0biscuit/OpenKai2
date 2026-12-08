@@ -143,6 +143,7 @@ constexpr int32_t main_menu_scene = 5, versus_scene = 14, fight_scene = 15;
 constexpr uint32_t dragon_rush_command = 0x25b120u, battle_exit = 0x1ad070u;
 constexpr uint32_t request_health = 0x34u, request_health_limit = 0x38u, request_stage = 0x154u;
 constexpr unsigned outcome_linger = 150u, release_wait = 1800u, menu_settle = 90u;
+constexpr int idle_wait_ms = 50;
 
 enum class Serving { off, boot, menu, versus, idle, starting, fighting };
 
@@ -306,7 +307,7 @@ void serveFights(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
             beginFight(memory, context, link, fight);
             break;
         }
-        while (auto line = link.channel.take()) {
+        while (auto line = link.channel.wait(idle_wait_ms)) {
             if (*line == "quit") {
                 std::cout << "[fight-server] closing" << std::endl;
                 std::_Exit(0);

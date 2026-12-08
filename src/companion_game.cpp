@@ -82,6 +82,7 @@ struct FpsCounter {
 bool showFpsCounter = false;
 std::function<void()> gameOverlay;
 std::function<bool()> serverWindow;
+constexpr int hidden_present_ms = 50;
 std::filesystem::path stateFile;
 std::function<void(unsigned)> cpuDifficulty;
 std::function<std::string()> takeNotice;
@@ -170,6 +171,7 @@ void drawStates() {
 void followServerWindow() {
     if (!serverWindow) return;
     const bool show = serverWindow();
+    if (!show && IsWindowHidden()) std::this_thread::sleep_for(std::chrono::milliseconds(hidden_present_ms));
     if (show != IsWindowHidden()) return;
     if (show) {
         ClearWindowState(FLAG_WINDOW_HIDDEN);
