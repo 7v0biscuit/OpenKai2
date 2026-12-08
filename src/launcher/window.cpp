@@ -5963,7 +5963,7 @@ struct Window {
         combo(LoadTimes, {L"Fastest (this PC)", L"Accurate (PS2)"}, settings.ps2LoadTimes ? 1 : 0);
         combo(RunAhead, {L"Off", L"1 frame", L"2 frames"}, int(std::min(settings.runAhead, 2u)));
         combo(HudLayout, {L"Original", L"Inside the screen"}, int(std::min(settings.hudLayout, 1u)));
-        combo(GameplayMode, {L"Original (Budokai 2)", L"Budokai 2.5 (Budokai 3)", L"Budokai 1", L"Budokai 3 (original)", L"Budokai 1.5 (Budokai 3 mechanics)"}, int(std::min(settings.gameplay, 4u)));
+        combo(GameplayMode, {L"Original (Budokai 2)", L"Budokai 2.5 (Budokai 3 fights)", L"Budokai 1", L"Budokai 3 (original)", L"Budokai 1.5 (Budokai 3 mechanics)"}, int(std::min(settings.gameplay, 4u)));
         combo(HighFrameRate, {L"Off (60 FPS)", L"120 FPS", L"180 FPS", L"240 FPS"}, int(std::clamp(settings.highFrameRate, 1u, 4u) - 1u));
         {
             std::vector<std::wstring> padNames;
@@ -11771,7 +11771,8 @@ struct Window {
         if (!n || n >= 32768)
             throw std::runtime_error("Cannot locate the game executable");
         const bool companion = settings.gameplay != 0 && settings.speedrun == 0 && onlineArguments.empty();
-        const bool budokai3 = companion && (settings.gameplay == 1 || settings.gameplay == 3), budokai1 = companion && (settings.gameplay == 2 || settings.gameplay == 4);
+        const bool budokai3 = companion && settings.gameplay == 3, budokai1 = companion && (settings.gameplay == 2 || settings.gameplay == 4);
+        const bool budokai25 = companion && settings.gameplay == 1;
         const bool original = companion && settings.gameplay == 3, budokai15 = companion && settings.gameplay == 4;
         const auto install=std::filesystem::path(exe).parent_path();
         const auto companionPath=[&](const wchar_t* name) {
@@ -11780,7 +11781,17 @@ struct Window {
         };
         std::filesystem::path program = exe;
         std::filesystem::path disc = settings.iso;
-        if (budokai3) {
+        std::wstring fightEngine;
+        if (budokai25) {
+            const auto engine = companionPath(L"OpenKai2-Budokai3.exe");
+            if (!std::filesystem::is_regular_file(engine))
+                throw std::runtime_error("Budokai 3 runtime missing. Extract the complete OpenKai2 ZIP or run the installer again.");
+            if (const auto problem = disc_problem(settings.iso, "SLUS_207.79", L"Budokai 2"); !problem.empty())
+                throw std::runtime_error(utf8(problem));
+            if (const auto problem = disc_problem(settings.importIso, "SLUS_209.98", L"Budokai 3"); !problem.empty())
+                throw std::runtime_error(utf8(problem));
+            fightEngine = L" " + quote_argument(L"--fight-engine=" + engine.wstring()) + L" " + quote_argument(L"--fight-disc=" + settings.importIso.wstring());
+        } else if (budokai3) {
             program = companionPath(L"OpenKai2-Budokai3.exe");
             if (!std::filesystem::is_regular_file(program))
                 throw std::runtime_error("Budokai 3 runtime missing. Extract the complete OpenKai2 ZIP or run the installer again.");
@@ -11797,7 +11808,7 @@ struct Window {
         }
         std::wstring command = quote_argument(program.wstring()) + (original ? L" --original" : L"") + (budokai15 ? L" --budokai1.5" : L"") + L" --fps-limit=" +
                                std::to_wstring(settings.fps) + L" --renderer=" +
-                               wide(settings.renderer) + (companion ? std::wstring() : onlineArguments +
+                               wide(settings.renderer) + fightEngine + (companion ? std::wstring() : onlineArguments +
                                (launchState ? L" --load-state=" + std::to_wstring(launchState) : std::wstring())) + L" " +
                                quote_argument(disc.wstring());
         launchState = 0;
@@ -11812,7 +11823,7 @@ struct Window {
             throw std::runtime_error("Cannot start the game process");
         CloseHandle(process.hThread);
         child = process.hProcess;
-        gameGuideGame=achievements::Game(companion ? settings.gameplay : 0u);
+        gameGuideGame=achievements::Game(companion && !budokai25 ? settings.gameplay : 0u);
         childStarted = std::chrono::steady_clock::now();
         try { achievementProgress = achievements::load(achievements::progress_path()); } catch (const std::exception &) {}
         status = online ? L"Online game running. Save tools unlock when you close it."
@@ -15373,7 +15384,7 @@ struct Window {
             if (isSettingsPage(page)) previousSettings = settings;
             settings.gameplay = unsigned(std::clamp(selected(GameplayMode), 0, 4));
             refreshWaveCategories();
-            saveLauncherLook(settings.gameplay == 1 ? L"Budokai 2.5 plays Budokai 3's engine, story and features from the Budokai 3 ISO chosen under Import."
+            saveLauncherLook(settings.gameplay == 1 ? L"Budokai 2.5 plays Budokai 2's story, modes and menus, with every fight on the Budokai 3 engine. Needs both the Budokai 2 and Budokai 3 ISOs."
                              : settings.gameplay == 2 ? L"Budokai 1 plays the original game from your Budokai USA ISO with OpenKai2 enhancements. Play asks for the ISO the first time."
                              : settings.gameplay == 3 ? L"Budokai 3 plays the original game from the Budokai 3 ISO chosen under Import, without OpenKai2 enhancements."
                              : settings.gameplay == 4 ? L"Budokai 1.5 plays Budokai with Budokai 3 battle mechanics: ki charge (hold L2), Dragon Dash (hold R2), Hyper Mode (L1), Dragon Rush (L1 in Hyper Mode) and teleport counters (Guard just as a hit lands)."
@@ -15775,6 +15786,14 @@ struct Window {
         } else if (id == Play && settings.gameplay != 0 && settings.speedrun == 0) {
             try {
                 const bool budokai1 = settings.gameplay == 2 || settings.gameplay == 4;
+                if (settings.gameplay == 1 && !disc_problem(settings.iso, "SLUS_207.79", L"Budokai 2").empty()) {
+                    const auto chosen = choose(false, true, L"Choose your Budokai 2 USA ISO");
+                    if (chosen.empty()) return;
+                    if (const auto problem = disc_problem(chosen, "SLUS_207.79", L"Budokai 2"); !problem.empty())
+                        throw std::runtime_error(utf8(problem));
+                    settings.iso = chosen;
+                    write_settings(settings_path(), settings);
+                }
                 auto &image = budokai1 ? settings.budokai1Iso : settings.importIso;
                 const auto executable = budokai1 ? "SLUS_205.91" : "SLUS_209.98";
                 const auto game = budokai1 ? L"Budokai" : L"Budokai 3";

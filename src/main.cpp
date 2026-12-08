@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "cpu_difficulty.h"
 #include "randomizer.h"
+#include "fight_bridge.h"
 #include "ee_disc_timing.h"
 #include "discord_presence.h"
 #include "host_audio.h"
@@ -101,7 +102,27 @@ PS2Runtime::RecompiledFunction originalBattleRequest = nullptr;
 void requestBattle(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     if (openkai2::randomizer::active().prepare(memory, PS2_RAM_SIZE, getRegU32(context, 4)))
         std::cout << "[randomizer] player is " << openkai2::randomizer::display_name(openkai2::randomizer::active().last()) << std::endl;
+    openkai2::fight_bridge::active().request(memory, PS2_RAM_SIZE, getRegU32(context, 4));
     originalBattleRequest(memory, context, runtime);
+}
+PS2Runtime::RecompiledFunction originalScheduler = nullptr;
+constexpr uint32_t task_scheduler = 0x1483b0u, fighter_damage = 0x1f0ed0u, lethal_hit = 0u;
+void strikeFighter(uint8_t *memory, R5900Context *context, PS2Runtime *runtime, uint32_t fighter) {
+    const R5900Context saved = *context;
+    context->r[4] = _mm_set_epi64x(0, int64_t(fighter));
+    context->r[5] = _mm_set_epi64x(0, openkai2::fight_bridge::strike_damage);
+    context->r[6] = _mm_set_epi64x(0, lethal_hit);
+    context->r[31] = _mm_set_epi64x(0, task_scheduler);
+    context->pc = fighter_damage;
+    for (unsigned step = 0; step < 256u && context->pc != task_scheduler && runtime->hasFunction(context->pc); ++step)
+        runtime->lookupFunction(context->pc)(memory, context, runtime);
+    *context = saved;
+}
+void scheduleWithFightEngine(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    auto &bridge = openkai2::fight_bridge::active();
+    const bool run = bridge.frame(memory, PS2_RAM_SIZE);
+    for (const uint32_t fighter : bridge.take_strikes()) strikeFighter(memory, context, runtime, fighter);
+    if (run) originalScheduler(memory, context, runtime);
 }
 
 int createProfile(openkai2::launcher::Settings& preferences,const std::string& name) {
@@ -144,6 +165,7 @@ int main(int argc, char* argv[]) {
         const auto displayEnvironment=std::getenv("OPENKAI2_FPS_LIMIT");
         std::string fpsLimit=displayEnvironment ? displayEnvironment : std::to_string(preferences.fps);
         std::filesystem::path image;
+        openkai2::fight_bridge::Engine fightEngine;
         openkai2::netplay::Arguments online;
         unsigned loadState=0;
 #ifdef _WIN32
@@ -175,6 +197,10 @@ int main(int argc, char* argv[]) {
             }else if(i->rfind(L"--load-state=",0u)==0u){
                 loadState=unsigned(std::wcstoul(i->c_str()+13,nullptr,10));
                 i=positional.erase(i);
+            }else if(i->rfind(L"--fight-engine=",0u)==0u){
+                fightEngine.program=i->substr(15u);i=positional.erase(i);
+            }else if(i->rfind(L"--fight-disc=",0u)==0u){
+                fightEngine.disc=i->substr(13u);i=positional.erase(i);
             }else if(i->rfind(L"--netplay",0u)==0u){
                 const int bytes=WideCharToMultiByte(CP_UTF8,0,i->c_str(),int(i->size()),nullptr,0,nullptr,nullptr);
                 std::string value(size_t(std::max(bytes,0)),'\0');
@@ -216,6 +242,8 @@ int main(int argc, char* argv[]) {
                 fpsLimit=argument.substr(12u);
             else if(argument.rfind("--load-state=",0u)==0u)
                 loadState=unsigned(std::strtoul(argument.c_str()+13,nullptr,10));
+            else if(argument.rfind("--fight-engine=",0u)==0u)fightEngine.program=argument.substr(15u);
+            else if(argument.rfind("--fight-disc=",0u)==0u)fightEngine.disc=argument.substr(13u);
             else if(openkai2::netplay::parse_argument(argument,online)){}
             else positional.push_back(argument);
         }
@@ -422,6 +450,16 @@ int main(int argc, char* argv[]) {
         if (!alternates.empty())
             std::cout << "[mods] select: R2 switches characters on shared spots" << std::endl;
         openkai2::mods::install_alternates(runtime.memory().getRDRAM(),PS2_RAM_SIZE,std::move(alternates));
+        const bool fightEngineOn=!fightEngine.program.empty() && !fightEngine.disc.empty() && !speedrun && !online.enabled && !hardcore;
+        if (!fightEngine.program.empty() && !fightEngineOn)
+            std::cout << "[fight-bridge] Budokai 3 fights are off in speedrun, online and hardcore play" << std::endl;
+        struct StopFightEngine {
+            ~StopFightEngine() { openkai2::fight_bridge::active().stop(); }
+        } stopFightEngine;
+        if (fightEngineOn) {
+            fightEngine.arguments={"--fps-limit="+fpsLimit,"--renderer="+renderer};
+            openkai2::fight_bridge::active().start(fightEngine);
+        }
         const unsigned cpuLevel=online.enabled || hardcore ? 0u : std::min(preferences.cpuDifficulty,6u);
         openkai2::cpu::install(runtime.memory().getRDRAM(),PS2_RAM_SIZE,cpuLevel,!online.enabled,speedrun);
         originalAiInitializer = runtime.lookupFunction(0x223bd0u);
@@ -459,7 +497,7 @@ int main(int argc, char* argv[]) {
             openkai2::configure_run_ahead(runAhead);
             if (openkai2::run_ahead_frames())
                 std::cout << "[runahead] showing the game " << openkai2::run_ahead_frames() << " frame(s) ahead to cut input lag" << std::endl;
-            const bool exactFrames=speedrun || online.enabled || hardcore || openkai2::run_ahead_frames() ||
+            const bool exactFrames=speedrun || online.enabled || hardcore || fightEngineOn || openkai2::run_ahead_frames() ||
                 std::getenv("OPENKAI2_DETERMINISM") || std::getenv("OPENKAI2_ROLLBACK_TEST");
             static const bool highFrameRateReset = (openkai2::add_machine_state_part([](StateArchive &archive) {
                 if (archive.loading()) openkai2::reset_high_frame_rate();
@@ -497,6 +535,12 @@ int main(int argc, char* argv[]) {
         } restoreRequest{runtime,originalBattleRequest};
         if (!originalBattleRequest || !runtime.replaceFunction(openkai2::randomizer::battle_request_entry, requestBattle))
             throw std::runtime_error("Cannot bind the battle request");
+        if (fightEngineOn) {
+            originalScheduler = runtime.lookupFunction(task_scheduler);
+            if (!originalScheduler || !runtime.hasFunction(fighter_damage) || !runtime.replaceFunction(task_scheduler, scheduleWithFightEngine))
+                throw std::runtime_error("Cannot bind the task scheduler for Budokai 3 fights");
+            std::cout << "[fight-bridge] Budokai 2.5: every fight plays on the Budokai 3 engine" << std::endl;
+        }
         if (randomize) std::cout << "[randomizer] on: the player's character changes every Dragon World and World Tournament fight" << std::endl;
         if (cpuLevel) std::cout << "[cpu] difficulty " << openkai2::cpu::level_name(cpuLevel) << (speedrun ? " (locked for the run)" : "") << std::endl;
         else if (preferences.cpuDifficulty) std::cout << "[cpu] difficulty Z levels are off online" << std::endl;

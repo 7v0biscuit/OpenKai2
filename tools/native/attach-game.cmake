@@ -619,7 +619,7 @@ function(openkai2_attach_generated_sources)
     target_link_libraries(ps2EntryRunner PRIVATE openkai2_vector_checks openkai2_gpu_checks)
     if(openkai2_game STREQUAL "budokai2")
         target_sources(ps2EntryRunner PRIVATE ${generated_sources} "${project_root}/src/main.cpp" "${project_root}/src/speedrun_overlay.cpp" "${project_root}/src/machine_state.cpp" "${project_root}/src/netplay_game.cpp"
-            "${project_root}/src/runtime_checks.cpp" "${project_root}/src/content_unlock_checks.cpp" "${project_root}/src/ee_branch_checks.cpp" "${project_root}/src/stream_checks.cpp"
+            "${project_root}/src/fight_link.cpp" "${project_root}/src/fight_bridge.cpp" "${project_root}/src/fight_bridge_rules.cpp" "${project_root}/src/fight_bridge_window.cpp" "${project_root}/src/runtime_checks.cpp" "${project_root}/src/content_unlock_checks.cpp" "${project_root}/src/ee_branch_checks.cpp" "${project_root}/src/stream_checks.cpp"
             "${project_root}/src/sound_transfer_checks.cpp" "${project_root}/src/asset_checks.cpp"
             "${project_root}/src/draw_setup_checks.cpp" "${project_root}/src/battle_command_checks.cpp" "${project_root}/src/battle_update_checks.cpp" "${project_root}/src/fight_state_checks.cpp" "${project_root}/src/attack_effect_checks.cpp" "${project_root}/src/impact_effect_checks.cpp" "${project_root}/src/actor_command_checks.cpp" "${project_root}/src/pause_menu_checks.cpp" "${project_root}/src/select_screen_checks.cpp" "${project_root}/src/story_checks.cpp" "${project_root}/src/animation_checks.cpp" "${project_root}/src/aura_checks.cpp" "${project_root}/src/fade_checks.cpp" "${project_root}/src/movie_checks.cpp" "${project_root}/src/mpeg_checks.cpp"
             "${project_root}/src/mpeg_decode_checks.cpp")
@@ -627,7 +627,7 @@ function(openkai2_attach_generated_sources)
         # preserves the existing translation batches during incremental builds.
         set_source_files_properties("${generated_dir}/entry_109390_0x1093f8.cpp"
             TARGET_DIRECTORY ps2EntryRunner PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
-        set_source_files_properties("${project_root}/src/main.cpp" "${project_root}/src/speedrun_overlay.cpp" "${project_root}/src/machine_state.cpp" "${project_root}/src/netplay_game.cpp" "${project_root}/src/runtime_checks.cpp" "${project_root}/src/content_unlock_checks.cpp" "${project_root}/src/ee_branch_checks.cpp"
+        set_source_files_properties("${project_root}/src/main.cpp" "${project_root}/src/speedrun_overlay.cpp" "${project_root}/src/machine_state.cpp" "${project_root}/src/netplay_game.cpp" "${project_root}/src/fight_link.cpp" "${project_root}/src/fight_bridge.cpp" "${project_root}/src/fight_bridge_rules.cpp" "${project_root}/src/fight_bridge_window.cpp" "${project_root}/src/runtime_checks.cpp" "${project_root}/src/content_unlock_checks.cpp" "${project_root}/src/ee_branch_checks.cpp"
             "${project_root}/src/stream_checks.cpp" "${project_root}/src/sound_transfer_checks.cpp" "${project_root}/src/asset_checks.cpp"
             "${project_root}/src/draw_setup_checks.cpp" "${project_root}/src/battle_command_checks.cpp" "${project_root}/src/battle_update_checks.cpp" "${project_root}/src/fight_state_checks.cpp" "${project_root}/src/attack_effect_checks.cpp" "${project_root}/src/impact_effect_checks.cpp" "${project_root}/src/actor_command_checks.cpp" "${project_root}/src/pause_menu_checks.cpp" "${project_root}/src/select_screen_checks.cpp" "${project_root}/src/story_checks.cpp" "${project_root}/src/animation_checks.cpp" "${project_root}/src/aura_checks.cpp" "${project_root}/src/fade_checks.cpp" "${project_root}/src/movie_checks.cpp" "${project_root}/src/mpeg_checks.cpp"
             "${project_root}/src/mpeg_decode_checks.cpp"
@@ -642,18 +642,22 @@ function(openkai2_attach_generated_sources)
         set_source_files_properties("${project_root}/src/${openkai2_game}_main.cpp" "${project_root}/src/companion_game.cpp" "${project_root}/src/ed25519.cpp" "${project_root}/src/machine_state.cpp" "${project_root}/src/fight_link.cpp"
             TARGET_DIRECTORY ps2EntryRunner
             PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
-        if(NOT WIN32)
-            target_sources(ps2EntryRunner PRIVATE "${project_root}/src/netplay.cpp" "${project_root}/src/room.cpp" "${project_root}/src/relay.cpp"
-                "${project_root}/src/net_socket.cpp" "${project_root}/src/mqtt.cpp" "${project_root}/src/online.cpp" "${project_root}/src/nat.cpp"
-                "${project_root}/src/dev_identity.cpp" "${project_root}/src/private_messages.cpp" "${project_root}/third_party/monocypher/monocypher.c")
-            set_source_files_properties("${project_root}/third_party/monocypher/monocypher.c" TARGET_DIRECTORY ps2EntryRunner
-                PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE SKIP_UNITY_BUILD_INCLUSION TRUE)
-        endif()
         if(openkai2_game STREQUAL "budokai1")
             target_sources(ps2EntryRunner PRIVATE "${project_root}/src/budokai15.cpp")
             set_source_files_properties("${project_root}/src/budokai15.cpp" TARGET_DIRECTORY ps2EntryRunner
                 PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
         endif()
+    endif()
+    if(NOT WIN32)
+        if(openkai2_game STREQUAL "budokai2")
+            target_sources(ps2EntryRunner PRIVATE "${project_root}/src/ed25519.cpp")
+            set_source_files_properties("${project_root}/src/ed25519.cpp" TARGET_DIRECTORY ps2EntryRunner PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+        endif()
+        target_sources(ps2EntryRunner PRIVATE "${project_root}/src/netplay.cpp" "${project_root}/src/room.cpp" "${project_root}/src/relay.cpp"
+            "${project_root}/src/net_socket.cpp" "${project_root}/src/mqtt.cpp" "${project_root}/src/online.cpp" "${project_root}/src/nat.cpp"
+            "${project_root}/src/dev_identity.cpp" "${project_root}/src/private_messages.cpp" "${project_root}/third_party/monocypher/monocypher.c")
+        set_source_files_properties("${project_root}/third_party/monocypher/monocypher.c" TARGET_DIRECTORY ps2EntryRunner
+            PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE SKIP_UNITY_BUILD_INCLUSION TRUE)
     endif()
     target_sources(ps2EntryRunner PRIVATE "${project_root}/src/host_session.cpp" "${project_root}/src/high_frame_rate.cpp")
     set_source_files_properties("${project_root}/src/host_session.cpp" "${project_root}/src/high_frame_rate.cpp" TARGET_DIRECTORY ps2EntryRunner

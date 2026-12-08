@@ -15,6 +15,7 @@
 #include "render/gpu_backend.h"
 #include "render/hd_textures.h"
 #include "randomizer.h"
+#include "fight_bridge.h"
 #include "host_input.h"
 #include <fstream>
 #include <iterator>
@@ -36,10 +37,10 @@
 #include <sstream>
 #include <memory>
 #include <set>
-#ifdef _WIN32
-#include "launcher/display_font.h"
 #include "achievements.h"
 #include "retroachievements.h"
+#ifdef _WIN32
+#include "launcher/display_font.h"
 #include <deque>
 #endif
 
@@ -1057,6 +1058,7 @@ void report_gpu_waits(double now) {
 std::atomic<uint8_t *> guest_memory{nullptr};
 
 void draw(PS2Runtime &runtime, void *user) {
+    fight_bridge::active().present();
     if (!overlay)
         return;
     const double now = seconds();
