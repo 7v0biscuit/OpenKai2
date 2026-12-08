@@ -33,7 +33,10 @@ float limit(float value) {
     return std::copysign(knee + room * std::tanh((magnitude - knee) / room), value);
 }
 
+std::atomic<bool> muted{false};
+
 void render(Output &output, float *samples, unsigned frames) {
+    const float gain = muted.load(std::memory_order_relaxed) ? 0.0f : output.gain;
     for (unsigned first = 0; first < frames; first += chunkFrames) {
         const unsigned count = std::min(chunkFrames, frames - first);
         std::array<float, chunkFrames * 2u> mixed{};
@@ -41,7 +44,7 @@ void render(Output &output, float *samples, unsigned frames) {
         for (unsigned core = 0; core < 2u; ++core)
             output.playback[core].render(output.queues[core], span);
         for (unsigned i = 0; i < count * 2u; ++i)
-            samples[first * 2u + i] = limit(mixed[i] * output.gain);
+            samples[first * 2u + i] = limit(mixed[i] * gain);
     }
 }
 
@@ -81,6 +84,7 @@ void set_host_audio_options(const HostAudioOptions &value) {
     options = value;
 }
 const HostAudioOptions &host_audio_options() noexcept { return options; }
+void set_host_audio_muted(bool value) noexcept { muted.store(value, std::memory_order_relaxed); }
 
 void start_host_audio(const void *owner, bool deviceOpen) {
     if (!options.enabled) {

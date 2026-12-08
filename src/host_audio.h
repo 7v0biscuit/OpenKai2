@@ -10,6 +10,7 @@ struct HostAudioOptions {
 };
 void set_host_audio_options(const HostAudioOptions &options);
 const HostAudioOptions &host_audio_options() noexcept;
+void set_host_audio_muted(bool muted) noexcept;
 void start_host_audio(const void* owner,bool deviceOpen);
 void stop_host_audio(const void* owner);
 std::string host_audio_report();

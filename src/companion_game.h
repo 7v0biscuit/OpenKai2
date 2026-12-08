@@ -36,6 +36,9 @@ struct CompanionGame {
     std::function<void(bool)> randomizer;
     std::string randomizerModes;
     std::function<std::string()> takeNotice;
+    std::function<bool(const std::string &)> option;
+    std::function<bool()> serving;
+    std::function<bool()> serverWindow;
     std::function<bool(const uint8_t *)> battleActive;
     std::function<float(const uint8_t *)> opponentHealth;
     HighFrameRateGame highFrameRate;

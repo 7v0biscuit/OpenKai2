@@ -638,8 +638,8 @@ function(openkai2_attach_generated_sources)
             INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}")
     else()
         target_sources(ps2EntryRunner PRIVATE ${generated_sources} "${project_root}/src/${openkai2_game}_main.cpp"
-            "${project_root}/src/companion_game.cpp" "${project_root}/src/ed25519.cpp" "${project_root}/src/machine_state.cpp")
-        set_source_files_properties("${project_root}/src/${openkai2_game}_main.cpp" "${project_root}/src/companion_game.cpp" "${project_root}/src/ed25519.cpp" "${project_root}/src/machine_state.cpp"
+            "${project_root}/src/companion_game.cpp" "${project_root}/src/ed25519.cpp" "${project_root}/src/machine_state.cpp" "${project_root}/src/fight_link.cpp")
+        set_source_files_properties("${project_root}/src/${openkai2_game}_main.cpp" "${project_root}/src/companion_game.cpp" "${project_root}/src/ed25519.cpp" "${project_root}/src/machine_state.cpp" "${project_root}/src/fight_link.cpp"
             TARGET_DIRECTORY ps2EntryRunner
             PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
         if(NOT WIN32)

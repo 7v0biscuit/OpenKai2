@@ -81,6 +81,7 @@ struct FpsCounter {
 } fpsCounter;
 bool showFpsCounter = false;
 std::function<void()> gameOverlay;
+std::function<bool()> serverWindow;
 std::filesystem::path stateFile;
 std::function<void(unsigned)> cpuDifficulty;
 std::function<std::string()> takeNotice;
@@ -166,7 +167,21 @@ void drawStates() {
     DrawText(text.c_str(), int(x + pad), int(y + pad), size, Color{245, 245, 240, 240});
 }
 
+void followServerWindow() {
+    if (!serverWindow) return;
+    const bool show = serverWindow();
+    if (show != IsWindowHidden()) return;
+    if (show) {
+        ClearWindowState(FLAG_WINDOW_HIDDEN);
+        SetWindowFocused();
+    } else {
+        SetWindowState(FLAG_WINDOW_HIDDEN);
+    }
+    set_host_audio_muted(!show);
+}
+
 void drawFpsCounter(PS2Runtime &, void *) {
+    followServerWindow();
     if (gameOverlay) gameOverlay();
     drawStates();
     if (!showFpsCounter) return;
@@ -326,8 +341,10 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             else if (!game.variantFlag.empty() && argument == game.variantFlag) variant = true;
             else if (argument.rfind("--renderer=", 0u) == 0u) renderer = argument.substr(11u);
             else if (argument.rfind("--fps-limit=", 0u) == 0u) fpsLimit = argument.substr(12u);
+            else if (game.option && game.option(argument)) continue;
             else positional.push_back(argument);
         }
+        const bool serving = game.serving && game.serving();
         if (positional.size() != 1u || positional[0] == "--help" || positional[0] == "-h") {
             std::cerr << "Usage: OpenKai2 [--original] " << (game.variantFlag.empty() ? "" : "[" + game.variantFlag + "] ") << "[--renderer=auto|vulkan|opengl|cpu] [--fps-limit=N] <" << game.name << " USA ISO>\n";
             return 2;
@@ -343,7 +360,8 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
                             : original ? achievements::Game::budokai3 : achievements::Game::budokai25;
         const bool useRetro = gameMode == achievements::Game::budokai1 || gameMode == achievements::Game::budokai3;
         const bool hardcore = useRetro && !preferences.raToken.empty() && preferences.raHardcore;
-        launcher::SessionLock gameSession;
+        std::optional<launcher::SessionLock> gameSession;
+        if (!serving) gameSession.emplace();
         if (original) {
             preferences.highFrameRate = 1u;
             preferences.fpsCounter = false;
@@ -370,7 +388,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         set_asynchronous_raster(true);
         std::optional<DiscordPresence> presence(std::in_place);
         presence->update(game.starting);
-        presence->enable(preferences.discordPresence);
+        presence->enable(preferences.discordPresence && !serving);
         presence->watch_enabled([] { return launcher::read_settings(launcher::settings_path()).discordPresence; });
         const std::string logName = game.tag + ".log";
         log.open(logName.c_str());
@@ -425,7 +443,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         }
         showFpsCounter = preferences.fpsCounter;
         if (variant && !original) gameOverlay = game.variantOverlay;
-        if (!original && !hardcore) {
+        if (!original && !hardcore && !serving) {
             stateFile = data_directory() / "states" / (game.tag + (variant ? "-variant" : "") + "-slot1.okstate");
             set_machine_state_identity(std::string(OPENKAI2_SOURCE_REVISION) + ":" + game.tag + (variant ? ":variant:" : ":") + disc.image_sha256);
             EeScheduler::setStatePointHook([](EeScheduler &scheduler) {
@@ -440,6 +458,11 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             if (variant && game.variantState) add_machine_state_part(game.variantState);
         }
         runtime.setDebugUiCallbacks([](PS2Runtime &, void *) {}, GameTrophies::render, nullptr, &trophies);
+        if (serving) {
+            SetConfigFlags(FLAG_WINDOW_HIDDEN);
+            set_host_audio_muted(true);
+            serverWindow = game.serverWindow;
+        }
         if (!runtime.initialize(game.windowTitle.c_str()))
             throw std::runtime_error("Runtime initialization failed");
         set_machine_memory(runtime.memory().getRDRAM(), PS2_RAM_SIZE);
@@ -469,7 +492,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             takeNotice = game.takeNotice;
             std::cout << "[randomizer] on: " << game.randomizerModes << " fights use a random character" << std::endl;
         }
-        if (!original && !hardcore) {
+        if (!original && !hardcore && !serving) {
             const char *runAheadEnvironment = std::getenv("OPENKAI2_RUNAHEAD");
             configure_run_ahead(runAheadEnvironment && *runAheadEnvironment ? unsigned(std::strtoul(runAheadEnvironment, nullptr, 10))
                                                                              : preferences.runAhead);
