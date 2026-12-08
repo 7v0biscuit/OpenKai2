@@ -9,7 +9,7 @@ namespace {
 constexpr std::array<int16_t, 53> fighters{0,  2,  3,  7,  10, 8,  11, 12, 13, 18, 19, 20, 21, 20, 21, 27, 28, 29,
                                            30, 32, 33, 14, 42, 43, 5,  32, 6,  9,  4,  34, 35, 36, 37, 15, 7,  16,
                                            6,  13, 0,  0,  16, 7,  14, 16, 37, 6,  12, 35, 35, 35, 35, 35, 35};
-constexpr std::array<int16_t, 13> stages{5, 6, 3, 2, 10, 0, 9, 1, 3, 5, 6, 10, 0};
+constexpr std::array<int16_t, 13> stages{2, 3, 1, 0, 16, 6, 5, 7, 15, 11, 12, 16, 6};
 constexpr int16_t budokai3_costumes = 2;
 
 }

@@ -33,12 +33,25 @@ is played by a controller or by the computer. Budokai 2 characters that
 Budokai 3 does not have are played by the closest Budokai 3 character
 (for example Zarbon by Ginyu, Android 19 by Dr. Gero, Majin Vegeta by
 Vegeta and the fusions by their Budokai 3 base characters).
+Each Budokai 2 stage is played on the Budokai 3 stage of the same place:
+the island, town, Hyperbolic Time Chamber, World Tournament, Namek, the
+Supreme Kai's world and the Red Ribbon base. Budokai 3 has no snow field or
+garden, so the snow stages use Mount Paozu and the garden uses the plains.
 
-When the Budokai 3 fight ends, Budokai 2 takes the result: the loser is
-knocked out, the winner keeps the same share of health they had left, and
-Budokai 2 shows its own victory, story scenes, menus and rewards as usual.
-Story progress, Dragon World and Dueling results are therefore kept by
-Budokai 2.
+Each fighter brings their Budokai 3 default skills into the fight; the
+capsules equipped in Budokai 2 are not carried over, because the two games
+number their skills differently.
+
+When the Budokai 3 fight ends, Budokai 3 shows its own knockout and Budokai
+2 then takes the result: the loser is knocked out, the winner keeps the same
+share of health they had left, and Budokai 2 shows its own victory screen,
+story scenes, menus and rewards as usual. Story
+progress, Dragon World and Dueling results are therefore kept by Budokai 2.
+
+After each fight Budokai 2 closes the Budokai 3 engine and starts a fresh one
+in the background, so every fight begins from a clean Budokai 3 state. The
+new engine is usually ready well before the next fight; if not, Budokai 2
+waits for it.
 
 If the Budokai 3 engine cannot start or stops, Budokai 2 plays its own fights
 and `logs/startup.log` says why; the Budokai 3 log is `logs/budokai3.log`.
