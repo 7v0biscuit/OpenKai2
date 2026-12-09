@@ -334,6 +334,8 @@ struct GameTrophies {
 int run_companion_game(int argc, char *argv[], CompanionGame game) {
     StartupLog log;
     try {
+        const std::string logName = game.tag + ".log";
+        log.open(logName.c_str());
         std::vector<std::string> positional;
         std::string renderer = "auto", fpsLimit;
         bool original = false, variant = false;
@@ -392,8 +394,6 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         presence->update(game.starting);
         presence->enable(preferences.discordPresence && !serving);
         presence->watch_enabled([] { return launcher::read_settings(launcher::settings_path()).discordPresence; });
-        const std::string logName = game.tag + ".log";
-        log.open(logName.c_str());
         use_full_host_performance();
         std::cout << "[build] source_revision=" OPENKAI2_SOURCE_REVISION " renderer=" << renderer << " presentation=async" << std::endl;
         std::cout << "[" << game.tag << "] " << (original ? game.name + " original gameplay" : variant ? game.variantMode : game.mode) << " renderer=" << renderer << " size=" << display.width << 'x'
