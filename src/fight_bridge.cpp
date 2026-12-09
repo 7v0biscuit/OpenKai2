@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <iostream>
 #include <stdexcept>
@@ -110,10 +111,17 @@ void Bridge::start(const Engine &engine) {
 bool Bridge::engineRunning() {
     if (!process_) return false;
 #ifdef _WIN32
-    return WaitForSingleObject(reinterpret_cast<HANDLE>(process_), 0) == WAIT_TIMEOUT;
+    const auto process = reinterpret_cast<HANDLE>(process_);
+    if (WaitForSingleObject(process, 0) == WAIT_TIMEOUT) return true;
+    DWORD code = 0;
+    if (GetExitCodeProcess(process, &code)) exitCode_ = static_cast<long long>(code);
+    return false;
 #else
     int status = 0;
-    return waitpid(pid_t(process_), &status, WNOHANG) == 0;
+    const pid_t result = waitpid(pid_t(process_), &status, WNOHANG);
+    if (result == 0) return true;
+    if (result == pid_t(process_)) exitCode_ = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    return false;
 #endif
 }
 
@@ -163,6 +171,11 @@ bool Bridge::adopt() {
         started_ = false;
         if (linker_.joinable()) linker_.join();
         reap(std::exchange(process_, 0));
+        if (const long long code = exitCode_.exchange(-1); code >= 0) {
+            char text[32];
+            std::snprintf(text, sizeof text, "0x%llx", static_cast<unsigned long long>(code));
+            std::cout << "[fight-bridge] the Budokai 3 fight engine exited with code " << text << std::endl;
+        }
         if (retries_++ < start_retries) {
             std::cout << "[fight-bridge] the Budokai 3 fight engine stopped while starting; starting it again" << std::endl;
             try {

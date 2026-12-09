@@ -72,6 +72,7 @@ class Bridge {
     std::optional<net::Socket> pending_;
     net::Socket listener_;
     std::atomic<int> engine_{0};
+    std::atomic<long long> exitCode_{-1};
     std::atomic<bool> stopping_{false};
     long long process_ = 0, retired_ = 0;
     Engine engine_config_;
