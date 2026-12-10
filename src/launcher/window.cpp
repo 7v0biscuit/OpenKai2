@@ -7475,7 +7475,7 @@ struct Window {
         }
         case DevFriendsOnlyInvites:
             onlineShared->friendsOnlyInvites=!onlineShared->friendsOnlyInvites;
-            status=onlineShared->friendsOnlyInvites ? L"New match invites must come from a saved friend." : L"Match invites from other players are enabled.";
+            status=onlineShared->friendsOnlyInvites ? L"Match invitations are limited to saved friends." : L"Match invites from other players are enabled.";
             PostMessageW(hwnd,onlineNotice,0,0);
             break;
         case DevInvitePause:
@@ -14531,9 +14531,16 @@ struct Window {
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             return true;
         }
-        if (id==IDCANCEL && focused(SettingsSearch) && !textOf(SettingsSearch).empty()) {
-            command(ClearSettingsSearch,BN_CLICKED);
-            return true;
+        if (id==IDCANCEL && focus) {
+            const std::pair<int,int> searches[]={
+                {SettingsSearch,ClearSettingsSearch},{SaveSearch,ClearSaveSearch},
+                {OnlineSearch,ClearOnlineSearch},{OnlinePeopleSearch,ClearPeopleSearch},
+                {ModSearch,ClearModSearch},{ActionSearch,ActionClear}};
+            for (const auto &[search,clear]:searches)
+                if (focused(search) && GetWindowTextLengthW(focus)>0) {
+                    command(clear,BN_CLICKED);
+                    return true;
+                }
         }
         if (id == IDCANCEL && !dropdownOpen() && navigateBack())
             return true;
