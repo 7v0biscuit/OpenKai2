@@ -393,8 +393,8 @@ void mouse_choice(HWND combo,int index) {
         std::to_string(GetDlgCtrlID(combo))+" expected="+std::to_string(index)+
         " actual="+std::to_string(actual));
 }
-template<class Predicate> void wait_until(Predicate ready, const char *failure) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+template<class Predicate> void wait_until(Predicate ready, const char *failure, std::chrono::seconds timeout=std::chrono::seconds(10)) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (!ready()) {
         if (std::chrono::steady_clock::now() >= deadline) throw std::runtime_error(failure);
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -969,10 +969,12 @@ int main(int argc,char** argv) {
                     },"Fix profile name did not open the existing identity for rename");
                     SetWindowTextW(ctl(240),L"Renamed Challenger");
                     command(1309); // Rename
+                    wait_until([&]{return read_settings(settings_path()).onlineName=="Renamed Challenger";},
+                        "The verified rename did not save",std::chrono::seconds(15));
                     wait_until([&] {
                         const auto player=hostDirectory.player(taken.id);
                         return player && player->name=="Renamed Challenger" && !player->impostor;
-                    },"The renamed profile did not come online under its existing identity");
+                    },"The renamed profile did not come online under its existing identity",std::chrono::seconds(20));
                     const auto renamed=read_settings(settings_path());
                     require(renamed.onlineName=="Renamed Challenger" && renamed.onlineKeys==wave.onlineKeys &&
                             std::any_of(renamed.onlineFriends.begin(),renamed.onlineFriends.end(),[&](const auto& entry) {

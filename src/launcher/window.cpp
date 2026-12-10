@@ -12020,6 +12020,10 @@ struct Window {
                     updateError = true;
                 } else {
                     if (activeJob == Job::verify || activeJob == Job::launch) disc.reset();
+                    if (activeJob == Job::launch) {
+                        launchState=0;
+                        onlineArguments.clear();
+                    }
                     if (activeJob == Job::launch && room && roomLaunched) {
                         room.reset();
                         hostingRoom.clear();
@@ -14576,7 +14580,7 @@ struct Window {
         } else if (choice) command(choice,BN_CLICKED);
     }
     void playGame(int id) {
-        if (!profileReady(id)) return;
+        if (busy() || running() || room || !profileReady(id)) return;
         static constexpr unsigned modes[]={0u,1u,2u,4u,3u};
         const unsigned mode=modes[id-PlayBudokai2];
         if (settings.gameplay!=mode) {
@@ -15989,7 +15993,8 @@ struct Window {
                 disc.reset();
                 backups.clear();
                 savedGames.clear();
-                start(Job::verify, p);
+                launchState=0;
+                start(id==Play ? Job::launch : Job::verify, p);
             }
         } else if (id == VerifyIso && waveStyle()) {
             if (!candidateIso.empty()) start(Job::verify, candidateIso);
