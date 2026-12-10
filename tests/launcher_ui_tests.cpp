@@ -1534,8 +1534,8 @@ int main(int argc,char** argv) {
                            "Ctrl+Shift+K did not open Play actions");
                 require(SendMessageW(GetDlgItem(w,1102),LB_FINDSTRINGEXACT,WPARAM(-1),LPARAM(L"Controls"))!=LB_ERR,
                         "Play actions did not contain their Controls shortcut");
-                key_press('K',VK_CONTROL);
-                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1593));},"Ctrl+K did not switch to Quick Access");
+                click(w,1100); // Use Find all here. Ctrl+K is exercised independently from the Controls page.
+                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1593));},"Find all did not switch to Quick Access");
                 SetWindowTextW(GetDlgItem(w,1101),L"controls");
                 require(SendMessageW(GetDlgItem(w,1102),LB_GETCOUNT,0,0)==1,"Action search did not narrow the results");
                 click(w,1593);
