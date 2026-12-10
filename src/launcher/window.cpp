@@ -362,7 +362,7 @@ enum Id {
     ProfileSectionCard, ProfileSectionPicture, ProfileSectionAbout, ProfileSectionPrivacy, ProfileSectionUsers,
     ClearNotifications,
     OnlineRooms = 1400, OnlinePeople, OnlineHost, OnlinePeopleSearch, ClearPeopleSearch, DirectPassword,
-    OnlineFriends=1407, OnlinePlayerScope, OnlineFriendScope, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
+    OnlinePlayerScope=1408, OnlineFriendScope, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
     OpenOnlinePeople, OpenOnlineHost, CardOverview, CardAbout, CardPrevious, CardNext, NoticePlayer, OpenOnlineFriends, FriendsPopout,
     PageBackAction = 1470, PageTools, CardFriend, DevRenderReport, DevStyleReport, CopyCreatorCard, CardActivity, ProfileLookPreset, UndoProfileLook, RoomCopyDetails,
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
@@ -1244,6 +1244,8 @@ struct Window {
         {ChooseIso, L"Choose a game ISO", L"disc browse file change"},
         {VerifyIso, L"Verify selected ISO", L"disc check files"},
         {HomeSaves, L"Saves & backups", L"memory card import restore delete"},
+        {Backup,L"Create a save backup",L"save memory card archive"},
+
         {HomeControls, L"Controls", L"keyboard controller bindings"},
         {OnlineTab, L"Online", L"friends rooms multiplayer"},
         {OpenOnlinePeople,L"Online Players",L"online public directory social card recent opponents"},
@@ -1258,6 +1260,8 @@ struct Window {
         {OpenOverlay, L"Customize speedrun overlay", L"split images png jpeg gif"},
         {OpenImporter,L"Import from a disc",L"characters stages movesets capsules mod tool"},
         {ModsTab, L"Mods", L"characters stages import"},
+        {ModInstall,L"Install mod package",L"zip local mods"},
+        {ModFolder,L"Open mods folder",L"mod files explorer"},
         {SettingsTab, L"Settings", L"display graphics audio theme"},
         {SettingsDisplay,L"Display settings",L"window resolution aspect ratio frame rate fps cap high frame rate smooth 120 240 vsync volume audio fullscreen"},
         {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom rtx lighting color correction grading brightness gamma"},
@@ -1267,6 +1271,7 @@ struct Window {
         {ArrangeTabs, L"Arrange tabs", L"dock navigation order hide"},
         {UpdatesTab, L"Updates", L"release patch notes download"},
         {CheckUpdates,L"Check for updates",L"download release version check"},
+        {ReleasePage,L"Open release page",L"download release notes github"},
         {OpenDeveloperStudio,L"Developer Studio",L"developer tools frame timing layout guides notification test exclusive looks"},
         {DevRenderReport,L"Copy developer render report",L"developer diagnostics monitor refresh frame animation"},
         {DevStyleReport,L"Copy developer style report",L"developer appearance motion frame theme values"},
@@ -1325,6 +1330,7 @@ struct Window {
             const int action=actions[i].id;
             if ((action==OpenDeveloperStudio || action==DevRenderReport || action==DevStyleReport) && flair!=identity::Tag::developer) continue;
             if (action==CopyCreatorCard && !flair) continue;
+            if ((action==Backup || action==OpenBackups) && !disc) continue;
             const auto title=searchText(actions[i].name);
             const auto haystack=title+L" "+actions[i].keywords;
             if (!matchesSearch(haystack,query)) continue;
@@ -13084,7 +13090,7 @@ struct Window {
                     else guideStatus=L"Request failed. Check your connection.";
                 } else if (action==GuideAction::secondary && copyText(wide(peer))) guideStatus=L"Profile ID copied.";
             } else if (tab==GuideTab::friends && !peer.empty()) {
-                if (action==GuideAction::primary) guide.open_tab(GuideTab::messages);
+                if (action==GuideAction::primary) guide.open_conversation(peer);
                 else if (action==GuideAction::secondary && copyText(wide(peer))) guideStatus=L"Profile ID copied.";
             } else if (tab==GuideTab::achievements && action==GuideAction::primary && !running()) {
                 guide.close();
@@ -14545,7 +14551,8 @@ struct Window {
                             {ModRefresh,L"Refresh installed mods"},{OpenImporter,L"Import from a disc"}});break;
         case savesPage: add({{FocusOnlineSearch,L"Search saves and backups"},{Backup,L"Create a backup"},
                              {OpenBackups,L"Open saves folder"},{RefreshCurrentPage,L"Refresh saves and backups"}});break;
-        case updatesPage: add({{CheckUpdates,L"Check for updates"},{ReleasePage,L"Open release page"},{OpenLogs,L"Open logs folder"}});break;
+        case updatesPage: add({{CheckUpdates,L"Check for updates"},{ReleasePage,L"Open release page"},
+                               {CopySetup,L"Copy setup summary"},{OpenLogs,L"Open logs folder"}});break;
         case controlsPage: add({{SettingsGame,L"Gameplay settings"},{OpenHelp,L"Keyboard shortcuts"}});break;
         case importPage: add({{SourceIso,L"Choose a source disc…"},{SaveReport,L"Save import report"}});break;
         case overlayPage: add({{SplitImageChoose,L"Choose a split image…"}});break;
@@ -14559,16 +14566,21 @@ struct Window {
             break;
         case playerPage: add({{PlayerCopyId,L"Copy player ID"},{OpenOnlineFriends,L"Friends"}});break;
         case finderPage: add({{FocusOnlineSearch,L"Focus search"},{ActionOpen,L"Open selected result"}});break;
-        case notificationsPage: add({{OpenOnlineFriends,L"Friends"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
+        case notificationsPage: add({{SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
         case helpPage: add({{CopySetup,L"Copy setup summary"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
         case achievementsPage: add({{RaRefresh,L"Refresh RetroAchievements"},{RaOpenSet,L"Open achievement set"},
                                     {RaCopyHash,L"Copy verified disc hash"}});break;
-        default: add({{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"}});break;
+        default:
+            if (isSettingsPage(page)) add({{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"}});
+            break;
         }
         if (networkPage(page) || page==notificationsPage) add({{OpenGuide,L"Messages"}});
         if (networkPage(page) && profileNameConflict()) add({{HomeProfile,L"Fix profile name"}});
-        if (!menuEntries.empty()) menuEntries.push_back({0,{},{},menuSeparator});
-        add({{PageTop,L"Scroll to top"},{PageBottom,L"Scroll to bottom"}});
+        if (pageCanvasHeight()>pageVisibleHeight()) {
+            if (!menuEntries.empty()) menuEntries.push_back({0,{},{},menuSeparator});
+            if (pageScroll>0) add({{PageTop,L"Scroll to top"}});
+            if (pageScroll<pageCanvasHeight()-pageVisibleHeight()) add({{PageBottom,L"Scroll to bottom"}});
+        }
         if (page!=finderPage && !IsWindowVisible(controls[FindAction])) add({{FindAction,L"Find pages and tools"}});
         RECT bounds{};
         GetWindowRect(controls[PageTools],&bounds);
