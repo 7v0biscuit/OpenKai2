@@ -368,7 +368,7 @@ enum Id {
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
     OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
-    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage
+    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -1050,6 +1050,7 @@ struct Window {
         std::deque<Notice> notices;
         std::chrono::steady_clock::time_point invitesPausedUntil{};
         bool inviteOnlyRooms=false;
+        bool friendsOnlyInvites=false;
         std::deque<online::DirectMessage> messages;
         std::map<std::string, int> pings;
         std::set<std::string> pinging;
@@ -5731,7 +5732,7 @@ struct Window {
                                                           {ClearPeopleSearch,L"Clear"},
                 {NoticePlayer,L"Player card"},{NoticeNext,L"Next request"},{PausePopups,L"Pause pop-ups"},
                 {DevSample,L"Start sampling"},{DevClearSample,L"Clear"},{DevCopyTiming,L"Copy timing"},
-                {DevLobbyReport,L"Copy lobby report"},{DevRoomAdmission,L"Require room invitation"},{DevInvitePause,L"Pause / resume invites"},{DevClearInvites,L"Dismiss match invites"},{DevGuideReport,L"Copy Guide report"},{DevGuides,L"Show guides"},{DevToastPreview,L"Show pop-up"},{DevApplyLook,L"Preview on profile"},
+                {DevFriendsOnlyInvites,L"Filter match invites"},{DevLobbyReport,L"Copy lobby report"},{DevRoomAdmission,L"Require room invitation"},{DevInvitePause,L"Pause / resume invites"},{DevClearInvites,L"Dismiss match invites"},{DevGuideReport,L"Copy Guide report"},{DevGuides,L"Show guides"},{DevToastPreview,L"Show pop-up"},{DevApplyLook,L"Preview on profile"},
                 {DevRenderReport,L"Copy render report"},{DevStyleReport,L"Copy appearance report"},
                                                           {PlayerChannel,L"Open channel"},
                                                           {ProfileSave, L"Save profile"}, {ProfileDiscard,L"Discard edits"},
@@ -6401,7 +6402,7 @@ struct Window {
             position(DevGuides,left,686,std::min(190,width),38);
             row({DevRenderReport,DevStyleReport,DevGuideReport},744);
             row({DevRoomAdmission,DevInvitePause,DevClearInvites},800);
-            row({DevLobbyReport},856);
+            row({DevFriendsOnlyInvites,DevLobbyReport},856);
         } else if(page==helpPage) {
             const int diagnostics[]={CopySetup,OpenLogs,OpenIsoFolder};
             for (int i=0;i<int(std::size(diagnostics));++i) {
@@ -7422,6 +7423,7 @@ struct Window {
         if (waveStyle()) SetFocus(hwnd);
     }
     void refreshDeveloperActions() {
+        SetWindowTextW(controls[DevFriendsOnlyInvites],onlineShared->friendsOnlyInvites ? L"Allow all match invites" : L"Accept invites from friends");
         SetWindowTextW(controls[DevRoomAdmission],onlineShared->inviteOnlyRooms ? L"Restore room access" : L"Require room invitation");
         SetWindowTextW(controls[DevSample],developerSampling ? L"Pause sampling" : L"Start sampling");
         SetWindowTextW(controls[DevGuides],developerGuides ? L"Hide guides" : L"Show guides");
@@ -7471,6 +7473,11 @@ struct Window {
             status=onlineShared->inviteOnlyRooms ? L"New rooms you host will admit invited players only." : L"New rooms will use your usual access settings.";
             break;
         }
+        case DevFriendsOnlyInvites:
+            onlineShared->friendsOnlyInvites=!onlineShared->friendsOnlyInvites;
+            status=onlineShared->friendsOnlyInvites ? L"New match invites must come from a saved friend." : L"Match invites from other players are enabled.";
+            PostMessageW(hwnd,onlineNotice,0,0);
+            break;
         case DevInvitePause:
         case DevClearInvites: {
             std::lock_guard lock(onlineShared->mutex);
@@ -13826,7 +13833,10 @@ struct Window {
         {
             std::lock_guard lock(onlineShared->mutex);
             auto &queue = onlineShared->notices;
-            queue.erase(std::remove_if(queue.begin(), queue.end(), [&](const Notice &notice) { return isBlocked(notice.sender()); }),
+            const bool friendsOnly=onlineShared->friendsOnlyInvites && hasDeveloperSession();
+            queue.erase(std::remove_if(queue.begin(),queue.end(),[&](const Notice &notice) {
+                            return isBlocked(notice.sender()) || (friendsOnly && notice.invite && !isFriend(notice.sender()));
+                        }),
                         queue.end());
             for (auto it = queue.begin(); it != queue.end();) {
                 if (!it->invite && it->friendMessage.kind != online::FriendKind::request) {
@@ -14677,7 +14687,7 @@ struct Window {
             applyGalleryDesign();
             return;
         }
-        if ((id>=DevSample && id<=DevApplyLook) || id==DevGuideReport || id==DevInvitePause || id==DevClearInvites || id==DevRoomAdmission || id==DevLobbyReport) {
+        if ((id>=DevSample && id<=DevApplyLook) || id==DevGuideReport || id==DevInvitePause || id==DevClearInvites || id==DevRoomAdmission || id==DevLobbyReport || id==DevFriendsOnlyInvites) {
             if (notification==BN_CLICKED && id!=DevToastKind && id!=DevLookChoice) developerAction(id);
             return;
         }
