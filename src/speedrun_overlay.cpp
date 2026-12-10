@@ -315,8 +315,18 @@ struct Overlay {
         if (fields == achievement_fields)
             return;
         achievement_fields = fields;
+        const auto state = read_guest(runtime.memory().getRDRAM(), PS2_RAM_SIZE);
+        const bool fighting=state.battle && !state.battle_over;
+        if (openkai2::netplay::active()) publish_game_scene(GetWindowHandle(), fighting ? GameScene::online_battle : GameScene::versus);
+        else if (speedrun) publish_game_scene(GetWindowHandle(), GameScene::speedrun);
+        else if (fighting) publish_game_scene(GetWindowHandle(), GameScene::battle);
+        else {
+            const auto scene=discord::offline_scene(state);
+            publish_game_scene(GetWindowHandle(), scene==discord::Scene::dragon_world ? GameScene::dragon_world :
+                scene==discord::Scene::tournament ? GameScene::tournament :
+                scene==discord::Scene::menus ? GameScene::menus : GameScene::playing);
+        }
         if (tracker) {
-            const auto state = read_guest(runtime.memory().getRDRAM(), PS2_RAM_SIZE);
             const auto oldWins=tracker->progress().wins, oldBattles=tracker->progress().battles;
             tracker->set_cpu(openkai2::cpu::active_level());
             const auto unlockedNow = tracker->update(state, now, openkai2::netplay::active() != nullptr, int64_t(std::time(nullptr)));
@@ -325,16 +335,6 @@ struct Overlay {
             const auto week=a::circuit_week(stamp);
             const auto &drill=a::weekly_drill(a::Game::budokai2,week);
             const auto challengesBefore=std::make_pair(career.weekly.done,career.monthly.done);
-            const bool fighting=state.battle && !state.battle_over;
-            if (openkai2::netplay::active()) publish_game_scene(GetWindowHandle(), fighting ? GameScene::online_battle : GameScene::versus);
-            else if (speedrun) publish_game_scene(GetWindowHandle(), GameScene::speedrun);
-            else if (fighting) publish_game_scene(GetWindowHandle(), GameScene::battle);
-            else {
-                const auto scene=discord::offline_scene(state);
-                publish_game_scene(GetWindowHandle(), scene==discord::Scene::dragon_world ? GameScene::dragon_world :
-                    scene==discord::Scene::tournament ? GameScene::tournament :
-                    scene==discord::Scene::menus ? GameScene::menus : GameScene::playing);
-            }
             const double step=challengeAt>0 ? std::clamp(now-challengeAt,0.0,0.25) : 0.0;
             challengeAt=now;
             playClock+=step;

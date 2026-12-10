@@ -4488,7 +4488,7 @@ struct Window {
         const int pillsTop=nameTop+nameHeight+5;
         const bool busyPlayer=player && !player->status.empty() && player->status!="online";
         const std::wstring presence=player && player->impostor ? L"Name not verified" :
-            player ? statusLabel(player->status) : isFriend(viewedPlayer) ? seenText(friendSeen(viewedPlayer)) : L"Offline";
+            player ? activityLine(*player) : isFriend(viewedPlayer) ? seenText(friendSeen(viewedPlayer)) : L"Offline";
         const auto presenceTone=player && player->impostor ? red : busyPlayer ? gold : player ? green : muted;
         const auto relation=own ? L"SAVED PUBLIC VIEW" : isBlocked(viewedPlayer) ? L"BLOCKED PLAYER" :
             isFriend(viewedPlayer) ? L"SAVED FRIEND" : recentSeen(viewedPlayer) ? L"RECENT OPPONENT" : L"PLAYER PROFILE";
@@ -6935,6 +6935,7 @@ struct Window {
                 if (all.results()>grid.results()) position(SearchAllSettings,contentLeft+24,grid.results() ? grid.bottom(grid.sections[size_t(settingsSection(page))],grid.results())+6 : grid.start+110,176,36);
             }
             position(SettingsSearch,contentLeft+10,123,content-276,24);
+            EnableWindow(controls[UndoSettings],previousSettings.has_value());
             position(ClearSettingsSearch,right-244,116,64,38);
             position(UndoSettings,right-164,116,164,38);
             int filterX=contentLeft;
@@ -14496,9 +14497,10 @@ struct Window {
         switch (page) {
         case 0: add({{ChooseIso,L"Choose game ISO…"},{VerifySelectedIso,L"Verify selected ISO"},
                      {HomeSaves,L"Saves & backups"},{HomeControls,L"Controls"},{OpenAchievements,L"Achievements"}});break;
-        case onlinePage: add({{FocusOnlineSearch,L"Focus room search"}});break;
-        case hostPage: break;
-        case playersPage: case friendsPage: add({{FocusOnlineSearch,L"Focus player search"}});break;
+        case onlinePage: add({{FocusOnlineSearch,L"Focus room search"},{FriendsPopout,L"Pop-out friends"}});break;
+        case hostPage: add({{FriendsPopout,L"Pop-out friends"}});break;
+        case playersPage: case friendsPage:
+            add({{FocusOnlineSearch,L"Focus player search"},{FriendsPopout,L"Pop-out friends"}});break;
         case speedrunPage: add({{OpenOverlay,L"Customize speedrun overlay"},{OpenHelp,L"Keyboard shortcuts"}});break;
         case modsPage: add({{ModInstall,L"Install a mod package…"},{ModFolder,L"Open mods folder"},
                             {ModRefresh,L"Refresh installed mods"},{OpenImporter,L"Import from a disc"}});break;
