@@ -332,6 +332,11 @@ void mouse_click(HWND control, int x, int y) {
     require(SendInput(2,input,sizeof(INPUT))==2,"Cannot submit native mouse input");
 }
 void open_dropdown(HWND combo) {
+    const auto window=GetAncestor(combo,GA_ROOT);
+    const auto settle=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+    while (GetPropW(window,L"OpenKai2.Gliding") && std::chrono::steady_clock::now()<settle)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    require(!GetPropW(window,L"OpenKai2.Gliding"),"Settings did not settle before opening a dropdown");
     reveal_control(combo);
     SetForegroundWindow(GetAncestor(combo,GA_ROOT));
     RECT field{};GetClientRect(combo,&field);

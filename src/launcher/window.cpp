@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "host_session.h"
 #include "launcher/window.h"
 #include "discord_presence.h"
 #include "launcher/controller_navigation.h"
@@ -8453,7 +8454,7 @@ struct Window {
         case 0:rows={L"Style preset",L"Frame",L"Frame colour",L"Card design",L"Title",L"Featured achievement",L"Avatar accent",L"Name colour"};break;
         case 1:rows={L"Picture",L"Framing",L"Initials"};break;
         case 2:rows={L"Main fighter",L"Tagline",L"About me",L"Region",L"Playstyle"};if(perks)rows.push_back(wide(identity::tag_label(*heldTag()))+L" channel link");break;
-        case 3:rows={L"Availability",L"Invites & requests",L"Player card online",L"Friends coming online"};break;
+        case 3:rows={L"Availability",L"Invites & requests",L"Card & game activity",L"Friends coming online"};break;
         default:rows={L"Active user",L"Profile name",L"Manage profiles",L"Copy look from",L"Profile ID"};break;
         }
         for(size_t i=0;i<rows.size();++i)waveRow(dc,g.area+24,g.right-24,g.rowY(g.editTop,int(i)),label,rows[i],ink);
@@ -8494,7 +8495,7 @@ struct Window {
         caps(dc,L"PICTURE FRAMING",contentLeft+24,640,split-contentLeft-48);
         text(dc,!profileEditorImageName.empty() ? wide(profileEditorImageName) : L"PNG, JPEG or animated GIF",contentLeft+24,728,split-contentLeft-48,40,fonts.caption,muted,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
         const int sharing=selected(ProfileSharing);
-        text(dc,sharing==2 ? L"Up to 16 MB. Your original picture is kept. Your picture and card stay on this PC." :
+        text(dc,sharing==2 ? L"Up to 16 MB. Your original picture is kept. Your picture, card and game activity stay on this PC." :
                 sharing==1 ? L"Up to 16 MB. Your original picture is kept. Your picture stays on this PC; players online see the rest of your card." :
                              L"Up to 16 MB. Your original picture is kept. Players online see a small copy of your picture and your card. Animated pictures share their first frame.",
              contentLeft+24,790,split-contentLeft-48,90,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
@@ -8532,7 +8533,7 @@ struct Window {
         if(waveStyle()) {
             const int labelWidth=std::clamp(width*2/5,150,300);
             std::vector<std::wstring> rows{L"Initials",L"Avatar accent",L"Name color",L"Main fighter",L"Tagline",L"About me",L"Region",L"Playstyle",
-                                           L"Availability",L"Invites & requests",L"Player card online",L"Friends coming online"};
+                                           L"Availability",L"Invites & requests",L"Card & game activity",L"Friends coming online"};
             const auto rowLine=[&](int y,const std::wstring& label,COLORREF tone){
                 Gdiplus::Graphics graphics(dc);
                 Gdiplus::LinearGradientBrush divider(Gdiplus::PointF(Gdiplus::REAL(p(side)),0),Gdiplus::PointF(Gdiplus::REAL(p(right-24)),0),Gdiplus::Color(70,255,236,210),Gdiplus::Color(8,255,236,210));
@@ -10447,6 +10448,26 @@ struct Window {
         return L"Hosting " + (found->name.empty() ? std::wstring(L"a room") : wide(found->name)) +
                (found->locked ? L" · password" : L"");
     }
+    std::wstring activityLine(const online::Player &player) const {
+        const auto &activity=player.activity;
+        if (!activity.game || activity.updated<int64_t(std::time(nullptr))-90)
+            return statusLabel(player.status);
+        const wchar_t *scenes[]{L"Playing",L"Menus",L"In a fight",L"Dragon World",L"World Tournament",
+            L"Online Versus",L"Online fight",L"Speedrun"};
+        auto line=wide(achievements::game_name(achievements::Game(activity.game-1)))+L" · "+scenes[activity.scene];
+        if (activity.started) line+=L" · "+durationText(std::max<int64_t>(0,std::time(nullptr)-activity.started));
+        const auto group=matchPlayers.find(activity.match);
+        if (group!=matchPlayers.end()) {
+            std::wstring partners;
+            for (const auto &[id,name]:group->second) {
+                if (id==player.id) continue;
+                partners+=(partners.empty() ? L"" : L", ")+wide(name);
+                if (partners.size()>=64) break;
+            }
+            if (!partners.empty()) line+=L" · With "+partners;
+        }
+        return line;
+    }
     static std::wstring statusLabel(const std::string &status) {
         if (status.empty())
             return L"Online";
@@ -10508,10 +10529,10 @@ struct Window {
             const bool online=player.status!="offline";
             const bool busy = player.status == "in a match" || player.status == "hosting" || player.status == "joining" || player.status == "away" || player.status == "do not disturb";
             title = wide(player.name);
-            line=online ? statusLabel(player.status) : settings.onlinePlayerFilter==3 ? playedText(recentSeen(player.id)) : seenText(friendSeen(player.id));
-            if (const auto hosted = hostingLine(player.name); online && !hosted.empty())
+            line=online ? activityLine(player) : settings.onlinePlayerFilter==3 ? playedText(recentSeen(player.id)) : seenText(friendSeen(player.id));
+            if (const auto hosted = hostingLine(player.name); online && !player.activity.game && !hosted.empty())
                 line = hosted;
-            else if (const auto card = cardLine(player.id); !card.empty())
+            else if (const auto card = cardLine(player.id); !player.activity.game && !card.empty())
                 line += L" \u00b7 " + card;
             titleColor = nameInk(player.id, titleColor);
             avatar(dc,r.left+p(14)+radius,cy,radius,title,player.id,ring,online ? (busy ? 2 : 1) : 0,!online);
@@ -11857,6 +11878,7 @@ struct Window {
         child = process.hProcess;
         gameGuideGame=achievements::Game(companion ? settings.gameplay : 0u);
         childStarted = std::chrono::steady_clock::now();
+        sessionStarted=std::time(nullptr);
         try { achievementProgress = achievements::load(achievements::progress_path()); } catch (const std::exception &) {}
         status = online ? L"Online game running. Save tools unlock when you close it."
                         : L"Game running. Save tools unlock when you close it.";
@@ -12913,9 +12935,9 @@ struct Window {
             if (directory && profile) for (const auto &player:directory->players()) {
                 if (player.id==profile->id || isBlocked(player.id) || player.impostor) continue;
                 if (!matchesSearch(searchText(wide(player.name+" "+player.id)),filter)) continue;
-                view.friends.emplace_back(player.id,wide(player.name)+L"  ·  "+statusLabel(player.status));
+                view.friends.emplace_back(player.id,wide(player.name)+L"  ·  "+activityLine(player));
                 if (player.id==peer) {
-                    view.detail=wide(player.name)+L"\r\n"+statusLabel(player.status)+L"\r\nOpenKai2 "+wide(player.version);
+                    view.detail=wide(player.name)+L"\r\n"+activityLine(player)+L"\r\nOpenKai2 "+wide(player.version);
                     if (isFriend(peer)) view.primary=L"Message";
                     else {
                         view.primary=requestedFriends.count(peer) ? L"Request sent" : L"Add friend";
@@ -12933,7 +12955,7 @@ struct Window {
                 if (label.empty()) label=wide(id.substr(0, 12));
                 if (!matchesSearch(searchText(label+L" "+wide(id)),filter)) continue;
                 const auto live=directory ? directory->player(id) : std::nullopt;
-                const auto presence=live ? statusLabel(live->status) : L"Offline";
+                const auto presence=live ? activityLine(*live) : L"Offline";
                 const size_t count=unreadMessages(id);
                 label+=count ? L"  ("+std::to_wstring(count)+L" new)" : L"  ·  "+presence;
                 view.friends.emplace_back(id,std::move(label));
@@ -12947,7 +12969,7 @@ struct Window {
                 view.detail=activeProfile() ? L"Add friends on Online to start a conversation." : L"Create a profile to use Friends and Messages.";
             } else if (tab==GuideTab::friends) {
                 const auto live=directory ? directory->player(peer) : std::nullopt;
-                view.detail=wide(knownName(peer))+L"\r\n\r\n"+(live ? statusLabel(live->status) : L"Offline");
+                view.detail=wide(knownName(peer))+L"\r\n\r\n"+(live ? activityLine(*live) : L"Offline");
                 view.primary=L"Message";
                 view.secondary=L"Copy profile ID";
             } else {
@@ -13223,6 +13245,14 @@ struct Window {
         std::vector<std::wstring> labels;
         const auto profile = activeProfile();
         const auto players = directory ? directory->players() : std::vector<online::Player>{};
+        matchPlayers.clear();
+        for (const auto &player:players)
+            if (!player.activity.match.empty() && !player.impostor && !isBlocked(player.id))
+                matchPlayers[player.activity.match].emplace_back(player.id,player.name);
+        if (profile && child && room && roomLaunched) {
+            const auto key=room->status().key;
+            if (!key.empty()) matchPlayers[sha256_text("OpenKai2 match activity "+key)].emplace_back(profile->id,profile->name);
+        }
         std::string selectedFriend;
         if (const auto row = SendMessageW(controls[FriendList], LB_GETCURSEL, 0, 0); row >= 0 && size_t(row) < friendRows.size())
             selectedFriend = friendRows[size_t(row)].first;
@@ -13323,10 +13353,20 @@ struct Window {
                 return b.impostor;
             return folded(a.name) < folded(b.name);
         });
+        // Keep matching sessions adjacent while preserving the existing roster order.
+        std::map<std::string,size_t> firstInMatch;
+        std::map<std::string,size_t> sortPosition;
+        for (size_t i=0;i<others.size();++i) {
+            const auto &player=others[i];
+            sortPosition[player.id]=player.activity.match.empty() ? i : firstInMatch.emplace(player.activity.match,i).first->second;
+        }
+        std::stable_sort(others.begin(),others.end(),[&](const auto &a,const auto &b) {
+            return sortPosition.at(a.id)<sortPosition.at(b.id);
+        });
         for (const auto &player : others) {
             playerDetails.push_back(player);
             playerRows.emplace_back(player.id, player.name);
-            labels.push_back(wide(player.name) + (player.impostor ? L" (name not verified)" : L"") + L" · " + wide(player.status) +
+            labels.push_back(wide(player.name) + (player.impostor ? L" (name not verified)" : L"") + L" · " + activityLine(player) +
                              (player.version == application_version ? L"" : L" · version " + wide(player.version)));
         }
         std::vector<std::wstring> playerTexts;
@@ -13386,6 +13426,8 @@ struct Window {
         std::wstring actionHint;
     };
     std::chrono::steady_clock::time_point childStarted{};
+    int64_t sessionStarted=0;
+    std::map<std::string,std::vector<std::pair<std::string,std::string>>> matchPlayers;
     static std::wstring durationText(int64_t seconds) {
         if (seconds < 60) return L"under a minute";
         if (seconds < 3600) return std::to_wstring(seconds / 60) + L" min";
@@ -14073,6 +14115,33 @@ struct Window {
         if (!room) {pendingInvitee.clear();return;}
         status = L"Starting your room. " + wide(player->name) + L" is invited as soon as it opens.";
     }
+    void updateGameActivity() {
+        const auto profile=activeProfile();
+        const auto style=profile ? profileStyle(profile->id) : nullptr;
+        const auto process=child ? child : guideGameProcess;
+        if (!process || (style && style->sharing==2) || WaitForSingleObject(process,0)!=WAIT_TIMEOUT) {
+            directory->set_activity({});
+            return;
+        }
+        struct GameWindow { DWORD pid; unsigned game=0, scene=0; } found{GetProcessId(process)};
+        EnumWindows([](HWND window, LPARAM value) -> BOOL {
+            auto &found=*reinterpret_cast<GameWindow *>(value);
+            DWORD pid=0;
+            GetWindowThreadProcessId(window,&pid);
+            if (pid!=found.pid) return TRUE;
+            const auto game=reinterpret_cast<uintptr_t>(GetPropW(window,L"OpenKai2.GameMode"));
+            if (!game || game>5) return TRUE;
+            found.game=unsigned(game);
+            const auto scene=reinterpret_cast<uintptr_t>(GetPropW(window,L"OpenKai2.GameScene"));
+            if (scene && scene<=8) found.scene=unsigned(scene-1);
+            return FALSE;
+        },reinterpret_cast<LPARAM>(&found));
+        const auto match=child && room && roomLaunched ? room->status().key : std::string{};
+        if (!match.empty() && found.scene==0) found.scene=unsigned(GameScene::versus);
+        if (!sessionStarted) sessionStarted=std::time(nullptr);
+        directory->set_activity({found.game ? found.game : child ? unsigned(gameGuideGame)+1 : 0,
+            found.scene,sessionStarted,0,match.empty() ? std::string{} : sha256_text("OpenKai2 match activity "+match)});
+    }
     void onlineTick() {
         finishNameCheck();
         ensureOnline();
@@ -14081,8 +14150,10 @@ struct Window {
         if (directory && directory->connected()) {
             const auto profile=activeProfile();const auto style=profile ? profileStyle(profile->id) : nullptr;
             directory->set_status(profile_status(style ? style->availability : 0,runningNow,room!=nullptr,roomHost));
+            updateGameActivity();
         }
         if (!runningNow && wasRunning) {
+            sessionStarted=0;
             hostingRoom.clear();
             pendingInvitee.clear();
             if (room && room->status().phase == netplay::RoomPhase::ready)
@@ -16325,8 +16396,8 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 RECT status=name;status.top=name.bottom-scale(4);status.bottom=rect.bottom-scale(2);
                 SelectObject(item.hDC,window->friendsFonts.caption);
                 SetTextColor(item.hDC,tone);
-                const auto summary=row.presence=="offline" ? window->seenText(window->friendSeen(row.id)) :
-                    window->statusLabel(row.presence);
+                const auto live=window->directory ? window->directory->player(row.id) : std::nullopt;
+                const auto summary=live ? window->activityLine(*live) : window->seenText(window->friendSeen(row.id));
                 DrawTextW(item.hDC,summary.c_str(),-1,&status,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
                 SelectObject(item.hDC,font);
             }
