@@ -368,7 +368,7 @@ enum Id {
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
     OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
-    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert, LatestRunLog, ActionPin, UndoAlertClear, ResetOnlineView
+    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert, LatestRunLog, ActionPin, UndoAlertClear, ResetOnlineView, RedoSettings
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -872,6 +872,18 @@ enum FriendsControl { FriendsQuery=1, FriendsRows, FriendsCard, FriendsBrowse, F
 constexpr wchar_t playerCardClass[]=L"OpenKai2.PlayerCard";
 constexpr wchar_t toastClass[]=L"OpenKai2.Notification";
 LRESULT CALLBACK toast_procedure(HWND,UINT,WPARAM,LPARAM);
+auto preferences(Settings &s) {
+    return std::tie(s.renderer, s.fps, s.width, s.height, s.windowMode, s.aspect, s.antialiasing,
+        s.textureFilter, s.upscaler, s.internalScale, s.hdTextures, s.music, s.vsync, s.cpuDifficulty,
+        s.audio, s.volume, s.fpsCounter, s.randomizer, s.ps2LoadTimes, s.runAhead, s.highFrameRate, s.imageEffect, s.colorCorrection, s.hudLayout, s.brightness, s.launcherTheme, s.launcherAccent,
+        s.launcherColors, s.startPage, s.discordPresence, s.discordLauncherActivity, s.helpHints, s.launcherInterface,
+        s.waveSky, s.waveEmblem, s.waveBallStars, s.launcherClock, s.waveRibbons, s.waveTemplate);
+}
+auto preferenceSnapshot(Settings& state) {
+    return std::apply([](const auto&... values) {return std::make_tuple(values...);},preferences(state));
+}
+using PreferenceSnapshot=decltype(preferenceSnapshot(std::declval<Settings&>()));
+
 struct Window {
     HWND hwnd{}, hoverHints{}, friendsWindow{};
     struct FriendListEntry {
@@ -1313,13 +1325,29 @@ struct Window {
     std::array<std::wstring,settingsDestinations.size()> settingsQueries;
     bool restoringSettingsQuery=false;
     std::vector<std::pair<std::string,std::string>> finderPlayers;
-    std::optional<Settings> previousSettings;
-    static auto preferences(Settings &s) {
-        return std::tie(s.renderer, s.fps, s.width, s.height, s.windowMode, s.aspect, s.antialiasing,
-            s.textureFilter, s.upscaler, s.internalScale, s.hdTextures, s.music, s.vsync, s.cpuDifficulty,
-            s.audio, s.volume, s.fpsCounter, s.randomizer, s.ps2LoadTimes, s.runAhead, s.highFrameRate, s.imageEffect, s.colorCorrection, s.hudLayout, s.brightness, s.launcherTheme, s.launcherAccent,
-            s.launcherColors, s.startPage, s.discordPresence, s.discordLauncherActivity, s.helpHints, s.launcherInterface,
-            s.waveSky, s.waveEmblem, s.waveBallStars, s.launcherClock, s.waveRibbons, s.waveTemplate);
+    std::deque<PreferenceSnapshot> settingsUndo, settingsRedo;
+    static void pushPreference(std::deque<PreferenceSnapshot>& stack,Settings& state) {
+        constexpr size_t historyLimit=16;
+        if (stack.size()==historyLimit) stack.pop_front();
+        stack.push_back(preferenceSnapshot(state));
+    }
+    void refreshPreferenceHistory() {
+        EnableWindow(controls.at(UndoSettings),!settingsUndo.empty());
+        EnableWindow(controls.at(RedoSettings),!settingsRedo.empty());
+    }
+    void commitPreferences(Settings next) {
+        write_settings(settings_path(),next);
+        if (preferences(next)!=preferences(settings)) {
+            pushPreference(settingsUndo,settings);
+            settingsRedo.clear();
+        }
+        settings=std::move(next);
+        refreshPreferenceHistory();
+    }
+    void commitPreferences(Settings next,const std::wstring& message) {
+        commitPreferences(std::move(next));
+        status=message;
+        error=false;
     }
     static std::wstring searchText(std::wstring value) {
         std::transform(value.begin(), value.end(), value.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
@@ -5935,7 +5963,7 @@ struct Window {
                                                           {ClearSettingsSearch, L"Clear"}, {SearchAllSettings,L"Search all settings"},
                                                           {ResetDisplay, L"Reset display"},
                                                           {ResetGame, L"Reset game"},
-                                                          {UndoSettings, L"Undo change"},
+                                                          {UndoSettings,L"Undo"},{RedoSettings,L"Redo"},
                                                           {SettingsAll,L"All settings"},
                                                           {SettingsDisplay,L"Display"},
                                                           {SettingsGraphics,L"Graphics"},
@@ -6246,7 +6274,7 @@ struct Window {
                          (id != VerifyIso || !candidateIso.empty()));
         for (int id : {SaveSearch, ClearSaveSearch}) EnableWindow(controls[id], !busy() && !running());
         EnableWindow(controls[SaveSort], !busy() && !running() && !gameSaveList());
-        EnableWindow(controls[UndoSettings], previousSettings.has_value());
+        refreshPreferenceHistory();
         EnableWindow(controls[OpenIsoFolder],!settings.iso.empty());
         for (int id : {Play, ImportFolder, ImportFile, Backup, OpenSaves, OpenBackups, UnlockAll, HostGame, JoinGame, JoinRoom})
             EnableWindow(controls[id], active && (!room || id == (roomHost ? HostGame : directJoin ? JoinGame : JoinRoom)));
@@ -7142,9 +7170,9 @@ struct Window {
                 if (all.results()>grid.results()) position(SearchAllSettings,contentLeft+24,grid.results() ? grid.bottom(grid.sections[size_t(settingsSection(page))],grid.results())+6 : grid.start+110,176,36);
             }
             position(SettingsSearch,contentLeft+10,123,content-276,24);
-            EnableWindow(controls[UndoSettings],previousSettings.has_value());
             position(ClearSettingsSearch,right-244,116,64,38);
-            position(UndoSettings,right-164,116,164,38);
+            position(UndoSettings,right-164,116,78,38);
+            position(RedoSettings,right-78,116,78,38);
             int filterX=contentLeft;
             for (int id=SettingsAll;id<=SettingsLauncher;++id) {
                 if (waveStyle()) {
@@ -7474,7 +7502,7 @@ struct Window {
         const std::pair<const wchar_t*,const wchar_t*> shortcuts[]={
             {L"F5",L"Play the game"},{L"Ctrl + O",L"Choose an ISO"},{L"Ctrl + Page Up / Page Down",L"Previous / next dock tab"},
             {L"Ctrl + 1–6",L"Open a dock tab"},{L"Alt + Left",L"Go back"},{L"Ctrl + Home / End",L"Top / bottom of the page"},
-            {L"Ctrl + S",L"Save profile or split name"},{L"Ctrl + Z",L"Undo the last settings change"},{L"Ctrl + F",L"Search the current page"},
+            {L"Ctrl + S",L"Save profile or split name"},{L"Ctrl + Z",L"Undo the last settings change"},{L"Ctrl + Shift + Z",L"Redo a settings change"},{L"Ctrl + F",L"Search the current page"},
             {L"Ctrl + K",L"Find a tool or setting"},{L"Ctrl + Shift + K",L"Show actions for this page"},
             {L"Ctrl + Shift + N",L"Open notifications"},{L"Ctrl + P",L"Customize your profile"},{L"F11",L"Fullscreen / back to a window"}};
         const int columns=content>=880 ? 2 : 1;
@@ -9129,7 +9157,6 @@ struct Window {
     void saveLauncherLook(const std::wstring &message) {
         try {
             write_settings(settings_path(), settings);
-            EnableWindow(controls.at(UndoSettings),previousSettings.has_value());
             status = message;
             error = false;
         } catch (const std::exception &failure) {
@@ -9251,9 +9278,7 @@ struct Window {
         SendMessageW(list, LB_SETCURSEL, chosen, 0);
     }
     void saveThemeColors(Settings next,const std::wstring& message) {
-        write_settings(settings_path(),next);
-        if (preferences(next)!=preferences(settings)) previousSettings=settings;
-        settings=std::move(next);
+        commitPreferences(std::move(next));
         syncOptions();
         refreshColors();
         status=message;
@@ -11220,6 +11245,9 @@ struct Window {
     void refreshMods(int select = -1) {
         const auto keep=selectedModIndex();
         if (keep>=0 && size_t(keep)<modList.size()) modFocus=modList[size_t(keep)].folder;
+        const int previousTarget=selected(TargetMod);
+        const auto targetFolder=previousTarget>0 && size_t(previousTarget)<=modList.size() ?
+            modList[size_t(previousTarget-1)].folder : std::filesystem::path{};
         modList=mods::scan_mods(mods::default_mods_directory());
         modRows.clear();
         modLabels.clear();
@@ -11269,12 +11297,14 @@ struct Window {
             if (mods::roster_slot_unused(id) && std::find(taken.begin(), taken.end(), id) == taken.end())
                 ++freeIds;
         auto target = controls[TargetMod];
-        const auto previous = SendMessageW(target, CB_GETCURSEL, 0, 0);
         SendMessageW(target, CB_RESETCONTENT, 0, 0);
         SendMessageW(target, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"New mod"));
         for (const auto &mod : modList)
             SendMessageW(target, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wide(mod.name).c_str()));
-        SendMessageW(target, CB_SETCURSEL, previous > 0 && size_t(previous) <= modList.size() ? previous : 0, 0);
+        const auto match=std::find_if(modList.begin(),modList.end(),[&](const auto& mod) {
+            return mod.folder==targetFolder;
+        });
+        SendMessageW(target,CB_SETCURSEL,match==modList.end() ? 0 : WPARAM(match-modList.begin()+1),0);
         if (page==modsPage) layout();
         else refreshEnabled();
     }
@@ -13229,18 +13259,29 @@ struct Window {
             if (view.friends.empty()) view.detail=directory && directory->connected() ? L"No players match this view." : L"Connect to the lobby to see online players.";
         } else {
             const auto filter=searchText(trimmed(query));
+            struct ConversationOrder {size_t unread=0, activity=0;};
+            std::map<std::string,ConversationOrder> conversations;
+            for (size_t i=0;i<messages.size();++i) {
+                const auto& entry=messages[i];
+                auto& conversation=conversations[entry.peer];
+                conversation.unread+=entry.unread;
+                if (tab==GuideTab::messages) conversation.activity=i+1;
+            }
             for (const auto &id : messageFriends()) {
                 auto label=wide(knownName(id));
                 if (label.empty()) label=wide(id.substr(0, 12));
                 if (!matchesSearch(searchText(label+L" "+wide(id)),filter)) continue;
                 const auto live=directory ? directory->player(id) : std::nullopt;
                 const auto presence=live ? activityLine(*live) : L"Offline";
-                const size_t count=unreadMessages(id);
+                const size_t count=conversations[id].unread;
                 label+=count ? L"  ("+std::to_wstring(count)+L" new)" : L"  ·  "+presence;
                 view.friends.emplace_back(id,std::move(label));
             }
             std::stable_sort(view.friends.begin(),view.friends.end(),[&](const auto &a,const auto &b) {
-                return std::make_pair(!unreadMessages(a.first),a.second)<std::make_pair(!unreadMessages(b.first),b.second);
+                const auto& first=conversations.at(a.first);
+                const auto& second=conversations.at(b.first);
+                return std::tuple(!first.unread,messages.size()-first.activity,a.second) <
+                       std::tuple(!second.unread,messages.size()-second.activity,b.second);
             });
             if (!filter.empty() && view.friends.empty()) {
                 view.detail=L"No friends match your search.";
@@ -14736,7 +14777,7 @@ struct Window {
         directJoin = true;
         launchOnline(false, target, textOf(DirectPassword));
     }
-    void saveOptions() {
+    void saveOptions(bool resetGame=false) {
         Settings next = settings;
         next.renderer = selected(Renderer) == 1   ? "gpu"
                         : selected(Renderer) == 2 ? "vulkan"
@@ -14772,9 +14813,12 @@ struct Window {
             next.volume = audioVolumes[size_t(choice - 1)];
         } else
             next.audio = false;
-        write_settings(settings_path(), next);
-        if (isSettingsPage(page) && preferences(next)!=preferences(settings)) previousSettings = settings;
-        settings = std::move(next);
+        if (resetGame) {
+            next.randomizer=false;
+            next.ps2LoadTimes=true;
+            next.runAhead=0;
+        }
+        commitPreferences(std::move(next));
         status = child ? L"Settings saved. Restart the game to use them." : L"Settings saved.";
         std::cout << "[launcher:settings] saved fps=" << settings.fps << " size=" << settings.width << 'x'
                   << settings.height << " mode=" << settings.windowMode << " renderer=" << settings.renderer
@@ -14892,7 +14936,8 @@ struct Window {
     }
     bool pageActionEnabled(int id) const {
         if (id==VerifySelectedIso) return !candidateIso.empty() && !busy() && !running();
-        if (id==UndoSettings) return previousSettings.has_value();
+        if (id==UndoSettings) return !settingsUndo.empty();
+        if (id==RedoSettings) return !settingsRedo.empty();
         if (id==OpenSelectedCard) return !selectedPlayerId().empty();
         if (id==JoinRoom && room) return false;
         if (id==OpenHistoryAlert) return SendMessageW(controls.at(NotificationHistory),LB_GETCURSEL,0,0)>=0;
@@ -14927,7 +14972,7 @@ struct Window {
             add({{FocusOnlineSearch,L"Focus player search"},{OpenSelectedCard,L"Open selected player card"},
                  {RefreshRooms,L"Refresh player directory"},{ResetOnlineView,L"Reset player filters"},
                  {FriendsPopout,L"Pop-out friends"}});break;
-        case speedrunPage: add({{OpenOverlay,L"Customize speedrun overlay"},{LatestRunLog,L"Open latest run log"},{OpenHelp,L"Keyboard shortcuts"}});break;
+        case speedrunPage: add({{OpenOverlay,L"Customize speedrun overlay"},{LatestRunLog,L"Open latest run log"},{UndoSettings,L"Undo last settings change"},{RedoSettings,L"Redo settings change"},{OpenHelp,L"Keyboard shortcuts"}});break;
         case modsPage: add({{FocusOnlineSearch,L"Focus mod search"},{ModInstall,L"Install a mod package…"},{ModFolder,L"Open mods folder"},
                             {ModRefresh,L"Refresh installed mods"},{OpenImporter,L"Import from a disc"}});break;
         case savesPage: add({{FocusOnlineSearch,L"Search saves and backups"},{Backup,L"Create a backup"},
@@ -14940,7 +14985,7 @@ struct Window {
         case overlayPage: add({{SplitImageChoose,L"Choose a split image…"}});break;
         case tabsPage: add({{OpenHelp,L"Keyboard and controller shortcuts"}});break;
         case colorsPage: add({{ColorPick,L"Edit selected color"},{ColorCopy,L"Copy color preset"},
-                             {ColorPaste,L"Paste color preset"},{UndoSettings,L"Undo last settings change"}});break;
+                             {ColorPaste,L"Paste color preset"},{UndoSettings,L"Undo last settings change"},{RedoSettings,L"Redo settings change"}});break;
         case profilePage: case profilePicturePage: case profileAboutPage: case profilePrivacyPage: case profileUsersPage:
             add({{ProfileCopyId,L"Copy profile ID"},{ProfilePreview,L"Preview edits"},{ProfilePublicView,L"View shared profile"},{SaveCurrent,L"Save profile"},{ProfileDiscard,L"Discard profile edits"}});
             if (page!=profilePage && activeProfile()) add({{OpenProfileGallery,L"Card design gallery"}});
@@ -14958,7 +15003,7 @@ struct Window {
                                             {DevGuideReport,L"Copy Guide report"},{DevLobbyReport,L"Copy lobby report"}});
             break;
         default:
-            if (isSettingsPage(page)) add({{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"}});
+            if (isSettingsPage(page)) add({{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"},{RedoSettings,L"Redo settings change"}});
             break;
         }
         if (networkPage(page) || page==notificationsPage) add({{OpenGuide,L"Messages"}});
@@ -15058,7 +15103,7 @@ struct Window {
         if(id==UndoCurrent && notification==BN_CLICKED) {
             wchar_t kind[16]{};const auto focus=GetFocus();if(focus)GetClassNameW(focus,kind,16);
             if(_wcsicmp(kind,L"Edit")==0)SendMessageW(focus,EM_UNDO,0,0);
-            else if((isSettingsPage(page) || page==colorsPage) && previousSettings)command(UndoSettings,BN_CLICKED);
+            else if((isSettingsPage(page) || page==colorsPage || page==speedrunPage) && !settingsUndo.empty())command(UndoSettings,BN_CLICKED);
             else if(isProfilePage(page) && previousLook)previewProfileLook(UndoProfileLook);
             return;
         }
@@ -15164,19 +15209,29 @@ struct Window {
             page=settingsDestinations[size_t(id-SettingsAll)];
             layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);return;
         }
-        if (id == UndoSettings && notification == BN_CLICKED && previousSettings) {
-            auto next = settings;
-            preferences(next) = preferences(*previousSettings);
+        if ((id==UndoSettings || id==RedoSettings) && notification==BN_CLICKED) {
+            const bool undo=id==UndoSettings;
+            if (!undo && !isSettingsPage(page) && page!=colorsPage && page!=speedrunPage) return;
+            auto& from=undo ? settingsUndo : settingsRedo;
+            auto& to=undo ? settingsRedo : settingsUndo;
+            if (from.empty()) return;
+            auto next=settings;
+            preferences(next)=from.back();
             const bool discordChanged=next.discord_activity_choice()!=settings.discord_activity_choice();
             const bool speedrunChanged=next.randomizer!=settings.randomizer;
+            const bool backdropChanged=next.waveTemplate!=settings.waveTemplate || next.waveSky!=settings.waveSky ||
+                next.waveRibbons!=settings.waveRibbons || next.launcherInterface!=settings.launcherInterface;
             write_settings(settings_path(), next);
-            settings = std::move(next); previousSettings.reset();
+            pushPreference(to,settings);
+            from.pop_back();
+            settings=std::move(next);
             if (discordChanged) syncDiscordPresence();
             if (speedrunChanged) {refreshSplits();refreshTimingRules();}
+            if (backdropChanged) {waveBackdrop.clear();waveBackdropTone=0;}
             if (page==colorsPage) refreshColors();
             syncOptions();
             refreshWaveCategories();
-            status=L"Last settings change undone.";
+            status=undo ? L"Settings change undone." : L"Settings change reapplied.";
             error=false;
             restyle();
             return;
@@ -15186,9 +15241,13 @@ struct Window {
                 std::vector<std::pair<int,int>>{{WindowMode,0},{Resolution,0},{Aspect,0},{Fps,6},{HighFrameRate,0},{Vsync,1},{Audio,1}} :
                 std::vector<std::pair<int,int>>{{CpuDifficulty,0},{HdTextures,0},{Music,0},{FpsCounter,0},{RandomizerMode,0},{LoadTimes,1},{RunAhead,0},{HudLayout,0}};
             for (auto [control, value] : choices) SendMessageW(controls[control], CB_SETCURSEL, value, 0);
-            saveOptions();
-            if (id == ResetGame) { settings.randomizer=false; settings.ps2LoadTimes=true; settings.runAhead=0; refreshWaveCategories();
-                SendMessageW(controls[SpeedrunRandomizer],CB_SETCURSEL,0,0); write_settings(settings_path(),settings); }
+            saveOptions(id==ResetGame);
+            if (id==ResetGame) {
+                syncOptions();
+                refreshWaveCategories();
+                refreshSplits();
+                refreshTimingRules();
+            }
             status = id == ResetDisplay ? L"Display defaults restored. Undo is available." : L"Game defaults restored. Undo is available.";
             layout(); (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE); return;
         }
@@ -15859,9 +15918,7 @@ struct Window {
             next.antialiasing = 0;
             next.textureFilter = 0;
             next.upscaler = 2;
-            write_settings(settings_path(), next);
-            previousSettings = settings;
-            settings = std::move(next);
+            commitPreferences(std::move(next));
             for (auto [control, value] : {std::pair<int, int>{Antialiasing, 0}, {Filtering, 0}, {Upscaler, 2}})
                 SendMessageW(controls[control], CB_SETCURSEL, value, 0);
             status = L"Crisp preset applied: bicubic upscaling, game texture filtering and no FXAA.";
@@ -15877,9 +15934,7 @@ struct Window {
             next.textureFilter = defaults.textureFilter; next.upscaler = defaults.upscaler;
             next.aspect = defaults.aspect; next.vsync = defaults.vsync; next.renderer = defaults.renderer;
             next.internalScale = defaults.internalScale; next.hdTextures = defaults.hdTextures; next.imageEffect = defaults.imageEffect; next.colorCorrection = defaults.colorCorrection; next.brightness = defaults.brightness;
-            write_settings(settings_path(), next);
-            previousSettings = settings;
-            settings = std::move(next);
+            commitPreferences(std::move(next));
             const std::pair<int, int> choices[] = {{Renderer, 0}, {Fps, 6}, {Resolution, 0},
                 {WindowMode, 0}, {Antialiasing, 0}, {Filtering, 0}, {Upscaler, 1}, {Vsync, 1}, {Aspect, 0}, {InternalScale, 4}, {HdTextures, 0}, {ImageEffect, 0}, {ColorCorrection, 0}, {Brightness, 1}};
             for (auto [control, value] : choices) SendMessageW(controls[control], CB_SETCURSEL, value, 0);
@@ -15987,17 +16042,17 @@ struct Window {
             return;
         }
         if (id == RunAhead && notification == CBN_SELCHANGE) {
-            if (isSettingsPage(page)) previousSettings = settings;
-            settings.runAhead = unsigned(std::clamp(selected(RunAhead), 0, 2));
-            saveLauncherLook(settings.runAhead ? L"Run-ahead shows the game " + std::to_wstring(settings.runAhead) +
-                                                     (settings.runAhead == 1 ? L" frame" : L" frames") +
+            auto next=settings;
+            next.runAhead = unsigned(std::clamp(selected(RunAhead), 0, 2));
+            const auto message=next.runAhead ? L"Run-ahead shows the game " + std::to_wstring(next.runAhead) +
+                                                     (next.runAhead == 1 ? L" frame" : L" frames") +
                                                      L" ahead to cut input lag. It needs a faster PC and is off online and in speedrun mode."
-                                               : L"Run-ahead is off.");
+                                               : L"Run-ahead is off.";
+            commitPreferences(std::move(next),message);
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
         if (id == GameplayMode && notification == CBN_SELCHANGE) {
-            if (isSettingsPage(page)) previousSettings = settings;
             settings.gameplay = unsigned(std::clamp(selected(GameplayMode), 0, 4));
             refreshWaveCategories();
             saveLauncherLook(settings.gameplay == 1 ? L"Budokai 2.5 plays Budokai 2's story, modes and menus, with every fight on the Budokai 3 engine. Needs both the Budokai 2 and Budokai 3 ISOs."
@@ -16009,20 +16064,22 @@ struct Window {
             return;
         }
         if (id == LoadTimes && notification == CBN_SELCHANGE) {
-            if (isSettingsPage(page)) previousSettings = settings;
-            settings.ps2LoadTimes = selected(LoadTimes) == 1;
-            saveLauncherLook(settings.ps2LoadTimes ? L"Load times match a real PS2 drive."
-                                                   : L"Loading as fast as this PC allows. Speedrun mode always uses PS2 load times.");
+            auto next=settings;
+            next.ps2LoadTimes = selected(LoadTimes) == 1;
+            const auto message=next.ps2LoadTimes ? L"Load times match a real PS2 drive."
+                                                   : L"Loading as fast as this PC allows. Speedrun mode always uses PS2 load times.";
+            commitPreferences(std::move(next),message);
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
         if ((id == RandomizerMode || id == SpeedrunRandomizer) && notification == CBN_SELCHANGE) {
-            if (isSettingsPage(page)) previousSettings = settings;
-            settings.randomizer = selected(id) == 1;
-            SendMessageW(controls[id == RandomizerMode ? SpeedrunRandomizer : RandomizerMode], CB_SETCURSEL, settings.randomizer ? 1 : 0, 0);
-            saveLauncherLook(settings.randomizer
+            auto next=settings;
+            next.randomizer = selected(id) == 1;
+            SendMessageW(controls[id == RandomizerMode ? SpeedrunRandomizer : RandomizerMode], CB_SETCURSEL, next.randomizer ? 1 : 0, 0);
+            const auto message=next.randomizer
                                  ? L"Randomizer on: your character changes every Dragon World and World Tournament fight. The CPU is not changed."
-                                 : L"Randomizer off.");
+                                 : L"Randomizer off.";
+            commitPreferences(std::move(next),message);
             refreshSplits();
             refreshTimingRules();
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
@@ -16223,9 +16280,10 @@ struct Window {
         if (id==WaveTemplateChoice && notification==CBN_SELCHANGE) {
             const int choice=selected(WaveTemplateChoice);
             if (choice<0 || unsigned(choice)>=ui::waveTemplates.size() || unsigned(choice)==settings.waveTemplate) return;
-            previousSettings=settings;
-            settings.waveTemplate=unsigned(choice);
-            saveLauncherLook(std::wstring(ui::waveTemplates[settings.waveTemplate])+L" selected.");
+            auto next=settings;
+            next.waveTemplate=unsigned(choice);
+            const auto message=std::wstring(ui::waveTemplates[next.waveTemplate])+L" selected.";
+            commitPreferences(std::move(next),message);
             waveBackdropTone=0;
             restyle();
             refreshEnabled();
@@ -16234,56 +16292,60 @@ struct Window {
             return;
         }
         if ((id == LauncherClock || id == WaveRibbons) && notification == CBN_SELCHANGE) {
-            previousSettings = settings;
-            settings.launcherClock = unsigned(std::clamp(selected(LauncherClock), 0, 3));
-            settings.waveRibbons = galaxyValue(selected(WaveRibbons));
-            saveLauncherLook(id == LauncherClock ? L"Clock changed." : L"Wave background changed.");
+            auto next=settings;
+            next.launcherClock = unsigned(std::clamp(selected(LauncherClock), 0, 3));
+            next.waveRibbons = galaxyValue(selected(WaveRibbons));
+            const auto message=id == LauncherClock ? L"Clock changed." : L"Wave background changed.";
+            commitPreferences(std::move(next),message);
             (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if ((id == WaveSky || id == WaveEmblem) && notification == CBN_SELCHANGE) {
-            previousSettings = settings;
-            settings.waveSky = unsigned(std::clamp(selected(WaveSky), 0, 11));
+            auto next=settings;
+            next.waveSky = unsigned(std::clamp(selected(WaveSky), 0, 11));
             if (id == WaveEmblem) {
                 const int stars=std::clamp(selected(WaveEmblem),0,7);
-                settings.waveEmblem=stars>0;
-                if (stars>0) settings.waveBallStars=unsigned(stars);
+                next.waveEmblem=stars>0;
+                if (stars>0) next.waveBallStars=unsigned(stars);
             }
-            saveLauncherLook(id == WaveSky ? L"Wave sky changed." : settings.waveEmblem
-                ? std::to_wstring(settings.waveBallStars)+L"-star Dragon Ball selected." : L"Dragon Ball emblem hidden.");
+            const auto message=id == WaveSky ? L"Wave sky changed." : next.waveEmblem
+                ? std::to_wstring(next.waveBallStars)+L"-star Dragon Ball selected." : L"Dragon Ball emblem hidden.";
+            commitPreferences(std::move(next),message);
             waveBackdrop.clear();
             restyle();
             return;
         }
         if (id == LauncherInterface && notification == CBN_SELCHANGE) {
-            previousSettings = settings;
-            settings.launcherInterface = unsigned(std::clamp(selected(LauncherInterface), 0, 1));
+            auto next=settings;
+            next.launcherInterface = unsigned(std::clamp(selected(LauncherInterface), 0, 1));
             ambient.clear();waveBackdrop.clear();
-            saveLauncherLook(waveStyle() ? L"Wave home on. Press Esc on a main page to return to it." : L"Classic interface on.");
+            const auto message=next.launcherInterface ? L"Wave home on. Press Esc on a main page to return to it." : L"Classic interface on.";
+            commitPreferences(std::move(next),message);
             restyle();
             if (waveStyle()) openWaveHome();
             else { layout(); (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE); }
             return;
         }
         if ((id == LauncherTheme || id == LauncherAccent || id == StartPage || id==DiscordActivity || id==LauncherHints) && notification == CBN_SELCHANGE) {
-            previousSettings = settings;
-            settings.launcherTheme = unsigned(std::max(0, selected(LauncherTheme)));
-            settings.launcherAccent = unsigned(std::max(0, selected(LauncherAccent)));
-            settings.startPage = unsigned(std::max(0, selected(StartPage)));
+            auto next=settings;
+            next.launcherTheme = unsigned(std::max(0, selected(LauncherTheme)));
+            next.launcherAccent = unsigned(std::max(0, selected(LauncherAccent)));
+            next.startPage = unsigned(std::max(0, selected(StartPage)));
             const int discordChoice = selected(DiscordActivity);
-            settings.discordPresence = discordChoice > 0;
-            settings.discordLauncherActivity = discordChoice == 2;
-            settings.helpHints=selected(LauncherHints)==0;
-            if(hoverHints)SendMessageW(hoverHints,TTM_ACTIVATE,settings.helpHints,0);
+            next.discordPresence = discordChoice > 0;
+            next.discordLauncherActivity = discordChoice == 2;
+            next.helpHints=selected(LauncherHints)==0;
+            if(hoverHints)SendMessageW(hoverHints,TTM_ACTIVATE,next.helpHints,0);
             if(id==LauncherTheme) {
-                settings.launcherAccent=0;settings.launcherColors=no_custom_colors();
+                next.launcherAccent=0;next.launcherColors=no_custom_colors();
                 SendMessageW(controls[LauncherAccent],CB_SETCURSEL,0,0);
             }
-            settings.lastPage = unsigned(std::clamp(navigationPage(), 0, int(tab_count) - 1));
-            saveLauncherLook(id==LauncherHints ? (settings.helpHints ? L"Hover hints on." : L"Hover hints off. Keyboard shortcuts still work.") : id==DiscordActivity ? (discordChoice == 2 ? L"Sharing launcher and game activity." : discordChoice == 1 ? L"Sharing game activity only." : L"Discord activity off.") :
-                             id == StartPage ? (settings.startPage ? L"The launcher opens on the last page you used." : L"The launcher opens on Play.")
-                                             : L"Theme " + std::wstring(themes[settings.launcherTheme].name) + L" with " +
-                                                   (settings.launcherAccent ? std::wstring(accents[settings.launcherAccent].name) + L" accents." : L"its own accent color."));
+            next.lastPage = unsigned(std::clamp(navigationPage(), 0, int(tab_count) - 1));
+            const auto message=id==LauncherHints ? (next.helpHints ? L"Hover hints on." : L"Hover hints off. Keyboard shortcuts still work.") : id==DiscordActivity ? (discordChoice == 2 ? L"Sharing launcher and game activity." : discordChoice == 1 ? L"Sharing game activity only." : L"Discord activity off.") :
+                             id == StartPage ? (next.startPage ? L"The launcher opens on the last page you used." : L"The launcher opens on Play.")
+                                             : L"Theme " + std::wstring(themes[next.launcherTheme].name) + L" with " +
+                                                   (next.launcherAccent ? std::wstring(accents[next.launcherAccent].name) + L" accents." : L"its own accent color.");
+            commitPreferences(std::move(next),message);
             if (id == DiscordActivity)
                 syncDiscordPresence();
             if (id == LauncherTheme || id==LauncherAccent)
@@ -17696,6 +17758,7 @@ int run_window(const LaunchDiscs &discs,unsigned guideProcess) {
                          {FCONTROL | FVIRTKEY, VK_END, PageBottom},
                          {FCONTROL | FVIRTKEY, 'S', SaveCurrent},
                          {FCONTROL | FVIRTKEY, 'Z', UndoCurrent},
+                         {FCONTROL | FSHIFT | FVIRTKEY, 'Z', RedoSettings},
                          {FVIRTKEY, VK_F5, Play}};
     const auto accelerators = CreateAcceleratorTableW(shortcuts, int(std::size(shortcuts)));
     struct AcceleratorCleanup {

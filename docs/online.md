@@ -111,7 +111,7 @@ encrypted messages without keeping an offline queue. Windows protects up to
 draft stays with its conversation while the launcher is open.
 
 During play, press **Ctrl+Shift+G** to open the **OpenKai2 Guide**. Switch
-between Notifications, Friends, Messages, Achievements, and Players with **Ctrl+1** through **Ctrl+5**. Open **Social Guide** in the lobby to reach the same views. Players can send a friend request from a search result. **Ctrl+U** opens an unread conversation. Use **Ctrl+F** in Players, Friends or Messages to filter by name or profile ID. The composer shows the UTF-8 byte count, and incoming replies preserve your place while you read older messages.
+between Notifications, Friends, Messages, Achievements, and Players with **Ctrl+1** through **Ctrl+5**. Open **Social Guide** in the lobby to reach the same views. Players can send a friend request from a search result. **Ctrl+U** opens an unread conversation. Use **Ctrl+F** in Players, Friends or Messages to filter by name or profile ID. Messages puts unread conversations first, followed by recently active chats. The composer shows the UTF-8 byte count. OpenKai2 keeps your reading position when replies arrive, when you switch conversations, and when you reopen the Guide during the same launcher session.
 You can accept or decline friend requests and reply to messages. With requests cleared, **Read messages** jumps directly to the oldest unread conversation. Keep a match
 invitation for later or decline it when another game is running. Press **Esc**
 or the same shortcut to return to play.

@@ -114,14 +114,15 @@ void Guide::show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTa
         SetWindowPos(hwnd_, overlay ? HWND_TOPMOST : HWND_NOTOPMOST, work.left + (work.right - work.left - width) / 2,
                      work.top + (work.bottom - work.top - height) / 2, width, height, SWP_NOACTIVATE);
     }
+    ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     switch_to(tab);
-    ShowWindow(hwnd_, SW_SHOW);
     SetForegroundWindow(hwnd_);
     SetFocus(item(first_tab + int(tab_)));
 }
 
 void Guide::close() {
     if (!hwnd_) return;
+    remember_transcript();
     if (!peer_.empty()) drafts_[peer_] = read_draft();
     tabQueries_[int(tab_)]=query_;
     tabSelections_[int(tab_)]=peer_;
@@ -135,6 +136,7 @@ void Guide::reset() {
     close();
     peer_.clear();
     drafts_.clear();
+    transcriptPositions_.clear();
     query_.clear();
     tabQueries_={};
     tabSelections_={};
@@ -148,6 +150,7 @@ std::wstring Guide::read_draft() const {
 
 void Guide::select_peer(std::string peer) {
     if (peer == peer_) return;
+    remember_transcript();
     if (!peer_.empty()) drafts_[peer_] = read_draft();
     peer_ = std::move(peer);
     shown_.detail.clear();
@@ -186,6 +189,7 @@ void Guide::sent() {
 void Guide::switch_to(GuideTab tab) {
     if (!shown_.title.empty() && tab_==tab) return;
     if (!shown_.title.empty()) {
+        remember_transcript();
         if (!peer_.empty()) drafts_[peer_] = read_draft();
         tabQueries_[int(tab_)]=query_;
         tabSelections_[int(tab_)]=peer_;
@@ -214,6 +218,16 @@ bool Guide::reading_history() const {
     return GetScrollInfo(item(details),SB_VERT,&scroll) && scroll.nPage && scroll.nPos+int(scroll.nPage)<=scroll.nMax;
 }
 
+void Guide::remember_transcript() {
+    if (tab_!=GuideTab::messages || peer_.empty() || shown_.detail.empty()) return;
+    if (reading_history()) {
+        const auto transcript=item(details);
+        const auto first=SendMessageW(transcript,EM_GETFIRSTVISIBLELINE,0,0);
+        const auto offset=SendMessageW(transcript,EM_LINEINDEX,first,0);
+        if (offset>=0) transcriptPositions_[peer_]=offset;
+    } else transcriptPositions_.erase(peer_);
+}
+
 void Guide::jump_to_latest() {
     const auto transcript=item(details);
     const auto end=GetWindowTextLengthW(transcript);
@@ -234,8 +248,7 @@ void Guide::refresh() {
         model = view_(tab_, peer_, query_);
     }
     const bool readingBack=reading_history();
-    if (tab_ == GuideTab::messages && !readingBack && !peer_.empty() && contains(GetForegroundWindow()) && GetFocus() != item(search))
-        action_(GuideAction::select, tab_, peer_, {});
+    const auto resume=shown_.detail.empty() ? transcriptPositions_.find(peer_) : transcriptPositions_.end();
     if (model.friends != shown_.friends) {
         const auto box = item(list);
         const auto top = SendMessageW(box, LB_GETTOPINDEX, 0, 0);
@@ -283,8 +296,14 @@ void Guide::refresh() {
             SendMessageW(edit, EM_SETSEL, begin, end);
             SendMessageW(edit, EM_LINESCROLL, 0, firstLine - SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0));
         } else if (tab_ == GuideTab::messages) {
-            SendMessageW(edit, EM_SETSEL, model.detail.size(), model.detail.size());
-            SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+            if (resume!=transcriptPositions_.end()) {
+                const auto offset=std::min<LRESULT>(resume->second,GetWindowTextLengthW(edit));
+                const auto line=SendMessageW(edit,EM_EXLINEFROMCHAR,0,offset);
+                SendMessageW(edit,EM_LINESCROLL,0,line-SendMessageW(edit,EM_GETFIRSTVISIBLELINE,0,0));
+            } else {
+                SendMessageW(edit, EM_SETSEL, model.detail.size(), model.detail.size());
+                SendMessageW(edit, EM_SCROLLCARET, 0, 0);
+            }
         }
     }
     const bool reposition = model.primary.empty() != shown_.primary.empty() || model.secondary.empty() != shown_.secondary.empty() || model.next.empty() != shown_.next.empty();
@@ -294,6 +313,9 @@ void Guide::refresh() {
     EnableWindow(item(primary), model.canAct);
     const bool listChanged=shown_.friends!=model.friends;
     shown_ = std::move(model);
+    if (tab_==GuideTab::messages && !reading_history() && !peer_.empty() &&
+        contains(GetForegroundWindow()) && GetFocus()!=item(search))
+        action_(GuideAction::select,tab_,peer_,{});
     EnableWindow(item(latest),reading_history());
     if(listChanged) InvalidateRect(item(list),nullptr,FALSE);
     update_composer();

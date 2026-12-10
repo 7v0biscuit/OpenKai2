@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Windows development prerelease.** [v0.9.1](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.1) adds direct messaging from player cards, live player filters, faster settings navigation and new Developer Studio tools. Pick a title on Play to load its disc and supported settings. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
+> **Windows development prerelease.** [v0.9.2](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.2) adds controller-friendly Page Actions, settings undo and redo, and a Guide that remembers where you were reading. Pick a title on Play to load its disc and supported settings. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
 
 ## Quick start
 
