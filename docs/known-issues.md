@@ -73,9 +73,7 @@ Save states are unavailable during movies, speedruns and online matches.
 
 ## Budokai 2.5 gameplay
 
-The launcher labels the Budokai 3 development mode **Budokai 2.5 (Budokai 3)**
-under **Settings → Game**. It requires a source build and a Budokai 3 USA ISO.
-The planned Budokai 2.5 fusion will bring Budokai 3 mechanics into Budokai 2.
+Choose **Play Budokai 2.5** with your Budokai 2 and Budokai 3 USA discs. The hybrid runs the Budokai 2 menus and story, then hands fights to the Budokai 3 engine. The Windows fight engine can stop during startup. The startup log records the failure.
 
 | Issue | Current status |
 | --- | --- |

@@ -111,7 +111,7 @@ encrypted messages without keeping an offline queue. Windows protects up to
 draft stays with its conversation while the launcher is open.
 
 During play, press **Ctrl+Shift+G** to open the **OpenKai2 Guide**. Switch
-between Notifications, Friends, Messages, and Achievements with **Ctrl+1** through **Ctrl+4**. Use **Ctrl+F** in Friends or Messages to filter by name or profile ID. The composer shows the UTF-8 byte count, and incoming replies preserve your place while you read older messages.
+between Notifications, Friends, Messages, Achievements, and Players with **Ctrl+1** through **Ctrl+5**. Open **Social Guide** in the lobby to reach the same views. Players can send a friend request from a search result. **Ctrl+U** opens an unread conversation. Use **Ctrl+F** in Players, Friends or Messages to filter by name or profile ID. The composer shows the UTF-8 byte count, and incoming replies preserve your place while you read older messages.
 You can accept or decline friend requests and reply to messages. With requests cleared, **Read messages** jumps directly to the oldest unread conversation. Keep a match
 invitation for later or decline it when another game is running. Press **Esc**
 or the same shortcut to return to play.
@@ -471,3 +471,5 @@ The original picture files and game saves are kept.
 Foreground animations follow the display refresh rate up to 240 FPS. Hover
 hints can be turned off under **Settings → Launcher**. Ctrl+K, Ctrl+F and the
 dock shortcuts remain available.
+
+Developer Studio lets verified developer tag holders require an invitation for new rooms they host, pause incoming match invitations for ten minutes, or dismiss queued invitations. Friend requests stay in the inbox. These controls apply to the active profile.

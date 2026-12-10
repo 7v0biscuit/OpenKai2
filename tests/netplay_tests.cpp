@@ -867,6 +867,23 @@ void room_checks_before_launch() {
         joiner.start();
         require(wait(joiner).phase == RoomPhase::ready, "a room without a password lets players in: " + joiner.status().message);
     }
+    {
+        RoomOptions restricted=hostOptions;
+        restricted.port=0;
+        restricted.invitation_required=true;
+        restricted.invite_token="test-invitation";
+        Room privateRoom(restricted);
+        privateRoom.start();
+        const auto publicPort=port;
+        for (int i=0;i<200 && !(port=privateRoom.status().port);++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        require(port!=0,"invitation-only room did not open");
+        auto ordinary=join("kame","test");
+        require(wait(*ordinary).message=="This room requires a match invitation","room password bypassed invitation requirement");
+        auto invited=join(restricted.invite_token,"test");
+        require(wait(*invited).phase==RoomPhase::ready,"invited player could not enter a restricted room");
+        port=publicPort;
+    }
     auto guest = join("kame", "test");
     const auto joined = wait(*guest), hosted = wait(host);
     require(joined.phase == RoomPhase::ready && hosted.phase == RoomPhase::ready,

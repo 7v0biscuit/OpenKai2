@@ -106,7 +106,9 @@ void Guide::show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTa
     MONITORINFO area{sizeof(area)};
     if (GetMonitorInfoW(monitor, &area)) {
         const auto scale = window_dpi(hwnd_);
-        const auto &work = area.rcWork;
+        RECT work=area.rcWork, game{}, clipped{};
+        if (overlay && GetWindowRect(anchor,&game) && IntersectRect(&clipped,&work,&game) &&
+            clipped.right-clipped.left>=MulDiv(515,scale,96) && clipped.bottom-clipped.top>=MulDiv(330,scale,96)) work=clipped;
         const auto width = std::min(work.right - work.left, MulDiv(960, scale, 96) * 1L);
         const auto height = std::min(work.bottom - work.top, MulDiv(580, scale, 96) * 1L);
         SetWindowPos(hwnd_, overlay ? HWND_TOPMOST : HWND_NOTOPMOST, work.left + (work.right - work.left - width) / 2,
@@ -148,12 +150,21 @@ void Guide::select_peer(std::string peer) {
     SetWindowTextW(item(compose), peer_.empty() ? L"" : drafts_[peer_].c_str());
 }
 
-void Guide::open_conversation(const std::string &peer) {
+void Guide::open_conversation(std::string peer) {
     if (!hwnd_) return;
     SetWindowTextW(item(search), L"");
     select_peer(peer);
     switch_to(GuideTab::messages);
     SetFocus(item(compose));
+}
+
+void Guide::activate_row() {
+    if (peer_.empty()) return;
+    if (tab_ == GuideTab::players) {
+        if (shown_.canAct) action_(GuideAction::primary, tab_, peer_, {});
+    } else {
+        open_conversation(peer_);
+    }
 }
 
 void Guide::sent() {
@@ -164,8 +175,8 @@ void Guide::sent() {
 void Guide::switch_to(GuideTab tab) {
     if (!peer_.empty() && shown_.title.size()) drafts_[peer_] = read_draft();
     tab_ = tab;
-    for(int i=0;i<4;++i) InvalidateRect(item(first_tab+i),nullptr,FALSE);
-    for (int i = 0; i < 4; ++i) SendMessageW(item(first_tab + i), BM_SETCHECK, i == int(tab_) ? BST_CHECKED : BST_UNCHECKED, 0);
+    for(int i=0;i<guide_tab_count;++i) InvalidateRect(item(first_tab+i),nullptr,FALSE);
+    for (int i = 0; i < guide_tab_count; ++i) SendMessageW(item(first_tab + i), BM_SETCHECK, i == int(tab_) ? BST_CHECKED : BST_UNCHECKED, 0);
     if (!peer_.empty()) SetWindowTextW(item(compose), drafts_.count(peer_) ? drafts_[peer_].c_str() : L"");
     SendMessageW(item(list), LB_RESETCONTENT, 0, 0);
     SetWindowTextW(item(details), L"");
@@ -179,7 +190,7 @@ void Guide::refresh() {
     if (!hwnd_ || !view_) return;
     auto model = view_(tab_, peer_, query_);
     const auto row = [&] { return std::find_if(model.friends.begin(), model.friends.end(), [&](const auto &friendRow) { return friendRow.first == peer_; }); };
-    const bool people = tab_ == GuideTab::friends || tab_ == GuideTab::messages;
+    const bool people = tab_ == GuideTab::players || tab_ == GuideTab::friends || tab_ == GuideTab::messages;
     if (people && row() == model.friends.end() && (!peer_.empty() || !model.friends.empty())) {
         select_peer(model.friends.empty() ? std::string{} : model.friends.front().first);
         model = view_(tab_, peer_, query_);
@@ -271,11 +282,11 @@ void Guide::build() {
                                              hwnd_, HMENU(INT_PTR(id)), GetModuleHandleW(nullptr), nullptr);
         SendMessageW(control, WM_SETFONT, WPARAM(font_), TRUE);
     };
-    const wchar_t *tabs[]{L"Notifications", L"Friends", L"Messages", L"Achievements"};
-    for (int i = 0; i < 4; ++i) make(first_tab + i, L"BUTTON", tabs[i], BS_OWNERDRAW | WS_TABSTOP);
+    const wchar_t *tabs[]{L"Notifications", L"Friends", L"Messages", L"Achievements", L"Players"};
+    for (int i = 0; i < guide_tab_count; ++i) make(first_tab + i, L"BUTTON", tabs[i], BS_OWNERDRAW | WS_TABSTOP);
     make(search, L"EDIT", query_.c_str(), WS_TABSTOP | ES_AUTOHSCROLL);
     SendMessageW(item(search), EM_SETLIMITTEXT, 127, 0);
-    SendMessageW(item(search), EM_SETCUEBANNER, TRUE, LPARAM(L"Find friend or ID"));
+    SendMessageW(item(search), EM_SETCUEBANNER, TRUE, LPARAM(L"Search name or profile ID"));
     make(list, L"LISTBOX", L"Friends", WS_TABSTOP | WS_VSCROLL | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT);
     SendMessageW(item(list), LB_SETITEMHEIGHT, 0, MulDiv(46,window_dpi(hwnd_),96));
     static const auto rich=LoadLibraryW(L"Msftedit.dll");
@@ -297,18 +308,18 @@ void Guide::layout() {
     GetClientRect(hwnd_, &rect);
     const int w = rect.right, h = rect.bottom;
     const auto p = [dpi = window_dpi(hwnd_)](int value) { return MulDiv(value, dpi, 96); };
-    const int margin = p(18), gap = p(8), tabWidth = (w - margin * 2 - gap * 3) / 4;
+    const int margin = p(18), gap = p(8), tabWidth = (w - margin * 2 - gap * (guide_tab_count-1)) / guide_tab_count;
     auto place = [&](int id, int x, int y, int width, int height, bool show = true) {
         SetWindowPos(item(id), nullptr, x, y, std::max(0, width), std::max(0, height),
                      SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
     const bool rail=w>=p(810);
     const int railWidth=rail ? p(149) : 0;
-    for (int i=0;i<4;++i) {
+    for (int i=0;i<guide_tab_count;++i) {
         if (rail) place(first_tab+i,margin,p(78)+i*p(49),railWidth-gap,p(43));
         else place(first_tab+i,margin+i*(tabWidth+gap),p(52),tabWidth,p(34));
     }
-    const bool messages = tab_ == GuideTab::messages, people = messages || tab_ == GuideTab::friends;
+    const bool messages = tab_ == GuideTab::messages, people = messages || tab_ == GuideTab::friends || tab_ == GuideTab::players;
     const int left = people ? std::max(p(154), w / 4) : 0;
     const int textLeft = margin + railWidth + (people ? left + gap : 0), width = w - textLeft - margin;
     const int top = p(rail ? 78 : 99), bottom = h - p(60);
@@ -329,12 +340,16 @@ bool Guide::route(MSG &message) {
     if (!contains(message.hwnd)) return false;
     const bool key = message.message == WM_KEYDOWN;
     const bool ctrl = key && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0;
-    if (ctrl && message.wParam >= '1' && message.wParam <= '4') {
+    if (ctrl && message.wParam >= '1' && message.wParam < '1' + guide_tab_count) {
         switch_to(GuideTab(message.wParam - '1'));
         SetFocus(item(first_tab + int(tab_)));
+    } else if (ctrl && message.wParam == 'U' && tab_ == GuideTab::messages) {
+        action_(GuideAction::next, tab_, peer_, {});
     } else if (ctrl && message.wParam == 'F' && IsWindowVisible(item(search))) {
         SetFocus(item(search));
         SendMessageW(item(search), EM_SETSEL, 0, -1);
+    } else if (key && message.wParam == VK_RETURN && message.hwnd == item(list)) {
+        activate_row();
     } else if (key && message.wParam == VK_ESCAPE && message.hwnd == item(search) && !query_.empty()) {
         SetWindowTextW(item(search), L"");
     } else if (key && message.wParam == VK_ESCAPE) close();
@@ -373,7 +388,7 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
     }
     case WM_COMMAND: {
         const int id = LOWORD(wp), event = HIWORD(wp);
-        if (id >= first_tab && id < first_tab + 4 && event == BN_CLICKED) self->switch_to(GuideTab(id - first_tab));
+        if (id >= first_tab && id < first_tab + guide_tab_count && event == BN_CLICKED) self->switch_to(GuideTab(id - first_tab));
         else if (id == compose && event == EN_CHANGE) self->update_composer();
         else if (id == search && event == EN_CHANGE && self->item(send)) {
             wchar_t query[128]{};
@@ -385,8 +400,8 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
             if (row >= 0 && size_t(row) < self->shown_.friends.size())
                 self->select_peer(self->shown_.friends[size_t(row)].first);
             self->refresh();
-        } else if (id == list && event == LBN_DBLCLK && self->tab_ == GuideTab::friends) {
-            self->switch_to(GuideTab::messages);
+        } else if (id == list && event == LBN_DBLCLK) {
+            self->activate_row();
         } else if (event == BN_CLICKED && id >= send && id <= next) {
             self->action_(id == send ? GuideAction::send : id == primary ? GuideAction::primary :
                           id == secondary ? GuideAction::secondary : GuideAction::next, self->tab_, self->peer_, self->read_draft());

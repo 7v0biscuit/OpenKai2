@@ -551,6 +551,9 @@ int main(int argc,char** argv) {
                     HWND guide{};
                     wait_until([&]{guide=FindWindowW(L"OpenKai2.Guide",nullptr);return IsWindowVisible(guide);},"In-game shortcut did not show the Guide");
                     require((GetWindowLongPtrW(guide,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0,"Game Guide was not layered over the game");
+                    SendMessageW(guide,WM_COMMAND,MAKEWPARAM(104,BN_CLICKED),0);
+                    require(IsWindowVisible(GetDlgItem(guide,117)) && !IsWindowVisible(GetDlgItem(guide,112)),
+                            "Players should show a directory search without a message composer");
                     SendMessageW(guide,WM_COMMAND,MAKEWPARAM(103,BN_CLICKED),0);
                     wchar_t trophies[2048]{};
                     GetWindowTextW(GetDlgItem(guide,111),trophies,2048);
@@ -624,7 +627,7 @@ int main(int argc,char** argv) {
                 try {
                     window=wait_launcher();
                     constexpr int roomList=254,joinPassword=255,players=257;
-                    constexpr int rooms=1400,people=1401,hostView=1402,peopleSearch=1403,directPassword=1405,friends=1407,friendScope=1409,popout=1463;
+                    constexpr int rooms=1400,people=1401,hostView=1402,peopleSearch=1403,directPassword=1405,friends=1462,friendScope=1409,popout=1463;
                     constexpr int fullProfile=1451,cardMatch=1453,cardAbout=1458,cardNext=1460,noticePlayer=1461;
                     constexpr int cardActivity=1476,copyRoom=1479;
                     const auto ctl=[&](int id){return GetDlgItem(window,id);};
@@ -693,6 +696,13 @@ int main(int argc,char** argv) {
                     GetWindowTextW(ctl(243),pasted,int(std::size(pasted)));
                     require(std::wstring(pasted)==L"127.0.0.1:7350" && GetWindowTextLengthW(ctl(directPassword))==0,
                             "Direct Join did not paste the address or kept a password for another host");
+                    require(!IsWindowVisible(ctl(1407)), "Friends still occupies an Online tab");
+                    command(1585);
+                    HWND social{};
+                    wait_until([&]{social=FindWindowW(L"OpenKai2.Guide",nullptr);return IsWindowVisible(social);},"Social Guide did not open");
+                    SendMessageW(social,WM_COMMAND,MAKEWPARAM(104,BN_CLICKED),0);
+                    require(SendMessageW(GetDlgItem(social,110),LB_GETCOUNT,0,0)>0,"Guide player directory is empty");
+                    SendMessageW(social,WM_CLOSE,0,0);
                     command(popout);
                     HWND popup{};
                     wait_until([&]{popup=FindWindowW(L"OpenKai2.FriendsWindow",nullptr);return IsWindowVisible(popup);},

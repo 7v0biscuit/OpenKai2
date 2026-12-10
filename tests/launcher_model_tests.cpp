@@ -401,7 +401,7 @@ int main() {
             layout.filter(L"texture filtering");require(layout.sections[1]==ui::SettingsLayout::top && layout.sections[0]<0 && layout.sections[2]<0,"Settings search did not reflow its card");
             require(layout.results()==1 && layout.visibleFields[1][0]==2,"Settings search showed unrelated controls");
             layout.filter(L"music",0);require(layout.results()==0,"Settings search ignored its current section");
-            layout.filter(L"music");require(layout.results()==1 && layout.visibleFields[2][0]==3,
+            layout.filter(L"music");require(layout.results()==1 && layout.visibleFields[2][0]==2,
                     "Searching all settings did not find the right control");
             layout.filter(L"go to display");require(layout.sections[0]==ui::SettingsLayout::top,"Settings search rejected navigation words");
             ui::DockLayout dock(width+72,600,6);require(dock.left>=20 && dock.left+6*dock.cell<=width+52 && dock.top+74<600,"Dock leaves the window");

@@ -310,7 +310,8 @@ int main(int argc, char* argv[]) {
         std::cout << "[disc] Verified " << disc.files.size() << " files (" << disc.bytes_verified
                   << " bytes); refreshed " << disc.files_repaired << " cached files.\n"
                   << "[disc] ISO SHA-256: " << disc.image_sha256 << std::endl;
-        const auto category=online.enabled ? openkai2::speedrun::Category::off : openkai2::speedrun::Category(preferences.speedrun);
+        const bool hybridLaunch=!fightEngine.program.empty() && !fightEngine.disc.empty();
+        const auto category=online.enabled || hybridLaunch ? openkai2::speedrun::Category::off : openkai2::speedrun::Category(preferences.speedrun);
         const bool speedrun=category!=openkai2::speedrun::Category::off;
         const bool hardcore=!preferences.raToken.empty() && preferences.raHardcore && !online.enabled && !preferences.achievementsPaused;
         const auto runProfile=openkai2::speedrun::run_profile(category,online.enabled ? 0u : std::min(preferences.cpuDifficulty,6u));
@@ -393,7 +394,7 @@ int main(int argc, char* argv[]) {
         if (!runtime.loadELF(disc.executable.string()))
             throw std::runtime_error("Cannot load the verified game executable; see the startup log");
 #ifdef _WIN32
-        openkai2::attach_game_guide(GetWindowHandle(),0);
+        openkai2::attach_game_guide(GetWindowHandle(),hybridLaunch ? 1u : 0u);
 #endif
         auto paths=PS2Runtime::getIoPaths();
         paths.cdImage=std::filesystem::absolute(image);

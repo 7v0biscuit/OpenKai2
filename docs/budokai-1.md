@@ -7,12 +7,11 @@ Budokai 3; no Budokai game data is shipped.
 
 ## Turning it on
 
-1. On the home screen, choose **Play Budokai 1** under **Game**. You can also
-   set **Gameplay** to **Budokai 1** in **Settings → Game** and press **Play**.
+1. Choose **Play Budokai 1** under **Game** on the XMB. In the Classic layout, select Budokai 1 on **Play**, then press **Play game**.
 2. The first time, the launcher asks for your Budokai USA ISO
    and remembers it. It then starts `OpenKai2-Budokai1.exe` with that ISO.
 
-Set Gameplay back to **Original (Budokai 2)** to play Budokai 2. Speedrun mode
+Choose **Play Budokai 2** to return to the second game. Speedrun mode
 and online play always use Budokai 2.
 
 ## Settings that apply

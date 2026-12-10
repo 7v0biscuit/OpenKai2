@@ -367,7 +367,7 @@ enum Id {
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
     OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
-    OpenGuide = 1580, RaGame, DevGuideReport
+    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -380,7 +380,7 @@ bool isSettingsPage(int value) {return value==settingsPage || (value>=displaySet
 bool isProfilePage(int value) {return value==profilePage || (value>=profilePicturePage && value<=profileUsersPage);}
 int settingsSection(int value) {return value==settingsPage ? -1 : value-displaySettingsPage;}
 constexpr std::array onlineDestinations{onlinePage,playersPage,hostPage,friendsPage};
-constexpr std::array onlineTabs{OnlineRooms,OnlinePeople,OnlineHost,OnlineFriends};
+constexpr std::array onlineTabs{OnlineRooms,OnlinePeople,OnlineHost};
 constexpr std::array playerCardTabs{CardOverview,CardAbout,CardActivity};
 constexpr int cardHeaderHeight=144,cardTabsY=150,cardBodyTop=195,cardActionsY=349,cardHeight=402;
 constexpr UINT controlKeyMessage = WM_APP + 40, controlClearMessage = WM_APP + 41,
@@ -1047,6 +1047,8 @@ struct Window {
     struct OnlineShared {
         std::mutex mutex;
         std::deque<Notice> notices;
+        std::chrono::steady_clock::time_point invitesPausedUntil{};
+        bool inviteOnlyRooms=false;
         std::deque<online::DirectMessage> messages;
         std::map<std::string, int> pings;
         std::set<std::string> pinging;
@@ -1278,7 +1280,7 @@ struct Window {
     static auto preferences(Settings &s) {
         return std::tie(s.renderer, s.fps, s.width, s.height, s.windowMode, s.aspect, s.antialiasing,
             s.textureFilter, s.upscaler, s.internalScale, s.hdTextures, s.music, s.vsync, s.cpuDifficulty,
-            s.audio, s.volume, s.fpsCounter, s.randomizer, s.gameplay, s.ps2LoadTimes, s.runAhead, s.highFrameRate, s.imageEffect, s.colorCorrection, s.hudLayout, s.brightness, s.launcherTheme, s.launcherAccent,
+            s.audio, s.volume, s.fpsCounter, s.randomizer, s.ps2LoadTimes, s.runAhead, s.highFrameRate, s.imageEffect, s.colorCorrection, s.hudLayout, s.brightness, s.launcherTheme, s.launcherAccent,
             s.launcherColors, s.startPage, s.discordPresence, s.discordLauncherActivity, s.helpHints, s.launcherInterface,
             s.waveSky, s.waveEmblem, s.waveBallStars, s.launcherClock, s.waveRibbons, s.waveTemplate);
     }
@@ -1406,7 +1408,7 @@ struct Window {
             settingsHeight=grid.height();
         }
         if (page == wavePage) return pageVisibleHeight();
-        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 816 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 882 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1060 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -1798,7 +1800,7 @@ struct Window {
             } else if (event.pressed & accept) {
                 wchar_t kind[20]{};GetClassNameW(focus,kind,20);
                 if (_wcsicmp(kind,L"BUTTON")==0) PostMessageW(focus,BM_CLICK,0,0);
-                else if (focus==GetDlgItem(foreground,110)) {guide.open_tab(GuideTab::messages);SetFocus(GetDlgItem(foreground,112));}
+                else if (focus==GetDlgItem(foreground,110)) guide.activate_row();
                 else controllerKey(focus,VK_RETURN);
             }
             return;
@@ -2349,7 +2351,7 @@ struct Window {
     bool pageControlId(int id) const {
         return !(id>=PlayTab && id<=ControlsTab) && id!=FindAction && id!=OpenNotifications &&
                id!=PageBackAction && id!=PageTools &&
-               id!=FriendsPopout && std::find(onlineTabs.begin(),onlineTabs.end(),id)==onlineTabs.end() &&
+               id!=SocialGuide && std::find(onlineTabs.begin(),onlineTabs.end(),id)==onlineTabs.end() &&
                !(waveStyle() && id>=SettingsAll && id<=SettingsLauncher);
     }
     void revealControls() {
@@ -5697,12 +5699,12 @@ struct Window {
                                                           {PlayerBlock,L"Block"},
                                                           {PlayerCopyId,L"Copy profile ID"},
                                                           {PlayerProfile,L"Player card"},
-                                                          {OnlineRooms,L"Rooms"}, {OnlinePeople,L"Online Players"}, {OnlineHost,L"Host & Direct Join"}, {OnlineFriends,L"Friends"},
-                                                          {FriendsPopout,L"Pop-out friends"},
+                                                          {OnlineRooms,L"Rooms"}, {OnlinePeople,L"Online Players"}, {OnlineHost,L"Host & Direct Join"},
+                                                          {FriendsPopout,L"Pop-out friends"},{SocialGuide,L"Social Guide"},
                                                           {ClearPeopleSearch,L"Clear"},
                 {NoticePlayer,L"Player card"},{NoticeNext,L"Next request"},{PausePopups,L"Pause pop-ups"},
                 {DevSample,L"Start sampling"},{DevClearSample,L"Clear"},{DevCopyTiming,L"Copy timing"},
-                {DevGuideReport,L"Copy Guide report"},{DevGuides,L"Show guides"},{DevToastPreview,L"Show pop-up"},{DevApplyLook,L"Preview on profile"},
+                {DevRoomAdmission,L"Require room invitation"},{DevInvitePause,L"Pause / resume invites"},{DevClearInvites,L"Dismiss match invites"},{DevGuideReport,L"Copy Guide report"},{DevGuides,L"Show guides"},{DevToastPreview,L"Show pop-up"},{DevApplyLook,L"Preview on profile"},
                 {DevRenderReport,L"Copy render report"},{DevStyleReport,L"Copy appearance report"},
                                                           {PlayerChannel,L"Open channel"},
                                                           {ProfileSave, L"Save profile"}, {ProfileDiscard,L"Discard edits"},
@@ -5837,7 +5839,7 @@ struct Window {
         SendMessageW(controls[DirectPassword],EM_SETLIMITTEXT,64,0);
         edit(ActionSearch, L"Search actions, settings and tools");
         edit(SaveSearch, L"Search saves or backup filenames");
-        edit(SettingsSearch, L"Find a settings section");
+        edit(SettingsSearch, L"Find a setting by name or function");
         list(ActionList, L"Actions", 42, false);
         combo(SetupLook,std::vector<std::wstring>(lookNames.begin()+1,lookNames.end()),0);
         combo(SetupPrivacy,{L"Share card only",L"Keep card on this PC"},0);
@@ -6061,7 +6063,7 @@ struct Window {
         EnableWindow(controls[Play], !busy() && !running() && !room);
         SetWindowTextW(controls[ChooseIso], L"Choose ISO…");
         SetWindowTextW(controls[VerifyIso], L"Verify ISO");
-        SetWindowTextW(controls[Play], !active_profile_index(settings) ? L"Create profile" : disc || (settings.gameplay != 0 && settings.speedrun == 0) ? L"Play game" : L"Choose ISO");
+        SetWindowTextW(controls[Play], !active_profile_index(settings) ? L"Create profile" : disc || (settings.gameplay != 0) ? L"Play game" : L"Choose ISO");
         SetWindowTextW(controls[HostGame], room && roomHost ? L"Close room" : L"Host room");
         SetWindowTextW(controls[JoinRoom], room && !roomHost && !directJoin ? L"Cancel" : L"Join room");
         SetWindowTextW(controls[JoinGame], room && !roomHost && directJoin ? L"Cancel" : L"Join address");
@@ -6157,8 +6159,8 @@ struct Window {
         EnableWindow(controls[LoadTimes], settings.speedrun == 0);
         SendMessageW(controls[LoadTimes], CB_SETCURSEL, settings.speedrun || settings.ps2LoadTimes ? 1 : 0, 0);
         EnableWindow(controls[RunAhead], settings.speedrun == 0);
-        EnableWindow(controls[GameplayMode], settings.speedrun == 0);
-        SendMessageW(controls[GameplayMode], CB_SETCURSEL, settings.speedrun ? 0 : int(std::min(settings.gameplay, 4u)), 0);
+        EnableWindow(controls[GameplayMode], !busy() && !running() && !room);
+        SendMessageW(controls[GameplayMode], CB_SETCURSEL, int(std::min(settings.gameplay, 4u)), 0);
         SendMessageW(controls[RunAhead], CB_SETCURSEL, settings.speedrun ? 0 : int(std::min(settings.runAhead, 2u)), 0);
         for (int id : {UpdateChannel, AutomaticUpdates, CheckUpdates, InstallUpdate})
             EnableWindow(controls[id], !updating() &&
@@ -6370,6 +6372,7 @@ struct Window {
             row({DevToastKind,DevToastPreview},568);
             position(DevGuides,left,686,std::min(190,width),38);
             row({DevRenderReport,DevStyleReport,DevGuideReport},744);
+            row({DevRoomAdmission,DevInvitePause,DevClearInvites},800);
         } else if(page==helpPage) {
             const int diagnostics[]={CopySetup,OpenLogs,OpenIsoFolder};
             for (int i=0;i<int(std::size(diagnostics));++i) {
@@ -6431,6 +6434,7 @@ struct Window {
             }
             if(friendRows.empty())conceal(FriendList);
             const int gameActionY=280;
+            position(GameplayMode,g.centre+24,174,g.centreWidth()-48,40);
             position(Play,g.centre+24,gameActionY,154,44);
             position(VerifyIso,g.centre+194,gameActionY+4,120,36);
             if(!settings.speedrun && stateAge())position(LoadState,g.centre+330,gameActionY+4,124,36);
@@ -6687,7 +6691,7 @@ struct Window {
             const int profileRow=Grid::field(onlineProfileTop-20,0);
             position(HomeProfile,grid.x(1),profileRow,grid.column,36);
             position(ProfileCopyId,grid.x(2),profileRow,grid.column,36);
-            position(FriendsPopout,right-220,15,156,34);
+            position(SocialGuide,right-220,15,156,34);
             if (splitNetwork()) {
                 const ui::OnlineLayout hub(content,contentLeft,onlineListHeight());
                 const auto placeCell=[&](int id,ui::Cell cell){position(id,cell.x,cell.y,cell.width,cell.height);};
@@ -6921,10 +6925,11 @@ struct Window {
             auto grid=settingsGrid(content);
             const auto query=searchText(trimmed(textOf(SettingsSearch)));
             grid.filter(query,settingsSection(page));
-            if (!grid.results() && page!=settingsPage) {
+            EnableWindow(controls[ClearSettingsSearch],GetWindowTextLengthW(controls[SettingsSearch])>0);
+            if (!query.empty() && page!=settingsPage) {
                 auto all=settingsGrid(content);
                 all.filter(query);
-                if (all.results()) position(SearchAllSettings,contentLeft+24,grid.start+110,176,36);
+                if (all.results()>grid.results()) position(SearchAllSettings,contentLeft+24,grid.results() ? grid.bottom(grid.sections[size_t(settingsSection(page))],grid.results())+6 : grid.start+110,176,36);
             }
             position(SettingsSearch,contentLeft+10,123,content-276,24);
             position(ClearSettingsSearch,right-244,116,64,38);
@@ -6943,7 +6948,7 @@ struct Window {
             const std::array<std::vector<int>,4> fields{{
                 {WindowMode,Resolution,Aspect,Fps,HighFrameRate,Vsync,Audio},
                 {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,ColorCorrection,Brightness,ClearImage},
-                {GameplayMode,CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead,HudLayout},
+                {CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead,HudLayout},
                 {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
             for(size_t group=0;group<fields.size();++group) {
                 const int top=grid.sections[group];if(top<0)continue;
@@ -7392,6 +7397,7 @@ struct Window {
         if (waveStyle()) SetFocus(hwnd);
     }
     void refreshDeveloperActions() {
+        SetWindowTextW(controls[DevRoomAdmission],onlineShared->inviteOnlyRooms ? L"Restore room access" : L"Require room invitation");
         SetWindowTextW(controls[DevSample],developerSampling ? L"Pause sampling" : L"Start sampling");
         SetWindowTextW(controls[DevGuides],developerGuides ? L"Hide guides" : L"Show guides");
         pageDirty=true;
@@ -7435,6 +7441,29 @@ struct Window {
         case DevGuides:
             developerGuides=!developerGuides;
             break;
+        case DevRoomAdmission: {
+            onlineShared->inviteOnlyRooms=!onlineShared->inviteOnlyRooms;
+            status=onlineShared->inviteOnlyRooms ? L"New rooms you host will admit invited players only." : L"New rooms will use your usual access settings.";
+            break;
+        }
+        case DevInvitePause:
+        case DevClearInvites: {
+            std::lock_guard lock(onlineShared->mutex);
+            if (id==DevInvitePause) {
+                auto &until=onlineShared->invitesPausedUntil;
+                const auto now=std::chrono::steady_clock::now();
+                until=until>now ? decltype(now){} : now+std::chrono::minutes(10);
+                status=until>now ? L"Incoming match invites paused for ten minutes." : L"Incoming match invites resumed.";
+            } else {
+                auto &queue=onlineShared->notices;
+                const auto before=queue.size();
+                queue.erase(std::remove_if(queue.begin(),queue.end(),[](const Notice &notice){return notice.invite;}),queue.end());
+                const auto count=before-queue.size();
+                status=std::to_wstring(count)+L" pending match invites dismissed.";
+                PostMessageW(hwnd,onlineChanged,0,0);
+            }
+            break;
+        }
         case DevGuideReport: {
             const auto friends=messageFriends();
             size_t reachable=0;
@@ -7794,11 +7823,11 @@ struct Window {
         const auto activity=directory && directory->connected() ? statusLabel(profile_status(style ? style->availability : 0,running(),room!=nullptr,roomHost)) : profile ? std::wstring(L"Offline · local profile") : std::wstring(L"Create an online profile");
         text(dc,activity,g.friendsLeft+58,g.friendsBottom-65,g.friendsWidth-76,18,fonts.label,muted,DT_LEFT|DT_END_ELLIPSIS|DT_SINGLELINE|DT_NOPREFIX);
         }
-        caps(dc,L"DRAGON BALL Z",g.centre+24,133,g.centreWidth()-40,muted);
-        text(dc,L"Budokai 2",g.centre+24,164,g.centreWidth()-48,70,fonts.gameName,bannerTitle,DT_LEFT|DT_END_ELLIPSIS|DT_SINGLELINE|DT_NOPREFIX);
+        caps(dc,L"CHOOSE GAME",g.centre+24,133,g.centreWidth()-40,muted);
+
         const int statusLeft=g.centre+24;
         const auto mode=settings.speedrun ? L"Speedrun · "+wide(speedrun::category_label(speedrun::Category(settings.speedrun),settings.cpuDifficulty,settings.randomizer)) : std::wstring(L"Standard play");
-        const auto detail=busy() ? progressText() : disc ? L"USA disc verified · "+mode : std::wstring(L"Choose the original USA ISO to play.");
+        const auto detail=busy() ? progressText() : settings.gameplay ? std::wstring(L"Play checks the discs required for this game.") : disc ? L"USA disc verified · "+mode : std::wstring(L"Choose the original USA ISO to play.");
         text(dc,detail,statusLeft,244,g.centreRight-statusLeft-24,22,fonts.caption,disc ? green : muted,DT_LEFT|DT_END_ELLIPSIS|DT_SINGLELINE|DT_NOPREFIX);
         heading(dc,L"Rooms"+(roomRows.empty() ? std::wstring() : L" · "+std::to_wstring(roomRows.size())),g.centre+18,g.roomsTop+16,g.centreWidth()-170);
         if(roomRows.empty()) {
@@ -9564,7 +9593,7 @@ struct Window {
                         : L"Waiting for the Discord desktop client.";
         const wchar_t* notes[]={L"Window, presentation and sound. Game logic stays at 60 FPS; high frame rate smooths battles.",
             L"Renderer, image clarity and the resolution used for 3D scenes.",
-            L"Difficulty, textures and music. Speedrun categories enforce their own rules.",
+            L"Choose your title on Play. These options apply when supported by the game.",
             discordNote};
         for (size_t group=0;group<grid.sections.size();++group) {
             const int top=grid.sections[group];
@@ -9572,7 +9601,8 @@ struct Window {
             panelBox(dc,gl,top,gl+gw,grid.bottom(top,grid.visibleCount[group]));
             const COLORREF sectionColors[]{sky,green,gold,orange};
             fill(dc,{p(gl+10),p(top+16),p(gl+13),p(top+47)},sectionColors[group]);
-            text(dc,titles[group],gl+24,top+14,200,30,fonts.brand,ink);
+            const auto title=std::wstring(titles[group])+(textOf(SettingsSearch).empty() ? L"" : L"  ·  "+std::to_wstring(grid.visibleCount[group]));
+            text(dc,title,gl+24,top+14,200,30,fonts.brand,ink);
             text(dc,notes[group],gl+24,top+46,gw-48,20,fonts.caption,muted,
                  DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             for (int index=0;index<grid.visibleCount[group];++index) {
@@ -10114,7 +10144,7 @@ struct Window {
                 return;
             }
             if (std::find(onlineTabs.begin(),onlineTabs.end(),id)!=onlineTabs.end()) {
-                const bool active=id==onlineTabs[size_t(onlineView())];
+                const bool active=onlineView()<int(onlineTabs.size()) && id==onlineTabs[size_t(onlineView())];
                 const auto face=active ? mix(raised,orange,22) : mix(panel,hover,glowMix);
                 box(dc,r,face,active ? mix(orange,border,64) : border,9);
                 if (active) line(dc,r.left+p(12),r.bottom-p(4),r.right-r.left-p(24),orange);
@@ -11770,7 +11800,7 @@ struct Window {
         const auto n = GetModuleFileNameW(nullptr, exe, 32768);
         if (!n || n >= 32768)
             throw std::runtime_error("Cannot locate the game executable");
-        const bool companion = settings.gameplay != 0 && settings.speedrun == 0 && onlineArguments.empty();
+        const bool companion = settings.gameplay != 0 && !launchState && onlineArguments.empty();
         const bool budokai3 = companion && settings.gameplay == 3, budokai1 = companion && (settings.gameplay == 2 || settings.gameplay == 4);
         const bool budokai25 = companion && settings.gameplay == 1;
         const bool original = companion && settings.gameplay == 3, budokai15 = companion && settings.gameplay == 4;
@@ -11823,7 +11853,7 @@ struct Window {
             throw std::runtime_error("Cannot start the game process");
         CloseHandle(process.hThread);
         child = process.hProcess;
-        gameGuideGame=achievements::Game(companion && !budokai25 ? settings.gameplay : 0u);
+        gameGuideGame=achievements::Game(companion ? settings.gameplay : 0u);
         childStarted = std::chrono::steady_clock::now();
         try { achievementProgress = achievements::load(achievements::progress_path()); } catch (const std::exception &) {}
         status = online ? L"Online game running. Save tools unlock when you close it."
@@ -12748,6 +12778,7 @@ struct Window {
             });
             opened->on_invite([shared](const online::Invite &invite) {
                 std::lock_guard lock(shared->mutex);
+                if (std::chrono::steady_clock::now()<shared->invitesPausedUntil) return;
                 auto &queue = shared->notices;
                 queue.erase(std::remove_if(queue.begin(), queue.end(),
                                            [&](const Notice &old) { return old.invite && old.sender() == invite.from_id; }),
@@ -12847,8 +12878,9 @@ struct Window {
         view.title=L"OpenKai2 Guide";
         const auto unread=unreadMessages();
         if (unread) view.title+=L"  ·  "+std::to_wstring(unread)+L" unread";
-        view.hint=L"Ctrl+1–4 switches tabs  ·  ";
-        if (tab==GuideTab::friends || tab==GuideTab::messages) view.hint+=L"Ctrl+F finds friends  ·  ";
+        view.hint=L"Ctrl+1–5 switches tabs  ·  ";
+        if (tab==GuideTab::friends || tab==GuideTab::messages || tab==GuideTab::players) view.hint+=L"Ctrl+F searches players  ·  ";
+        if (tab==GuideTab::messages && unread) view.hint+=L"Ctrl+U opens unread  ·  ";
         view.hint+=gameGuideOpen ? L"Esc returns to game" : L"Esc closes";
         if (!guideStatus.empty()) view.hint=guideStatus;
         if (tab==GuideTab::notifications) {
@@ -12873,6 +12905,25 @@ struct Window {
         } else if (tab==GuideTab::achievements) {
             view.detail=guideAchievements();
             if (!running()) view.primary=L"Open achievements";
+        } else if (tab==GuideTab::players) {
+            const auto filter=searchText(trimmed(query));
+            const auto profile=activeProfile();
+            if (directory && profile) for (const auto &player:directory->players()) {
+                if (player.id==profile->id || isBlocked(player.id) || player.impostor) continue;
+                if (!matchesSearch(searchText(wide(player.name+" "+player.id)),filter)) continue;
+                view.friends.emplace_back(player.id,wide(player.name)+L"  ·  "+statusLabel(player.status));
+                if (player.id==peer) {
+                    view.detail=wide(player.name)+L"\r\n"+statusLabel(player.status)+L"\r\nOpenKai2 "+wide(player.version);
+                    if (isFriend(peer)) view.primary=L"Message";
+                    else {
+                        view.primary=requestedFriends.count(peer) ? L"Request sent" : L"Add friend";
+                        view.canAct=!friendRequestProblem(peer);
+                    }
+                    view.secondary=L"Copy profile ID";
+                }
+            }
+            std::sort(view.friends.begin(),view.friends.end(),[](const auto &a,const auto &b){return a.second<b.second;});
+            if (view.friends.empty()) view.detail=directory && directory->connected() ? L"No players match this view." : L"Connect to the lobby to see online players.";
         } else {
             const auto filter=searchText(trimmed(query));
             for (const auto &id : messageFriends()) {
@@ -12969,7 +13020,10 @@ struct Window {
                 return;
             }
             guideStatus.clear();
-            if (action==GuideAction::send && tab==GuideTab::messages) {
+            if (action==GuideAction::next && tab==GuideTab::messages) {
+                const auto unread=firstUnreadFriend();
+                if (!unread.empty()) guide.open_conversation(unread);
+            } else if (action==GuideAction::send && tab==GuideTab::messages) {
                 const auto body=utf8(trimmed(text));
                 if (!online::valid_message(body)) guideStatus=L"Enter a message of up to 480 UTF-8 bytes.";
                 else if (!directory || !isFriend(peer) || isBlocked(peer)) guideStatus=L"Connect with an online friend to send a message.";
@@ -12987,6 +13041,12 @@ struct Window {
                     answerNotice(action==GuideAction::primary);
                     guideStatus=status;
                 }
+            } else if (tab==GuideTab::players && !peer.empty() && !isBlocked(peer)) {
+                if (action==GuideAction::primary && isFriend(peer)) guide.open_conversation(peer);
+                else if (action==GuideAction::primary && !friendRequestProblem(peer) && directory->player(peer)) {
+                    if (directory->send_friend(peer,online::FriendKind::request)) { requestedFriends.insert(peer); guideStatus=L"Friend request sent."; }
+                    else guideStatus=L"Request failed. Check your connection.";
+                } else if (action==GuideAction::secondary && copyText(wide(peer))) guideStatus=L"Profile ID copied.";
             } else if (tab==GuideTab::friends && !peer.empty()) {
                 if (action==GuideAction::primary) guide.open_tab(GuideTab::messages);
                 else if (action==GuideAction::secondary && copyText(wide(peer))) guideStatus=L"Profile ID copied.";
@@ -13075,7 +13135,7 @@ struct Window {
             refreshOnlineLists();
         }
         layout();
-        focusControl(focus ? focus : splitNetwork() ? int(onlineTabs[size_t(section)]) : int(OnlineTab));
+        focusControl(focus ? focus : splitNetwork() && size_t(section)<onlineTabs.size() ? int(onlineTabs[size_t(section)]) : int(OnlineTab));
         pageDirty=true;
         InvalidateRect(hwnd,nullptr,FALSE);
     }
@@ -14109,12 +14169,13 @@ struct Window {
             hostingToken = online::new_id();
             const unsigned visibility = pendingInvitee.empty() ? settings.onlineVisibility
                                                                : settings.onlineVisibility == 0 ? 0u : 1u;
+            options.invitation_required=onlineShared->inviteOnlyRooms && hasDeveloperSession();
             options.password = utf8(password);
             options.invite_token = hostingToken;
             options.room = settings.onlineRoom;
             options.room_id = hostingRoom;
             options.listed = visibility != 2;
-            options.hidden = visibility == 1;
+            options.hidden = visibility == 1 || options.invitation_required;
         } else {
             hostingRoom.clear();
             auto address = utf8(target);
@@ -14408,15 +14469,12 @@ struct Window {
         if (!profileReady(id)) return;
         static constexpr unsigned modes[]={0u,1u,2u,4u,3u};
         const unsigned mode=modes[id-PlayBudokai2];
-        if (mode!=0u && settings.speedrun) {
-            status=L"Turn off Speedrun mode to play this game; speedruns use Budokai 2.";
-            error=true;
-            InvalidateRect(hwnd,nullptr,FALSE);
-            return;
-        }
         if (settings.gameplay!=mode) {
+            const auto previousMode=settings.gameplay;
             settings.gameplay=mode;
-            try { write_settings(settings_path(), settings); } catch (const std::exception&) {}
+            try { write_settings(settings_path(), settings); } catch (const std::exception &problem) {
+                settings.gameplay=previousMode; status=wide(problem.what()); error=true; layout(); return;
+            }
             if (controls.count(GameplayMode)) SendMessageW(controls[GameplayMode], CB_SETCURSEL, int(mode), 0);
             refreshWaveCategories();
         }
@@ -14431,6 +14489,7 @@ struct Window {
         if(id==PageBackAction && notification==BN_CLICKED) {goBackFromPage();return;}
         if(id>=PlayBudokai2 && id<=PlayBudokai3Original && notification==BN_CLICKED) {playGame(id);return;}
         if(id==PageTools && notification==BN_CLICKED) {showPageActions();return;}
+        if(id==SocialGuide && notification==BN_CLICKED) {openGuide(GuideTab::friends);return;}
         if(id==OpenGuide && notification==BN_CLICKED) {openGuide(GuideTab::messages);return;}
         if(id==OpenHelp && notification==BN_CLICKED) {openHelp();return;}
         if (id==OpenDeveloperStudio && notification==BN_CLICKED) {openDeveloperStudio();return;}
@@ -14457,7 +14516,7 @@ struct Window {
             applyGalleryDesign();
             return;
         }
-        if ((id>=DevSample && id<=DevApplyLook) || id==DevGuideReport) {
+        if ((id>=DevSample && id<=DevApplyLook) || id==DevGuideReport || id==DevInvitePause || id==DevClearInvites || id==DevRoomAdmission) {
             if (notification==BN_CLICKED && id!=DevToastKind && id!=DevLookChoice) developerAction(id);
             return;
         }
@@ -14611,10 +14670,10 @@ struct Window {
         if ((id == ResetDisplay || id == ResetGame) && notification == BN_CLICKED) {
             const std::vector<std::pair<int,int>> choices = id == ResetDisplay ?
                 std::vector<std::pair<int,int>>{{WindowMode,0},{Resolution,0},{Aspect,0},{Fps,6},{HighFrameRate,0},{Vsync,1},{Audio,1}} :
-                std::vector<std::pair<int,int>>{{CpuDifficulty,0},{HdTextures,0},{Music,0},{FpsCounter,0},{RandomizerMode,0},{LoadTimes,1},{RunAhead,0},{GameplayMode,0},{HudLayout,0}};
+                std::vector<std::pair<int,int>>{{CpuDifficulty,0},{HdTextures,0},{Music,0},{FpsCounter,0},{RandomizerMode,0},{LoadTimes,1},{RunAhead,0},{HudLayout,0}};
             for (auto [control, value] : choices) SendMessageW(controls[control], CB_SETCURSEL, value, 0);
             saveOptions();
-            if (id == ResetGame) { settings.randomizer=false; settings.ps2LoadTimes=true; settings.runAhead=0; settings.gameplay=0; refreshWaveCategories();
+            if (id == ResetGame) { settings.randomizer=false; settings.ps2LoadTimes=true; settings.runAhead=0; refreshWaveCategories();
                 SendMessageW(controls[SpeedrunRandomizer],CB_SETCURSEL,0,0); write_settings(settings_path(),settings); }
             status = id == ResetDisplay ? L"Display defaults restored. Undo is available." : L"Game defaults restored. Undo is available.";
             layout(); (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE); return;
@@ -15783,7 +15842,7 @@ struct Window {
         if (id == InstallUpdate) {
             if (staged) { installRequested = true; refreshEnabled(); }
             else if (release) start(Job::downloadUpdate);
-        } else if (id == Play && settings.gameplay != 0 && settings.speedrun == 0) {
+        } else if (id == Play && settings.gameplay != 0) {
             try {
                 const bool budokai1 = settings.gameplay == 2 || settings.gameplay == 4;
                 if (settings.gameplay == 1 && !disc_problem(settings.iso, "SLUS_207.79", L"Budokai 2").empty()) {
