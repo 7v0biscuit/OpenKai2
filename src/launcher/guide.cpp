@@ -455,9 +455,16 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         };
         const int unit=MulDiv(8,window_dpi(handle),96);
         const bool focus=(d.itemState&ODS_FOCUS)!=0;
-        fill(row,active || focus ? RGB(36,65,99) : roster ? RGB(19,33,56) : RGB(28,43,68));
+        const bool tabButton=d.CtlID>=first_tab && d.CtlID<first_tab+guide_tab_count;
+        const bool confirm=d.CtlID==send && !(d.itemState&ODS_DISABLED);
+        fill(row,active || focus ? RGB(37,59,89) : confirm ? RGB(61,43,35) : roster ? RGB(18,29,49) : RGB(26,38,62));
         RECT line=row;line.top=line.bottom-1;fill(line,RGB(53,75,102));
-        if (active || focus) {line=row;line.right=line.left+3;fill(line,self->accent_);}
+        if (active || focus || confirm) {
+            line=row;
+            if (tabButton) line.top=line.bottom-std::max(2,unit/3);
+            else line.right=line.left+std::max(2,unit/3);
+            fill(line,self->accent_);
+        }
         std::wstring label;
         if (roster && d.itemID<self->shown_.friends.size()) label=self->shown_.friends[d.itemID].second;
         else {wchar_t name[96]{};GetWindowTextW(d.hwndItem,name,96);label=name;}
@@ -499,10 +506,26 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
             const int y=p(5+(star*53)%46);
             SetPixelV(dc,x,y,RGB(87+star%49,125+star%55,166+star%60));
         }
-        auto bar = CreateSolidBrush(self->accent_);
-        RECT accentRect{0, 0, view.right, p(3)};
-        FillRect(dc, &accentRect, bar);
-        DeleteObject(bar);
+        // Layer two broad curves and a narrow accent over the star field.
+        const LONG right=view.right;
+        const POINT wave[]{{right/4,p(40)},{right/2,p(70)},{right*3/4,p(5)},{right,p(30)}};
+        const POINT flare[]{{right/2,p(52)},{right*2/3,p(41)},{right*4/5,p(23)},{right,p(38)}};
+        const auto curve=[&](const POINT (&points)[4], COLORREF color, int width) {
+            const auto pen=CreatePen(PS_SOLID,width,color);
+            const auto previous=SelectObject(dc,pen);
+            PolyBezier(dc,points,4);
+            SelectObject(dc,previous);
+            DeleteObject(pen);
+        };
+        curve(wave,RGB(39,69,110),p(10));
+        curve(wave,RGB(61,101,146),p(2));
+        curve(flare,RGB(122,84,68),std::max(1,p(1)));
+        const RECT accentRect{p(18),p(46),p(44),p(48)};
+        SetDCBrushColor(dc,self->accent_);
+        FillRect(dc,&accentRect,HBRUSH(GetStockObject(DC_BRUSH)));
+        const RECT footer{p(18),view.bottom-p(23),view.right-p(18),view.bottom-p(22)};
+        SetDCBrushColor(dc,RGB(55,76,102));
+        FillRect(dc,&footer,HBRUSH(GetStockObject(DC_BRUSH)));
         SelectObject(dc, self->font_);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, ink);

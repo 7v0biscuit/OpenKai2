@@ -1428,7 +1428,7 @@ struct Window {
             settingsHeight=grid.height();
         }
         if (page == wavePage) return pageVisibleHeight();
-        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 936 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 1024 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1060 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -6401,8 +6401,8 @@ struct Window {
             row({DevToastKind,DevToastPreview},568);
             position(DevGuides,left,686,std::min(190,width),38);
             row({DevRenderReport,DevStyleReport,DevGuideReport},744);
-            row({DevRoomAdmission,DevInvitePause,DevClearInvites},800);
-            row({DevFriendsOnlyInvites,DevLobbyReport},856);
+            row({DevRoomAdmission,DevInvitePause,DevClearInvites},890);
+            row({DevFriendsOnlyInvites,DevLobbyReport},942);
         } else if(page==helpPage) {
             const int diagnostics[]={CopySetup,OpenLogs,OpenIsoFolder};
             for (int i=0;i<int(std::size(diagnostics));++i) {
@@ -7616,6 +7616,10 @@ struct Window {
         heading(dc,L"Layout & reports",left,650,width);
         text(dc,L"Outline the scrollable viewport on launcher pages.",left+204,690,width-204,42,
              fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
+        panelBox(dc,contentLeft,812,right,998);
+        fill(dc,{p(left),p(833),p(left+3),p(854)},gold);
+        heading(dc,L"Lobby moderation",left+12,832,width-12);
+        caption(L"Manage room access and incoming match invitations for this profile.",858);
     }
     void openHelp() {
         if(page!=helpPage) {helpReturnPage=page;helpOrigin=navigationPage();}
@@ -9659,7 +9663,9 @@ struct Window {
             if (top<0) continue;
             panelBox(dc,gl,top,gl+gw,grid.bottom(top,grid.visibleCount[group]));
             const COLORREF sectionColors[]{sky,green,gold,orange};
-            fill(dc,{p(gl+10),p(top+16),p(gl+13),p(top+47)},sectionColors[group]);
+            const auto accent=sectionColors[group];
+            fill(dc,{p(gl+24),p(top+12),p(gl+53),p(top+14)},accent);
+            fill(dc,{p(gl+24),p(top+65),p(gl+gw-24),p(top+66)},mix(border,accent,40));
             const auto title=std::wstring(titles[group])+(textOf(SettingsSearch).empty() ? L"" : L"  ·  "+std::to_wstring(grid.visibleCount[group]));
             text(dc,title,gl+24,top+14,200,30,fonts.brand,ink);
             text(dc,notes[group],gl+24,top+46,gw-48,20,fonts.caption,muted,
