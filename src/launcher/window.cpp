@@ -1414,12 +1414,10 @@ struct Window {
     void scrollPage(int value) {
         scrollGliding=false;
         glideActive=false;
-        RemovePropW(hwnd,L"OpenKai2.Gliding");
         scrollPageNow(value);
+        RemovePropW(hwnd,L"OpenKai2.Gliding");
     }
     int scrollReported() const {
-        if (scrollGliding) SetPropW(hwnd,L"OpenKai2.Gliding",reinterpret_cast<HANDLE>(1));
-        else RemovePropW(hwnd,L"OpenKai2.Gliding");
         return scrollGliding ? scrollGoal : pageScroll;
     }
     void glideTo(int value) {
@@ -1435,7 +1433,8 @@ struct Window {
         scrollGoal=target;
         scrollGliding=target!=pageScroll || std::abs(scrollAt-target)>=0.5;
         SetPropW(hwnd,L"OpenKai2.ScrollPos",reinterpret_cast<HANDLE>(intptr_t(scrollReported())));
-        if (!scrollGliding) return;
+        if (!scrollGliding) { RemovePropW(hwnd,L"OpenKai2.Gliding"); return; }
+        SetPropW(hwnd,L"OpenKai2.Gliding",reinterpret_cast<HANDLE>(1));
         {
             std::lock_guard lock(animationMutex);
             glideActive=true;
@@ -1459,6 +1458,8 @@ struct Window {
             glideActive=false;
             scrollControls();
             redrawScrollViewport(true);
+            GdiFlush();
+            RemovePropW(hwnd,L"OpenKai2.Gliding");
         }
         SetPropW(hwnd,L"OpenKai2.ScrollPos",reinterpret_cast<HANDLE>(intptr_t(scrollReported())));
     }
@@ -6257,6 +6258,7 @@ struct Window {
                 pageScrollPositions[size_t(laidOutPage)]=pageScroll;
             const bool restoreScroll=page!=wavePage && (waveStyle() || navigatingBack);
             pageScroll=restoreScroll ? pageScrollPositions[size_t(page)] : 0;
+            RemovePropW(hwnd,L"OpenKai2.Gliding");
             laidOutPage=page;scrollGliding=false;glideActive=false;motions.clear();motionTick=false;pageDirty=true;
             wheelRemainder=0;
             focusAfterTransition=0;

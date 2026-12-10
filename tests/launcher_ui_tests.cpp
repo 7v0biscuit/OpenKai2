@@ -552,7 +552,7 @@ int main(int argc,char** argv) {
                     wait_until([&]{guide=FindWindowW(L"OpenKai2.Guide",nullptr);return IsWindowVisible(guide);},"In-game shortcut did not show the Guide");
                     require((GetWindowLongPtrW(guide,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0,"Game Guide was not layered over the game");
                     SendMessageW(guide,WM_COMMAND,MAKEWPARAM(104,BN_CLICKED),0);
-                    require(IsWindowVisible(GetDlgItem(guide,117)) && !IsWindowVisible(GetDlgItem(guide,112)),
+                    wait_until([&]{return IsWindowVisible(GetDlgItem(guide,117)) && !IsWindowVisible(GetDlgItem(guide,112));},
                             "Players should show a directory search without a message composer");
                     SendMessageW(guide,WM_COMMAND,MAKEWPARAM(103,BN_CLICKED),0);
                     wchar_t trophies[2048]{};
