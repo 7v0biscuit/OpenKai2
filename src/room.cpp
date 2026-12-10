@@ -126,6 +126,8 @@ bool Room::check_guest(Link &socket, std::string &problem) {
     };
     if (version != options_.version)
         return refuse("This room uses OpenKai2 " + options_.version + ". Both players need the same version.");
+    if (options_.invitation_required && (options_.invite_token.empty() || password!=options_.invite_token))
+        return refuse("This room requires a match invitation");
     if (password != options_.password && (options_.invite_token.empty() || password != options_.invite_token))
         return refuse("Wrong room password");
     if (!socket.send_text("OK\t" + clean(options_.name) + "\n")) {
@@ -203,7 +205,7 @@ void Room::run_host() {
         room.id = options_.room_id.empty() ? online::new_id() : options_.room_id;
         room.name = roomName;
         room.host = options_.name;
-        room.locked = !options_.password.empty();
+        room.locked = options_.invitation_required || !options_.password.empty();
         room.hidden = options_.hidden;
         room.port = port;
         room.version = options_.version;

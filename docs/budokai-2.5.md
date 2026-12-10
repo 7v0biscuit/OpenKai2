@@ -11,9 +11,7 @@ is shipped.
 
 ## Turning it on
 
-1. On the home screen, choose **Play Budokai 2.5** under **Game**, or set
-   **Gameplay** in **Settings → Game** to **Budokai 2.5 (Budokai 3 fights)**
-   and press **Play**.
+1. Choose **Play Budokai 2.5** under **Game** on the XMB. In the Classic layout, select Budokai 2.5 on **Play**, then press **Play game**.
 2. Budokai 2.5 needs two discs: your Budokai 2 USA ISO and your Budokai 3 USA
    ISO. The launcher asks for any it does not have yet, checks that each holds
    the right USA executable, and remembers them. The character importer under

@@ -246,7 +246,7 @@ struct SettingsLayout {
     bool list;
     int start=top;
     std::array<int,4> sections{};
-    static constexpr std::array<int,4> fields{7,9,9,12};
+    static constexpr std::array<int,4> fields{7,9,8,12};
     struct SearchField { const wchar_t *label,*terms; };
     static constexpr SearchField catalog[4][12]={
         {{L"WINDOW MODE",L"window mode fullscreen borderless windowed"},
@@ -265,8 +265,7 @@ struct SettingsLayout {
          {L"COLOR CORRECTION",L"color correction colour grading natural warm cool film vivid tone mapping"},
          {L"BRIGHTNESS",L"brightness gamma exposure"},
          {L"IMAGE PRESETS",L"image presets reset graphics defaults clear effect"}},
-        {{L"GAMEPLAY",L"gameplay budokai 1 3 1.5 2 2.5 story dragon universe"},
-         {L"CPU DIFFICULTY",L"cpu difficulty opponent level challenge"},
+        {{L"CPU DIFFICULTY",L"cpu difficulty opponent level challenge"},
          {L"HD TEXTURES",L"hd textures texture pack replacements"},
          {L"MUSIC",L"music soundtrack bgm"},
          {L"FPS COUNTER",L"fps counter frame rate overlay"},

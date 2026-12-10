@@ -7,9 +7,7 @@ sounds. No Budokai 3 data is needed.
 
 ## Turning it on
 
-1. On the home screen, choose **Play Budokai 1.5** under **Game**. You can
-   also set **Gameplay** to **Budokai 1.5 (Budokai 3 mechanics)** in
-   **Settings → Game** and press **Play**.
+1. Choose **Play Budokai 1.5** under **Game** on the XMB. In the Classic layout, select Budokai 1.5 on **Play**, then press **Play game**.
 2. The first time, the launcher asks for your Budokai USA ISO
    and remembers it; Budokai 1 and Budokai 1.5 share it.
 

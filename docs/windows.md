@@ -31,6 +31,8 @@ Bundled OpenKai2 Display lettering gives the interface a Budokai-inspired comic 
 and scales with Windows display scaling. The profile panel customizes your
 local profile. Friends appear on the left, the game and Play tools in the
 middle, and selected-room details on the right.
+Pick Budokai 1, 1.5, 2, 2.5 or 3 on Play. The launcher selects its runtime and discs and applies the saved options that title supports. A configured Budokai 2 speedrun category stays available when you return to that game.
+
 **Verify ISO** checks the selected disc or lets you choose another one.
 Smaller windows scroll the
 page while the header and navigation dock stay in place. The overlay editor

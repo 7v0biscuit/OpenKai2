@@ -13,7 +13,8 @@ inline constexpr size_t message_history_limit = 256;
 std::vector<online::DirectMessage> load_messages(const std::string &profile);
 void save_messages(const std::string &profile, const std::vector<online::DirectMessage> &messages);
 
-enum class GuideTab { notifications, friends, messages, achievements };
+enum class GuideTab { notifications, friends, messages, achievements, players, count };
+inline constexpr int guide_tab_count = int(GuideTab::count);
 enum class GuideAction { select, send, primary, secondary, next };
 
 struct GuideView {
@@ -32,8 +33,9 @@ public:
     void reset();
     void refresh();
     void open_tab(GuideTab tab) { if (hwnd_) switch_to(tab); }
-    void open_conversation(const std::string &peer);
-    void cycle(int direction) { switch_to(GuideTab((int(tab_)+direction+4)%4)); SetFocus(item(100+int(tab_))); }
+    void open_conversation(std::string peer);
+    void cycle(int direction) { switch_to(GuideTab((int(tab_)+direction+guide_tab_count)%guide_tab_count)); SetFocus(item(100+int(tab_))); }
+    void activate_row();
     void sent();
     bool contains(HWND handle) const;
     bool visible() const { return hwnd_ != nullptr; }

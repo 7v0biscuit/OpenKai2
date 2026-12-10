@@ -21,6 +21,7 @@ struct RoomOptions {
     unsigned delay = 0;
     std::string name = "Player", password, invite_token, version;
     std::string lobby, room, room_id;
+    bool invitation_required = false;
     bool listed = false, hidden = false, upnp = true;
 };
 
