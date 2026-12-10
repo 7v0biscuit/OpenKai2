@@ -340,6 +340,10 @@ void open_dropdown(HWND combo) {
     reveal_control(combo);
     SetForegroundWindow(GetAncestor(combo,GA_ROOT));
     RECT field{};GetClientRect(combo,&field);
+    // Enter the control again before clicking after a forced focus change.
+    POINT outside{-20,-20};
+    ClientToScreen(combo,&outside);
+    SetCursorPos(outside.x,outside.y);
     mouse_click(combo,field.right-10,(field.bottom-field.top)/2);
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
     while(!SendMessageW(combo,CB_GETDROPPEDSTATE,0,0) &&
