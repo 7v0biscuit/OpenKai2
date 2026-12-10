@@ -1442,6 +1442,17 @@ int main(int argc,char** argv) {
                 wait_until([&]{return IsWindowVisible(GetDlgItem(w,1101));},"Ctrl+K did not open the action finder");
                 SetWindowTextW(GetDlgItem(w,1101),L"controls");
                 require(SendMessageW(GetDlgItem(w,1102),LB_GETCOUNT,0,0)==1,"Action search did not narrow the results");
+                click(w,1593);
+                require(read_settings(settings_path()).launcherPins==std::vector<unsigned>{1003},
+                        "The finder did not save the pinned tool");
+                SetWindowTextW(GetDlgItem(w,1101),L"");
+                wchar_t pinned[64]{};
+                SendMessageW(GetDlgItem(w,1102),LB_GETTEXT,0,LPARAM(pinned));
+                require(std::wstring(pinned)==L"★  Controls","The pinned tool did not appear first");
+                click(w,1593);
+                require(read_settings(settings_path()).launcherPins.empty(),"Unpin did not update settings");
+                key_press('K',VK_CONTROL);
+                SetWindowTextW(GetDlgItem(w,1101),L"controls");
                 key_press(VK_RETURN);
                 wait_until([&]{return IsWindowVisible(GetDlgItem(w,1470)) && IsWindowVisible(GetDlgItem(w,410));},
                            "The action finder did not open Controls");
@@ -2065,7 +2076,7 @@ int main(int argc,char** argv) {
                 click(w,181);
                 SetWindowTextW(GetDlgItem(w,186),L"Second mod");
                 click(w,187);
-                SetWindowTextW(GetDlgItem(w,1494),L"Second");
+                SetWindowTextW(GetDlgItem(w,1494),L"mod Second");
                 require(SendMessageW(GetDlgItem(w,180),LB_GETCOUNT,0,0)==1,"Mod search did not narrow the load order");
                 SendMessageW(GetDlgItem(w,180),LB_SETCURSEL,0,0);
                 SendMessageW(w,WM_COMMAND,MAKEWPARAM(180,LBN_SELCHANGE),LPARAM(GetDlgItem(w,180)));
@@ -2076,6 +2087,11 @@ int main(int argc,char** argv) {
                         "Toggling a filtered mod changed the wrong load-order entry");
                 click(w,1496);
                 require(SendMessageW(GetDlgItem(w,180),LB_GETCOUNT,0,0)==2,"Clearing mod search did not restore the full load order");
+                SendMessageW(GetDlgItem(w,1495),CB_SETCURSEL,3,0);
+                SendMessageW(w,WM_COMMAND,MAKEWPARAM(1495,CBN_SELCHANGE),LPARAM(GetDlgItem(w,1495)));
+                require(SendMessageW(GetDlgItem(w,180),LB_GETCOUNT,0,0)==0,"Conflict filter included non-conflicting mods");
+                click(w,1496);
+                require(SendMessageW(GetDlgItem(w,180),LB_GETCOUNT,0,0)==2,"Resetting the conflict filter did not show every mod");
                 SendMessageW(w,WM_VSCROLL,SB_TOP,0);
                 click(w,188);
                 for(int id : {200,201,214,215,216,219,220})

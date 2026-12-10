@@ -105,6 +105,8 @@ struct Settings {
     unsigned homeCategory = 0;
     std::array<unsigned, 6> homeItems{};
     std::array<unsigned, tab_count> tabOrder = default_tab_order;
+    static constexpr size_t launcher_pin_limit=8;
+    std::vector<unsigned> launcherPins;
     unsigned hiddenTabs = 0;
     CustomColors launcherColors = no_custom_colors();
 };

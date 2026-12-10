@@ -217,6 +217,7 @@ int main() {
         s.startPage = 1;
         s.lastPage = 4;
         s.tabOrder = {5, 0, 3, 6, 7, 1, 2, 4};
+        s.launcherPins = {1240,1585,110};
         s.hiddenTabs = (1u << 1u) | (1u << 4u);
         s.launcherColors[0] = 0x0a0b0c;
         s.launcherColors[22] = 0xff00ff;
@@ -470,7 +471,7 @@ int main() {
                     read.windowWidth == 1180 && read.windowHeight == 760 && read.windowMaximized &&
                     read.speedrun == 2 && read.permadeath && read.fpsCounter && read.overlayItems == (0x5u | openkai2::speedrun::overlay_required) &&
                     read.overlayCorner == 3 && read.overlaySize == 3 && read.overlayBackground == 4 && read.overlayMargin == 2 && read.overlayShape == 1 && read.randomizer && read.gameplay == 4 && read.budokai1Iso == s.budokai1Iso && read.highFrameRate == 3 && !read.ps2LoadTimes && read.imageEffect == 6 && read.colorCorrection == 4 && read.hudLayout == 1 && read.brightness == 2 && read.launcherTheme == 3 && read.launcherAccent == 7 && read.startPage == 1 && read.lastPage == 4 &&
-                    read.tabOrder == s.tabOrder && read.hiddenTabs == s.hiddenTabs && read.launcherColors == s.launcherColors &&
+                    read.tabOrder == s.tabOrder && read.launcherPins == s.launcherPins && read.hiddenTabs == s.hiddenTabs && read.launcherColors == s.launcherColors &&
                     read.overlayTitle == "My \"Any%\" run" && read.overlaySplitNames == "Raditz, Nappa ,Vegeta" &&
                     read.overlaySplits == 3 && read.onlineName == "Son Goku" &&
                     read.onlineAddress == "203.0.113.7" && read.onlinePort == 7351 && read.onlineDelay == 4 &&

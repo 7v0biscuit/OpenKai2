@@ -368,7 +368,7 @@ enum Id {
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
     OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
-    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert, LatestRunLog
+    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert, LatestRunLog, ActionPin
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -1005,6 +1005,7 @@ struct Window {
     bool restoringSaveQuery=false;
     std::vector<mods::ModInfo> modList;
     std::vector<std::wstring> modLabels;
+    std::set<std::string> modsWithConflicts;
     std::vector<size_t> modRows;
     std::filesystem::path modFocus;
     std::shared_ptr<mods::SourceDisc> source, game;
@@ -1337,14 +1338,19 @@ struct Window {
             const auto haystack=title+L" "+actions[i].keywords;
             if (!matchesSearch(haystack,query)) continue;
             const auto recent=std::find(recentActions.begin(),recentActions.end(),i);
-            const int priority=query.empty() ? int(recent-recentActions.begin()) :
+            const auto pinned=std::find(settings.launcherPins.begin(),settings.launcherPins.end(),unsigned(action));
+            const int priority=query.empty() ? (pinned==settings.launcherPins.end()
+                ? int(recent-recentActions.begin()) : int(pinned-settings.launcherPins.end())) :
                 title==query ? 0 : title.find(query)==0 ? 1 : matchesSearch(title,query) ? 2 : 3;
             ranked.emplace_back(priority,i);
         }
         std::sort(ranked.begin(),ranked.end());
         for (const auto& result : ranked) {
             actionRows.push_back(result.second);
-            SendMessageW(list,LB_ADDSTRING,0,LPARAM(actions[result.second].name));
+            const auto &action=actions[result.second];
+            const auto label=std::find(settings.launcherPins.begin(),settings.launcherPins.end(),unsigned(action.id))==settings.launcherPins.end()
+                ? std::wstring(action.name) : L"★  "+std::wstring(action.name);
+            SendMessageW(list,LB_ADDSTRING,0,LPARAM(label.c_str()));
         }
         finderPlayers.clear();
         if (const auto profile = activeProfile(); profile && !query.empty()) {
@@ -1384,9 +1390,36 @@ struct Window {
             InvalidateRect(list,nullptr,FALSE);
         }
         EnableWindow(controls[ActionOpen],!actionRows.empty());
+        refreshFinderPin();
         EnableWindow(controls[ActionClear],GetWindowTextLengthW(controls[ActionSearch])>0);
         if (page==finderPage && wasEmpty!=actionRows.empty()) layout();
         (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
+    }
+    unsigned selectedFinderCommand() const {
+        const auto selected=SendMessageW(controls.at(ActionList),LB_GETCURSEL,0,0);
+        if (selected<0 || size_t(selected)>=actionRows.size()) return 0;
+        const auto index=actionRows[size_t(selected)];
+        return index<actions.size() ? unsigned(actions[index].id) : 0;
+    }
+    void refreshFinderPin() {
+        const auto id=selectedFinderCommand();
+        const auto &pins=settings.launcherPins;
+        const bool pinned=std::find(pins.begin(),pins.end(),id)!=pins.end();
+        SetWindowTextW(controls[ActionPin],pinned ? L"Unpin action" : L"Pin action");
+        EnableWindow(controls[ActionPin],id && (pinned || pins.size()<Settings::launcher_pin_limit));
+    }
+    void toggleFinderPin() {
+        const auto id=selectedFinderCommand();
+        if (!id) return;
+        auto next=settings;
+        auto &pins=next.launcherPins;
+        const auto found=std::find(pins.begin(),pins.end(),id);
+        if (found!=pins.end()) pins.erase(found);
+        else if (pins.size()<Settings::launcher_pin_limit) pins.push_back(id);
+        else return;
+        write_settings(settings_path(),next);
+        settings=std::move(next);
+        refreshActions();
     }
     void openActionFinder() {
         if(page==finderPage) {focusControl(ActionSearch);SendMessageW(controls[ActionSearch],EM_SETSEL,0,-1);return;}
@@ -5774,7 +5807,7 @@ struct Window {
                                                           {ProfileSectionUsers, L"Users"},
                                                           {ChooseIso, L"Choose ISO…"},
                                                           {FindAction, L"Find"},
-                                                          {ActionOpen, L"Open"}, {ActionClear,L"Clear"},
+                                                          {ActionOpen, L"Open"}, {ActionPin,L"Pin action"}, {ActionClear,L"Clear"},
                                                           {ActionClose, L"Back"},
                                                           {BackToPlay, L"Back to Play"},
                                                           {ClearSaveSearch, L"Clear"},
@@ -5875,7 +5908,7 @@ struct Window {
         combo(DevToastKind,{L"Social alert",L"Match alert",L"System alert",L"Message alert",L"Trophy alert"},0);
         combo(DevLookChoice,{L"Aurora Developer",L"Blueprint Pulse",L"Solar Circuit"},0);
         combo(NotificationFilter,{L"All alerts",L"Social",L"Game & trophies",L"System & tools"},0);
-        combo(ModScope,{L"All mods",L"Enabled",L"Disabled"},0);
+        combo(ModScope,{L"All mods",L"Enabled",L"Disabled",L"Conflicts"},0);
         combo(SaveSort, {L"Newest first", L"Oldest first", L"Name"}, 0);
         combo(DiscordActivity,{L"Off",L"Game only",L"Launcher & game"},settings.discord_activity_choice());
         hint(DiscordActivity,L"Game only shares gameplay activity. Off hides OpenKai2 activity entirely.");
@@ -6163,7 +6196,7 @@ struct Window {
         EnableWindow(controls[ModRemove], modding && modChosen && contentRow >= 0 && size_t(contentRow) < contentSlots.size() &&
                                               (contentSlots[size_t(contentRow)] || contentStages[size_t(contentRow)]));
         EnableWindow(controls[ModContents],!busy());
-        EnableWindow(controls[ClearModSearch],GetWindowTextLengthW(controls[ModSearch])>0);
+        EnableWindow(controls[ClearModSearch],GetWindowTextLengthW(controls[ModSearch])>0 || selected(ModScope)>0);
         for (int id : {ModToggle, ModUp, ModDown})
             EnableWindow(controls[id], modding && chosenMod >= 0 && size_t(chosenMod) < modList.size() &&
                                            (id != ModUp || chosenMod > 0) &&
@@ -6425,6 +6458,7 @@ struct Window {
             position(ActionList, contentLeft + 20, 258, content - 40, h - 366);
             if (actionRows.empty()) conceal(ActionList);
             position(ActionOpen, right - 160, h - 94, 140, 38);
+            position(ActionPin,right-314,h-94,144,38);
         } else if(page==achievementsPage) {
             const int row=324,gap=12;
             position(RaGame,right-246,136,222,36);
@@ -8632,10 +8666,13 @@ struct Window {
         panelBox(dc, contentLeft, 334, right, panelBottom);
 
         heading(dc, gameSaveList() ? L"Memory card" : L"Backup history", contentLeft + 20, 348, content - 390);
-        if (disc)
-            text(dc, std::to_wstring(gameSaveList() ? savedGames.size() : backups.size()) +
-                 (gameSaveList() ? L" saves" : L" backups"),
-                 right - 340, 350, 140, 20, fonts.caption, muted, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
+        if (disc) {
+            const auto shown=gameSaveList() ? savedGames.size() : backups.size();
+            auto count=std::to_wstring(shown);
+            if (shown!=unfilteredSaveCount) count+=L" of "+std::to_wstring(unfilteredSaveCount);
+            text(dc,count+(gameSaveList() ? L" saves" : L" backups"),right-360,350,160,20,
+                 fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+        }
         if (!emptySaveList())
             text(dc, gameSaveList() ? L"Select saves to delete. A recovery backup is created first."
                                    : L"Select one to restore, or several to delete. Ctrl / Shift selects more.",
@@ -9934,8 +9971,8 @@ struct Window {
                 panelBox(memory, contentLeft, 112, contentLeft + content, pageHeight - 40);
                 heading(memory, L"Quick access", contentLeft + 20, 128, content - 220);
                 const auto* hint=lastFinderQuery.empty() && !recentActions.empty()
-                    ? L"Recently used tools appear first. Type a page, tool, setting, or player name to search."
-                    : L"Search for a page, setting, tool, or player. Use the arrow keys and Enter to open a result.";
+                    ? L"Pinned tools appear first, followed by recently used tools."
+                    : L"Search for a page, setting, tool, or player. Pin frequently used actions.";
                 text(memory,hint,contentLeft+20,168,content-40,24,fonts.caption,muted,
                      DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 if (actionRows.empty()) text(memory,L"No matching results. Try a shorter name or a profile ID.",
@@ -10817,6 +10854,7 @@ struct Window {
         saveControls(next, wide(input::pad_button_names[size_t(code)]) + L" is now " + wide(input::button_names[index]) +
                                (moved.empty() ? L"." : L", and no longer " + moved + L"."));
     }
+    size_t unfilteredSaveCount=0;
     void refreshBackups() {
         const bool games=gameSaveList();
         const auto list=controls[BackupList];
@@ -10836,13 +10874,14 @@ struct Window {
         saveListShowsGames=games;
         savedGames = disc ? list_card_saves(card()) : std::vector<std::string>{};
         backups = disc ? list_backups(backupPath()) : std::vector<std::filesystem::path>{};
+        unfilteredSaveCount=games ? savedGames.size() : backups.size();
         const auto query = searchText(trimmed(textOf(SaveSearch)));
         savedGames.erase(std::remove_if(savedGames.begin(), savedGames.end(), [&](const std::string &name) {
             const auto label = name == "BASLUS-20779DBZ2" ? L"Budokai 2 USA " + wide(name) : wide(name);
-            return !query.empty() && searchText(label).find(query)==std::wstring::npos;
+            return !matchesSearch(searchText(label),query);
         }), savedGames.end());
         backups.erase(std::remove_if(backups.begin(), backups.end(), [&](const std::filesystem::path &file) {
-            return !query.empty() && searchText(file.filename().wstring()).find(query)==std::wstring::npos;
+            return !matchesSearch(searchText(file.filename().wstring()),query);
         }), backups.end());
         std::sort(savedGames.begin(), savedGames.end());
         if (selected(SaveSort) == 1) std::reverse(backups.begin(), backups.end());
@@ -10937,7 +10976,7 @@ struct Window {
         const auto anchor=top>=0 && size_t(top)<modRows.size() && modRows[size_t(top)]<modList.size()
             ? modList[modRows[size_t(top)]].folder : std::filesystem::path{};
         if (index>=0 && size_t(index)<modList.size()) modFocus=modList[size_t(index)].folder;
-        const auto query=ui::searchTerms(searchText(trimmed(textOf(ModSearch))));
+        const auto query=searchText(trimmed(textOf(ModSearch)));
         const int scope=selected(ModScope);
         const bool visible=(GetWindowLongPtrW(list,GWL_STYLE)&WS_VISIBLE)!=0;
         if (visible) SendMessageW(list,WM_SETREDRAW,FALSE,0);
@@ -10946,9 +10985,10 @@ struct Window {
         int selection=-1,topRow=-1;
         for (size_t i=0;i<modList.size();++i) {
             const auto& mod=modList[i];
-            if ((scope==1 && !mod.enabled) || (scope==2 && mod.enabled)) continue;
-            const auto text=searchText(wide(mod.name+" "+mod.author)+L" "+mod.folder.filename().wstring());
-            if (!std::all_of(query.begin(),query.end(),[&](const auto& word){return text.find(word)!=std::wstring::npos;})) continue;
+            if ((scope==1 && !mod.enabled) || (scope==2 && mod.enabled) ||
+                (scope==3 && !modsWithConflicts.count(mod.name))) continue;
+            const auto text=searchText(wide(mod.name+" "+mod.author+" "+mod.description)+L" "+mod.folder.filename().wstring());
+            if (!matchesSearch(text,query)) continue;
             const auto row=SendMessageW(list,LB_ADDSTRING,0,LPARAM(modLabels[i].c_str()));
             if (row<0) continue;
             modRows.push_back(i);
@@ -11023,10 +11063,15 @@ struct Window {
         modList=mods::scan_mods(mods::default_mods_directory());
         modRows.clear();
         modLabels.clear();
+        modsWithConflicts.clear();
         std::vector<mods::ModConflict> conflicts;
         try {
             conflicts = mods::mod_conflicts(modList);
         } catch (const std::exception &) {
+        }
+        for (const auto &conflict:conflicts) {
+            modsWithConflicts.insert(conflict.earlier);
+            modsWithConflicts.insert(conflict.later);
         }
         for (const auto& mod:modList) {
             std::wstring label=std::to_wstring(modLabels.size()+1)+(mod.enabled ? L"  ·  On  ·  " : L"  ·  Off  ·  ")+wide(mod.name);
@@ -14820,6 +14865,8 @@ struct Window {
             return;
         }
         if (id == FindAction && notification == BN_CLICKED) { openActionFinder(); return; }
+        if (page==finderPage && id==ActionPin && notification==BN_CLICKED) {toggleFinderPin();return;}
+        if (page==finderPage && id==ActionList && notification==LBN_SELCHANGE) {refreshFinderPin();return;}
         if (id==ActionClear && notification==BN_CLICKED) {
             SetWindowTextW(controls[ActionSearch],L"");
             focusControl(ActionSearch);
@@ -15639,7 +15686,9 @@ struct Window {
             return;
         }
         if (id==ClearModSearch && notification==BN_CLICKED) {
-            SetWindowTextW(controls[ModSearch],L"");
+            SendMessageW(controls[ModScope],CB_SETCURSEL,0,0);
+            if (GetWindowTextLengthW(controls[ModSearch])) SetWindowTextW(controls[ModSearch],L"");
+            else command(ModScope,CBN_SELCHANGE);
             focusControl(ModSearch);
             return;
         }
@@ -17427,6 +17476,7 @@ int run_window(const LaunchDiscs &discs,unsigned guideProcess) {
             if (count > 0) {
                 const auto row = SendMessageW(list, LB_GETCURSEL, 0, 0);
                 SendMessageW(list, LB_SETCURSEL, WPARAM(std::clamp<LRESULT>(row + (message.wParam == VK_DOWN ? 1 : -1), 0, count - 1)), 0);
+                state.refreshFinderPin();
             }
             continue;
         }
