@@ -291,6 +291,14 @@ Settings read_settings(const std::filesystem::path &file) {
             }
             row.clear();
         }
+        else if (key == "launcher_pins") {
+            for (unsigned pin=0;row>>pin;) {
+                if (pin>0 && pin<=65535 && s.launcherPins.size()<Settings::launcher_pin_limit &&
+                    std::find(s.launcherPins.begin(),s.launcherPins.end(),pin)==s.launcherPins.end())
+                    s.launcherPins.push_back(pin);
+            }
+            row.clear();
+        }
         else if (key == "launcher_tabs") {
             std::vector<unsigned> values;
             for (unsigned value = 0; row >> value;)
@@ -572,7 +580,12 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         << "\nlauncher_tabs";
     for (unsigned tab : s.tabOrder)
         out << ' ' << tab;
-    out << ' ' << s.hiddenTabs << "\nlauncher_tab_layout 2\nlauncher_colors";
+    out << ' ' << s.hiddenTabs << "\nlauncher_tab_layout 2";
+    if (!s.launcherPins.empty()) {
+        out << "\nlauncher_pins";
+        for (const auto pin:s.launcherPins) out << ' ' << pin;
+    }
+    out << "\nlauncher_colors";
     for (int32_t value : s.launcherColors)
         out << ' ' << value;
     out << "\nspeedrun " << s.speedrun << ' ' << s.permadeath
