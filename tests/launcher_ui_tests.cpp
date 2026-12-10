@@ -1209,7 +1209,11 @@ int main(int argc,char** argv) {
                     require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==0,
                             "Profile actions exposed Developer Studio without a verified developer profile");
                     command(1100);
-                    wait_until([&]{return IsWindowVisible(GetDlgItem(w,1593));},"Switching to Quick Access did not restore pins");
+                    wait_until([&]{
+                        wchar_t title[128]{};
+                        GetWindowTextW(w,title,int(std::size(title)));
+                        return std::wcsstr(title,L"Find an action")!=nullptr;
+                    },"Switching to Quick Access did not restore the global finder");
                     command(1470);
                     wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderSearch));},"Back did not leave Quick Access");
                     const std::array<int,4> settingFields{143,140,151,302};
@@ -1535,9 +1539,14 @@ int main(int argc,char** argv) {
                 require(SendMessageW(GetDlgItem(w,1102),LB_FINDSTRINGEXACT,WPARAM(-1),LPARAM(L"Controls"))!=LB_ERR,
                         "Play actions did not contain their Controls shortcut");
                 click(w,1100); // Use Find all here. Ctrl+K is exercised independently from the Controls page.
-                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1593));},"Find all did not switch to Quick Access");
+                wait_until([&]{
+                    wchar_t title[128]{};
+                    GetWindowTextW(w,title,int(std::size(title)));
+                    return std::wcsstr(title,L"Find an action")!=nullptr;
+                },"Find all did not switch to Quick Access");
                 SetWindowTextW(GetDlgItem(w,1101),L"controls");
                 require(SendMessageW(GetDlgItem(w,1102),LB_GETCOUNT,0,0)==1,"Action search did not narrow the results");
+                reveal_control(GetDlgItem(w,1593));
                 click(w,1593);
                 require(read_settings(settings_path()).launcherPins==std::vector<unsigned>{1003},
                         "The finder did not save the pinned tool");
@@ -1545,6 +1554,7 @@ int main(int argc,char** argv) {
                 wchar_t pinned[64]{};
                 SendMessageW(GetDlgItem(w,1102),LB_GETTEXT,0,LPARAM(pinned));
                 require(std::wstring(pinned)==L"★  Controls","The pinned tool did not appear first");
+                reveal_control(GetDlgItem(w,1593));
                 click(w,1593);
                 require(read_settings(settings_path()).launcherPins.empty(),"Unpin did not update settings");
                 key_press('K',VK_CONTROL);
@@ -1568,6 +1578,7 @@ int main(int argc,char** argv) {
                 wchar_t resultLabel[128]{};
                 SendMessageW(GetDlgItem(w,1102),LB_GETTEXT,0,LPARAM(resultLabel));
                 require(std::wstring(resultLabel)==L"Renderer  ·  Graphics settings","Finder did not rank the matching setting first");
+                reveal_control(GetDlgItem(w,1103));
                 click(w,1103);
                 wait_until([&] {
                     wchar_t title[128]{};
@@ -1953,6 +1964,7 @@ int main(int argc,char** argv) {
                 click(w,1471);
                 SetWindowTextW(GetDlgItem(w,1101),L"undo settings");
                 require(SendMessageW(GetDlgItem(w,1102),LB_GETCOUNT,0,0)==1,"Theme colors did not offer Undo");
+                reveal_control(GetDlgItem(w,1103));
                 click(w,1103);
                 const auto afterUndo=read_settings(settings_path());
                 require(afterUndo.launcherTheme==beforePaste.launcherTheme && afterUndo.launcherAccent==beforePaste.launcherAccent &&
