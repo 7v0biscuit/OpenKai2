@@ -368,7 +368,7 @@ enum Id {
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
     OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
-    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert
+    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert, LatestRunLog
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -1259,6 +1259,7 @@ struct Window {
         {OpenProfileGallery,L"Card design gallery",L"compare covers portrait orbit split panorama profile backdrop"},
         {SpeedrunTab, L"Speedrun", L"timer categories splits"},
         {OpenOverlay, L"Customize speedrun overlay", L"split images png jpeg gif"},
+        {LatestRunLog,L"Open latest speedrun log",L"run history timing verification report"},
         {OpenImporter,L"Import from a disc",L"characters stages movesets capsules mod tool"},
         {ModsTab, L"Mods", L"characters stages import"},
         {ModInstall,L"Install mod package",L"zip local mods"},
@@ -14665,7 +14666,7 @@ struct Window {
         case hostPage: add({{FriendsPopout,L"Pop-out friends"}});break;
         case playersPage: case friendsPage:
             add({{FocusOnlineSearch,L"Focus player search"},{FriendsPopout,L"Pop-out friends"}});break;
-        case speedrunPage: add({{OpenOverlay,L"Customize speedrun overlay"},{OpenHelp,L"Keyboard shortcuts"}});break;
+        case speedrunPage: add({{OpenOverlay,L"Customize speedrun overlay"},{LatestRunLog,L"Open latest run log"},{OpenHelp,L"Keyboard shortcuts"}});break;
         case modsPage: add({{ModInstall,L"Install a mod package…"},{ModFolder,L"Open mods folder"},
                             {ModRefresh,L"Refresh installed mods"},{OpenImporter,L"Import from a disc"}});break;
         case savesPage: add({{FocusOnlineSearch,L"Search saves and backups"},{Backup,L"Create a backup"},
@@ -15719,6 +15720,26 @@ struct Window {
             refreshSplits();
             refreshTimingRules();
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
+            return;
+        }
+        if (id==LatestRunLog && notification==BN_CLICKED) {
+            const auto folder=data_directory()/"logs"/"speedruns";
+            std::filesystem::path latest;
+            std::error_code scanError;
+            for (std::filesystem::directory_iterator file(folder,scanError),end; !scanError && file!=end; file.increment(scanError)) {
+                const auto filename=file->path().filename().wstring();
+                std::error_code typeError;
+                if (filename.rfind(L"run-",0)==0 && file->path().extension()==L".log" &&
+                    file->is_regular_file(typeError) && (latest.empty() || latest.filename().wstring()<filename))
+                    latest=file->path();
+            }
+            status=L"No saved speedrun logs yet.";
+            if (!latest.empty()) {
+                const auto opened=reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",latest.c_str(),nullptr,nullptr,SW_SHOWNORMAL));
+                status=opened>32 ? L"Opened "+latest.filename().wstring()+L"." : L"The latest run log could not be opened.";
+            }
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if (id == OpenLogs && notification == BN_CLICKED) {
