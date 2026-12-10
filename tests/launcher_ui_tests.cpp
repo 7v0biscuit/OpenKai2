@@ -1362,7 +1362,11 @@ int main(int argc,char** argv) {
                     SendMessageW(w,WM_NCACTIVATE,TRUE,0);
                     open_dropdown(fps);key_press(VK_HOME);
                     wait_until([&]{return SendMessageW(fps,CB_GETCURSEL,0,0)==0;},"The focus test did not receive its dropdown preview");
-                    other.away();other.back(w);
+                    other.away();
+                    wait_until([&]{return !SendMessageW(fps,CB_GETDROPPEDSTATE,0,0) &&
+                                           !GetPropW(w,L"OpenKai2.PendingUi");},
+                               "Switching applications left the dropdown open");
+                    other.back(w);
                     require(!SendMessageW(fps,CB_GETDROPPEDSTATE,0,0) && read_settings(settings_path()).fps==240,
                             "Switching applications saved an unconfirmed dropdown choice or left its popup open");
                     SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);SCROLLINFO before{sizeof(before),SIF_POS},after{sizeof(after),SIF_POS};
