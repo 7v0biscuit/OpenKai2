@@ -26,6 +26,18 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #endif
 
 namespace openkai2 {
+void publish_game_scene(void *window, GameScene scene) {
+#ifdef _WIN32
+    const auto hwnd=static_cast<HWND>(window);
+    const auto value=reinterpret_cast<HANDLE>(uintptr_t(scene)+1);
+    if (hwnd && GetPropW(hwnd,L"OpenKai2.GameScene")!=value)
+        SetPropW(hwnd,L"OpenKai2.GameScene",value);
+#else
+    (void)window;
+    (void)scene;
+#endif
+}
+
 void attach_game_guide(void *window, unsigned mode) {
 #ifdef _WIN32
     const auto game = static_cast<HWND>(window);

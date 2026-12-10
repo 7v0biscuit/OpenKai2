@@ -32,5 +32,7 @@ public:
 };
 
 void use_full_host_performance();
+enum class GameScene : unsigned { playing, menus, battle, dragon_world, tournament, versus, online_battle, speedrun };
+void publish_game_scene(void *window, GameScene scene);
 void attach_game_guide(void *window, unsigned mode);
 }

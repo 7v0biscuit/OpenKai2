@@ -434,6 +434,15 @@ void service_rooms_invites_passwords() {
     require(wait_for([&] { return piccolo.players().size() == 1 && krillin.players().size() == 1; }),
             "launchers see each other");
     require(krillin.players()[0].name == "Piccolo", "player names are shown");
+    const auto now=int64_t(std::time(nullptr));
+    const std::string match(64,'a');
+    piccolo.set_activity({1,6,now,0,match});
+    require(wait_for([&] {
+        const auto activity=krillin.player(piccolo.id())->activity;
+        return activity.game==1 && activity.scene==6 && activity.started==now && activity.match==match;
+    }),"signed game activity did not reach the roster");
+    piccolo.set_activity({});
+    require(wait_for([&]{return krillin.player(piccolo.id())->activity.game==0;}),"ended session stayed visible");
     openkai2::mqtt::Client relayObserver;
     relayObserver.on_message([&](const std::string &, const std::string &payload) {
         encrypted_on_wire = payload.find("Sparring at seven?")==std::string::npos;

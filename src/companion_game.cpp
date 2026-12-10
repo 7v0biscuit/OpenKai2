@@ -244,9 +244,10 @@ struct GameTrophies {
         const double now = GetTime();
         if (state.field != tick && !high_frame_rate_drawing()) {
             state.field = tick;
+            const bool fighting=state.battle && state.battle(runtime.memory().getRDRAM());
+            publish_game_scene(GetWindowHandle(), fighting ? GameScene::battle : GameScene::playing);
             if (IsWindowFocused() && state.previous && state.battle) {
                 const auto mem=runtime.memory().getRDRAM();
-                const bool fighting=state.battle(mem);
                 auto &p=state.tracker.progress();
                 const auto before=p;
                 const double step=std::clamp(now-state.previous,0.0,0.25);

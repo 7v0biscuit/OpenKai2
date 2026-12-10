@@ -22,9 +22,16 @@ struct Room {
     bool locked = false, hidden = false;
 };
 
+struct GameActivity {
+    unsigned game = 0, scene = 0;
+    int64_t started = 0, updated = 0;
+    std::string match;
+};
+
 struct Player {
     std::string id, name, status, version;
     bool impostor = false;
+    GameActivity activity;
 };
 
 std::string name_key(const std::string &name);
@@ -105,6 +112,7 @@ class Directory {
     bool open(const std::string &server, const Profile &profile, const std::string &version, std::string &error);
     void close();
     bool connected() const { return client_.connected(); }
+    void set_activity(GameActivity activity);
     void set_status(const std::string &status);
     bool invite(const std::string &player_id, const std::string &room_id, const std::string &token);
     bool send_friend(const std::string &player_id, FriendKind kind);
@@ -142,6 +150,8 @@ class Directory {
     mutable std::mutex mutex_;
     std::map<std::string, Room> rooms_;
     std::map<std::string, Player> players_;
+    GameActivity publishedActivity_;
+    std::map<std::string, GameActivity> activities_;
     std::map<std::string, Card> cards_;
     std::optional<Card> card_;
     uint64_t cardRevision_ = 0;

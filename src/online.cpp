@@ -673,6 +673,7 @@ bool Directory::open(const std::string &server, const Profile &profile, const st
     client_.subscribe(std::string(prefix) + "rooms/+");
     client_.subscribe(std::string(prefix) + "hidden/+");
     client_.subscribe(std::string(prefix) + "players/+");
+    client_.subscribe(std::string(prefix) + "activity/+");
     client_.subscribe(std::string(prefix) + "invites/" + profile_.id);
     client_.subscribe(std::string(prefix) + "friends/" + profile_.id + "/+");
     {
@@ -725,6 +726,8 @@ void Directory::close() {
     std::lock_guard lock(mutex_);
     rooms_.clear();
     players_.clear();
+    activities_.clear();
+    publishedActivity_ = {};
     cards_.clear();
     cardSent_ = false;
     flairs_.clear();
@@ -732,6 +735,30 @@ void Directory::close() {
     links_.clear();
     linkSent_ = false;
     messageKeys_.clear();
+}
+
+void Directory::set_activity(GameActivity activity) {
+    if (nameTaken_) return;
+    const auto now = int64_t(std::time(nullptr));
+    {
+        std::lock_guard lock(mutex_);
+        const auto &old = publishedActivity_;
+        if (activity.game == old.game && activity.scene == old.scene && activity.started == old.started &&
+            activity.match == old.match && (!activity.game || now - old.updated < 30)) return;
+        activity.updated = now;
+        publishedActivity_ = activity;
+    }
+    std::string body = std::to_string(activity.game) + '\t' + std::to_string(activity.scene) + '\t' +
+        std::to_string(activity.started) + '\t' + std::to_string(now) + '\t' + activity.match;
+    client_.publish(std::string(prefix) + "activity/" + profile_.id, body + '\t' +
+                    signed_by(profile_, "activity\t" + body), true);
+}
+
+static GameActivity current_activity(const std::map<std::string, GameActivity> &activities, const std::string &id) {
+    const auto found = activities.find(id);
+    if (found != activities.end() && found->second.updated >= int64_t(std::time(nullptr)) - 90)
+        return found->second;
+    return {};
 }
 
 void Directory::set_status(const std::string &status) {
@@ -818,6 +845,7 @@ std::vector<Player> Directory::players() const {
     for (const auto &[id, player] : players_)
         if (id != profile_.id) {
             out.push_back(player);
+            out.back().activity = current_activity(activities_, id);
             const auto found = names_.find(name_topic(player.name));
             out.back().impostor = found != names_.end() && found->second.first != id;
         }
@@ -846,6 +874,7 @@ std::optional<Player> Directory::player(const std::string &id) const {
     if (found == players_.end())
         return std::nullopt;
     Player player = found->second;
+    player.activity = current_activity(activities_, id);
     const auto claim = names_.find(name_topic(player.name));
     player.impostor = claim != names_.end() && claim->second.first != id;
     return player;
@@ -906,6 +935,23 @@ void Directory::received(const std::string &topic, const std::string &payload) {
             if (held != names_.end() && held->second.first != claim->first)
                 return;
             names_[hash] = *claim;
+        } else if (rest.rfind("activity/", 0) == 0) {
+            const auto id = rest.substr(9);
+            if (!valid_id(id) || payload.size() > 256) return;
+            const auto values = fields(payload);
+            if (values.size()!=6 || !signed_ok(id, "activity\t" + payload.substr(0, payload.rfind('\t')), values.back())) return;
+            auto number = [](const std::string &value) -> int64_t {
+                if (value.empty() || value.size()>12 || value.find_first_not_of("0123456789")!=value.npos) return -1;
+                return std::strtoll(value.c_str(),nullptr,10);
+            };
+            const auto game=number(values[0]), scene=number(values[1]), started=number(values[2]), updated=number(values[3]);
+            const auto now=int64_t(std::time(nullptr));
+            if (game<0 || game>5 || scene<0 || scene>7 || started<0 || started>updated ||
+                updated<now-90 || updated>now+30 || (!values[4].empty() && (values[4].size()!=64 || !valid_id(values[4])))) return;
+            const auto old=activities_.find(id);
+            if (old!=activities_.end() && old->second.updated>updated) return;
+            if (activities_.size()<2000 || old!=activities_.end())
+                activities_[id]={unsigned(game),unsigned(scene),started,updated,values[4]};
         } else if (rest.rfind("players/", 0) == 0) {
             const std::string id = rest.substr(8);
             if (payload.empty())
