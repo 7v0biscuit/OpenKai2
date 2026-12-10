@@ -772,6 +772,11 @@ int main(int argc,char** argv) {
                     PostMessageW(popup,WM_CLOSE,0,0);
                     wait_until([&]{return !IsWindow(popup);},"The reopened Friends window did not close");
                     command(people);
+                    SendMessageW(ctl(1408),CB_SETCURSEL,2,0);
+                    command(1408,CBN_SELCHANGE);
+                    require(read_settings(settings_path()).views.players==2,"The online player view did not save");
+                    command(1595);
+                    require(read_settings(settings_path()).views.players==0,"Reset did not restore the default online player view");
                     require(!IsWindowVisible(ctl(directPassword)) && !IsWindowVisible(ctl(friendScope)),
                             "Online Players showed the Host or Friends interface");
                     SetWindowTextW(ctl(peopleSearch),L"unmatched directory query");
@@ -932,6 +937,13 @@ int main(int argc,char** argv) {
                     command(1210);
                     SendMessageW(ctl(1492),CB_SETCURSEL,0,0);
                     command(1492,CBN_SELCHANGE);
+                    const auto alertCount=SendMessageW(ctl(1590),LB_GETCOUNT,0,0);
+                    require(alertCount>0,"Notification history is empty");
+                    command(1344);
+                    wait_until([&]{return !IsWindowVisible(ctl(1590)) && IsWindowVisible(ctl(1594));},
+                               "Clearing history did not offer Undo");
+                    command(1594);
+                    require(SendMessageW(ctl(1590),LB_GETCOUNT,0,0)==alertCount,"Undo did not restore cleared alerts");
                     const auto messageAlert=SendMessageW(ctl(1590),LB_FINDSTRINGEXACT,WPARAM(-1),LPARAM(L"New message"));
                     require(messageAlert>=0,"Message alert did not appear in history");
                     SendMessageW(ctl(1590),LB_SETCURSEL,WPARAM(messageAlert),0);
@@ -1467,6 +1479,18 @@ int main(int argc,char** argv) {
                         "Finder did not clear its search");
                 key_press(VK_ESCAPE);
                 wait_until([&]{return IsWindowVisible(GetDlgItem(w,410));},"Finder Escape did not return to Controls");
+                click(w,1100);
+                SetWindowTextW(GetDlgItem(w,1101),L"renderer");
+                wchar_t resultLabel[128]{};
+                SendMessageW(GetDlgItem(w,1102),LB_GETTEXT,0,LPARAM(resultLabel));
+                require(std::wstring(resultLabel)==L"Renderer  ·  Graphics settings","Finder did not rank the matching setting first");
+                click(w,1103);
+                wait_until([&] {
+                    wchar_t title[128]{};
+                    GetWindowTextW(w,title,128);
+                    return std::wcsstr(title,L"Graphics settings") && IsWindowVisible(GetDlgItem(w,140));
+                },"Opening the Renderer result did not reveal its setting");
+                click(w,1470);
                 const auto beforeCancel=read_settings(settings_path()).controls;
                 click(w,410);key_press(VK_ESCAPE);
                 wait_until([&]{wchar_t label[100]{};GetWindowTextW(GetDlgItem(w,410),label,100);return std::wstring(label).find(L"Press a key")==std::wstring::npos;},"Escape did not cancel binding capture");

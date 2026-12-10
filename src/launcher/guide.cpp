@@ -13,7 +13,7 @@
 namespace openkai2::launcher {
 namespace {
 constexpr wchar_t window_class[] = L"OpenKai2.Guide";
-constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116, search = 117, clear_search = 118;
+constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116, search = 117, clear_search = 118, latest = 119;
 constexpr COLORREF surface = RGB(14, 23, 44), field = RGB(23, 38, 66), ink = RGB(235, 242, 255);
 
 UINT window_dpi(HWND hwnd) {
@@ -208,6 +208,21 @@ void Guide::switch_to(GuideTab tab) {
     layout();
 }
 
+bool Guide::reading_history() const {
+    if (tab_!=GuideTab::messages || shown_.detail.empty()) return false;
+    SCROLLINFO scroll{sizeof(scroll),SIF_PAGE | SIF_POS | SIF_RANGE};
+    return GetScrollInfo(item(details),SB_VERT,&scroll) && scroll.nPage && scroll.nPos+int(scroll.nPage)<=scroll.nMax;
+}
+
+void Guide::jump_to_latest() {
+    const auto transcript=item(details);
+    const auto end=GetWindowTextLengthW(transcript);
+    SendMessageW(transcript,EM_SETSEL,end,end);
+    SendMessageW(transcript,EM_SCROLLCARET,0,0);
+    SetFocus(transcript);
+    refresh();
+}
+
 void Guide::refresh() {
     if (!hwnd_ || !view_) return;
     EnableWindow(item(clear_search),!query_.empty());
@@ -218,7 +233,8 @@ void Guide::refresh() {
         select_peer(model.friends.empty() ? std::string{} : model.friends.front().first);
         model = view_(tab_, peer_, query_);
     }
-    if (tab_ == GuideTab::messages && !peer_.empty() && contains(GetForegroundWindow()) && GetFocus() != item(search))
+    const bool readingBack=reading_history();
+    if (tab_ == GuideTab::messages && !readingBack && !peer_.empty() && contains(GetForegroundWindow()) && GetFocus() != item(search))
         action_(GuideAction::select, tab_, peer_, {});
     if (model.friends != shown_.friends) {
         const auto box = item(list);
@@ -236,9 +252,6 @@ void Guide::refresh() {
     }
     if (model.detail != shown_.detail) {
         const auto edit = item(details);
-        SCROLLINFO scroll{sizeof(scroll), SIF_PAGE | SIF_POS | SIF_RANGE};
-        const bool readingBack = tab_ == GuideTab::messages && !shown_.detail.empty() &&
-            GetScrollInfo(edit, SB_VERT, &scroll) && scroll.nPos + int(scroll.nPage) < scroll.nMax;
         const auto firstLine = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
         DWORD begin = 0, end = 0;
         SendMessageW(edit, EM_GETSEL, WPARAM(&begin), LPARAM(&end));
@@ -281,6 +294,7 @@ void Guide::refresh() {
     EnableWindow(item(primary), model.canAct);
     const bool listChanged=shown_.friends!=model.friends;
     shown_ = std::move(model);
+    EnableWindow(item(latest),reading_history());
     if(listChanged) InvalidateRect(item(list),nullptr,FALSE);
     update_composer();
     if (reposition) layout();
@@ -324,6 +338,7 @@ void Guide::build() {
     SendMessageW(item(compose), EM_SETLIMITTEXT, online::message_limit, 0);
     SendMessageW(item(compose), EM_SETCUEBANNER, TRUE, LPARAM(L"Write a message"));
     make(send, L"BUTTON", L"Send", BS_OWNERDRAW | WS_TABSTOP);
+    make(latest,L"BUTTON",L"Latest",BS_OWNERDRAW | WS_TABSTOP);
     make(primary, L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP);
     make(secondary, L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP);
     make(next, L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP);
@@ -353,7 +368,8 @@ void Guide::layout() {
     place(clear_search, margin+railWidth+left-p(29), top, p(29), p(28), people);
     place(list, margin+railWidth, top + p(34), left, bottom - top - p(34), people);
     place(details, textLeft, top, width, bottom - top, true);
-    place(compose, textLeft, bottom + gap, width - p(94), p(31), messages);
+    place(compose, textLeft, bottom + gap, width - p(166), p(31), messages);
+    place(latest,w-margin-p(158),bottom+gap,p(64),p(31),messages);
     place(send, w - margin - p(86), bottom + gap, p(86), p(31), messages);
     const int actionWidth = std::min(p(146),(width-2*gap)/3);
     for (int i = 0; i < 3; ++i) {
@@ -370,6 +386,8 @@ bool Guide::route(MSG &message) {
     if (ctrl && message.wParam >= '1' && message.wParam < '1' + guide_tab_count) {
         switch_to(GuideTab(message.wParam - '1'));
         SetFocus(item(first_tab + int(tab_)));
+    } else if (ctrl && message.wParam == VK_END && tab_==GuideTab::messages && message.hwnd==item(details)) {
+        jump_to_latest();
     } else if (ctrl && message.wParam == 'U' && tab_ == GuideTab::messages) {
         action_(GuideAction::next, tab_, peer_, {});
     } else if (ctrl && message.wParam == 'F' && IsWindowVisible(item(search))) {
@@ -421,6 +439,7 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         const int id = LOWORD(wp), event = HIWORD(wp);
         if (id >= first_tab && id < first_tab + guide_tab_count && event == BN_CLICKED) self->switch_to(GuideTab(id - first_tab));
         else if (id == compose && event == EN_CHANGE) self->update_composer();
+        else if (id==latest && event==BN_CLICKED) self->jump_to_latest();
         else if (id==clear_search && event==BN_CLICKED) {
             SetWindowTextW(self->item(search),L"");
             SetFocus(self->item(search));

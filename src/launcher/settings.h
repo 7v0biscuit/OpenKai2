@@ -108,6 +108,10 @@ struct Settings {
     static constexpr size_t launcher_pin_limit=8;
     std::vector<unsigned> launcherPins;
     unsigned hiddenTabs = 0;
+    // Keep each page's view choices without saving search text.
+    struct Views {
+        unsigned players=0, friends=0, mods=0, saves=0, backupOrder=0, notifications=0;
+    } views;
     CustomColors launcherColors = no_custom_colors();
 };
 struct SplitAppearance {

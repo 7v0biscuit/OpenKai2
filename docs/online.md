@@ -477,3 +477,7 @@ Developer Studio lets verified developer tag holders require an invitation for n
 Online Players and Friends show the game, activity and elapsed play time for players who share their cards. Budokai 2 reports menus, Dragon World, World Tournament, fights and speedruns. Budokai 1 and 3 and their companion variants report when a fight is in progress. Players sharing the same Versus session appear together in Online Players with their partner named.
 
 The Guide keeps separate searches and selections for Players, Friends and Messages. Each conversation keeps its draft when you switch tabs. Use Playing now or In online matches in Online Players to narrow the roster.
+
+**Page actions** can reset the Rooms, Online Players, or Friends filters. In a
+conversation, **Latest** returns to the newest message when you are reading
+older replies.

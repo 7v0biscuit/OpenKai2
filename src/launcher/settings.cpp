@@ -291,6 +291,18 @@ Settings read_settings(const std::filesystem::path &file) {
             }
             row.clear();
         }
+        else if (key == "launcher_views") {
+            auto &view=s.views;
+            row >> view.players >> view.friends >> view.mods >> view.saves >> view.backupOrder >> view.notifications;
+            if (!row)
+                throw std::runtime_error("Invalid settings value: " + key);
+            view.players=std::min(view.players,3u);
+            view.friends=std::min(view.friends,1u);
+            view.mods=std::min(view.mods,3u);
+            view.saves=std::min(view.saves,1u);
+            view.backupOrder=std::min(view.backupOrder,2u);
+            view.notifications=std::min(view.notifications,3u);
+        }
         else if (key == "launcher_pins") {
             for (unsigned pin=0;row>>pin;) {
                 if (pin>0 && pin<=65535 && s.launcherPins.size()<Settings::launcher_pin_limit &&
@@ -585,6 +597,9 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         out << "\nlauncher_pins";
         for (const auto pin:s.launcherPins) out << ' ' << pin;
     }
+    const auto &view=s.views;
+    out << "\nlauncher_views " << view.players << ' ' << view.friends << ' ' << view.mods << ' '
+        << view.saves << ' ' << view.backupOrder << ' ' << view.notifications;
     out << "\nlauncher_colors";
     for (int32_t value : s.launcherColors)
         out << ' ' << value;

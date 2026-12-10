@@ -637,9 +637,13 @@ Windows file dialogues.
 
 **F1** opens Help & shortcuts. It is also available under **Settings → Launcher**.
 The header keeps the clock and Notifications; the action search bar is removed.
-**Ctrl+K** opens the Finder and puts recently used tools first when the search
-is empty. Type to filter the results, use the arrow keys to select a result,
-or use **Clear** to return to the recent tools.
+**Ctrl+K** opens Quick Access. Pin up to eight actions to keep them ahead of
+recent tools. Search for an individual setting, such as **Renderer**, to open its
+section and focus the control. **Clear** takes you back to pinned and recent actions.
+
+Online Players, Friends, Mods, Saves, and Notifications remember the selected
+views across launcher restarts. **Undo clear** in Notifications restores the most
+recently cleared batch for the active profile, including links to conversations.
 
 - **Ctrl+Page Up / Page Down:** move between visible dock tabs in your chosen order.
 - **Ctrl+Home / End:** scroll to the top or bottom; text fields keep their normal caret shortcuts.

@@ -46,6 +46,8 @@ private:
     static LRESULT CALLBACK procedure(HWND, UINT, WPARAM, LPARAM);
     void build();
     void update_composer();
+    bool reading_history() const;
+    void jump_to_latest();
     void layout();
     void switch_to(GuideTab tab);
     HWND item(int id) const { return GetDlgItem(hwnd_, id); }

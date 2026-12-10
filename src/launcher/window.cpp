@@ -368,7 +368,7 @@ enum Id {
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
     OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
-    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert, LatestRunLog, ActionPin
+    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert, LatestRunLog, ActionPin, UndoAlertClear, ResetOnlineView
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -1001,7 +1001,7 @@ struct Window {
     std::vector<std::filesystem::path> backups;
     std::optional<bool> saveListShowsGames;
     std::array<std::wstring,2> saveQueries;
-    int backupSort=0;
+
     bool restoringSaveQuery=false;
     std::vector<mods::ModInfo> modList;
     std::vector<std::wstring> modLabels;
@@ -1088,6 +1088,9 @@ struct Window {
         return std::max(base,pageVisibleHeight()-ui::OnlineLayout(0,contentLeft,0).height(onlineView())-6);
     }
     std::array<std::wstring,2> peopleQueries;
+    struct RosterPosition {std::string selected,top;};
+    std::map<int,RosterPosition> rosterPositions;
+    int playerRowsPage=-1;
     int lastPeoplePage=playersPage;
     std::vector<online::Room> roomRows, availableRooms;
     std::vector<std::wstring> shownRoomTexts;
@@ -1235,8 +1238,14 @@ struct Window {
     std::optional<unsigned> playerCardPreviewBackdrop;
     std::tuple<unsigned,COLORREF,COLORREF> playerCardArtKey{};
     ui::Cell playerCardBounds{};
-    struct Action { int id; const wchar_t *name; const wchar_t *keywords; };
-    const std::vector<Action> actions{
+    static const inline std::array<std::vector<int>,4> settingsFields{{
+        {WindowMode,Resolution,Aspect,Fps,HighFrameRate,Vsync,Audio},
+        {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,ColorCorrection,Brightness,ClearImage},
+        {CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead,HudLayout},
+        {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
+    struct Action { int id; const wchar_t *name; const wchar_t *keywords; int settingsPage=0; };
+    const std::vector<Action> actions=[] {
+        std::vector<Action> result{
         {Play, L"Play last selected game", L"start offline launch"},
         {PlayBudokai1,L"Play Budokai 1",L"launch original first game"},
         {PlayBudokai15,L"Play Budokai 1.5",L"launch first game with budokai 3 battles"},
@@ -1286,14 +1295,17 @@ struct Window {
         {OpenNotifications,L"Notifications",L"friend requests invitations online"},
         {OpenAchievements,L"Achievements",L"trophies retroachievements points unlocks hardcore"},
         {OpenWaveHome,L"Wave home",L"home menu ps3 wave bar categories"}
-    };
+        };
+        for (size_t section=0;section<settingsFields.size();++section) {
+            for (size_t index=0;index<settingsFields[section].size();++index) {
+                const auto &field=ui::SettingsLayout::catalog[section][index];
+                result.push_back({settingsFields[section][index],field.label,field.terms,settingsDestinations[section+1]});
+            }
+        }
+        return result;
+    }();
     std::vector<size_t> actionRows,recentActions;
     std::wstring lastFinderQuery;
-    static const inline std::array<std::vector<int>,4> settingsFields{{
-        {WindowMode,Resolution,Aspect,Fps,HighFrameRate,Vsync,Audio},
-        {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,ColorCorrection,Brightness,ClearImage},
-        {CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead,HudLayout},
-        {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
     std::array<std::wstring,settingsDestinations.size()> settingsQueries;
     bool restoringSettingsQuery=false;
     std::vector<std::pair<std::string,std::string>> finderPlayers;
@@ -1339,17 +1351,31 @@ struct Window {
             if (!matchesSearch(haystack,query)) continue;
             const auto recent=std::find(recentActions.begin(),recentActions.end(),i);
             const auto pinned=std::find(settings.launcherPins.begin(),settings.launcherPins.end(),unsigned(action));
+            if (actions[i].settingsPage && query.empty() && pinned==settings.launcherPins.end() && recent==recentActions.end())
+                continue;
             const int priority=query.empty() ? (pinned==settings.launcherPins.end()
                 ? int(recent-recentActions.begin()) : int(pinned-settings.launcherPins.end())) :
                 title==query ? 0 : title.find(query)==0 ? 1 : matchesSearch(title,query) ? 2 : 3;
             ranked.emplace_back(priority,i);
         }
+        if (!query.empty()) {
+            std::array<bool,4> matchedFields{};
+            for (const auto &result:ranked) {
+                const auto page=actions[result.second].settingsPage;
+                if (page) matchedFields[size_t(settingsSection(page))]=true;
+            }
+            ranked.erase(std::remove_if(ranked.begin(),ranked.end(),[&](const auto &result) {
+                const int section=actions[result.second].id-SettingsDisplay;
+                return result.first==3 && section>=0 && size_t(section)<matchedFields.size() && matchedFields[size_t(section)];
+            }),ranked.end());
+        }
         std::sort(ranked.begin(),ranked.end());
         for (const auto& result : ranked) {
             actionRows.push_back(result.second);
             const auto &action=actions[result.second];
-            const auto label=std::find(settings.launcherPins.begin(),settings.launcherPins.end(),unsigned(action.id))==settings.launcherPins.end()
-                ? std::wstring(action.name) : L"★  "+std::wstring(action.name);
+            auto label=action.settingsPage ? sentenceCase(action.name)+L"  ·  "+pageTitle(action.settingsPage) : std::wstring(action.name);
+            if (std::find(settings.launcherPins.begin(),settings.launcherPins.end(),unsigned(action.id))!=settings.launcherPins.end())
+                label=L"★  "+label;
             SendMessageW(list,LB_ADDSTRING,0,LPARAM(label.c_str()));
         }
         finderPlayers.clear();
@@ -1442,10 +1468,17 @@ struct Window {
         recentActions.erase(std::remove(recentActions.begin(),recentActions.end(),index),recentActions.end());
         recentActions.insert(recentActions.begin(),index);
         if (recentActions.size()>6) recentActions.pop_back();
-        const int id = actions[index].id;
+        const auto &action=actions[index];
         page = finderReturnPage;
         layout();
-        command(id, BN_CLICKED);
+        if (action.settingsPage) {
+            const auto query=searchText(action.name);
+            settingsQueries[size_t(settingsSection(action.settingsPage)+1)]=query;
+            page=action.settingsPage;
+            SetWindowTextW(controls[SettingsSearch],query.c_str());
+            layout();
+            focusControl(IsWindowEnabled(controls[action.id]) ? action.id : int(SettingsSearch));
+        } else command(action.id, BN_CLICKED);
     }
     int pageVisibleHeight() const {
         RECT r{};GetClientRect(hwnd,&r);
@@ -5730,7 +5763,7 @@ struct Window {
                                                           {AddFriend, L"Add friend"},
                                                           {NoticeAccept, L"Accept"},
                                                           {NoticeDecline, L"Decline"},
-                                                          {OpenHistoryAlert,L"Open alert"},{ClearNotifications,L"Clear history"},
+                                                          {OpenHistoryAlert,L"Open alert"},{UndoAlertClear,L"Undo clear"},{ClearNotifications,L"Clear history"},
                                                           {CheckUpdates, L"Check now"},
                                                           {InstallUpdate, L"Install"},
                                                           {ReleasePage, L"All releases"},
@@ -5870,7 +5903,7 @@ struct Window {
         combo(ColorCorrection, {L"Off", L"Natural", L"Warm", L"Cool", L"Film", L"Vivid"}, int(std::min(settings.colorCorrection, 5u)));
         combo(Brightness, {L"Darker", L"Normal", L"Brighter", L"Much brighter"}, int(std::min(settings.brightness, 3u)));
         combo(AutoBackup, {L"Off", L"On"}, settings.autoBackups ? 1 : 0);
-        combo(SaveListKind,{L"Backups",L"Game saves"},0);
+        combo(SaveListKind,{L"Backups",L"Game saves"},int(settings.views.saves));
         {
             std::vector<std::wstring> categories;
             for (unsigned i = 0; i < speedrun::category_count; ++i)
@@ -5893,8 +5926,8 @@ struct Window {
         combo(RoomFilter,{L"Same version",L"All versions",L"No password"},int(settings.onlineRoomFilter));
         combo(PlayerFilter,{L"All players",L"Friends online",L"All friends",L"Recent players"},int(settings.onlinePlayerFilter));
         edit(OnlineSearch,waveStyle() ? L"Search rooms or hosts" : L"Search rooms or players");
-        combo(OnlinePlayerScope,{L"Online players",L"Recent opponents",L"Playing now",L"In online matches"},0);
-        combo(OnlineFriendScope,{L"All friends",L"Online friends"},0);
+        combo(OnlinePlayerScope,{L"Online players",L"Recent opponents",L"Playing now",L"In online matches"},int(settings.views.players));
+        combo(OnlineFriendScope,{L"All friends",L"Online friends"},int(settings.views.friends));
         edit(OnlinePeopleSearch,L"Search by player name");
         edit(DirectPassword,L"Password");
         SendMessageW(controls[DirectPassword],EM_SETPASSWORDCHAR,L'\u25cf',0);
@@ -5907,9 +5940,10 @@ struct Window {
         combo(SetupPrivacy,{L"Share card only",L"Keep card on this PC"},0);
         combo(DevToastKind,{L"Social alert",L"Match alert",L"System alert",L"Message alert",L"Trophy alert"},0);
         combo(DevLookChoice,{L"Aurora Developer",L"Blueprint Pulse",L"Solar Circuit"},0);
-        combo(NotificationFilter,{L"All alerts",L"Social",L"Game & trophies",L"System & tools"},0);
-        combo(ModScope,{L"All mods",L"Enabled",L"Disabled",L"Conflicts"},0);
-        combo(SaveSort, {L"Newest first", L"Oldest first", L"Name"}, 0);
+        combo(NotificationFilter,{L"All alerts",L"Social",L"Game & trophies",L"System & tools"},int(settings.views.notifications));
+        if (settings.views.notifications) SetWindowTextW(controls[ClearNotifications],L"Clear shown");
+        combo(ModScope,{L"All mods",L"Enabled",L"Disabled",L"Conflicts"},int(settings.views.mods));
+        combo(SaveSort,{L"Newest first",L"Oldest first",L"Name"},int(settings.views.saves ? 2u : settings.views.backupOrder));
         combo(DiscordActivity,{L"Off",L"Game only",L"Launcher & game"},settings.discord_activity_choice());
         hint(DiscordActivity,L"Game only shares gameplay activity. Off hides OpenKai2 activity entirely.");
         combo(LauncherHints,{L"On",L"Off"},settings.helpHints ? 0 : 1);
@@ -6100,6 +6134,12 @@ struct Window {
         if (controllerState()) controllerCadence(240);
         refreshMods();
         layout();
+    }
+    void rememberView(unsigned Settings::Views::*choice,int control) {
+        const auto value=selected(control);
+        if (value<0 || unsigned(value)==settings.views.*choice) return;
+        settings.views.*choice=unsigned(value);
+        write_settings(settings_path(),settings);
     }
     bool gameSaveList() const { return selected(SaveListKind) == 1; }
     bool emptySaveList() const { return gameSaveList() ? savedGames.empty() : backups.empty(); }
@@ -6406,6 +6446,7 @@ struct Window {
                 position(NotificationHistory,contentLeft+24,top+82,content-48,notificationHistoryHeight());
                 position(OpenHistoryAlert,right-156,top+94+notificationHistoryHeight(),132,34);
             }
+            if (!clearedAlerts.empty()) position(UndoAlertClear,right-156,top+57,132,22);
             position(ClearNotifications,right-156,recentTop()+18,132,36);
         }
         if (page==profileGalleryPage) {
@@ -7696,7 +7737,7 @@ struct Window {
         heading(dc,L"Recent alerts",contentLeft+24,top+16,content-390);
         const auto summary=popupsPaused ? L"Pop-ups paused · " : L"";
         text(dc,summary+std::to_wstring(matches)+(matches==1 ? L" alert shown" : L" alerts shown"),
-             contentLeft+24,top+50,content-48,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+             contentLeft+24,top+50,content-188,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if (!matches)
             text(dc,toastHistory.empty() ? L"Alerts from this launcher session appear here." : L"No alerts in this category.",
                  contentLeft+24,top+88,content-48,44,fonts.body,faint,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
@@ -9969,12 +10010,18 @@ struct Window {
                 paintHeader(memory, w, content);
             if (page == finderPage) {
                 panelBox(memory, contentLeft, 112, contentLeft + content, pageHeight - 40);
-                heading(memory, L"Quick access", contentLeft + 20, 128, content - 220);
-                const auto* hint=lastFinderQuery.empty() && !recentActions.empty()
+                const int left=contentLeft+20;
+                fill(memory,{p(left),p(134),p(left+3),p(151)},gold);
+                heading(memory,L"Quick access",left+13,128,content-220);
+                const auto* hint=lastFinderQuery.empty() && (!recentActions.empty() || !settings.launcherPins.empty())
                     ? L"Pinned tools appear first, followed by recently used tools."
                     : L"Search for a page, setting, tool, or player. Pin frequently used actions.";
                 text(memory,hint,contentLeft+20,168,content-40,24,fonts.caption,muted,
                      DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                const auto pinCount=std::to_wstring(settings.launcherPins.size())+L" of "+
+                    std::to_wstring(Settings::launcher_pin_limit)+L" pinned";
+                text(memory,pinCount,left,pageHeight-94,content-350,38,fonts.caption,muted,
+                     DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 if (actionRows.empty()) text(memory,L"No matching results. Try a shorter name or a profile ID.",
                     contentLeft+40,278,content-80,48,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
             } else if (page==profileGalleryPage) {
@@ -12813,14 +12860,19 @@ struct Window {
         if (!inboxOwner.empty()) {
             auto& previous=profileInboxes[inboxOwner];
             previous.history=std::move(toastHistory);
+            previous.cleared=std::move(clearedAlerts);
             previous.outgoing=std::move(requestedFriends);
             previous.unread=unreadToasts;
         }
+        rosterPositions.clear();
+        playerRowsPage=-1;
         toastHistory.clear();
+        clearedAlerts.clear();
         requestedFriends.clear();
         unreadToasts=0;
         if (const auto existing=profileInboxes.find(owner);existing!=profileInboxes.end()) {
             toastHistory=std::move(existing->second.history);
+            clearedAlerts=std::move(existing->second.cleared);
             requestedFriends=std::move(existing->second.outgoing);
             unreadToasts=existing->second.unread;
             profileInboxes.erase(existing);
@@ -13279,13 +13331,21 @@ struct Window {
         const auto oldRoomTop=SendMessageW(controls[RoomList],LB_GETTOPINDEX,0,0);
         const auto oldPlayerTop=SendMessageW(controls[PlayerList],LB_GETTOPINDEX,0,0);
         if(oldRoomTop>=0 && size_t(oldRoomTop)<roomRows.size())roomAnchor=roomRows[size_t(oldRoomTop)].id;
-        if(oldPlayerTop>=0 && size_t(oldPlayerTop)<playerRows.size())playerAnchor=playerRows[size_t(oldPlayerTop)].first;
+        if (playerRowsPage>=0 && oldPlayerTop>=0 && size_t(oldPlayerTop)<playerRows.size() &&
+            peopleQueries[playerRowsPage==friendsPage].empty())
+            rosterPositions[playerRowsPage].top=playerRows[size_t(oldPlayerTop)].first;
         if (const auto row = SendMessageW(controls[RoomList], LB_GETCURSEL, 0, 0); row >= 0 && size_t(row) < roomRows.size())
             selectedRoom = roomRows[size_t(row)].id;
-        if (const auto row = SendMessageW(controls[PlayerList], LB_GETCURSEL, 0, 0); row >= 0 && size_t(row) < playerRows.size())
-            selectedPlayer = playerRows[size_t(row)].first;
+        if (const auto row=SendMessageW(controls[PlayerList],LB_GETCURSEL,0,0);
+            playerRowsPage>=0 && row>=0 && size_t(row)<playerRows.size())
+            rosterPositions[playerRowsPage].selected=playerRows[size_t(row)].first;
         const auto query=utf8(trimmed(textOf(OnlineSearch)));
         const int listPage=page==onlinePage && !waveStyle() ? onlinePage : lastPeoplePage;
+        const bool rosterChanged=playerRowsPage!=listPage;
+        playerRowsPage=listPage;
+        const auto &position=rosterPositions[listPage];
+        selectedPlayer=position.selected;
+        playerAnchor=position.top;
         const auto playerQuery=utf8(trimmed(textOf(listPage==friendsPage || listPage==playersPage ? OnlinePeopleSearch : OnlineSearch)));
         availableRooms=directory ? directory->rooms() : std::vector<online::Room>{};
         roomRows = browse_rooms(availableRooms,application_version,settings.onlineRoomFilter,query);
@@ -13487,7 +13547,7 @@ struct Window {
         std::vector<std::wstring> playerTexts;
         for (size_t i = 0; i < labels.size(); ++i)
             playerTexts.push_back(labels[i] + L"\t" + wide(playerRows[i].first));
-        if (playerTexts != shownPlayerTexts || SendMessageW(controls[PlayerList], LB_GETCOUNT, 0, 0) != LRESULT(labels.size())) {
+        if (rosterChanged || playerTexts != shownPlayerTexts || SendMessageW(controls[PlayerList], LB_GETCOUNT, 0, 0) != LRESULT(labels.size())) {
             shownPlayerTexts = playerTexts;
             const bool visible=(GetWindowLongPtrW(controls[PlayerList],GWL_STYLE)&WS_VISIBLE)!=0;
             if (visible) SendMessageW(controls[PlayerList], WM_SETREDRAW, FALSE, 0);
@@ -13604,21 +13664,21 @@ struct Window {
         bool operator==(const ToastRecord &other) const { return when==other.when; }
     };
     struct ProfileInbox {
-        std::deque<ToastRecord> history;
+        std::deque<ToastRecord> history,cleared;
         std::set<std::string> outgoing;
         int unread=0;
     };
     std::map<std::string,ProfileInbox> profileInboxes;
     std::vector<Toast> toasts;
     std::deque<Toast> waitingToasts;
-    std::deque<ToastRecord> toastHistory;
+    std::deque<ToastRecord> toastHistory,clearedAlerts;
     std::vector<ToastRecord> notificationRows;
-    unsigned notificationFilter=0;
+
     bool popupsPaused=false;
     bool matchesNotification(ToastKind kind) const {
-        if (notificationFilter==1) return kind==ToastKind::online || kind==ToastKind::friendship || kind==ToastKind::invite || kind==ToastKind::message;
-        if (notificationFilter==2) return kind==ToastKind::game || kind==ToastKind::achievement;
-        if (notificationFilter==3) return kind==ToastKind::info || kind==ToastKind::update || kind==ToastKind::mods;
+        if (settings.views.notifications==1) return kind==ToastKind::online || kind==ToastKind::friendship || kind==ToastKind::invite || kind==ToastKind::message;
+        if (settings.views.notifications==2) return kind==ToastKind::game || kind==ToastKind::achievement;
+        if (settings.views.notifications==3) return kind==ToastKind::info || kind==ToastKind::update || kind==ToastKind::mods;
         return true;
     }
     size_t visibleNotificationCount() const {
@@ -14707,10 +14767,10 @@ struct Window {
         switch (page) {
         case 0: add({{ChooseIso,L"Choose game ISO…"},{VerifySelectedIso,L"Verify selected ISO"},
                      {HomeSaves,L"Saves & backups"},{HomeControls,L"Controls"},{OpenAchievements,L"Achievements"}});break;
-        case onlinePage: add({{FocusOnlineSearch,L"Focus room search"},{FriendsPopout,L"Pop-out friends"}});break;
+        case onlinePage: add({{FocusOnlineSearch,L"Focus room search"},{ResetOnlineView,L"Reset room filters"},{FriendsPopout,L"Pop-out friends"}});break;
         case hostPage: add({{FriendsPopout,L"Pop-out friends"}});break;
         case playersPage: case friendsPage:
-            add({{FocusOnlineSearch,L"Focus player search"},{FriendsPopout,L"Pop-out friends"}});break;
+            add({{FocusOnlineSearch,L"Focus player search"},{ResetOnlineView,L"Reset player filters"},{FriendsPopout,L"Pop-out friends"}});break;
         case speedrunPage: add({{OpenOverlay,L"Customize speedrun overlay"},{LatestRunLog,L"Open latest run log"},{OpenHelp,L"Keyboard shortcuts"}});break;
         case modsPage: add({{ModInstall,L"Install a mod package…"},{ModFolder,L"Open mods folder"},
                             {ModRefresh,L"Refresh installed mods"},{OpenImporter,L"Import from a disc"}});break;
@@ -15004,8 +15064,15 @@ struct Window {
                 }
             }
         }
-        if (id == SaveSort && notification == CBN_SELCHANGE) {
-            if (!busy()) { refreshBackups(); layout(); (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE); } return;
+        if (id==SaveSort && notification==CBN_SELCHANGE) {
+            if (!busy() && !gameSaveList()) {
+                rememberView(&Settings::Views::backupOrder,SaveSort);
+                refreshBackups();
+                layout();
+                pageDirty=true;
+                InvalidateRect(hwnd,nullptr,FALSE);
+            }
+            return;
         }
         if (id == SplitStyleList && notification == LBN_SELCHANGE) {selectStyleRow();return;}
         if (id == SplitNameSave && notification == BN_CLICKED) {saveSplitName();return;}
@@ -15237,12 +15304,12 @@ struct Window {
             const bool previous=saveListShowsGames.value_or(false);
             if (games!=previous) {
                 saveQueries[previous]=textOf(SaveSearch);
-                if (!previous) backupSort=std::max(0,selected(SaveSort));
                 restoringSaveQuery=true;
                 SetWindowTextW(controls[SaveSearch],saveQueries[games].c_str());
                 restoringSaveQuery=false;
             }
-            SendMessageW(controls[SaveSort],CB_SETCURSEL,games ? 2 : backupSort,0);
+            rememberView(&Settings::Views::saves,SaveListKind);
+            SendMessageW(controls[SaveSort],CB_SETCURSEL,games ? 2 : settings.views.backupOrder,0);
             refreshBackups();
             layout();
             return;
@@ -15374,7 +15441,18 @@ struct Window {
             return;
         }
         if ((id==OnlineFriendScope || id==OnlinePlayerScope) && notification==CBN_SELCHANGE) {
-            refreshOnlineLists();return;
+            rememberView(id==OnlineFriendScope ? &Settings::Views::friends : &Settings::Views::players,id);
+            refreshOnlineLists();
+            return;
+        }
+        if (id==ResetOnlineView && notification==BN_CLICKED && (peoplePage() || page==onlinePage)) {
+            const int filter=peoplePage() ? peopleScope() : int(RoomFilter);
+            const int search=peoplePage() ? OnlinePeopleSearch : OnlineSearch;
+            SendMessageW(controls[filter],CB_SETCURSEL,0,0);
+            command(filter,CBN_SELCHANGE);
+            SetWindowTextW(controls[search],L"");
+            focusControl(search);
+            return;
         }
         if ((id==ClearOnlineSearch || id==ClearPeopleSearch) && notification==BN_CLICKED) {
             const int search=id==ClearPeopleSearch ? OnlinePeopleSearch : OnlineSearch;
@@ -15456,8 +15534,8 @@ struct Window {
             return;
         }
         if (id==NotificationFilter && notification==CBN_SELCHANGE) {
-            notificationFilter=unsigned(std::max(0,selected(NotificationFilter)));
-            SetWindowTextW(controls[ClearNotifications],notificationFilter ? L"Clear shown" : L"Clear history");
+            rememberView(&Settings::Views::notifications,NotificationFilter);
+            SetWindowTextW(controls[ClearNotifications],settings.views.notifications ? L"Clear shown" : L"Clear history");
             layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
@@ -15485,10 +15563,26 @@ struct Window {
             openHistoryAlert();
             return;
         }
-        if (id==ClearNotifications && notification==BN_CLICKED) {
-            toastHistory.erase(std::remove_if(toastHistory.begin(),toastHistory.end(),
-                [&](const auto& record){return matchesNotification(record.kind);}),toastHistory.end());
-            layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+        if (page==notificationsPage && notification==BN_CLICKED && (id==ClearNotifications || id==UndoAlertClear)) {
+            if (id==ClearNotifications) {
+                if (!visibleNotificationCount()) return;
+                clearedAlerts.clear();
+                auto kept=std::stable_partition(toastHistory.begin(),toastHistory.end(),
+                    [&](const auto &record){return !matchesNotification(record.kind);});
+                clearedAlerts.assign(std::make_move_iterator(kept),std::make_move_iterator(toastHistory.end()));
+                toastHistory.erase(kept,toastHistory.end());
+            } else if (!clearedAlerts.empty()) {
+                toastHistory.insert(toastHistory.end(),std::make_move_iterator(clearedAlerts.begin()),
+                                    std::make_move_iterator(clearedAlerts.end()));
+                clearedAlerts.clear();
+                std::stable_sort(toastHistory.begin(),toastHistory.end(),
+                    [](const auto &a,const auto &b){return a.when>b.when;});
+                if (toastHistory.size()>40) toastHistory.resize(40);
+            }
+            layout();
+            if (id==ClearNotifications) focusControl(UndoAlertClear);
+            else focusControl(ClearNotifications);
+            pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if (id==NoticePlayer && notification==BN_CLICKED) {
@@ -15681,12 +15775,14 @@ struct Window {
             return;
         }
         if ((id==ModSearch && notification==EN_CHANGE) || (id==ModScope && notification==CBN_SELCHANGE)) {
+            if (id==ModScope) rememberView(&Settings::Views::mods,ModScope);
             refreshModRows();
             layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if (id==ClearModSearch && notification==BN_CLICKED) {
             SendMessageW(controls[ModScope],CB_SETCURSEL,0,0);
+            rememberView(&Settings::Views::mods,ModScope);
             if (GetWindowTextLengthW(controls[ModSearch])) SetWindowTextW(controls[ModSearch],L"");
             else command(ModScope,CBN_SELCHANGE);
             focusControl(ModSearch);
@@ -16156,7 +16252,7 @@ struct Window {
             return;
         }
         if (id==Play || id==LoadState) {
-            if (!profileReady(id)) return;
+            if (room || !profileReady(id)) return;
             profileContinueAction=0;
         }
         if (id == InstallUpdate) {
@@ -16164,16 +16260,16 @@ struct Window {
             else if (release) start(Job::downloadUpdate);
         } else if (id == Play && settings.gameplay != 0) {
             try {
-                const bool budokai1 = settings.gameplay == 2 || settings.gameplay == 4;
-                if (settings.gameplay == 1 && !disc_problem(settings.iso, "SLUS_207.79", L"Budokai 2").empty()) {
+                auto next=settings;
+                const bool budokai1 = next.gameplay == 2 || next.gameplay == 4;
+                if (next.gameplay == 1 && !disc_problem(next.iso, "SLUS_207.79", L"Budokai 2").empty()) {
                     const auto chosen = choose(false, true, L"Choose your Budokai 2 USA ISO");
                     if (chosen.empty()) return;
                     if (const auto problem = disc_problem(chosen, "SLUS_207.79", L"Budokai 2"); !problem.empty())
                         throw std::runtime_error(utf8(problem));
-                    settings.iso = chosen;
-                    write_settings(settings_path(), settings);
+                    next.iso = chosen;
                 }
-                auto &image = budokai1 ? settings.budokai1Iso : settings.importIso;
+                auto &image = budokai1 ? next.budokai1Iso : next.importIso;
                 const auto executable = budokai1 ? "SLUS_205.91" : "SLUS_209.98";
                 const auto game = budokai1 ? L"Budokai" : L"Budokai 3";
                 if (!disc_problem(image, executable, game).empty()) {
@@ -16182,10 +16278,20 @@ struct Window {
                     if (const auto problem = disc_problem(chosen, executable, game); !problem.empty())
                         throw std::runtime_error(utf8(problem));
                     image = chosen;
-                    write_settings(settings_path(), settings);
+                }
+                if (next.iso!=settings.iso || next.budokai1Iso!=settings.budokai1Iso || next.importIso!=settings.importIso) {
+                    write_settings(settings_path(),next);
+                    if (next.iso!=settings.iso) {
+                        disc.reset();
+                        backups.clear();
+                        savedGames.clear();
+                        candidateIso=next.iso;
+                    }
+                    settings=std::move(next);
                 }
                 launchState = 0;
-                launch();
+                if (settings.gameplay==1 && !disc) start(Job::launch,settings.iso);
+                else launch();
                 error = false;
             } catch (const std::exception &e) {
                 status = wide(e.what());
