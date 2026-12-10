@@ -640,20 +640,25 @@ The header keeps the clock and Notifications; the action search bar is removed.
 **Ctrl+K** opens Quick Access. Pin up to eight actions to keep them ahead of
 recent tools. Search for an individual setting, such as **Renderer**, to open its
 section and focus the control. **Clear** takes you back to pinned and recent actions.
+**Actions** in the header opens a searchable list of commands for the current page.
+Use **Ctrl+Shift+K** or the controller’s **View** button to open it. Select with the
+arrow keys or D-pad, and run the selected action with **Enter** or **A**.
 
 Online Players, Friends, Mods, Saves, and Notifications remember the selected
 views across launcher restarts. **Undo clear** in Notifications restores the most
 recently cleared batch for the active profile, including links to conversations.
+Each notification filter remembers your selected alert and list position for the
+current launcher session.
 
 - **Ctrl+Page Up / Page Down:** move between visible dock tabs in your chosen order.
 - **Ctrl+Home / End:** scroll to the top or bottom; text fields keep their normal caret shortcuts.
-- **Ctrl+R** refreshes Saves, Mods, or Online and checks for updates on the Updates page.
+- **Ctrl+R** refreshes Saves, Mods, Online, or Achievements. On Updates, it checks for a new release.
 - **Mouse wheel:** pages glide to each step. A slim bar at the right edge shows
   where you are on a long page; it brightens while you scroll and dims after.
 - **Tab / Shift+Tab:** Wave pages scroll to the next or previous control.
-  Returning from a detail page restores your scroll position.
+  Back restores the page scroll position and returns focus to the previous control when it is still visible.
 - **Ctrl+S:** save the profile you are editing, or the selected overlay split name.
-- **Ctrl+Z:** undo a settings change, or undo text editing when a text field has focus.
+- **Ctrl+Z:** undo a settings or theme color change, or undo text editing when a text field has focus.
 - **F11:** fullscreen the launcher, or return to a window. The window keeps its size and position.
 - **Escape:** cancel a control binding without changing it.
 
