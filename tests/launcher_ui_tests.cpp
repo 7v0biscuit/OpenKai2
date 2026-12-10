@@ -929,6 +929,18 @@ int main(int argc,char** argv) {
                             "The encrypted local conversation did not round-trip");
                     PostMessageW(guide,WM_CLOSE,0,0);
                     wait_until([&]{return !IsWindow(guide);},"The Guide did not close");
+                    command(1210);
+                    const auto messageAlert=SendMessageW(ctl(1590),LB_FINDSTRINGEXACT,WPARAM(-1),LPARAM(L"New message"));
+                    require(messageAlert>=0,"Message alert did not appear in history");
+                    SendMessageW(ctl(1590),LB_SETCURSEL,WPARAM(messageAlert),0);
+                    command(1591);
+                    wait_until([&]{
+                        guide=FindWindowW(L"OpenKai2.Guide",nullptr);
+                        wchar_t conversation[256]{};
+                        if (guide) GetWindowTextW(GetDlgItem(guide,111),conversation,int(std::size(conversation)));
+                        return std::wcsstr(conversation,L"Sparring later?")!=nullptr;
+                    },"Message alert did not reopen the original conversation");
+                    SendMessageW(guide,WM_CLOSE,0,0);
                     auto fullHistory=std::vector<online::DirectMessage>(message_history_limit,stored.front());
                     for (auto &message:fullHistory) message.text=std::string(online::message_limit,'"');
                     save_messages(recipient.id,fullHistory);

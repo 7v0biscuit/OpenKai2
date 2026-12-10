@@ -368,7 +368,7 @@ enum Id {
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
     OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
-    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites
+    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -5696,7 +5696,7 @@ struct Window {
                                                           {AddFriend, L"Add friend"},
                                                           {NoticeAccept, L"Accept"},
                                                           {NoticeDecline, L"Decline"},
-                                                          {ClearNotifications,L"Clear history"},
+                                                          {OpenHistoryAlert,L"Open alert"},{ClearNotifications,L"Clear history"},
                                                           {CheckUpdates, L"Check now"},
                                                           {InstallUpdate, L"Install"},
                                                           {ReleasePage, L"All releases"},
@@ -6041,6 +6041,7 @@ struct Window {
         SetWindowTextW(controls[RaUser], wide(settings.raUser).c_str());
         edit(OnlineLobby, L"Server address");
         edit(JoinPassword, L"Only for locked rooms");
+        list(NotificationHistory,L"Recent alerts",notificationRow,false);
         list(RoomList, L"Rooms", 50, false);
         list(PlayerList, L"Players", 50, false);
         list(FriendList, L"Friends", 44, false);
@@ -6363,7 +6364,14 @@ struct Window {
                     position(actions[i],cell.x,cell.y,cell.width,cell.height);
                 }
             }
-            position(NotificationFilter,right-345,recentTop()+18,180,36);
+            refreshNotificationHistory();
+            SendMessageW(controls[NotificationHistory],LB_SETITEMHEIGHT,0,p(notificationRow));
+            const auto top=recentTop();
+            position(NotificationFilter,right-345,top+18,180,36);
+            if (!notificationRows.empty()) {
+                position(NotificationHistory,contentLeft+24,top+82,content-48,notificationHistoryHeight());
+                position(OpenHistoryAlert,right-156,top+94+notificationHistoryHeight(),132,34);
+            }
             position(ClearNotifications,right-156,recentTop()+18,132,36);
         }
         if (page==profileGalleryPage) {
@@ -7648,31 +7656,15 @@ struct Window {
             text(dc,footer,contentLeft+24,390,content-48,22,fonts.caption,muted);
         }
         const auto matches=visibleNotificationCount();
-        const int top=recentTop(),rows=std::max(1,int(matches));
-        panelBox(dc,contentLeft,top,right,top+80+rows*notificationRow+8);
+        const int top=recentTop();
+        panelBox(dc,contentLeft,top,right,top+notificationHistoryHeight()+143);
         heading(dc,L"Recent alerts",contentLeft+24,top+16,content-390);
         const auto summary=popupsPaused ? L"Pop-ups paused · " : L"";
         text(dc,summary+std::to_wstring(matches)+(matches==1 ? L" alert shown" : L" alerts shown"),
              contentLeft+24,top+50,content-48,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        int y=top+80;
-        if (!matches) {
+        if (!matches)
             text(dc,toastHistory.empty() ? L"Alerts from this launcher session appear here." : L"No alerts in this category.",
-                 contentLeft+24,y+8,content-48,44,fonts.body,faint,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
-            return;
-        }
-        for(const auto& record:toastHistory) {
-            if (!matchesNotification(record.kind)) continue;
-            const COLORREF accent=toastAccent(record.kind);
-            const int cy=y+notificationRow/2;
-            buffer.frame.halo({p(contentLeft+44),p(cy),p(contentLeft+45),p(cy+1)},0,p(24),accent,36);
-            ellipse(dc,p(contentLeft+44),p(cy),p(18),mix(panel,accent,60));
-            navigationIcon(dc,toastIcon(record.kind),{p(contentLeft+33),p(cy-11),p(contentLeft+55),p(cy+11)},accent,p(18));
-            text(dc,record.title,contentLeft+78,y+10,content-260,24,fonts.strong,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            text(dc,record.text,contentLeft+78,y+34,content-260,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            text(dc,ageText(record.when),right-180,y+12,156,20,fonts.caption,faint,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
-            y+=notificationRow;
-            if(y<top+80+rows*notificationRow)fill(dc,{p(contentLeft+78),p(y-1),p(right-24),p(y)},mix(panel,border,60));
-        }
+                 contentLeft+24,top+88,content-48,44,fonts.body,faint,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
     }
     void achievementRowPaint(HDC dc,int top,int content,bool unlocked,const std::wstring& title,const std::wstring& detail,unsigned points,const std::wstring& state,COLORREF tone) {
         const int right=contentLeft+content,cy=top+achievementRow/2;
@@ -10362,6 +10354,10 @@ struct Window {
             fill(dc, r, mix(base, orange, 26));
             fill(dc, {r.left, r.top + p(list ? 8 : 6), r.left + p(3), r.bottom - p(list ? 8 : 6)}, orange);
         }
+        if (item.CtlID==NotificationHistory) {
+            drawNotificationRow(dc,item,r);
+            return;
+        }
         if (item.itemID != UINT(-1)) {
             drawingRow=true;
             const bool online=drawOnlineRow(dc, item, r, chosen, base);
@@ -12950,7 +12946,7 @@ struct Window {
         if (arrivals.empty()) return;
         saveGuideHistory();
         for (const auto &id:arrivals)
-            notify(L"New message",wide(knownName(id)));
+            notify(L"New message",wide(knownName(id)),id);
         guide.refresh();
     }
     size_t unreadMessages(const std::string &peer={}) const {
@@ -13554,7 +13550,13 @@ struct Window {
     }
     enum class ToastKind { info, online, friendship, invite, game, achievement, update, mods, message };
     struct Toast { ToastKind kind; std::wstring title,text; UINT_PTR id; double age=0,closeFrom=-1,y=-1; ULONGLONG shown=0; bool preview=false; };
-    struct ToastRecord { ToastKind kind; std::wstring title,text; std::chrono::steady_clock::time_point when; };
+    struct ToastRecord {
+        ToastKind kind;
+        std::wstring title,text;
+        std::chrono::steady_clock::time_point when;
+        std::string peer;
+        bool operator==(const ToastRecord &other) const { return when==other.when; }
+    };
     struct ProfileInbox {
         std::deque<ToastRecord> history;
         std::set<std::string> outgoing;
@@ -13564,6 +13566,7 @@ struct Window {
     std::vector<Toast> toasts;
     std::deque<Toast> waitingToasts;
     std::deque<ToastRecord> toastHistory;
+    std::vector<ToastRecord> notificationRows;
     unsigned notificationFilter=0;
     bool popupsPaused=false;
     bool matchesNotification(ToastKind kind) const {
@@ -13584,7 +13587,63 @@ struct Window {
     static constexpr int notificationRow=64;
     int noticePanelBottom() const {return hasNotice() ? 428 : 236;}
     int recentTop() const {return noticePanelBottom()+16;}
-    int notificationsHeight() const {return recentTop()+80+std::max(1,int(visibleNotificationCount()))*notificationRow+40;}
+    int notificationHistoryHeight() const {return std::clamp(int(visibleNotificationCount()),1,5)*notificationRow;}
+    int notificationsHeight() const {return recentTop()+notificationHistoryHeight()+160;}
+    void refreshNotificationHistory() {
+        std::vector<ToastRecord> next;
+        std::copy_if(toastHistory.begin(),toastHistory.end(),std::back_inserter(next),
+                     [&](const auto &record){return matchesNotification(record.kind);});
+        if (next==notificationRows) return;
+        const auto list=controls[NotificationHistory];
+        const auto current=SendMessageW(list,LB_GETCURSEL,0,0);
+        const auto selected=current>=0 && size_t(current)<notificationRows.size()
+            ? std::optional<ToastRecord>(notificationRows[size_t(current)]) : std::nullopt;
+        notificationRows=std::move(next);
+        const bool visible=IsWindowVisible(list);
+        if (visible) SendMessageW(list,WM_SETREDRAW,FALSE,0);
+        SendMessageW(list,LB_RESETCONTENT,0,0);
+        for (const auto &entry:notificationRows)
+            SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(entry.title.c_str()));
+        if (!notificationRows.empty()) {
+            const auto match=selected ? std::find(notificationRows.begin(),notificationRows.end(),*selected) : notificationRows.end();
+            SendMessageW(list,LB_SETCURSEL,match!=notificationRows.end() ? WPARAM(match-notificationRows.begin()) : 0,0);
+        }
+        if (visible) SendMessageW(list,WM_SETREDRAW,TRUE,0);
+        InvalidateRect(list,nullptr,FALSE);
+    }
+    void drawNotificationRow(HDC dc,const DRAWITEMSTRUCT &item,const RECT &rect) {
+        if (item.itemID>=notificationRows.size()) return;
+        const auto &row=notificationRows[item.itemID];
+        const auto accent=toastAccent(row.kind);
+        const int cy=(rect.top+rect.bottom)/2, x=rect.left+p(24);
+        ellipse(dc,x,cy,p(15),mix(panel,accent,80));
+        navigationIcon(dc,toastIcon(row.kind),{x-p(8),cy-p(8),x+p(8),cy+p(8)},accent,p(15));
+        const int left=unscale(rect.left)+50,width=std::max(1,unscale(rect.right)-left-122),top=unscale(rect.top);
+        text(dc,row.title,left,top+8,width,26,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,row.text,left,top+34,width+84,22,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,ageText(row.when),unscale(rect.right)-117,top+9,105,24,fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+    }
+    void openHistoryAlert() {
+        const auto selected=SendMessageW(controls[NotificationHistory],LB_GETCURSEL,0,0);
+        if (selected<0 || size_t(selected)>=notificationRows.size()) return;
+        const auto row=notificationRows[size_t(selected)];
+        switch(row.kind) {
+        case ToastKind::message:
+            openGuide(GuideTab::messages);
+            if (!row.peer.empty() && isFriend(row.peer) && !isBlocked(row.peer)) guide.open_conversation(row.peer);
+            break;
+        case ToastKind::invite:
+        case ToastKind::friendship: openGuide(GuideTab::notifications);break;
+        case ToastKind::game:
+            command(row.title==L"The game closed with an error" ? OpenLogs : PlayTab,BN_CLICKED);
+            break;
+        case ToastKind::info:
+            status=row.title+L" · "+row.text;
+            InvalidateRect(hwnd,nullptr,FALSE);
+            break;
+        default: command(toastAction(row.kind),BN_CLICKED);break;
+        }
+    }
     static constexpr double toastIn=190,toastOut=165;
     static constexpr ULONGLONG toastLife=10000;
     static COLORREF toastAccent(ToastKind kind) {
@@ -13691,13 +13750,13 @@ struct Window {
         toastCadence(0);
         for (auto popup : toastWindows) if (popup) hideToastWindow(popup);
     }
-    bool showToast(const std::wstring& title,const std::wstring& message,ToastKind kind=ToastKind::info,bool popup=true) {
+    bool showToast(const std::wstring& title,const std::wstring& message,ToastKind kind=ToastKind::info,bool popup=true,const std::string &peer={}) {
         const auto now=std::chrono::steady_clock::now();
         for (const auto& recent:toastHistory) {
             if (now-recent.when>=std::chrono::milliseconds(1500)) break;
-            if (recent.kind==kind && recent.title==title && recent.text==message) return false;
+            if (recent.kind==kind && recent.title==title && recent.text==message && recent.peer==peer) return false;
         }
-        toastHistory.push_front({kind,title,message,now});
+        toastHistory.push_front({kind,title,message,now,peer});
         if (toastHistory.size()>40) toastHistory.pop_back();
         if (page==notificationsPage && !IsIconic(hwnd)) {
             layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
@@ -13803,11 +13862,11 @@ struct Window {
         if(title.find(L"online")!=std::wstring::npos)return ToastKind::online;
         return ToastKind::info;
     }
-    void notify(const std::wstring &title, const std::wstring &message) {
+    void notify(const std::wstring &title,const std::wstring &message,const std::string &peer={}) {
         const auto profile=activeProfile();const auto style=profile ? profileStyle(profile->id) : nullptr;
         const bool popup=!style || (style->notifications && style->availability!=2);
         const bool foreground=appActive && !IsIconic(hwnd) && IsWindowVisible(hwnd);
-        if (!showToast(title,message,toastKindFor(title),popup && foreground) || popupsPaused || !popup || foreground) return;
+        if (!showToast(title,message,toastKindFor(title),popup && foreground,peer) || popupsPaused || !popup || foreground) return;
         NOTIFYICONDATAW data{};
         data.cbSize = sizeof data;
         data.hWnd = hwnd;
@@ -14520,6 +14579,7 @@ struct Window {
         auto focused = [&](int control) { return controls.count(control) && controls.at(control) == focus; };
         if (id == IDOK) {
             if (focused(SettingsSearch)) return focusSettingsResult();
+            if (focused(NotificationHistory)) {openHistoryAlert();return true;}
             if (page == finderPage && (focused(ActionSearch) || focused(ActionList)))
                 openSelectedAction();
             else if (focused(SplitNameField))
@@ -15370,6 +15430,11 @@ struct Window {
             }
             closePlayerCard(false);
             layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        if (page==notificationsPage && ((id==OpenHistoryAlert && notification==BN_CLICKED) ||
+                                        (id==NotificationHistory && notification==LBN_DBLCLK))) {
+            openHistoryAlert();
             return;
         }
         if (id==ClearNotifications && notification==BN_CLICKED) {
@@ -17345,6 +17410,7 @@ int run_window(const LaunchDiscs &discs,unsigned guideProcess) {
             continue;
         }
         if (message.message==WM_MOUSEWHEEL && IsChild(hwnd,message.hwnd) && !state.dropdownOpen()) {
+            if (state.page==notificationsPage && state.routeWheelToControl(message.wParam,message.lParam)) continue;
             if (state.waveStyle()) {
                 SendMessageW(hwnd,WM_MOUSEWHEEL,message.wParam,message.lParam);
                 continue;
