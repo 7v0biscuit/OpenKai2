@@ -14535,7 +14535,7 @@ struct Window {
             const std::pair<int,int> searches[]={
                 {SettingsSearch,ClearSettingsSearch},{SaveSearch,ClearSaveSearch},
                 {OnlineSearch,ClearOnlineSearch},{OnlinePeopleSearch,ClearPeopleSearch},
-                {ModSearch,ClearModSearch},{ActionSearch,ActionClear}};
+                {ModSearch,ClearModSearch}};
             for (const auto &[search,clear]:searches)
                 if (focused(search) && GetWindowTextLengthW(focus)>0) {
                     command(clear,BN_CLICKED);
