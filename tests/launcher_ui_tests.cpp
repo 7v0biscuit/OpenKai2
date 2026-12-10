@@ -578,6 +578,35 @@ int main(int argc,char** argv) {
                             "The Guide did not show the running game's trophies");
                     PostMessageW(GetDlgItem(guide,111),WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return !IsWindow(guide);},"Escape did not return from the overlay");
+
+                    Guide transcripts;
+                    std::wstring history=L"First friend\r\n";
+                    for (int line=0;line<80;++line)
+                        history+=L"Earlier message "+std::to_wstring(line)+L"\r\n";
+                    const auto showTranscripts=[&] {
+                        transcripts.show(game,false,HFONT(GetStockObject(DEFAULT_GUI_FONT)),RGB(255,174,80),GuideTab::messages,
+                            [&](GuideTab,const std::string& peer,const std::wstring&) {
+                                GuideView view;
+                                view.title=L"Messages";
+                                view.friends={{"first",L"First friend"},{"second",L"Second friend"}};
+                                view.detail=peer=="first" ? history : L"Second friend\r\nHello!";
+                                return view;
+                            },[](GuideAction,GuideTab,const std::string&,const std::wstring&) {});
+                        return FindWindowW(L"OpenKai2.Guide",nullptr);
+                    };
+                    auto chat=showTranscripts();
+                    const auto scrollLine=[&] {return SendMessageW(GetDlgItem(chat,111),EM_GETFIRSTVISIBLELINE,0,0);};
+                    SendMessageW(GetDlgItem(chat,111),EM_LINESCROLL,0,-25);
+                    const auto earlier=scrollLine();
+                    require(earlier>0 && earlier<65,"Could not scroll back in the long conversation");
+                    transcripts.open_conversation("second");
+                    require(scrollLine()==0,"Opening a short conversation inherited the previous scroll position");
+                    transcripts.open_conversation("first");
+                    require(scrollLine()==earlier,"Returning to a conversation lost the reading position");
+                    transcripts.close();
+                    chat=showTranscripts();
+                    require(scrollLine()==earlier,"Reopening the Guide lost the conversation reading position");
+                    transcripts.close();
                 } catch (...) {failure=std::current_exception();}
                 if (game) DestroyWindow(game);
                 if (launcher) PostMessageW(launcher,WM_CLOSE,0,0);
@@ -1780,6 +1809,16 @@ int main(int argc,char** argv) {
                 require(IsWindowEnabled(undoHints),"Undo did not enable after changing help hints");
                 reveal_control(undoHints);click(w,1114);
                 require(read_settings(settings_path()).helpHints,"Undo did not restore help hints");
+                click(w,1114);
+                require(read_settings(settings_path()).discord_activity_choice()==2,"Second Undo did not restore Discord activity");
+                click(w,1596);
+                require(read_settings(settings_path()).discord_activity_choice()==0,"Redo did not reapply Discord activity");
+                key_press('Z',VK_CONTROL,VK_SHIFT);
+                wait_until([]{return !read_settings(settings_path()).helpHints;},"Ctrl+Shift+Z did not redo help hints");
+                click(w,1114);
+                keyboard_choice(GetDlgItem(w,1227),1);
+                require(!IsWindowEnabled(GetDlgItem(w,1596)),"A new preference change did not clear Redo");
+                click(w,1114);
                 click(w,1200);
 
                 SetWindowTextW(GetDlgItem(w,1110),L"graphics");
@@ -1800,7 +1839,8 @@ int main(int argc,char** argv) {
                 key_press('Z',VK_CONTROL);wait_until([&]{return read_settings(settings_path()).fps==240;},"Ctrl+Z did not undo the settings change");
                 require(read_settings(settings_path()).fps==240 && !read_settings(settings_path()).discordPresence,
                         "Undo settings failed or changed unrelated preferences");
-                wait_until([&]{return !IsWindowEnabled(GetDlgItem(w,1114));},"Undo stayed enabled with no previous change");
+                require(IsWindowEnabled(GetDlgItem(w,1114)) && IsWindowEnabled(GetDlgItem(w,1596)),
+                        "Undo lost earlier preferences or did not enable Redo");
                 keyboard_choice(GetDlgItem(w,141),3);
                 open_dropdown(GetDlgItem(w,141));key_press(VK_HOME);
                 wait_until([&]{return SendMessageW(GetDlgItem(w,141),CB_GETCURSEL,0,0)==0;},"A dropdown could not be previewed");
@@ -2188,6 +2228,13 @@ int main(int argc,char** argv) {
                 require(SendMessageW(GetDlgItem(w,180),LB_GETCOUNT,0,0)==2,"Resetting the conflict filter did not show every mod");
                 SendMessageW(w,WM_VSCROLL,SB_TOP,0);
                 click(w,188);
+                SendMessageW(GetDlgItem(w,205),CB_SETCURSEL,2,0);
+                auto reordered=filteredMods;
+                std::swap(reordered[0],reordered[1]);
+                openkai2::mods::save_load_order(openkai2::mods::default_mods_directory(),reordered);
+                SendMessageW(w,WM_COMMAND,MAKEWPARAM(184,BN_CLICKED),0);
+                require(SendMessageW(GetDlgItem(w,205),CB_GETCURSEL,0,0)==1,
+                        "Refreshing after a load order change selected a different import target");
                 for(int id : {200,201,214,215,216,219,220})
                     inside(id,"An import tool control is clipped at the minimum window size");
                 require(!IsWindowVisible(GetDlgItem(w,202)) && !IsWindowVisible(GetDlgItem(w,210)),

@@ -47,6 +47,7 @@ private:
     void build();
     void update_composer();
     bool reading_history() const;
+    void remember_transcript();
     void jump_to_latest();
     void layout();
     void switch_to(GuideTab tab);
@@ -65,6 +66,7 @@ private:
     int draftBytes_ = 0;
     GuideView shown_;
     std::map<std::string, std::wstring> drafts_;
+    std::map<std::string, LRESULT> transcriptPositions_;
     std::wstring read_draft() const;
     void select_peer(std::string peer);
 };

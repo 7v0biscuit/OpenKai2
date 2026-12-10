@@ -659,6 +659,7 @@ current launcher session.
   Back restores the page scroll position and returns focus to the previous control when it is still visible.
 - **Ctrl+S:** save the profile you are editing, or the selected overlay split name.
 - **Ctrl+Z:** undo a settings or theme color change, or undo text editing when a text field has focus.
+- **Ctrl+Shift+Z:** redo a preference change. Up to 16 changes are remembered per launcher session.
 - **F11:** fullscreen the launcher, or return to a window. The window keeps its size and position.
 - **Escape:** cancel a control binding without changing it.
 
