@@ -2,6 +2,7 @@
 #pragma once
 
 #include "online.h"
+#include <array>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -56,6 +57,9 @@ private:
     GuideTab tab_ = GuideTab::notifications;
     std::string peer_;
     std::wstring query_;
+    std::array<std::wstring,guide_tab_count> tabQueries_;
+    std::array<std::string,guide_tab_count> tabSelections_;
+    bool restoringTab_=false;
     int draftBytes_ = 0;
     GuideView shown_;
     std::map<std::string, std::wstring> drafts_;
