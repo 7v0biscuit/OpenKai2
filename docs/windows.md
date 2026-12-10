@@ -13,7 +13,7 @@ hides tabs; Play and Settings remain visible. Existing tab arrangements keep
 their relative order when the two Play tools move out of the dock.
 
 **Ctrl+K** searches pages and tools from the keyboard. The header search bar is removed.
-Use the arrow keys and Enter to open a result; Esc returns to the previous page.
+Use the arrow keys and Enter to open a result; Esc returns to the previous page. Search for a specific Budokai title to launch it directly. In Settings, Enter in the search box focuses the first result, and Esc clears the query.
 Hover over a dock tab to see its keyboard shortcut. **Ctrl+O** selects an ISO,
 **F5** starts the game after verification, and **Ctrl+L** opens logs.
 Each time OpenKai2 opens, the sign-in screen asks who is playing. Pick a profile

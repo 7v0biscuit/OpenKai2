@@ -912,6 +912,13 @@ int main(int argc,char** argv) {
                     GetWindowTextW(draft,restored,int(std::size(restored)));
                     require(SendMessageW(GetDlgItem(guide,110),LB_GETCOUNT,0,0)==1 && IsWindowEnabled(send) &&
                             std::wstring(restored)==L"See you at seven.","Searching by ID did not restore the friend's draft");
+                    SendMessageW(guide,WM_COMMAND,MAKEWPARAM(104,BN_CLICKED),0);
+                    require(!GetWindowTextLengthW(filter),"Players inherited the message search");
+                    SetWindowTextW(filter,L"Separate player filter");
+                    SendMessageW(guide,WM_COMMAND,MAKEWPARAM(102,BN_CLICKED),0);
+                    GetWindowTextW(draft,restored,int(std::size(restored)));
+                    require(GetWindowTextLengthW(filter)==int(prefix.size()) &&
+                            std::wstring(restored)==L"See you at seven.","Switching Guide tabs lost the conversation draft or search");
                     SendMessageW(guide,WM_COMMAND,MAKEWPARAM(113,BN_CLICKED),0);
                     wait_until([&]{return receivedChat.load();},"The launcher did not send the typed reply");
                     const auto stored=load_messages(owner.id);

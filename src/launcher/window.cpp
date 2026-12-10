@@ -1235,7 +1235,12 @@ struct Window {
     ui::Cell playerCardBounds{};
     struct Action { int id; const wchar_t *name; const wchar_t *keywords; };
     const std::vector<Action> actions{
-        {Play, L"Play game", L"start offline launch"},
+        {Play, L"Play last selected game", L"start offline launch"},
+        {PlayBudokai1,L"Play Budokai 1",L"launch original first game"},
+        {PlayBudokai15,L"Play Budokai 1.5",L"launch first game with budokai 3 battles"},
+        {PlayBudokai2,L"Play Budokai 2",L"launch dragon world original"},
+        {PlayBudokai25,L"Play Budokai 2.5",L"launch dragon world hybrid"},
+        {PlayBudokai3Original,L"Play Budokai 3",L"launch dragon universe original"},
         {ChooseIso, L"Choose a game ISO", L"disc browse file change"},
         {VerifyIso, L"Verify selected ISO", L"disc check files"},
         {HomeSaves, L"Saves & backups", L"memory card import restore delete"},
@@ -1244,6 +1249,8 @@ struct Window {
         {OpenOnlinePeople,L"Online Players",L"online public directory social card recent opponents"},
         {OpenOnlineFriends,L"Friends",L"saved friends contacts offline social card"},
         {FriendsPopout,L"Pop-out friends",L"window contacts add by id"},
+        {SocialGuide,L"Social Guide",L"view friends guide messages players in game"},
+        {OpenGuide,L"Messages",L"send reply chat inbox"},
         {OpenOnlineHost,L"Host & direct join",L"online create room address multiplayer"},
         {HomeProfile, L"Customize profile", L"picture avatar gif name color fighter card"},
         {OpenProfileGallery,L"Card design gallery",L"compare covers portrait orbit split panorama profile backdrop"},
@@ -1274,6 +1281,11 @@ struct Window {
     };
     std::vector<size_t> actionRows,recentActions;
     std::wstring lastFinderQuery;
+    static const inline std::array<std::vector<int>,4> settingsFields{{
+        {WindowMode,Resolution,Aspect,Fps,HighFrameRate,Vsync,Audio},
+        {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,ColorCorrection,Brightness,ClearImage},
+        {CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead,HudLayout},
+        {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
     std::array<std::wstring,settingsDestinations.size()> settingsQueries;
     bool restoringSettingsQuery=false;
     std::vector<std::pair<std::string,std::string>> finderPlayers;
@@ -5833,7 +5845,7 @@ struct Window {
         combo(RoomFilter,{L"Same version",L"All versions",L"No password"},int(settings.onlineRoomFilter));
         combo(PlayerFilter,{L"All players",L"Friends online",L"All friends",L"Recent players"},int(settings.onlinePlayerFilter));
         edit(OnlineSearch,waveStyle() ? L"Search rooms or hosts" : L"Search rooms or players");
-        combo(OnlinePlayerScope,{L"Online players",L"Recent opponents"},0);
+        combo(OnlinePlayerScope,{L"Online players",L"Recent opponents",L"Playing now",L"In online matches"},0);
         combo(OnlineFriendScope,{L"All friends",L"Online friends"},0);
         edit(OnlinePeopleSearch,L"Search by player name");
         edit(DirectPassword,L"Password");
@@ -6949,16 +6961,11 @@ struct Window {
                     filterX+=width+8;
                 }
             }
-            const std::array<std::vector<int>,4> fields{{
-                {WindowMode,Resolution,Aspect,Fps,HighFrameRate,Vsync,Audio},
-                {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,ColorCorrection,Brightness,ClearImage},
-                {CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead,HudLayout},
-                {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
-            for(size_t group=0;group<fields.size();++group) {
+            for(size_t group=0;group<settingsFields.size();++group) {
                 const int top=grid.sections[group];if(top<0)continue;
                 for (int row=0;row<grid.visibleCount[group];++row) {
                     const auto cell=grid.field(top,row);
-                    const int id=fields[group][size_t(grid.visibleFields[group][row])];
+                    const int id=settingsFields[group][size_t(grid.visibleFields[group][row])];
                     if (id==ClearImage) {
                         const int half=(cell.width-10)/2;
                         position(ClearImage,cell.x,cell.y,half,cell.height);
@@ -9430,7 +9437,7 @@ struct Window {
                 const bool savedList=page==friendsPage || selected(OnlinePlayerScope)==1;
                 waveEmpty(dc,hub.left,hub.right,hub.list,hub.listBottom,
                     !online && !savedList ? L"You're offline" : L"No matching players",
-                    savedList ? L"Clear the search or choose another list." : L"Reconnect for live player listings, or open Friends for saved profiles.",false);
+                    online || savedList ? L"Clear the search or choose another list." : L"Reconnect for live player listings, or open Friends for saved profiles.",false);
             } else waveEmpty(dc,hub.left,hub.right,hub.list,hub.listBottom,
                 online ? L"No matching rooms" : L"You're offline",
                 online ? L"Try a different filter or open Host & direct join." : L"Reconnect to see room listings. Direct join is also available.",true);
@@ -13354,6 +13361,12 @@ struct Window {
                 return b.impostor;
             return folded(a.name) < folded(b.name);
         });
+        if (listPage==playersPage && selected(OnlinePlayerScope)>=2) {
+            const bool matches=selected(OnlinePlayerScope)==3;
+            others.erase(std::remove_if(others.begin(),others.end(),[&](const auto &player) {
+                return !player.activity.game || (matches && player.activity.match.empty());
+            }),others.end());
+        }
         // Keep matching sessions adjacent while preserving the existing roster order.
         std::map<std::string,size_t> firstInMatch;
         std::map<std::string,size_t> sortPosition;
@@ -14423,10 +14436,28 @@ struct Window {
             {LauncherClock,int(settings.launcherClock)},{WaveRibbons,galaxyIndex(settings.waveRibbons)},{WaveTemplateChoice,int(settings.waveTemplate)}};
         for (auto [id,value] : choices) SendMessageW(controls[id],CB_SETCURSEL,value,0);
     }
+    bool focusSettingsResult() {
+        if (!isSettingsPage(page) || textOf(SettingsSearch).empty()) return false;
+        RECT rect{};
+        GetClientRect(hwnd,&rect);
+        auto grid=settingsGrid(unscale(rect.right)-contentLeft-margin);
+        grid.filter(searchText(trimmed(textOf(SettingsSearch))),settingsSection(page));
+        for (size_t group=0;group<grid.visibleCount.size();++group) {
+            if (!grid.visibleCount[group]) continue;
+            focusControl(settingsFields[group][size_t(grid.visibleFields[group][0])]);
+            return true;
+        }
+        if (IsWindowVisible(controls[SearchAllSettings])) {
+            command(SearchAllSettings,BN_CLICKED);
+            return true;
+        }
+        return false;
+    }
     bool keyboardShortcut(int id) {
         const HWND focus = GetFocus();
         auto focused = [&](int control) { return controls.count(control) && controls.at(control) == focus; };
         if (id == IDOK) {
+            if (focused(SettingsSearch)) return focusSettingsResult();
             if (page == finderPage && (focused(ActionSearch) || focused(ActionList)))
                 openSelectedAction();
             else if (focused(SplitNameField))
@@ -14443,6 +14474,10 @@ struct Window {
             } else
                 return false;
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
+            return true;
+        }
+        if (id==IDCANCEL && focused(SettingsSearch) && !textOf(SettingsSearch).empty()) {
+            command(ClearSettingsSearch,BN_CLICKED);
             return true;
         }
         if (id == IDCANCEL && !dropdownOpen() && navigateBack())
