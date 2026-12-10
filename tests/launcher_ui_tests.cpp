@@ -889,7 +889,10 @@ int main(int argc,char** argv) {
                     require(chatDirectory.open(service,friendProfile,application_version,issue),"Chat friend could not connect");
                     wait_until([&]{return chatDirectory.can_message(owner.id);},"Chat friend did not receive the launcher's encryption key");
                     require(chatDirectory.send_message(owner.id,"Sparring later?").has_value(),"Chat friend could not send a message");
-                    command(1580);
+                    const auto messageButton=GetDlgItem(card(),1588);
+                    require(IsWindowVisible(messageButton) && IsWindowEnabled(messageButton),
+                            "The saved friend's card has no Message action");
+                    SendMessageW(messageButton,BM_CLICK,0,0);
                     HWND guide{};
                     wait_until([&]{guide=FindWindowW(L"OpenKai2.Guide",nullptr);return IsWindowVisible(guide);},"Messages did not open the Guide");
                     wait_until([&]{
