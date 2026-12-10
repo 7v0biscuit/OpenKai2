@@ -12667,6 +12667,7 @@ struct Window {
             SetWindowTextW(controls[OnlineName], L"");
             fillProfiles();
             reconnect();
+            ensureOnline();
             status = wide(check->renameFrom) + L" is now " + wide(check->name) + L". Friends, picture and stats stay with the profile.";
             error = false;
             refreshEnabled();
@@ -16917,6 +16918,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             return 0;
         case onlineChanged:
             self->finishNameCheck();
+            self->ensureOnline();
             self->watchFriends();
             if (self->page == playerPage) {
                 self->refreshPlayerButtons();
