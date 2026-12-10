@@ -339,18 +339,22 @@ void open_dropdown(HWND combo) {
     require(!GetPropW(window,L"OpenKai2.Gliding"),"Settings did not settle before opening a dropdown");
     reveal_control(combo);
     SetForegroundWindow(GetAncestor(combo,GA_ROOT));
-    RECT field{};GetClientRect(combo,&field);
-    // Enter the control again before clicking after a forced focus change.
-    POINT outside{-20,-20};
-    ClientToScreen(combo,&outside);
-    SetCursorPos(outside.x,outside.y);
-    mouse_click(combo,field.right-10,(field.bottom-field.top)/2);
-    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-    while(!SendMessageW(combo,CB_GETDROPPEDSTATE,0,0) &&
-          std::chrono::steady_clock::now()<deadline)
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    POINT point{};
+    for (int attempt=0;attempt<5 && !SendMessageW(combo,CB_GETDROPPEDSTATE,0,0);++attempt) {
+        SendMessageW(window,WM_NULL,0,0);
+        const RECT visible=visible_bounds(window,combo);
+        point={visible.right-10,(visible.top+visible.bottom)/2};
+        ClientToScreen(window,&point);
+        if (WindowFromPoint(point)==combo && GetForegroundWindow()==window) {
+            auto click=point;
+            ScreenToClient(combo,&click);
+            mouse_click(combo,click.x,click.y);
+        }
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(600);
+        while (!SendMessageW(combo,CB_GETDROPPEDSTATE,0,0) && std::chrono::steady_clock::now()<deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
     if(!SendMessageW(combo,CB_GETDROPPEDSTATE,0,0)) {
-        POINT point{field.right-10,(field.bottom-field.top)/2};ClientToScreen(combo,&point);
         HWND under=WindowFromPoint(point);
         wchar_t type[64]{};GetClassNameW(under,type,64);
         std::string open;
