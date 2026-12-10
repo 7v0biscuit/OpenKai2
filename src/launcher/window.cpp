@@ -368,7 +368,7 @@ enum Id {
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
     OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
-    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission
+    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -1330,7 +1330,7 @@ struct Window {
             const int action=actions[i].id;
             if ((action==OpenDeveloperStudio || action==DevRenderReport || action==DevStyleReport) && flair!=identity::Tag::developer) continue;
             if (action==CopyCreatorCard && !flair) continue;
-            if ((action==Backup || action==OpenBackups) && !disc) continue;
+            if (action==Backup && !disc) continue;
             const auto title=searchText(actions[i].name);
             const auto haystack=title+L" "+actions[i].keywords;
             if (!matchesSearch(haystack,query)) continue;
@@ -1427,7 +1427,7 @@ struct Window {
             settingsHeight=grid.height();
         }
         if (page == wavePage) return pageVisibleHeight();
-        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 882 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 936 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1060 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -3954,7 +3954,7 @@ struct Window {
         if (width!=playerCardWidth || dpi!=playerCardDpi) {
             playerCardWidth=width;
             playerCardDpi=dpi;
-            const int actions[]={CardMatch,CardFriend,CardProfile,CardCopyId};
+            const int actions[]={CardMatch,CardMessage,CardFriend,CardProfile,CardCopyId};
             for (int i=0;i<int(std::size(actions));++i) {
                 const auto cell=ui::actionCell(p(16),width-p(32),p(cardActionsY),i,int(std::size(actions)),p(38),p(8));
                 SetWindowPos(GetDlgItem(playerCard,actions[i]),nullptr,cell.x,cell.y,cell.width,cell.height,SWP_NOZORDER|SWP_NOACTIVATE);
@@ -4068,6 +4068,7 @@ struct Window {
         changeLabel(CardProfile,own ? L"View profile" : L"Full profile");
         const auto friendButton=GetDlgItem(playerCard,CardFriend);
         const bool saved=isFriend(playerCardId);
+        EnableWindow(GetDlgItem(playerCard,CardMessage),saved && !own && !isBlocked(playerCardId));
         changeLabel(CardFriend,saved ? L"Remove friend" : requestedFriends.count(playerCardId) ? L"Request sent" : L"Add friend");
         EnableWindow(friendButton,profile && !own && !isBlocked(playerCardId) &&
                      (saved || (directory && directory->connected() && !profileNameConflict() && !requestedFriends.count(playerCardId) &&
@@ -4086,7 +4087,7 @@ struct Window {
             if (!playerCard) throw std::runtime_error("Cannot open the player card");
             const std::pair<int,const wchar_t*> buttons[]={
                 {CardOverview,L"Overview"},{CardAbout,L"About"},{CardActivity,L"Activity"},{CardMatch,L"Invite"},{CardProfile,L"Full profile"},
-                {CardCopyId,L"Copy ID"},{CardFriend,L"Add friend"},{CardPrevious,L"‹"},{CardNext,L"›"},{CardClose,L"Close"}};
+                {CardCopyId,L"Copy ID"},{CardMessage,L"Message"},{CardFriend,L"Add friend"},{CardPrevious,L"‹"},{CardNext,L"›"},{CardClose,L"Close"}};
             for (const auto& [id,label] : buttons) {
                 const auto button=CreateWindowExW(0,L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW,
                     0,0,0,0,playerCard,reinterpret_cast<HMENU>(intptr_t(id)),GetModuleHandleW(nullptr),nullptr);
@@ -4395,6 +4396,12 @@ struct Window {
             const bool copied=copyText(wide(target));
             SetWindowTextW(GetDlgItem(playerCard,CardCopyId),copied ? L"Copied" : L"Try again");
             InvalidateRect(GetDlgItem(playerCard,CardCopyId),nullptr,FALSE);
+            return;
+        }
+        if (id==CardMessage && isFriend(target) && !isBlocked(target)) {
+            closePlayerCard(false);
+            openGuide(GuideTab::messages);
+            guide.open_conversation(target);
             return;
         }
         if (id==CardProfile) {
@@ -5724,7 +5731,7 @@ struct Window {
                                                           {ClearPeopleSearch,L"Clear"},
                 {NoticePlayer,L"Player card"},{NoticeNext,L"Next request"},{PausePopups,L"Pause pop-ups"},
                 {DevSample,L"Start sampling"},{DevClearSample,L"Clear"},{DevCopyTiming,L"Copy timing"},
-                {DevRoomAdmission,L"Require room invitation"},{DevInvitePause,L"Pause / resume invites"},{DevClearInvites,L"Dismiss match invites"},{DevGuideReport,L"Copy Guide report"},{DevGuides,L"Show guides"},{DevToastPreview,L"Show pop-up"},{DevApplyLook,L"Preview on profile"},
+                {DevLobbyReport,L"Copy lobby report"},{DevRoomAdmission,L"Require room invitation"},{DevInvitePause,L"Pause / resume invites"},{DevClearInvites,L"Dismiss match invites"},{DevGuideReport,L"Copy Guide report"},{DevGuides,L"Show guides"},{DevToastPreview,L"Show pop-up"},{DevApplyLook,L"Preview on profile"},
                 {DevRenderReport,L"Copy render report"},{DevStyleReport,L"Copy appearance report"},
                                                           {PlayerChannel,L"Open channel"},
                                                           {ProfileSave, L"Save profile"}, {ProfileDiscard,L"Discard edits"},
@@ -6394,6 +6401,7 @@ struct Window {
             position(DevGuides,left,686,std::min(190,width),38);
             row({DevRenderReport,DevStyleReport,DevGuideReport},744);
             row({DevRoomAdmission,DevInvitePause,DevClearInvites},800);
+            row({DevLobbyReport},856);
         } else if(page==helpPage) {
             const int diagnostics[]={CopySetup,OpenLogs,OpenIsoFolder};
             for (int i=0;i<int(std::size(diagnostics));++i) {
@@ -7479,6 +7487,33 @@ struct Window {
                 status=std::to_wstring(count)+L" pending match invites dismissed.";
                 PostMessageW(hwnd,onlineChanged,0,0);
             }
+            break;
+        }
+        case DevLobbyReport: {
+            const auto players=directory ? directory->players() : std::vector<online::Player>{};
+            const auto compatible=std::count_if(players.begin(),players.end(),[](const auto &player) {
+                return !player.impostor && player.version==application_version;
+            });
+            const auto active=std::count_if(players.begin(),players.end(),[](const auto &player) {
+                return !player.impostor && player.activity.game;
+            });
+            std::wostringstream report;
+            report<<L"OpenKai2 "<<wide(application_version)<<L" lobby diagnostics"
+                  <<L"\r\nDirectory: "<<(directory && directory->connected() ? L"connected" : L"offline")
+                  <<L"\r\nCompatible players: "<<compatible<<L" / "<<players.size()
+                  <<L"\r\nPlayers sharing game activity: "<<active
+                  <<L"\r\nVisible rooms: "<<availableRooms.size()
+                  <<L"\r\nInvite-only hosting: "<<(onlineShared->inviteOnlyRooms ? L"on" : L"off");
+            if (room) {
+                const auto state=room->status();
+                report<<L"\r\nCurrent room role: "<<(roomHost ? L"host" : L"guest");
+                if (state.phase==netplay::RoomPhase::ready)
+                    report<<L"\r\nConnection: "<<(state.relayed ? L"relay" : L"direct")
+                          <<L"\r\nLatency: "<<state.ping_ms<<L" ms"
+                          <<L"\r\nInput delay: "<<state.delay<<L" frames";
+            }
+            error=!copyText(report.str());
+            status=error ? L"Could not access the clipboard." : L"Lobby diagnostics copied.";
             break;
         }
         case DevGuideReport: {
@@ -14642,7 +14677,7 @@ struct Window {
             applyGalleryDesign();
             return;
         }
-        if ((id>=DevSample && id<=DevApplyLook) || id==DevGuideReport || id==DevInvitePause || id==DevClearInvites || id==DevRoomAdmission) {
+        if ((id>=DevSample && id<=DevApplyLook) || id==DevGuideReport || id==DevInvitePause || id==DevClearInvites || id==DevRoomAdmission || id==DevLobbyReport) {
             if (notification==BN_CLICKED && id!=DevToastKind && id!=DevLookChoice) developerAction(id);
             return;
         }
@@ -15331,7 +15366,7 @@ struct Window {
             toggleFriend();
             return;
         }
-        if (((id>=CardClose && id<=CardMatch) || (id>=CardOverview && id<=CardNext) || id==CardFriend || id==CardActivity) && notification==BN_CLICKED) {
+        if (((id>=CardClose && id<=CardMatch) || (id>=CardOverview && id<=CardNext) || id==CardFriend || id==CardActivity || id==CardMessage) && notification==BN_CLICKED) {
             playerCardCommand(id);return;
         }
         if ((id==PlayerProfile || id==OpenSelectedCard) && notification==BN_CLICKED) {
@@ -16992,7 +17027,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             for (auto [id, c] : self->controls)
                 SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.body), TRUE);
             SendMessageW(self->controls[TimingRules], WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.caption), TRUE);
-            if (self->playerCard) for (int id : {CardClose,CardProfile,CardCopyId,CardMatch,CardOverview,CardAbout,CardActivity,CardPrevious,CardNext,CardFriend})
+            if (self->playerCard) for (int id : {CardClose,CardProfile,CardCopyId,CardMatch,CardOverview,CardAbout,CardActivity,CardPrevious,CardNext,CardFriend,CardMessage})
                 SendMessageW(GetDlgItem(self->playerCard,id),WM_SETFONT,WPARAM(self->fonts.body),TRUE);
             if (self->fullscreen)
                 self->coverMonitor();
