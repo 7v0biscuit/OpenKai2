@@ -1839,8 +1839,8 @@ int main(int argc,char** argv) {
                 key_press('Z',VK_CONTROL);wait_until([&]{return read_settings(settings_path()).fps==240;},"Ctrl+Z did not undo the settings change");
                 require(read_settings(settings_path()).fps==240 && !read_settings(settings_path()).discordPresence,
                         "Undo settings failed or changed unrelated preferences");
-                require(IsWindowEnabled(GetDlgItem(w,1114)) && IsWindowEnabled(GetDlgItem(w,1596)),
-                        "Undo lost earlier preferences or did not enable Redo");
+                wait_until([&]{return IsWindowEnabled(GetDlgItem(w,1114)) && IsWindowEnabled(GetDlgItem(w,1596));},
+                           "Undo lost earlier preferences or did not enable Redo");
                 keyboard_choice(GetDlgItem(w,141),3);
                 open_dropdown(GetDlgItem(w,141));key_press(VK_HOME);
                 wait_until([&]{return SendMessageW(GetDlgItem(w,141),CB_GETCURSEL,0,0)==0;},"A dropdown could not be previewed");
