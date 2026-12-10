@@ -1121,6 +1121,7 @@ struct Window {
     int pageScroll=0, laidOutPage=-1, wheelRemainder=0;
     int contentLeft=defaultContentInset, margin=defaultContentInset, shellHeader=defaultHeader;
     std::array<int,profileGalleryPage+1> pageScrollPositions{};
+    std::array<int,profileGalleryPage+1> pageFocusPositions{};
     ULONGLONG scrollActiveAt=0;
     int scrollDragOffset=0;
     bool draggingScrollRail=false;
@@ -1305,6 +1306,9 @@ struct Window {
         return result;
     }();
     std::vector<size_t> actionRows,recentActions;
+    struct PageAction {int command; const wchar_t* label;};
+    std::vector<PageAction> pageActions;
+    bool contextualFinder=false;
     std::wstring lastFinderQuery;
     std::array<std::wstring,settingsDestinations.size()> settingsQueries;
     bool restoringSettingsQuery=false;
@@ -1333,12 +1337,38 @@ struct Window {
         const auto selected=SendMessageW(list,LB_GETCURSEL,0,0);
         std::optional<size_t> previous;
         if (sameQuery && selected>=0 && size_t(selected)<actionRows.size()) previous=actionRows[size_t(selected)];
-        const std::string oldPlayer=previous && *previous>=actions.size() ?
+        const std::string oldPlayer=!contextualFinder && previous && *previous>=actions.size() ?
             finderPlayers[*previous-actions.size()].first : std::string();
         const bool redraw=IsWindowVisible(list);
         if (redraw) SendMessageW(list,WM_SETREDRAW,FALSE,0);
         SendMessageW(list,LB_RESETCONTENT,0,0);
         actionRows.clear();
+        if (contextualFinder) {
+            for (size_t i=0;i<pageActions.size();++i) {
+                const auto& item=pageActions[i];
+                if (!matchesSearch(searchText(item.label),query)) continue;
+                actionRows.push_back(i);
+                SendMessageW(list,LB_ADDSTRING,0,LPARAM(item.label));
+            }
+        } else populateGlobalActions(list,query);
+        if (!actionRows.empty()) {
+            const auto same=std::find_if(actionRows.begin(),actionRows.end(),[&](size_t index) {
+                if (contextualFinder || index<actions.size()) return previous==index;
+                return !oldPlayer.empty() && finderPlayers[index-actions.size()].first==oldPlayer;
+            });
+            SendMessageW(list,LB_SETCURSEL,same==actionRows.end() ? 0 : WPARAM(same-actionRows.begin()),0);
+        }
+        if (redraw) {
+            SendMessageW(list,WM_SETREDRAW,TRUE,0);
+            InvalidateRect(list,nullptr,FALSE);
+        }
+        EnableWindow(controls[ActionOpen],!actionRows.empty());
+        refreshFinderPin();
+        EnableWindow(controls[ActionClear],GetWindowTextLengthW(controls[ActionSearch])>0);
+        if (page==finderPage && wasEmpty!=actionRows.empty()) layout();
+        (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
+    }
+    void populateGlobalActions(HWND list,const std::wstring& query) {
         std::vector<std::pair<int,size_t>> ranked;
         const auto flair=heldTag();
         for (size_t i=0;i<actions.size();++i) {
@@ -1404,24 +1434,9 @@ struct Window {
                 SendMessageW(controls[ActionList], LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
             }
         }
-        if (!actionRows.empty()) {
-            const auto same=std::find_if(actionRows.begin(),actionRows.end(),[&](size_t index) {
-                if (index<actions.size()) return previous==index;
-                return !oldPlayer.empty() && finderPlayers[index-actions.size()].first==oldPlayer;
-            });
-            SendMessageW(list,LB_SETCURSEL,same==actionRows.end() ? 0 : WPARAM(same-actionRows.begin()),0);
-        }
-        if (redraw) {
-            SendMessageW(list,WM_SETREDRAW,TRUE,0);
-            InvalidateRect(list,nullptr,FALSE);
-        }
-        EnableWindow(controls[ActionOpen],!actionRows.empty());
-        refreshFinderPin();
-        EnableWindow(controls[ActionClear],GetWindowTextLengthW(controls[ActionSearch])>0);
-        if (page==finderPage && wasEmpty!=actionRows.empty()) layout();
-        (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
     }
     unsigned selectedFinderCommand() const {
+        if (contextualFinder) return 0;
         const auto selected=SendMessageW(controls.at(ActionList),LB_GETCURSEL,0,0);
         if (selected<0 || size_t(selected)>=actionRows.size()) return 0;
         const auto index=actionRows[size_t(selected)];
@@ -1447,21 +1462,69 @@ struct Window {
         settings=std::move(next);
         refreshActions();
     }
-    void openActionFinder() {
-        if(page==finderPage) {focusControl(ActionSearch);SendMessageW(controls[ActionSearch],EM_SETSEL,0,-1);return;}
-        if (page != finderPage) { finderReturnPage = page; finderFrom = navigationPage(); }
+    void enterFinder(bool contextual,bool fromController=false) {
+        const bool entering=page!=finderPage;
+        if (entering) {finderReturnPage=page;finderFrom=navigationPage();}
+        contextualFinder=contextual;
+        actionRows.clear();
+        lastFinderQuery.clear();
+        SetWindowTextW(controls[ActionOpen],contextual ? L"Run action" : L"Open");
+        SetWindowTextW(controls[FindAction],contextual ? L"Find all" : L"Find");
         page = finderPage;
         SetWindowTextW(controls[ActionSearch], L"");
-        refreshActions(); layout(); focusControl(ActionSearch);
+        refreshActions();
+        layout();
+        if (!entering) {
+            const auto title=std::wstring(L"OpenKai2 — ")+pageTitle(finderPage);
+            SetWindowTextW(hwnd,title.c_str());
+        }
+        focusControl(fromController && !actionRows.empty() ? ActionList : ActionSearch);
+    }
+    void openActionFinder() {
+        if (page==finderPage && !contextualFinder) {
+            focusControl(ActionSearch);
+            SendMessageW(controls[ActionSearch],EM_SETSEL,0,-1);
+            return;
+        }
+        enterFinder(false);
+    }
+    void returnFromFinder(bool restoreFocus=true) {
+        navigatingBack=true;
+        usingPageHistory=true;
+        page=finderReturnPage;
+        if (page==onlinePage && !waveStyle()) refreshOnlineLists();
+        layout();
+        usingPageHistory=false;
+        if (page==wavePage) startWave();
+        if (restoreFocus) restorePageFocus();
     }
     void openSelectedAction() {
+        if (page!=finderPage) return;
         const auto row = SendMessageW(controls[ActionList], LB_GETCURSEL, 0, 0);
         if (row < 0 || size_t(row) >= actionRows.size()) return;
         const auto index = actionRows[size_t(row)];
+        if (contextualFinder) {
+            const auto choice=pageActions.at(index).command;
+            returnFromFinder();
+            if (!pageActionEnabled(choice)) {
+                status=L"That action is no longer available.";
+                error=false;
+                pageDirty=true;
+                InvalidateRect(hwnd,nullptr,FALSE);
+                return;
+            }
+            navigatingBack=false;
+            if (choice==PageTop || choice==PageBottom) scrollPage(choice==PageTop ? 0 : pageCanvasHeight());
+            else if (choice==ProfileSectionPrivacy) {
+                openProfile(waveStyle() ? profilePrivacyPage : profilePage);
+                if (!waveStyle()) focusControl(ProfileNotifications);
+            } else command(choice,BN_CLICKED);
+            return;
+        }
         if (index >= actions.size()) {
             const auto chosen = finderPlayers.at(index - actions.size());
-            page = finderReturnPage;
-            layout();
+            returnFromFinder(false);
+            navigatingBack=false;
             openPlayer(chosen.first, chosen.second);
             return;
         }
@@ -1469,8 +1532,8 @@ struct Window {
         recentActions.insert(recentActions.begin(),index);
         if (recentActions.size()>6) recentActions.pop_back();
         const auto &action=actions[index];
-        page = finderReturnPage;
-        layout();
+        returnFromFinder(false);
+        navigatingBack=false;
         if (action.settingsPage) {
             const auto query=searchText(action.name);
             settingsQueries[size_t(settingsSection(action.settingsPage)+1)]=query;
@@ -1745,6 +1808,29 @@ struct Window {
         }
         if (IsWindowVisible(control) && IsWindowEnabled(control)) SetFocus(control);
     }
+    void rememberPageFocus() {
+        if (laidOutPage<0 || scrollPlanPage!=laidOutPage) return;
+        const auto focused=GetFocus();
+        if (!focused || GetParent(focused)!=hwnd) return;
+        const int id=GetDlgCtrlID(focused);
+        const auto placement=scrollPlan.find(id);
+        if (placement!=scrollPlan.end() && placement->second.wanted && placement->second.pageControl)
+            pageFocusPositions[size_t(laidOutPage)]=id;
+    }
+    bool restorePageFocus() {
+        const int id=pageFocusPositions[size_t(page)];
+        const auto placement=scrollPlan.find(id);
+        if (placement!=scrollPlan.end() && placement->second.wanted && IsWindowEnabled(controls.at(id))) {
+            const auto& where=placement->second;
+            const int top=where.pageY+where.adjust;
+            if (top>=pageScroll && top+where.pageH<=pageScroll+pageVisibleHeight()) {
+                focusControl(id);
+                return true;
+            }
+        }
+        SetFocus(hwnd);
+        return false;
+    }
     void focusNextWaveControl(bool backwards) {
         if (controlsDeferred) revealControls();
         std::vector<int> eligible;
@@ -1909,6 +1995,7 @@ struct Window {
             return;
         }
         if (!popup) {
+            if (event.pressed & XINPUT_GAMEPAD_BACK) {showPageActions(true);return;}
             if (event.pressed & XINPUT_GAMEPAD_X) {command(FindAction,BN_CLICKED);return;}
             if (event.pressed & XINPUT_GAMEPAD_Y) {command(OpenNotifications,BN_CLICKED);return;}
             if (event.pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER)) {
@@ -1970,7 +2057,7 @@ struct Window {
              buttons & XINPUT_GAMEPAD_DPAD_LEFT ? Direction::left :
              buttons & XINPUT_GAMEPAD_DPAD_RIGHT ? Direction::right :
              ui::stickDirection(sample.Gamepad.sThumbLX,sample.Gamepad.sThumbLY);
-        constexpr uint16_t actions=XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_Y|
+        constexpr uint16_t actions=XINPUT_GAMEPAD_A|XINPUT_GAMEPAD_B|XINPUT_GAMEPAD_X|XINPUT_GAMEPAD_Y|XINPUT_GAMEPAD_BACK|
             XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER;
         const auto event=controller.update(direction,buttons & actions,motionTicks());
         if (event.direction!=Direction::none || event.pressed) controllerInput(event,foreground);
@@ -2242,6 +2329,7 @@ struct Window {
     static_assert(std::size(pageTitles)==profileGalleryPage+1);
     const wchar_t* pageTitle(int index) const {
         if (index==onlinePage && waveStyle()) return L"Rooms";
+        if (index==finderPage && contextualFinder) return L"Page actions";
         return index>=0 && index<int(std::size(pageTitles)) ? pageTitles[index] : L"";
     }
     std::wstring clockText(const SYSTEMTIME& now) const {
@@ -4651,7 +4739,7 @@ struct Window {
         if (!badges.empty())
             paintBadges(dc,badges,(g.left+g.right)/2,914,content-48);
     }
-    enum MenuKind {menuHeader,menuSeparator,menuAction,menuProfile,menuInvite,menuJoin,menuFriend,menuUnfriend,menuCopy,menuId,menuBlock,menuChannel};
+    enum MenuKind {menuHeader,menuSeparator,menuProfile,menuInvite,menuJoin,menuFriend,menuUnfriend,menuCopy,menuId,menuBlock,menuChannel};
     struct MenuEntry {UINT command=0;std::wstring label,detail;MenuKind kind=menuProfile;bool danger=false,disabled=false;};
     std::vector<MenuEntry> menuEntries;std::string menuPlayer;
     void menuGlyph(HDC dc,MenuKind kind,int cx,int cy,COLORREF color) {
@@ -4664,7 +4752,6 @@ struct Window {
             auto line=[&](float a,float b,float c,float d){g.DrawLine(&pen,a,b,c,d);};
             auto person=[&](float dx){g.DrawEllipse(&pen,dx+5.f,3.f,8.f,8.f);g.DrawArc(&pen,dx+1.f,13.f,16.f,16.f,180.f,180.f);};
             switch(kind) {
-            case menuAction:line(8,6,14,12);line(14,12,8,18);break;
             case menuProfile:person(3.f);break;
             case menuInvite:{Gdiplus::PointF tri[]={{7,4},{20,12},{7,20}};g.FillPolygon(&brush,tri,3);break;}
             case menuJoin:line(3,12,15,12);line(11,8,15,12);line(15,12,11,16);g.DrawRectangle(&pen,15.f,4.f,6.f,16.f);break;
@@ -5559,9 +5646,9 @@ struct Window {
     void place(int id, int x, int y, int w, int h, bool visible = true) {
         auto c = controls.at(id);
         const bool pageControl = pageControlId(id);
-        if (page == wavePage || (controlsDeferred && pageControl)) visible = false;
+        const bool wanted=visible && page!=wavePage;
+        visible=wanted && !(controlsDeferred && pageControl);
         const int pageY = y, pageH = h;
-        const bool wanted = visible;
         if (pageControl) {
             y += shellHeader - pageScroll;
             const int viewportBottom = shellHeader + pageVisibleHeight();
@@ -5646,7 +5733,7 @@ struct Window {
         hint(HomeProfile, L"Customize your profile picture, name color, main fighter and tagline (Ctrl+P).");
         hint(OpenNotifications,L"Friend requests and match invitations (Ctrl+Shift+N).");
         hint(PageBackAction,L"Return to the last page, with its scroll position.");
-        hint(PageTools,L"Show shortcuts and actions for this page.");
+        hint(PageTools,L"Show actions for this page (Ctrl+Shift+K or View on a controller).");
         hint(FindAction,L"Search launcher pages, tools and players (Ctrl+K).");
         hint(HomeFriendScope,L"Show your friends, friends who are online, everyone online, or players you recently played.");
         hint(HomeFindPlayers,L"Open the online player directory.");
@@ -5685,17 +5772,18 @@ struct Window {
             hint(id, L"Back (Alt+Left or Esc).");
     }
     bool navigateBack() {
+        if (page==finderPage) {returnFromFinder();return true;}
         if (page < pageCount && page != savesPage && page != controlsPage)
             return false;
         navigatingBack = true;
-        page=page==helpPage ? helpReturnPage : page==developerPage ? developerReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage : page==finderPage ? finderReturnPage :
+        page=page==helpPage ? helpReturnPage : page==developerPage ? developerReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage :
              isProfilePage(page) ? profileReturnPage : page==playerPage ? playerReturnPage :
              page==notificationsPage ? notificationsReturnPage : navigationPage();
         if (waveStyle() && page == 0) { page = wavePage; waveEnter = 0.0; }
         layout();
         if (page == wavePage) startWave();
         (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
-        SetFocus(waveStyle() ? hwnd : controls.at(PlayTab + navigationPage()));
+        if (!restorePageFocus() && !waveStyle()) SetFocus(controls.at(PlayTab + navigationPage()));
         return true;
     }
     void initialize() {
@@ -6332,6 +6420,11 @@ struct Window {
         }
         const bool pageChanged=laidOutPage!=page;
         if(pageChanged){
+            rememberPageFocus();
+            if (laidOutPage==finderPage) {
+                contextualFinder=false;
+                SetWindowTextW(controls[FindAction],L"Find");
+            }
             if (laidOutPage==profileSetupPage) {
                 setupPlayAction=0;
                 if (nameCheck && nameCheck->starterLook>=0) nameCheck.reset();
@@ -6349,10 +6442,12 @@ struct Window {
             closePlayerCard(false);
             if (navigatingBack && !usingPageHistory && !pageHistory.empty() && pageHistory.back()==page)
                 pageHistory.pop_back();
-            if (laidOutPage>=0 && laidOutPage!=finderPage && laidOutPage!=profileSetupPage && !usingPageHistory && !navigatingBack &&
-                (pageHistory.empty() || pageHistory.back()!=laidOutPage)) {
+            const int previousPage=laidOutPage==finderPage ? finderReturnPage : laidOutPage;
+            if (previousPage>=0 && previousPage!=page && previousPage!=profileSetupPage && page!=finderPage &&
+                !usingPageHistory && !navigatingBack &&
+                (pageHistory.empty() || pageHistory.back()!=previousPage)) {
                 if (pageHistory.size()==32) pageHistory.erase(pageHistory.begin());
-                pageHistory.push_back(laidOutPage);
+                pageHistory.push_back(previousPage);
             }
             const auto title=page==wavePage ? std::wstring(L"OpenKai2") : std::wstring(L"OpenKai2 — ")+pageTitle(page);
             SetWindowTextW(hwnd,title.c_str());
@@ -6420,7 +6515,8 @@ struct Window {
         const bool compactTools=toolsRight-contentLeft<450;
         const int toolsWidth=compactTools ? 80 : 96;
         int actionLeft=toolsRight-toolsWidth;
-        position(PageTools,actionLeft,22,toolsWidth,34);
+        if (page==finderPage && contextualFinder) position(FindAction,actionLeft,22,toolsWidth,34);
+        else if (page!=finderPage && page!=profileSetupPage) position(PageTools,actionLeft,22,toolsWidth,34);
         if (page!=finderPage && !compactTools) {
             actionLeft-=72;
             position(FindAction,actionLeft,22,64,34);
@@ -6499,7 +6595,7 @@ struct Window {
             position(ActionList, contentLeft + 20, 258, content - 40, h - 366);
             if (actionRows.empty()) conceal(ActionList);
             position(ActionOpen, right - 160, h - 94, 140, 38);
-            position(ActionPin,right-314,h-94,144,38);
+            if (!contextualFinder) position(ActionPin,right-314,h-94,144,38);
         } else if(page==achievementsPage) {
             const int row=324,gap=12;
             position(RaGame,right-246,136,222,36);
@@ -7140,7 +7236,7 @@ struct Window {
             if (shown && !where.wanted) where.wanted=true;
             else if (!shown && where.wanted && where.visible) where.wanted=false;
             const int y=where.pageY+shellHeader-pageScroll;
-            where.visible=where.wanted && y+where.pageH>shellHeader && y<viewportBottom;
+            where.visible=where.wanted && !controlsDeferred && y+where.pageH>shellHeader && y<viewportBottom;
             where.y=p(y+where.adjust);
             // Once scrolling stops, off-screen controls still need current bounds for focus and accessibility.
             if (!where.visible && !shown && (!where.wanted || scrollGliding)) continue;
@@ -7301,7 +7397,8 @@ struct Window {
         case profileUsersPage: return {counted(settings.onlineProfiles.size(),L"profile",L"profiles"),orange};
         case playerPage: return directory && directory->player(viewedPlayer) ?
             std::make_pair(std::wstring(L"Online player"),green) : std::make_pair(std::wstring(L"Offline"),muted);
-        case finderPage: return {counted(actionRows.size(),L"result",L"results"),orange};
+        case finderPage: return {contextualFinder ? counted(actionRows.size(),L"action",L"actions") :
+                                  counted(actionRows.size(),L"result",L"results"),orange};
         case notificationsPage: return {counted(noticeCount(),L"pending request",L"pending requests"),orange};
         case developerPage: return {L"Verified developer",gold};
         case profileSetupPage: return {L"Required to play",gold};
@@ -7378,7 +7475,8 @@ struct Window {
             {L"F5",L"Play the game"},{L"Ctrl + O",L"Choose an ISO"},{L"Ctrl + Page Up / Page Down",L"Previous / next dock tab"},
             {L"Ctrl + 1–6",L"Open a dock tab"},{L"Alt + Left",L"Go back"},{L"Ctrl + Home / End",L"Top / bottom of the page"},
             {L"Ctrl + S",L"Save profile or split name"},{L"Ctrl + Z",L"Undo the last settings change"},{L"Ctrl + F",L"Search the current page"},
-            {L"Ctrl + K",L"Find a tool or setting"},{L"Ctrl + Shift + N",L"Open notifications"},{L"Ctrl + P",L"Customize your profile"},{L"F11",L"Fullscreen / back to a window"}};
+            {L"Ctrl + K",L"Find a tool or setting"},{L"Ctrl + Shift + K",L"Show actions for this page"},
+            {L"Ctrl + Shift + N",L"Open notifications"},{L"Ctrl + P",L"Customize your profile"},{L"F11",L"Fullscreen / back to a window"}};
         const int columns=content>=880 ? 2 : 1;
         const int rows=(int(std::size(shortcuts))+columns-1)/columns;
         const int rowHeight=columns>1 ? 52 : 30;
@@ -7403,7 +7501,7 @@ struct Window {
         heading(dc,L"Controller navigation",contentLeft+24,948,content-48);
         text(dc,L"D-pad or left stick moves focus. A selects and B goes back. The bumpers switch tabs.",
              contentLeft+24,982,content-48,23,fonts.body,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        text(dc,L"X opens the Finder. Y opens Notifications. Use the keyboard for text entry.",
+        text(dc,L"View opens page actions. X opens Find. Y opens Notifications.",
              contentLeft+24,1012,content-48,23,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     bool copyText(const std::wstring& value) {
@@ -9152,6 +9250,16 @@ struct Window {
         SendMessageW(list, LB_SETTOPINDEX, WPARAM(std::max<LRESULT>(top, 0)), 0);
         SendMessageW(list, LB_SETCURSEL, chosen, 0);
     }
+    void saveThemeColors(Settings next,const std::wstring& message) {
+        write_settings(settings_path(),next);
+        if (preferences(next)!=preferences(settings)) previousSettings=settings;
+        settings=std::move(next);
+        syncOptions();
+        refreshColors();
+        status=message;
+        error=false;
+        restyle();
+    }
     void paintColors(HDC dc, int h, int content) {
         const int right = contentLeft + content, panelBottom = h - 64;
         if (waveStyle()) {
@@ -10012,18 +10120,23 @@ struct Window {
                 panelBox(memory, contentLeft, 112, contentLeft + content, pageHeight - 40);
                 const int left=contentLeft+20;
                 fill(memory,{p(left),p(134),p(left+3),p(151)},gold);
-                heading(memory,L"Quick access",left+13,128,content-220);
-                const auto* hint=lastFinderQuery.empty() && (!recentActions.empty() || !settings.launcherPins.empty())
+                heading(memory,contextualFinder ? pageTitle(finderReturnPage) : L"Quick access",left+13,128,content-220);
+                const auto* hint=contextualFinder ? L"Search the actions available on this page." :
+                    lastFinderQuery.empty() && (!recentActions.empty() || !settings.launcherPins.empty())
                     ? L"Pinned tools appear first, followed by recently used tools."
                     : L"Search for a page, setting, tool, or player. Pin frequently used actions.";
                 text(memory,hint,contentLeft+20,168,content-40,24,fonts.caption,muted,
                      DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-                const auto pinCount=std::to_wstring(settings.launcherPins.size())+L" of "+
+                const auto footer=contextualFinder ? std::wstring(L"↑ / ↓  Select     Enter  Run     Esc  Back") :
+                    std::to_wstring(settings.launcherPins.size())+L" of "+
                     std::to_wstring(Settings::launcher_pin_limit)+L" pinned";
-                text(memory,pinCount,left,pageHeight-94,content-350,38,fonts.caption,muted,
+                text(memory,footer,left,pageHeight-94,content-(contextualFinder ? 190 : 350),38,fonts.caption,muted,
                      DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-                if (actionRows.empty()) text(memory,L"No matching results. Try a shorter name or a profile ID.",
-                    contentLeft+40,278,content-80,48,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
+                if (actionRows.empty()) {
+                    const auto empty=contextualFinder ? (lastFinderQuery.empty() ? L"No actions are available here." :
+                        L"No actions match your search.") : L"No matching results. Try a shorter name or a profile ID.";
+                    text(memory,empty,contentLeft+40,278,content-80,48,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
+                }
             } else if (page==profileGalleryPage) {
                 paintProfileGallery(memory,content);
             } else if (page==profileSetupPage) {
@@ -10379,11 +10492,11 @@ struct Window {
                 textRect.left+=p(29);
                 DrawTextW(dc,text,-1,&textRect,DT_SINGLELINE|DT_VCENTER|DT_LEFT|DT_NOPREFIX);
             } else if (id==PageTools) {
-                textRect.right-=p(14);
+                textRect.right-=p(6);
                 DrawTextW(dc,text,-1,&textRect,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX);
-                const int x=r.right-p(15),y=(r.top+r.bottom)/2;
-                smoothLines(dc,{{float(x-p(4)),float(y-p(2))},{float(x),float(y+p(2))},
-                                {float(x+p(4)),float(y-p(2))}},label,float(std::max(1,p(1))));
+                const int x=r.right-p(12),y=(r.top+r.bottom)/2;
+                smoothLines(dc,{{float(x-p(2)),float(y-p(3))},{float(x+p(1)),float(y)},
+                                {float(x-p(2)),float(y+p(3))}},label,float(std::max(1,p(1))));
             } else {
                 if (primary && enabled) {
                     SIZE size{}; GetTextExtentPoint32W(dc,text,int(wcslen(text)),&size);
@@ -12858,10 +12971,12 @@ struct Window {
         const auto owner=profile ? profile->id : std::string();
         if (inboxOwner==owner) return;
         if (!inboxOwner.empty()) {
+            rememberNotificationPosition();
             auto& previous=profileInboxes[inboxOwner];
             previous.history=std::move(toastHistory);
             previous.cleared=std::move(clearedAlerts);
             previous.outgoing=std::move(requestedFriends);
+            previous.positions=notificationPositions;
             previous.unread=unreadToasts;
         }
         rosterPositions.clear();
@@ -12869,11 +12984,14 @@ struct Window {
         toastHistory.clear();
         clearedAlerts.clear();
         requestedFriends.clear();
+        notificationPositions={};
+        displayedNotificationFilter=-1;
         unreadToasts=0;
         if (const auto existing=profileInboxes.find(owner);existing!=profileInboxes.end()) {
             toastHistory=std::move(existing->second.history);
             clearedAlerts=std::move(existing->second.cleared);
             requestedFriends=std::move(existing->second.outgoing);
+            notificationPositions=existing->second.positions;
             unreadToasts=existing->second.unread;
             profileInboxes.erase(existing);
         }
@@ -13663,9 +13781,13 @@ struct Window {
         std::string peer;
         bool operator==(const ToastRecord &other) const { return when==other.when; }
     };
+    struct AlertPosition {
+        std::optional<std::chrono::steady_clock::time_point> selected,top;
+    };
     struct ProfileInbox {
         std::deque<ToastRecord> history,cleared;
         std::set<std::string> outgoing;
+        std::array<AlertPosition,4> positions;
         int unread=0;
     };
     std::map<std::string,ProfileInbox> profileInboxes;
@@ -13673,6 +13795,8 @@ struct Window {
     std::deque<Toast> waitingToasts;
     std::deque<ToastRecord> toastHistory,clearedAlerts;
     std::vector<ToastRecord> notificationRows;
+    std::array<AlertPosition,4> notificationPositions;
+    int displayedNotificationFilter=-1;
 
     bool popupsPaused=false;
     bool matchesNotification(ToastKind kind) const {
@@ -13695,15 +13819,27 @@ struct Window {
     int recentTop() const {return noticePanelBottom()+16;}
     int notificationHistoryHeight() const {return std::clamp(int(visibleNotificationCount()),1,5)*notificationRow;}
     int notificationsHeight() const {return recentTop()+notificationHistoryHeight()+160;}
+    void rememberNotificationPosition() {
+        if (displayedNotificationFilter<0 || notificationRows.empty()) return;
+        auto& position=notificationPositions[size_t(displayedNotificationFilter)];
+        const auto list=controls[NotificationHistory];
+        const auto selected=SendMessageW(list,LB_GETCURSEL,0,0);
+        const auto top=SendMessageW(list,LB_GETTOPINDEX,0,0);
+        position.selected=selected>=0 && size_t(selected)<notificationRows.size()
+            ? std::optional(notificationRows[size_t(selected)].when) : std::nullopt;
+        position.top=top>0 && size_t(top)<notificationRows.size()
+            ? std::optional(notificationRows[size_t(top)].when) : std::nullopt;
+    }
     void refreshNotificationHistory() {
         std::vector<ToastRecord> next;
         std::copy_if(toastHistory.begin(),toastHistory.end(),std::back_inserter(next),
                      [&](const auto &record){return matchesNotification(record.kind);});
-        if (next==notificationRows) return;
+        const int filter=int(settings.views.notifications);
+        if (displayedNotificationFilter==filter && next==notificationRows) return;
+        rememberNotificationPosition();
+        displayedNotificationFilter=filter;
+        const auto& position=notificationPositions[size_t(filter)];
         const auto list=controls[NotificationHistory];
-        const auto current=SendMessageW(list,LB_GETCURSEL,0,0);
-        const auto selected=current>=0 && size_t(current)<notificationRows.size()
-            ? std::optional<ToastRecord>(notificationRows[size_t(current)]) : std::nullopt;
         notificationRows=std::move(next);
         const bool visible=IsWindowVisible(list);
         if (visible) SendMessageW(list,WM_SETREDRAW,FALSE,0);
@@ -13711,8 +13847,13 @@ struct Window {
         for (const auto &entry:notificationRows)
             SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(entry.title.c_str()));
         if (!notificationRows.empty()) {
-            const auto match=selected ? std::find(notificationRows.begin(),notificationRows.end(),*selected) : notificationRows.end();
-            SendMessageW(list,LB_SETCURSEL,match!=notificationRows.end() ? WPARAM(match-notificationRows.begin()) : 0,0);
+            const auto findRow=[&](const auto& time) {
+                const auto match=std::find_if(notificationRows.begin(),notificationRows.end(),
+                    [&](const auto& record){return time==record.when;});
+                return match!=notificationRows.end() ? WPARAM(match-notificationRows.begin()) : 0;
+            };
+            SendMessageW(list,LB_SETCURSEL,findRow(position.selected),0);
+            SendMessageW(list,LB_SETTOPINDEX,findRow(position.top),0);
         }
         if (visible) SendMessageW(list,WM_SETREDRAW,TRUE,0);
         InvalidateRect(list,nullptr,FALSE);
@@ -14724,6 +14865,7 @@ struct Window {
         return false;
     }
     void goBackFromPage() {
+        if (page==finderPage) {returnFromFinder();return;}
         while (!pageHistory.empty() && (pageHistory.back()==page ||
             (pageHistory.back()==profileSetupPage && active_profile_index(settings)))) pageHistory.pop_back();
         if (pageHistory.empty()) {
@@ -14746,75 +14888,83 @@ struct Window {
         layout();
         usingPageHistory=false;
         if (page==wavePage) {waveEnter=0.0;waveHits.clear();startWave(true);}
-        SetFocus(hwnd);
+        restorePageFocus();
     }
-    struct PageAction {int command; const wchar_t* label;};
-    void showPageActions() {
-        menuEntries.clear();
-        menuPlayer.clear();
+    bool pageActionEnabled(int id) const {
+        if (id==VerifySelectedIso) return !candidateIso.empty() && !busy() && !running();
+        if (id==UndoSettings) return previousSettings.has_value();
+        if (id==OpenSelectedCard) return !selectedPlayerId().empty();
+        if (id==JoinRoom && room) return false;
+        if (id==OpenHistoryAlert) return SendMessageW(controls.at(NotificationHistory),LB_GETCURSEL,0,0)>=0;
+        if (id==UndoAlertClear) return !clearedAlerts.empty();
+        if (id==ProfilePreview || id==SaveCurrent || id==OpenProfileGallery) return activeProfile().has_value();
+        if (id==CopyCreatorCard) return heldTag().has_value();
+        if (id==OpenDeveloperStudio) return holdsDevKey();
+        if (id==PageTop) return pageScroll>0;
+        if (id==PageBottom) return pageScroll<pageCanvasHeight()-pageVisibleHeight();
+        const auto control=controls.find(id);
+        return control==controls.end() || IsWindowEnabled(control->second);
+    }
+    void showPageActions(bool fromController=false) {
+        if (dropdownOpen() || page==profileSetupPage) return;
+        if (page==finderPage) {
+            if (contextualFinder) returnFromFinder();
+            return;
+        }
+        pageActions.clear();
         const auto add=[&](std::initializer_list<PageAction> items) {
-            for (const auto& item : items) {
-                const auto control=controls.find(item.command);
-                bool enabled=control==controls.end() || IsWindowEnabled(control->second);
-                if (item.command==VerifySelectedIso) enabled=enabled && !candidateIso.empty() && !busy() && !running();
-                if (item.command==UndoSettings) enabled=previousSettings.has_value();
-                if (item.command==OpenSelectedCard) enabled=!selectedPlayerId().empty();
-                if (item.command==ProfilePreview || item.command==ProfilePublicView || item.command==SaveCurrent) enabled=activeProfile().has_value();
-                if (item.command==PageTop || item.command==PageBottom) enabled=pageCanvasHeight()>pageVisibleHeight();
-                menuEntries.push_back({UINT(item.command),item.label,{},menuAction,false,!enabled});
-            }
+            for (const auto& item : items)
+                if (pageActionEnabled(item.command)) pageActions.push_back(item);
         };
         switch (page) {
-        case 0: add({{ChooseIso,L"Choose game ISO…"},{VerifySelectedIso,L"Verify selected ISO"},
+        case 0: case wavePage: add({{ChooseIso,L"Choose game ISO…"},{VerifySelectedIso,L"Verify selected ISO"},
                      {HomeSaves,L"Saves & backups"},{HomeControls,L"Controls"},{OpenAchievements,L"Achievements"}});break;
-        case onlinePage: add({{FocusOnlineSearch,L"Focus room search"},{ResetOnlineView,L"Reset room filters"},{FriendsPopout,L"Pop-out friends"}});break;
-        case hostPage: add({{FriendsPopout,L"Pop-out friends"}});break;
+        case onlinePage: add({{FocusOnlineSearch,L"Focus room search"},{RefreshRooms,L"Refresh rooms"},
+                              {JoinRoom,L"Join selected room"},{RoomCopyDetails,L"Copy selected room details"},
+                              {ResetOnlineView,L"Reset room filters"},{FriendsPopout,L"Pop-out friends"}});break;
+        case hostPage: add({{FocusOnlineSearch,L"Focus direct address"},{PasteOnlineAddress,L"Paste direct address"},{FriendsPopout,L"Pop-out friends"}});break;
         case playersPage: case friendsPage:
-            add({{FocusOnlineSearch,L"Focus player search"},{ResetOnlineView,L"Reset player filters"},{FriendsPopout,L"Pop-out friends"}});break;
+            add({{FocusOnlineSearch,L"Focus player search"},{OpenSelectedCard,L"Open selected player card"},
+                 {RefreshRooms,L"Refresh player directory"},{ResetOnlineView,L"Reset player filters"},
+                 {FriendsPopout,L"Pop-out friends"}});break;
         case speedrunPage: add({{OpenOverlay,L"Customize speedrun overlay"},{LatestRunLog,L"Open latest run log"},{OpenHelp,L"Keyboard shortcuts"}});break;
-        case modsPage: add({{ModInstall,L"Install a mod package…"},{ModFolder,L"Open mods folder"},
+        case modsPage: add({{FocusOnlineSearch,L"Focus mod search"},{ModInstall,L"Install a mod package…"},{ModFolder,L"Open mods folder"},
                             {ModRefresh,L"Refresh installed mods"},{OpenImporter,L"Import from a disc"}});break;
         case savesPage: add({{FocusOnlineSearch,L"Search saves and backups"},{Backup,L"Create a backup"},
-                             {OpenBackups,L"Open saves folder"},{RefreshCurrentPage,L"Refresh saves and backups"}});break;
+                             {RevealSave,L"Show selected save in folder"},{OpenBackups,L"Open saves folder"},
+                             {RefreshCurrentPage,L"Refresh saves and backups"}});break;
         case updatesPage: add({{CheckUpdates,L"Check for updates"},{ReleasePage,L"Open release page"},
                                {CopySetup,L"Copy setup summary"},{OpenLogs,L"Open logs folder"}});break;
         case controlsPage: add({{SettingsGame,L"Gameplay settings"},{OpenHelp,L"Keyboard shortcuts"}});break;
         case importPage: add({{SourceIso,L"Choose a source disc…"},{SaveReport,L"Save import report"}});break;
         case overlayPage: add({{SplitImageChoose,L"Choose a split image…"}});break;
-        case tabsPage: break;
-        case colorsPage: add({{ColorCopy,L"Copy color preset"},{ColorPaste,L"Paste color preset"}});break;
+        case tabsPage: add({{OpenHelp,L"Keyboard and controller shortcuts"}});break;
+        case colorsPage: add({{ColorPick,L"Edit selected color"},{ColorCopy,L"Copy color preset"},
+                             {ColorPaste,L"Paste color preset"},{UndoSettings,L"Undo last settings change"}});break;
         case profilePage: case profilePicturePage: case profileAboutPage: case profilePrivacyPage: case profileUsersPage:
             add({{ProfileCopyId,L"Copy profile ID"},{ProfilePreview,L"Preview edits"},{ProfilePublicView,L"View shared profile"},{SaveCurrent,L"Save profile"},{ProfileDiscard,L"Discard profile edits"}});
             if (page!=profilePage && activeProfile()) add({{OpenProfileGallery,L"Card design gallery"}});
-            if (heldTag()) add({{CopyCreatorCard,L"Copy creator card"}});
-            if (holdsDevKey()) add({{OpenDeveloperStudio,L"Developer Studio"}});
+            add({{CopyCreatorCard,L"Copy creator card"},{OpenDeveloperStudio,L"Developer Studio"}});
             break;
+        case profileGalleryPage: add({{GalleryPopout,L"Open preview card"},{GalleryApply,L"Use selected card design"}});break;
         case playerPage: add({{PlayerCopyId,L"Copy player ID"},{OpenOnlineFriends,L"Friends"}});break;
-        case finderPage: add({{FocusOnlineSearch,L"Focus search"},{ActionOpen,L"Open selected result"}});break;
-        case notificationsPage: add({{SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
+        case notificationsPage: add({{OpenHistoryAlert,L"Open selected alert"},{UndoAlertClear,L"Undo cleared alerts"},
+                                     {SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
         case helpPage: add({{CopySetup,L"Copy setup summary"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
         case achievementsPage: add({{RaRefresh,L"Refresh RetroAchievements"},{RaOpenSet,L"Open achievement set"},
                                     {RaCopyHash,L"Copy verified disc hash"}});break;
+        case developerPage:
+            if (hasDeveloperSession()) add({{DevCopyTiming,L"Copy frame timing"},{DevRenderReport,L"Copy render report"},
+                                            {DevGuideReport,L"Copy Guide report"},{DevLobbyReport,L"Copy lobby report"}});
+            break;
         default:
             if (isSettingsPage(page)) add({{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"}});
             break;
         }
         if (networkPage(page) || page==notificationsPage) add({{OpenGuide,L"Messages"}});
         if (networkPage(page) && profileNameConflict()) add({{HomeProfile,L"Fix profile name"}});
-        if (pageCanvasHeight()>pageVisibleHeight()) {
-            if (!menuEntries.empty()) menuEntries.push_back({0,{},{},menuSeparator});
-            if (pageScroll>0) add({{PageTop,L"Scroll to top"}});
-            if (pageScroll<pageCanvasHeight()-pageVisibleHeight()) add({{PageBottom,L"Scroll to bottom"}});
-        }
-        if (page!=finderPage && !IsWindowVisible(controls[FindAction])) add({{FindAction,L"Find pages and tools"}});
-        RECT bounds{};
-        GetWindowRect(controls[PageTools],&bounds);
-        const int choice=trackLauncherMenu({bounds.right,bounds.bottom},TPM_RIGHTALIGN);
-        if (choice==PageTop || choice==PageBottom) scrollPage(choice==PageTop ? 0 : pageCanvasHeight());
-        else if (choice==ProfileSectionPrivacy) {
-            openProfile(waveStyle() ? profilePrivacyPage : profilePage);
-            if (!waveStyle()) focusControl(ProfileNotifications);
-        } else if (choice) command(choice,BN_CLICKED);
+        add({{PageTop,L"Scroll to top"},{PageBottom,L"Scroll to bottom"}});
+        enterFinder(true,fromController);
     }
     void playGame(int id) {
         if (busy() || running() || room || !profileReady(id)) return;
@@ -14833,6 +14983,7 @@ struct Window {
     }
     void command(int id, int notification) {
         lastInput = std::chrono::steady_clock::now();
+        rememberPageFocus();
         if (const auto focus=GetFocus(); focus && IsChild(hwnd,focus)) lastFocusedControl=focus;
         if (closingDropdowns && (notification==CBN_SELCHANGE || notification==CBN_SELENDOK)) return;
         if ((id == IDOK || id == IDCANCEL) && keyboardShortcut(id))
@@ -14907,7 +15058,7 @@ struct Window {
         if(id==UndoCurrent && notification==BN_CLICKED) {
             wchar_t kind[16]{};const auto focus=GetFocus();if(focus)GetClassNameW(focus,kind,16);
             if(_wcsicmp(kind,L"Edit")==0)SendMessageW(focus,EM_UNDO,0,0);
-            else if(isSettingsPage(page) && previousSettings)command(UndoSettings,BN_CLICKED);
+            else if((isSettingsPage(page) || page==colorsPage) && previousSettings)command(UndoSettings,BN_CLICKED);
             else if(isProfilePage(page) && previousLook)previewProfileLook(UndoProfileLook);
             return;
         }
@@ -14921,7 +15072,8 @@ struct Window {
                 pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
             } else if (page==modsPage) command(ModRefresh,BN_CLICKED);
             else if (page==updatesPage) command(CheckUpdates,BN_CLICKED);
-            else if (page!=savesPage) command(RefreshRooms,BN_CLICKED);
+            else if (page==achievementsPage) command(RaRefresh,BN_CLICKED);
+            else if (networkPage(page)) command(RefreshRooms,BN_CLICKED);
             return;
         }
         if (id == FindAction && notification == BN_CLICKED) { openActionFinder(); return; }
@@ -15015,10 +15167,19 @@ struct Window {
         if (id == UndoSettings && notification == BN_CLICKED && previousSettings) {
             auto next = settings;
             preferences(next) = preferences(*previousSettings);
+            const bool discordChanged=next.discord_activity_choice()!=settings.discord_activity_choice();
+            const bool speedrunChanged=next.randomizer!=settings.randomizer;
             write_settings(settings_path(), next);
             settings = std::move(next); previousSettings.reset();
-            syncOptions(); restyle(); refreshWaveCategories();
-            status = L"Last settings change undone."; error = false; return;
+            if (discordChanged) syncDiscordPresence();
+            if (speedrunChanged) {refreshSplits();refreshTimingRules();}
+            if (page==colorsPage) refreshColors();
+            syncOptions();
+            refreshWaveCategories();
+            status=L"Last settings change undone.";
+            error=false;
+            restyle();
+            return;
         }
         if ((id == ResetDisplay || id == ResetGame) && notification == BN_CLICKED) {
             const std::vector<std::pair<int,int>> choices = id == ResetDisplay ?
@@ -15915,6 +16076,7 @@ struct Window {
                 (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
                 return;
             }
+            auto next=settings;
             if (id == ColorPaste) {
                 std::wstring text;
                 if (OpenClipboard(hwnd)) {
@@ -15933,26 +16095,22 @@ struct Window {
                     (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
                     return;
                 }
-                settings.launcherTheme = theme;
-                settings.launcherAccent = accent;
-                settings.launcherColors = colors;
+                next.launcherTheme=theme;
+                next.launcherAccent=accent;
+                next.launcherColors=colors;
                 message = std::wstring(L"Colors pasted: ") + themes[theme].name + L".";
             } else {
                 const uint64_t tick = motionTicks();
                 unsigned theme = unsigned(tick % theme_count);
                 if (theme == settings.launcherTheme)
                     theme = (theme + 1u) % theme_count;
-                settings.launcherTheme = theme;
-                settings.launcherAccent = unsigned((tick / theme_count) % accent_count);
-                settings.launcherColors = no_custom_colors();
+                next.launcherTheme=theme;
+                next.launcherAccent=unsigned((tick / theme_count) % accent_count);
+                next.launcherColors=no_custom_colors();
                 message = std::wstring(L"Surprise: ") + themes[theme].name +
-                          (settings.launcherAccent ? std::wstring(L" with ") + accents[settings.launcherAccent].name : std::wstring()) + L".";
+                          (next.launcherAccent ? std::wstring(L" with ") + accents[next.launcherAccent].name : std::wstring()) + L".";
             }
-            SendMessageW(controls[LauncherTheme], CB_SETCURSEL, settings.launcherTheme, 0);
-            SendMessageW(controls[LauncherAccent], CB_SETCURSEL, settings.launcherAccent, 0);
-            saveLauncherLook(message);
-            refreshColors();
-            restyle();
+            saveThemeColors(std::move(next),message);
             return;
         }
         if (id == OpenColors && notification == BN_CLICKED) {
@@ -15973,10 +16131,11 @@ struct Window {
             const auto picked = SendMessageW(controls[ColorList], LB_GETCURSEL, 0, 0);
             const auto row = picked < 0 ? picked : SendMessageW(controls[ColorList], LB_GETITEMDATA, WPARAM(picked), 0);
             std::wstring message;
+            auto next=settings;
             if (id == ColorResetAll) {
                 if (MessageBoxW(hwnd, L"Return every color to the theme?", L"Reset colors", MB_YESNO | MB_ICONQUESTION) != IDYES)
                     return;
-                settings.launcherColors = no_custom_colors();
+                next.launcherColors=no_custom_colors();
                 message = L"All colors follow the theme again.";
             } else if (row < 0 || row >= LRESULT(color_role_count)) {
                 status = L"Pick a color first.";
@@ -15984,7 +16143,7 @@ struct Window {
                 (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
                 return;
             } else if (id == ColorReset) {
-                settings.launcherColors[size_t(row)] = -1;
+                next.launcherColors[size_t(row)]=-1;
                 message = std::wstring(color_roles[row].name) + L" follows the theme again.";
             } else {
                 static COLORREF saved[16]{};
@@ -16001,13 +16160,11 @@ struct Window {
                 choice.Flags = CC_FULLOPEN | CC_RGBINIT | CC_ANYCOLOR;
                 if (!ChooseColorW(&choice))
                     return;
-                settings.launcherColors[size_t(row)] = int32_t(GetRValue(choice.rgbResult)) << 16 |
-                                                       int32_t(GetGValue(choice.rgbResult)) << 8 | int32_t(GetBValue(choice.rgbResult));
+                next.launcherColors[size_t(row)]=int32_t(GetRValue(choice.rgbResult)) << 16 |
+                                               int32_t(GetGValue(choice.rgbResult)) << 8 | int32_t(GetBValue(choice.rgbResult));
                 message = std::wstring(color_roles[row].name) + L" changed.";
             }
-            saveLauncherLook(message);
-            refreshColors();
-            restyle();
+            saveThemeColors(std::move(next),message);
             return;
         }
         if (id == ArrangeTabs && notification == BN_CLICKED) {
@@ -17521,6 +17678,7 @@ int run_window(const LaunchDiscs &discs,unsigned guideProcess) {
                          {FALT | FVIRTKEY, '5', ShortcutFirst + 4},
                          {FALT | FVIRTKEY, '6', ShortcutFirst + 5},
                          {FCONTROL | FVIRTKEY, 'K', FindAction},
+                         {FCONTROL | FSHIFT | FVIRTKEY, 'K', PageTools},
                          {FCONTROL | FVIRTKEY, 'M', OpenGuide},
                          {FCONTROL | FSHIFT | FVIRTKEY, 'N', OpenNotifications},
                          {FCONTROL | FSHIFT | FVIRTKEY, 'D', OpenDeveloperStudio},

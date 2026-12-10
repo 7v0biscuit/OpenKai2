@@ -204,18 +204,22 @@ void wheel_over(HWND window,int id,short delta) {
     const auto point=control_center(window,id);
     SendMessageW(window,WM_MOUSEWHEEL,MAKEWPARAM(0,WORD(delta)),MAKELPARAM(point.x,point.y));
 }
-void key_press(WORD code, WORD modifier=0) {
-    INPUT events[4]{};
-    const int count=modifier ? 4 : 2;
-    for(auto& event:events)event.type=INPUT_KEYBOARD;
-    if(modifier) {
-        events[0].ki.wVk=modifier;events[1].ki.wVk=code;
-        events[2].ki.wVk=code;events[2].ki.dwFlags=KEYEVENTF_KEYUP;
-        events[3].ki.wVk=modifier;events[3].ki.dwFlags=KEYEVENTF_KEYUP;
-    } else {
-        events[0].ki.wVk=code;
-        events[1].ki.wVk=code;events[1].ki.dwFlags=KEYEVENTF_KEYUP;
-    }
+void key_press(WORD code,WORD modifier=0,WORD secondModifier=0) {
+    INPUT events[6]{};
+    int count=0;
+    const auto key=[&](WORD pressed,DWORD flags) {
+        if (!pressed) return;
+        auto& event=events[count++];
+        event.type=INPUT_KEYBOARD;
+        event.ki.wVk=pressed;
+        event.ki.dwFlags=flags;
+    };
+    key(modifier,0);
+    key(secondModifier,0);
+    key(code,0);
+    key(code,KEYEVENTF_KEYUP);
+    key(secondModifier,KEYEVENTF_KEYUP);
+    key(modifier,KEYEVENTF_KEYUP);
     require(SendInput(count,events,sizeof(INPUT))==UINT(count),"Cannot submit native keyboard input");
 }
 void drop_file(HWND window,const std::filesystem::path& file) {
@@ -681,7 +685,18 @@ int main(int argc,char** argv) {
                     command(253); // Refresh preserves the current room and its password.
                     require(GetWindowTextLengthW(ctl(joinPassword))==11,"Refreshing the current room cleared its password");
                     require(IsWindowEnabled(ctl(copyRoom)),"The selected room had no share action");
-                    command(copyRoom);
+                    command(1471);
+                    wait_until([&]{return IsWindowVisible(ctl(1101));},"Rooms actions did not open after the page transition");
+                    const auto roomActions=ctl(1102);
+                    require(SendMessageW(roomActions,LB_FINDSTRINGEXACT,WPARAM(-1),LPARAM(L"Join selected room"))==LB_ERR,
+                            "Rooms actions offered a join without a verified disc");
+                    SetWindowTextW(ctl(1101),L"copy room");
+                    wait_until([&]{return SendMessageW(roomActions,LB_GETCOUNT,0,0)==1;},
+                               "Rooms actions did not find Copy selected room details");
+                    command(1103);
+                    wait_until([&]{return IsWindowVisible(ctl(joinPassword));},
+                               "Running a room action lost the selected locked room");
+                    require(GetWindowTextLengthW(ctl(joinPassword))==11,"Rooms actions cleared the locked room password");
                     require(OpenClipboard(nullptr),"Could not read copied room details");
                     const auto detailsHandle=GetClipboardData(CF_UNICODETEXT);
                     const auto data=detailsHandle ? static_cast<const wchar_t*>(GlobalLock(detailsHandle)) : nullptr;
@@ -779,6 +794,17 @@ int main(int argc,char** argv) {
                     require(read_settings(settings_path()).views.players==0,"Reset did not restore the default online player view");
                     require(!IsWindowVisible(ctl(directPassword)) && !IsWindowVisible(ctl(friendScope)),
                             "Online Players showed the Host or Friends interface");
+                    command(1046);
+                    const auto peopleSearchFocused=[&]{
+                        GUITHREADINFO info{sizeof(info)};
+                        return GetGUIThreadInfo(GetWindowThreadProcessId(window,nullptr),&info) &&
+                               info.hwndFocus==ctl(peopleSearch);
+                    };
+                    wait_until(peopleSearchFocused,"Player search did not receive focus");
+                    command(1471);
+                    wait_until([&]{return IsWindowVisible(ctl(1101));},"Player actions did not open");
+                    command(1470);
+                    wait_until(peopleSearchFocused,"Closing Player actions did not restore search focus");
                     SetWindowTextW(ctl(peopleSearch),L"unmatched directory query");
                     command(friends);
                     command(1470); // Back restores the directory's search and page, independently of Friends.
@@ -947,6 +973,12 @@ int main(int argc,char** argv) {
                     const auto messageAlert=SendMessageW(ctl(1590),LB_FINDSTRINGEXACT,WPARAM(-1),LPARAM(L"New message"));
                     require(messageAlert>=0,"Message alert did not appear in history");
                     SendMessageW(ctl(1590),LB_SETCURSEL,WPARAM(messageAlert),0);
+                    for (const int filterValue:{2,0}) {
+                        SendMessageW(ctl(1492),CB_SETCURSEL,filterValue,0);
+                        command(1492,CBN_SELCHANGE);
+                    }
+                    require(SendMessageW(ctl(1590),LB_GETCURSEL,0,0)==messageAlert,
+                            "Switching alert filters lost the selected alert");
                     command(1591);
                     wait_until([&]{
                         guide=FindWindowW(L"OpenKai2.Guide",nullptr);
@@ -1139,6 +1171,18 @@ int main(int argc,char** argv) {
                     require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==1,"Home layouts and Launcher settings still appear as separate destinations");
                     PostMessageW(GetDlgItem(w,finderSearch),WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderSearch));},"Escape did not close the Wave finder");
+                    command(1560); // The new page actions view must respect the same role checks.
+                    command(1000);
+                    wait_until([&]{return IsWindowVisible(GetDlgItem(w,1471));},"Profile actions button was hidden");
+                    command(1471);
+                    wait_until([&]{return focused(finderSearch);},"Profile actions did not focus their search");
+                    SetWindowTextW(GetDlgItem(w,finderSearch),L"developer");
+                    require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==0,
+                            "Profile actions exposed Developer Studio without a verified developer profile");
+                    command(1100);
+                    wait_until([&]{return IsWindowVisible(GetDlgItem(w,1593));},"Switching to Quick Access did not restore pins");
+                    command(1470);
+                    wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderSearch));},"Back did not leave Quick Access");
                     const std::array<int,4> settingFields{143,140,151,302};
                     for (size_t section=0;section<settingFields.size();++section) {
                         command(1201+int(section));
@@ -1258,6 +1302,12 @@ int main(int argc,char** argv) {
                     require(scrolled>0,"Clicking the page scroll rail did not move the content");
                     RECT findBefore{},findAfter{};
                     GetWindowRect(findButton,&findBefore);
+                    SendMessageW(w,WM_COMMAND,MAKEWPARAM(1471,BN_CLICKED),0);
+                    wait_until([&]{return IsWindowVisible(GetDlgItem(w,1101));},"Settings actions did not open");
+                    require(!IsWindowVisible(GetDlgItem(w,1593)),"Page actions allowed pins for contextual commands");
+                    click(w,1470);
+                    require(reinterpret_cast<intptr_t>(GetPropW(w,L"OpenKai2.ScrollPos"))==scrolled,
+                            "Closing Settings actions lost the original scroll position");
                     click(w,101);
                     click(w,1470);
                     require(reinterpret_cast<intptr_t>(GetPropW(w,L"OpenKai2.ScrollPos"))==scrolled,
@@ -1450,8 +1500,13 @@ int main(int argc,char** argv) {
                 wchar_t isoAction[40]{};GetWindowTextW(GetDlgItem(w,111),isoAction,40);
                 require(std::wstring(isoAction)==L"Verify ISO" && !IsWindowVisible(GetDlgItem(w,110)),
                         "The Play page still exposes Change ISO");
+                key_press('K',VK_CONTROL,VK_SHIFT);
+                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1101)) && IsWindowVisible(GetDlgItem(w,1102));},
+                           "Ctrl+Shift+K did not open Play actions");
+                require(SendMessageW(GetDlgItem(w,1102),LB_FINDSTRINGEXACT,WPARAM(-1),LPARAM(L"Controls"))!=LB_ERR,
+                        "Play actions did not contain their Controls shortcut");
                 key_press('K',VK_CONTROL);
-                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1101));},"Ctrl+K did not open the action finder");
+                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1593));},"Ctrl+K did not switch to Quick Access");
                 SetWindowTextW(GetDlgItem(w,1101),L"controls");
                 require(SendMessageW(GetDlgItem(w,1102),LB_GETCOUNT,0,0)==1,"Action search did not narrow the results");
                 click(w,1593);
@@ -1847,6 +1902,21 @@ int main(int argc,char** argv) {
                 click(w,1114);require(read_settings(settings_path()).launcherTheme==0 && read_settings(settings_path()).launcherAccent==7,
                         "Undo did not restore the previous theme and accent");
                 keyboard_choice(GetDlgItem(w,302),0);
+                const auto beforePaste=read_settings(settings_path());
+                auto colors=no_custom_colors();
+                colors[1]=0x72a8ff;
+                const auto colorCode=look_code(2,1,colors);
+                write_test_clipboard(w,std::wstring(colorCode.begin(),colorCode.end()));
+                click(w,318);
+                click(w,324);
+                require(read_settings(settings_path()).launcherColors==colors,"Pasting a palette did not apply its colors");
+                click(w,1471);
+                SetWindowTextW(GetDlgItem(w,1101),L"undo settings");
+                require(SendMessageW(GetDlgItem(w,1102),LB_GETCOUNT,0,0)==1,"Theme colors did not offer Undo");
+                click(w,1103);
+                const auto afterUndo=read_settings(settings_path());
+                require(afterUndo.launcherTheme==beforePaste.launcherTheme && afterUndo.launcherAccent==beforePaste.launcherAccent &&
+                        afterUndo.launcherColors==beforePaste.launcherColors,"Undo did not restore the palette before paste");
                 click(w,103);
                 auto rules = GetDlgItem(w,290);
                 require(rules && IsWindowVisible(rules), "Speedrun timing rules are missing");
