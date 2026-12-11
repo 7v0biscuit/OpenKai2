@@ -2416,7 +2416,7 @@ struct Window {
             }
         }
         const bool compact=logicalWidth<1120;
-        keyHints(dc,logicalWidth-(compact ? 28 : 48),logicalHeight-(compact ? 30 : 46),{{L"Enter",L"Sign in"},{L"\u2190 \u2192",L"Choose"}},enter);
+        keyHints(dc,logicalWidth-(compact ? 28 : 48),logicalHeight-(compact ? 40 : 46),{{L"Enter",L"Sign in"},{L"\u2190 \u2192",L"Choose"}},enter);
         text(dc,L"Profiles stay on this PC. You sign in each time OpenKai2 opens.",48,logicalHeight-(compact ? 30 : 46),std::max(0,logicalWidth-520),22,fonts.caption,fade(RGB(206,196,180),enter*0.9),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     void refreshWaveCategories() {
@@ -2958,6 +2958,13 @@ struct Window {
         }
         Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         const BYTE a=BYTE(std::clamp(alpha,0.0,1.0)*255.0);
+        if(!placed.empty()) {
+            // A soft XMB glass plate keeps the hints readable over the bright horizon.
+            const float px=float(p(x+22-12)),py=float(p(top-5)),pw=float(p(right+12))-px,ph=float(p(32)),pr=ph/2.f;
+            Gdiplus::GraphicsPath plate;plate.AddArc(px,py,pr*2,pr*2,90,180);plate.AddArc(px+pw-pr*2,py,pr*2,pr*2,270,180);plate.CloseFigure();
+            Gdiplus::SolidBrush shade(Gdiplus::Color(BYTE(int(a)*64/255),12,22,58));g.FillPath(&shade,&plate);
+            Gdiplus::Pen rim(Gdiplus::Color(BYTE(int(a)*40/255),220,232,255),1.f);g.DrawPath(&rim,&plate);
+        }
         for(const auto& [keyX,labelX,key,label]:placed) {
             const float kx=float(p(keyX)),ky=float(p(top)),kw=float(p(labelX-8-keyX)),kh=float(p(22)),r=float(p(5));
             Gdiplus::GraphicsPath cap;cap.AddArc(kx,ky,r*2,r*2,180,90);cap.AddArc(kx+kw-r*2,ky,r*2,r*2,270,90);cap.AddArc(kx+kw-r*2,ky+kh-r*2,r*2,r*2,0,90);cap.AddArc(kx,ky+kh-r*2,r*2,r*2,90,90);cap.CloseFigure();
@@ -2967,7 +2974,7 @@ struct Window {
         }
         for(const auto& [keyX,labelX,key,label]:placed) {
             text(dc,key,keyX,top+2,labelX-8-keyX,18,fonts.label,mix(RGB(30,40,70),RGB(255,255,255),int(alpha*255)),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
-            text(dc,label,labelX,top+1,measure(dc,label,fonts.caption)+4,20,fonts.caption,mix(RGB(30,40,70),RGB(214,222,244),int(alpha*255)),DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
+            text(dc,label,labelX,top+1,measure(dc,label,fonts.caption)+4,20,fonts.caption,mix(RGB(30,40,70),RGB(232,238,252),int(alpha*255)),DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
         }
     }
     void paintGameTile(HDC dc,RECT box,double alpha,const speedrun::SplitImage& image) {
@@ -3380,9 +3387,9 @@ struct Window {
         const int bottom=unscale(height);
         const int logicalWidth=unscale(width);
         const bool compact=logicalWidth<1120;
-        if (compact) keyHints(dc,logicalWidth-28,bottom-30,{{L"Enter",L"Select"},{L"Ctrl+K",L"Find"},{L"F1",L"Help"}},enter);
+        if (compact) keyHints(dc,logicalWidth-28,bottom-40,{{L"Enter",L"Select"},{L"Ctrl+K",L"Find"},{L"F1",L"Help"}},enter);
         else keyHints(dc,logicalWidth-48,bottom-46,{{L"Enter",L"Select"},{L"\u2190 \u2192",L"Category"},{L"\u2191 \u2193",L"Item"},{L"Ctrl+K",L"Find"},{L"F1",L"Help"}},enter);
-        const int statusTop=bottom-(compact ? 58 : 46);
+        const int statusTop=bottom-(compact ? 70 : 46);
         std::wstring message=status;
         if(busy()){const auto current=progressText();if(!current.empty())message=current;}
         if(!message.empty() && !error) {
@@ -4656,7 +4663,8 @@ struct Window {
         box(dc,{p(left),p(y),p(left+width),p(y+height)},mix(base,raised,74),mix(base,accent,65),10);
         text(dc,label,left+12,y+6,width-24,16,fonts.label,mix(accent,ink,164),
              DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        text(dc,value,left+12,y+22,width-24,22,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const int valueHeight=std::clamp(fontHeight(dc,fonts.strong)+2,22,std::max(22,height-22));
+        text(dc,value,left+12,y+21,width-24,valueHeight,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     unsigned careerXp=0;
     std::wstring ownCareerLabel(const std::string &id) const {
@@ -4786,8 +4794,8 @@ struct Window {
                               L"Level "+std::to_wstring(level)+L" · "+std::to_wstring(shared->matches)+L" matches",accent,base,55);
                 const LONG x=p(metricLeft+12),length=p(col-24);
                 const LONG progress=level>=99 ? length : LONG(int64_t(length)*(shared->matches%5u)/5u);
-                fill(dc,{x,p(313),x+length,p(315)},mix(base,accent,72));
-                if (progress>0) fill(dc,{x,p(313),x+progress,p(315)},accent);
+                fill(dc,{x,p(316),x+length,p(318)},mix(base,accent,72));
+                if (progress>0) fill(dc,{x,p(316),x+progress,p(318)},accent);
             }
         }
     }
@@ -7061,7 +7069,7 @@ struct Window {
             const int profileRow=Grid::field(onlineProfileTop-20,0);
             position(HomeProfile,grid.x(1),profileRow,grid.column,36);
             position(ProfileCopyId,grid.x(2),profileRow,grid.column,36);
-            position(SocialGuide,right-220,15,156,34);
+            position(SocialGuide,right-220,22,156,34);
             if (splitNetwork()) {
                 const ui::OnlineLayout hub(content,contentLeft,onlineListHeight());
                 const auto placeCell=[&](int id,ui::Cell cell){position(id,cell.x,cell.y,cell.width,cell.height);};
@@ -18434,8 +18442,16 @@ LRESULT CALLBACK player_card_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM l
         const bool enabled=!(item.itemState&ODS_DISABLED), focused=(item.itemState&ODS_FOCUS)!=0;
         const bool selected=item.CtlID==UINT(playerCardTabs[size_t(window->playerCardSection)]);
         const auto face=!enabled ? panel : item.itemState&ODS_SELECTED ? hover : selected || focused ? mix(raised,orange,38) : raised;
-        fill(item.hDC,item.rcItem,mix(panel,background,42));
-        if (window->waveStyle()) {
+        const bool tab=std::find(playerCardTabs.begin(),playerCardTabs.end(),int(item.CtlID))!=playerCardTabs.end();
+        RECT place{};GetWindowRect(item.hwndItem,&place);MapWindowPoints(nullptr,hwnd,reinterpret_cast<POINT*>(&place),2);
+        if (window->waveStyle() && window->playerCardBuffer.dc)
+            BitBlt(item.hDC,0,0,item.rcItem.right,item.rcItem.bottom,window->playerCardBuffer.dc,place.left,place.top,SRCCOPY);
+        else fill(item.hDC,item.rcItem,mix(panel,background,42));
+        if (window->waveStyle() && !tab) {
+            // Card actions are XMB glass keys, matching the Friends window and the page buttons.
+            window->xmbKey(item.hDC,item.rcItem,enabled,(item.itemState&ODS_SELECTED)!=0,focused ? .7 : 0.0,item.CtlID==UINT(CardMatch) && enabled,orange);
+            if (focused) {RECT ring=item.rcItem;InflateRect(&ring,-window->p(2),-window->p(2));window->xmbFocus(item.hDC,ring,float(window->p(8)));}
+        } else if (window->waveStyle()) {
             window->xmbTab(item.hDC,item.rcItem,selected,focused ? .6 : 0.0,orange);
             if (focused) {RECT ring=item.rcItem;InflateRect(&ring,-window->p(2),-window->p(2));window->xmbFocus(item.hDC,ring,float(window->p(6)));}
         } else
