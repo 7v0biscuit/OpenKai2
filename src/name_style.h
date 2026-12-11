@@ -174,7 +174,9 @@ inline TagTheme tag_theme(identity::Tag tag) {
     case identity::Tag::youtube:
         return {rgb(72, 31, 40), rgb(29, 14, 25), rgb(255, 110, 130), rgb(255, 166, 150), rgb(255, 140, 150), L"YOUTUBE CREATOR"};
     case identity::Tag::tob:
-        return {rgb(20, 53, 60), rgb(10, 23, 33), rgb(83, 219, 198), rgb(162, 249, 228), rgb(118, 232, 206), L"TOB MEMBER"};
+        return {rgb(20, 53, 60), rgb(10, 23, 33), rgb(83, 219, 198), rgb(162, 249, 228), rgb(118, 232, 206), L"TOB MODERATOR"};
+    case identity::Tag::kick:
+        return {rgb(23,56,39),rgb(12,26,23),rgb(108,242,126),rgb(176,255,182),rgb(143,242,156),L"KICK CREATOR"};
     }
     return {rgb(64, 30, 8), rgb(26, 12, 6), rgb(255, 150, 40), rgb(255, 196, 64), rgb(255, 140, 40), L""};
 }
@@ -186,6 +188,7 @@ inline Rgb tag_color(identity::Tag tag, size_t index, size_t count, double ms) {
                                                0.65 * sweep(t, index, count, 0.35, 1.65) + 0.35 * wave(t * 1.4 - i * 0.3));
     case identity::Tag::twitch: return blend3(rgb(145, 70, 255), rgb(190, 140, 255), rgb(236, 222, 255), sweep(t, index, count, 0.4, 1.4) * 0.8 + 0.2 * wave(t * 2.0 - i * 0.6));
     case identity::Tag::youtube: return blend3(rgb(240, 32, 44), rgb(255, 92, 92), rgb(255, 226, 222), sweep(t, index, count, 0.4, 1.4) * 0.8 + 0.2 * wave(t * 2.0 - i * 0.6));
+    case identity::Tag::kick: return blend3(rgb(50,202,91),rgb(131,244,126),rgb(226,255,210),sweep(t,index,count,0.4,1.4));
     case identity::Tag::tob: return blend3(rgb(28, 190, 166), rgb(96, 236, 204), rgb(224, 255, 244), sweep(t, index, count, 0.4, 1.4) * 0.8 + 0.2 * wave(t * 2.0 - i * 0.6));
     }
     return rgb(255, 140, 40);

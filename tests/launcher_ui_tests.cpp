@@ -690,6 +690,8 @@ int main(int argc,char** argv) {
             wave.onlineFriends.push_back({owner.id,friendProfile.id,friendProfile.name});
             wave.onlineFriends.push_back({owner.id,otherFriend.id,otherFriend.name});
             wave.onlineFriends.push_back({taken.id,friendProfile.id,friendProfile.name});
+            const auto blocked=online::make_profile(online::new_seed(),"Blocked profile");
+            wave.blockedPlayers={{owner.id,blocked.id,blocked.name},{secondary.id,recipient.id,recipient.name}};
             write_settings(settings_path(),wave);
             std::exception_ptr failure;
             std::thread driver([&] {
@@ -856,6 +858,16 @@ int main(int argc,char** argv) {
                     require(read_settings(settings_path()).views.players==0,"Reset did not restore the default online player view");
                     require(!IsWindowVisible(ctl(directPassword)) && !IsWindowVisible(ctl(friendScope)),
                             "Online Players showed the Host or Friends interface");
+                    command(1601);
+                    wait_until([&]{return IsWindowVisible(ctl(players)) && SendMessageW(ctl(players),LB_GETCOUNT,0,0)==1;},
+                               "Blocked players did not show the active profile's saved block list");
+                    require(read_settings(settings_path()).views.players==4,"Blocked players did not persist as a selectable view");
+                    SendMessageW(ctl(players),LB_SETCURSEL,0,0);
+                    command(1602);
+                    const auto remainingBlocks=read_settings(settings_path()).blockedPlayers;
+                    require(remainingBlocks.size()==1 && remainingBlocks[0].owner==secondary.id &&
+                            SendMessageW(ctl(players),LB_GETCOUNT,0,0)==0,"Unblocking affected another profile or left a stale row");
+                    command(1595);
                     command(1046);
                     const auto peopleSearchFocused=[&]{
                         GUITHREADINFO info{sizeof(info)};

@@ -31,6 +31,7 @@ struct RoomStatus {
     RoomPhase phase = RoomPhase::opening;
     std::string message, opponent, key;
     unsigned delay = 0, ping_ms = 0;
+    unsigned refused_admissions = 0;
     uint16_t port = 0, local_port = 0;
     bool relayed = false;
 };
@@ -44,6 +45,8 @@ class Room {
     void start();
     void stop();
     void release_port();
+    bool rotate_invite_token(std::string token);
+    bool request_close_waiting();
     RoomStatus status() const;
 
   private:

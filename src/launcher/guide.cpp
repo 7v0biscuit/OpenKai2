@@ -2,6 +2,7 @@
 #include "guide.h"
 #include "launcher/settings.h"
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -15,6 +16,12 @@ namespace {
 constexpr wchar_t window_class[] = L"OpenKai2.Guide";
 constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116, search = 117, clear_search = 118, latest = 119, roster_toggle = 120, unread = 121;
 constexpr COLORREF surface = RGB(14, 23, 44), field = RGB(23, 38, 66), ink = RGB(235, 242, 255);
+constexpr UINT_PTR waveTimer=1;
+COLORREF blend(COLORREF base,COLORREF accent,int weight) {
+    return RGB((GetRValue(base)*(255-weight)+GetRValue(accent)*weight)/255,
+               (GetGValue(base)*(255-weight)+GetGValue(accent)*weight)/255,
+               (GetBValue(base)*(255-weight)+GetBValue(accent)*weight)/255);
+}
 bool people_tab(GuideTab tab) {
     return tab==GuideTab::friends || tab==GuideTab::players || tab==GuideTab::messages;
 }
@@ -125,6 +132,7 @@ void Guide::show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTa
     switch_to(tab);
     SetForegroundWindow(hwnd_);
     SetFocus(item(first_tab + int(tab_)));
+    SetTimer(hwnd_,waveTimer,16,nullptr);
 }
 
 void Guide::remember_window_bounds() {
@@ -491,6 +499,9 @@ bool Guide::route(MSG &message) {
         jump_to_latest();
     } else if (ctrl && message.wParam == 'U' && tab_ == GuideTab::messages) {
         action_(GuideAction::next, tab_, peer_, {});
+    } else if (ctrl && message.wParam == 'C' && message.hwnd==item(list) && !peer_.empty()) {
+        action_(GuideAction::secondary,tab_,peer_,{});
+        refresh();
     } else if (ctrl && message.wParam == 'F' && (people_tab(tab_) || tab_==GuideTab::achievements)) {
         show_roster(true);
         SetFocus(item(search));
@@ -524,6 +535,14 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
     case WM_CLOSE: self->close(); return 0;
     case WM_NCDESTROY: self->hwnd_ = nullptr; break;
     case WM_ERASEBKGND: return 1;
+    case WM_TIMER:
+        if (wp==waveTimer && !IsIconic(handle) && self->contains(GetForegroundWindow())) {
+            RECT header{};
+            GetClientRect(handle,&header);
+            header.bottom=MulDiv(49,window_dpi(handle),96);
+            InvalidateRect(handle,&header,FALSE);
+        }
+        return 0;
     case WM_SIZE: if (self->hwnd_ && self->item(details)) self->layout(); return 0;
     case WM_DPICHANGED: {
         const auto &rect = *reinterpret_cast<const RECT *>(lp);
@@ -582,13 +601,22 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         const bool focus=(d.itemState&ODS_FOCUS)!=0;
         const bool tabButton=d.CtlID>=first_tab && d.CtlID<first_tab+guide_tab_count;
         const bool confirm=d.CtlID==send && !(d.itemState&ODS_DISABLED);
-        fill(row,active || focus ? RGB(37,59,89) : confirm ? RGB(61,43,35) : roster ? RGB(18,29,49) : RGB(26,38,62));
+        const auto idle=roster ? RGB(18,29,49) : RGB(26,38,62);
+        const auto face=focus ? blend(RGB(38,64,101),self->accent_,48) :
+            active ? blend(RGB(33,53,85),self->accent_,36) : confirm ? blend(idle,self->accent_,52) : idle;
+        fill(row,face);
         RECT line=row;line.top=line.bottom-1;fill(line,RGB(53,75,102));
         if (active || focus || confirm) {
             line=row;
             if (tabButton) line.top=line.bottom-std::max(2,unit/3);
             else line.right=line.left+std::max(2,unit/3);
             fill(line,self->accent_);
+        }
+        if (focus) {
+            RECT ring=row;
+            InflateRect(&ring,-2,-2);
+            SetDCBrushColor(d.hDC,blend(face,self->accent_,140));
+            FrameRect(d.hDC,&ring,HBRUSH(GetStockObject(DC_BRUSH)));
         }
         std::wstring label;
         if (roster && d.itemID<self->shown_.friends.size()) label=self->shown_.friends[d.itemID].second;
@@ -621,20 +649,23 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         FillRect(dc, &view, brush);
         DeleteObject(brush);
         const auto p = [dpi = window_dpi(handle)](int value) { return MulDiv(value, dpi, 96); };
-        for (int y=0;y<p(64);++y) {
+        const double phase=double(GetTickCount64()%16000)/16000.0*6.283185307;
+        const auto headerAccent=blend(RGB(110,155,218),self->accent_,94);
+        for (int y=0;y<p(64) && ps.rcPaint.top<p(64);++y) {
             RECT band{0,y,view.right,y+1};
             SetDCBrushColor(dc,RGB(17+y*9/p(64),30+y*15/p(64),56+y*21/p(64)));
             FillRect(dc,&band,HBRUSH(GetStockObject(DC_BRUSH)));
         }
-        for (int star=0;star<42;++star) {
+        for (int star=0;star<28 && ps.rcPaint.top<p(49);++star) {
             const int x=view.right/2+(star*7919) % std::max(1L,view.right/2);
             const int y=p(5+(star*53)%46);
-            SetPixelV(dc,x,y,RGB(87+star%49,125+star%55,166+star%60));
+            SetPixelV(dc,x,y,blend(RGB(68,100,151),headerAccent,112+int(72*std::sin(phase*2+star))));
         }
         // Layer two broad curves and a narrow accent over the star field.
         const LONG right=view.right;
-        const POINT wave[]{{right/4,p(40)},{right/2,p(70)},{right*3/4,p(5)},{right,p(30)}};
-        const POINT flare[]{{right/2,p(52)},{right*2/3,p(41)},{right*4/5,p(23)},{right,p(38)}};
+        const int drift=int(7*std::sin(phase));
+        const POINT wave[]{{right/4,p(40)},{right/2,p(64-drift)},{right*3/4,p(8+drift)},{right,p(28)}};
+        const POINT flare[]{{right/2,p(48)},{right*2/3,p(38+drift)},{right*4/5,p(19-drift)},{right,p(35)}};
         const auto curve=[&](const POINT (&points)[4], COLORREF color, int width) {
             const auto pen=CreatePen(PS_SOLID,width,color);
             const auto previous=SelectObject(dc,pen);
@@ -642,9 +673,11 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
             SelectObject(dc,previous);
             DeleteObject(pen);
         };
-        curve(wave,RGB(39,69,110),p(10));
-        curve(wave,RGB(61,101,146),p(2));
-        curve(flare,RGB(122,84,68),std::max(1,p(1)));
+        if (ps.rcPaint.top<p(49)) {
+            curve(wave,blend(surface,headerAccent,69),p(10));
+            curve(wave,blend(surface,headerAccent,145),p(2));
+            curve(flare,blend(surface,self->accent_,160),std::max(1,p(1)));
+        }
         const auto panel=[&](RECT bounds,const wchar_t* title) {
             if (IsRectEmpty(&bounds)) return;
             const auto brush=HBRUSH(GetStockObject(DC_BRUSH));

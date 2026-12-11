@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -46,7 +47,12 @@ class Client {
 };
 
 using PublishFilter = std::function<bool(const std::string &topic, const std::string &payload, const std::string &existing)>;
+struct RetainedJournal {
+    std::string topicPrefix;
+    std::map<std::string,std::string> initial;
+    std::function<bool(const std::string&,const std::string&)> append;
+};
 void serve(uint16_t port, const std::atomic<bool> &stopping, const std::function<void(uint16_t)> &ready = {},
-           PublishFilter filter = {});
+           PublishFilter filter = {},RetainedJournal journal = {});
 
 }

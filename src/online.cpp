@@ -312,6 +312,7 @@ std::vector<unsigned> own_effects(identity::Tag tag) {
         return {9u, 10u, 11u, 21u, 22u, 23u, 29u, 39u, 40u};
     case identity::Tag::tob:
         return {12u, 13u, 14u, 24u, 25u, 26u, 30u, 41u, 42u};
+    case identity::Tag::kick: return {};
     }
     return {};
 }
@@ -501,7 +502,39 @@ std::optional<std::pair<std::string, std::string>> parse_name_claim(const std::s
     return std::make_pair(f[1], f[2]);
 }
 
+std::string sign_role(const crypto::Seed& developer,const std::string& id,
+                      std::optional<identity::Tag> role,uint64_t revision) {
+    if (id.size()!=64 || !valid_id(id) || (role && (*role==identity::Tag::developer || *role>identity::Tag::kick)) || !revision) return {};
+    const auto body=std::to_string(revision)+'\t'+(role ? std::to_string(int(*role)) : "0");
+    const auto message="openkai2 role v1\t"+id+'\t'+body;
+    const auto signature=crypto::sign(developer,reinterpret_cast<const uint8_t*>(message.data()),message.size());
+    return body+'\t'+crypto::to_hex(signature.data(),signature.size());
+}
+
+std::optional<RoleAssignment> parse_role(const std::string& id,const std::string& payload,const crypto::PublicKey& authority) {
+    if (id.size()!=64 || !valid_id(id) || payload.size()>155) return {};
+    const auto parts=fields(payload);
+    if (parts.size()!=3 || parts[0].empty() || parts[0].size()>18 ||
+        parts[0].find_first_not_of("0123456789")!=std::string::npos || parts[1].size()!=1 ||
+        parts[1][0]<'0' || parts[1][0]>'0'+int(identity::Tag::kick)) return {};
+    const auto revision=std::strtoull(parts[0].c_str(),nullptr,10);
+    if (!revision) return {};
+    crypto::Signature signature{};
+    if (!crypto::from_hex(parts[2],signature.data(),signature.size())) return {};
+    const auto message="openkai2 role v1\t"+id+'\t'+parts[0]+'\t'+parts[1];
+    if (!crypto::verify(authority,reinterpret_cast<const uint8_t*>(message.data()),message.size(),signature)) return {};
+    const int tag=parts[1][0]-'0';
+    return RoleAssignment{tag ? std::optional(identity::Tag(tag)) : std::nullopt,revision,payload};
+}
+
 bool allow_service_publish(const std::string &topic, const std::string &payload, const std::string &existing) {
+    if (topic.rfind(role_topic_prefix,0)==0) {
+        const auto id=topic.substr(sizeof(role_topic_prefix)-1);
+        const auto next=parse_role(id,payload);
+        if (!next) return false;
+        const auto previous=parse_role(id,existing);
+        return !previous || next->revision>previous->revision || payload==existing;
+    }
     const std::string base = std::string(prefix) + "names/";
     if (topic.compare(0, base.size(), base) != 0)
         return true;
@@ -622,27 +655,31 @@ void Directory::set_flair(unsigned effect) {
 }
 
 void Directory::set_link(const std::string &link) {
-    const auto payload = format_perks(profile_, link);
+    auto payload=format_perks(profile_,link);
     {
         std::lock_guard lock(mutex_);
-        const std::string shown = payload.empty() ? std::string() : link;
-        if (link_ == shown && linkSent_)
-            return;
-        link_ = shown;
-        linkSent_ = true;
-        if (shown.empty())
-            links_.erase(profile_.id);
-        else
-            links_[profile_.id] = shown;
+        const auto assigned=roles_.find(profile_.id);
+        if (payload.empty() && valid_channel_link(link) && assigned!=roles_.end() && assigned->second.role) {
+            const auto body=std::to_string(assigned->second.revision)+'\t'+link;
+            payload="2\t"+body+'\t'+signed_by(profile_,"assigned-link\t"+body);
+        }
+        if (link_==payload && linkSent_) return;
+        link_=payload;
+        linkSent_=true;
     }
     if (client_.connected() && !nameTaken_)
-        client_.publish(std::string(prefix) + "perks/" + profile_.id, payload, true);
+        client_.publish(std::string(prefix)+"perks/"+profile_.id,payload,true);
 }
 
 std::string Directory::link(const std::string &id) const {
     std::lock_guard lock(mutex_);
-    const auto found = links_.find(id);
-    return found == links_.end() ? std::string() : found->second;
+    const auto found=links_.find(id);
+    if (found!=links_.end()) return found->second;
+    const auto assignment=roles_.find(id);
+    const auto link=assignedLinks_.find(id);
+    if (client_.connected() && assignment!=roles_.end() && assignment->second.role &&
+        link!=assignedLinks_.end() && assignment->second.revision==link->second.first) return link->second.second;
+    return {};
 }
 
 bool Directory::tagged(const std::string &id) const {
@@ -685,6 +722,7 @@ bool Directory::open(const std::string &server, const Profile &profile, const st
     }
     client_.subscribe(std::string(prefix) + "names/+");
     client_.subscribe(std::string(prefix) + "cards/+");
+    client_.subscribe(std::string(role_topic_prefix)+"+");
     client_.subscribe(std::string(prefix) + "flair/+");
     client_.subscribe(std::string(prefix) + "perks/+");
     const std::string mine = name_topic(profile_.name);
@@ -731,8 +769,10 @@ void Directory::close() {
     cards_.clear();
     cardSent_ = false;
     flairs_.clear();
+    roles_.clear();
     flairSent_ = false;
     links_.clear();
+    assignedLinks_.clear();
     linkSent_ = false;
     messageKeys_.clear();
 }
@@ -880,6 +920,27 @@ std::optional<Player> Directory::player(const std::string &id) const {
     return player;
 }
 
+std::optional<identity::Tag> Directory::assigned_role(const std::string& id) const {
+    std::lock_guard lock(mutex_);
+    const auto role=roles_.find(id);
+    return client_.connected() && role!=roles_.end() ? role->second.role : std::nullopt;
+}
+
+bool Directory::assign_role(const std::string& id,std::optional<identity::Tag> role) {
+    if (!client_.connected() || id==profile_.id || nameTaken_ || identity::claimed_tag(profile_.name)!=identity::Tag::developer) return false;
+    const auto key=identity::developer_seed();
+    if (!key) return false;
+    uint64_t revision=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count());
+    {
+        std::lock_guard lock(mutex_);
+        if (const auto previous=roles_.find(id);previous!=roles_.end())
+            revision=std::max(revision,previous->second.revision+1);
+    }
+    const auto payload=sign_role(*key,id,role,revision);
+    return !payload.empty() && client_.publish(std::string(role_topic_prefix)+id,payload,true);
+}
+
 void Directory::on_change(Notify notify) {
     std::lock_guard lock(mutex_);
     notify_ = std::move(notify);
@@ -924,6 +985,14 @@ void Directory::received(const std::string &topic, const std::string &payload) {
                 rooms_[id] = *room;
             } else
                 return;
+        } else if (rest.rfind("roles/",0)==0) {
+            const auto id=rest.substr(6);
+            const auto next=parse_role(id,payload);
+            if (!next) return;
+            const auto previous=roles_.find(id);
+            if ((previous!=roles_.end() && previous->second.revision>=next->revision) ||
+                (previous==roles_.end() && roles_.size()>=4000)) return;
+            roles_[id]=*next;
         } else if (rest.rfind("names/", 0) == 0) {
             const std::string hash = rest.substr(6);
             if (payload.empty())
@@ -970,16 +1039,27 @@ void Directory::received(const std::string &topic, const std::string &payload) {
                 flairs_[id] = *effect;
             else
                 return;
-        } else if (rest.rfind("perks/", 0) == 0) {
-            const std::string id = rest.substr(6);
-            if (id == profile_.id)
-                return;
-            if (payload.empty())
+        } else if (rest.rfind("perks/",0)==0) {
+            const auto id=rest.substr(6);
+            if (id==profile_.id || payload.size()>350) return;
+            if (payload.empty()) {
                 links_.erase(id);
-            else if (auto link = parse_perks(id, payload); link && (links_.size() < 200 || links_.count(id)))
-                links_[id] = *link;
-            else
-                return;
+                assignedLinks_.erase(id);
+            } else if (auto link=parse_perks(id,payload);link && (links_.size()<200 || links_.count(id))) {
+                assignedLinks_.erase(id);
+                links_[id]=*link;
+            } else {
+                const auto parts=fields(payload);
+                if (parts.size()!=4 || parts[0]!="2" || parts[1].empty() || parts[1].size()>18 ||
+                    parts[1].find_first_not_of("0123456789")!=std::string::npos || !valid_channel_link(parts[2]) ||
+                    !signed_ok(id,"assigned-link\t"+parts[1]+'\t'+parts[2],parts[3]) ||
+                    (assignedLinks_.size()>=4000 && !assignedLinks_.count(id))) return;
+                const auto revision=std::strtoull(parts[1].c_str(),nullptr,10);
+                const auto previous=assignedLinks_.find(id);
+                if (!revision || (previous!=assignedLinks_.end() && previous->second.first>revision)) return;
+                links_.erase(id);
+                assignedLinks_[id]={revision,parts[2]};
+            }
         } else if (rest.rfind("cards/", 0) == 0) {
             const std::string id = rest.substr(6);
             if (id == profile_.id)

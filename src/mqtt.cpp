@@ -257,7 +257,7 @@ void Client::close() {
 }
 
 void serve(uint16_t port, const std::atomic<bool> &stopping, const std::function<void(uint16_t)> &ready,
-           PublishFilter filter) {
+           PublishFilter filter,RetainedJournal journal) {
     struct Session {
         net::Socket socket;
         std::mutex send;
@@ -271,14 +271,19 @@ void serve(uint16_t port, const std::atomic<bool> &stopping, const std::function
         std::map<std::string, std::string> retained;
     };
     auto shared = std::make_shared<Shared>();
-    auto deliver = [shared, filter](const std::string &topic, const std::string &payload, bool retain) {
+    shared->retained=std::move(journal.initial);
+    auto deliver = [shared,filter,persistPrefix=std::move(journal.topicPrefix),persist=std::move(journal.append)](
+            const std::string &topic,const std::string &payload,bool retain) {
         std::vector<std::shared_ptr<Session>> targets;
         {
             std::lock_guard lock(shared->mutex);
-            if (filter) {
-                const auto held = shared->retained.find(topic);
-                if (!filter(topic, payload, held == shared->retained.end() ? std::string() : held->second))
+            const auto held=shared->retained.find(topic);
+            const auto existing=held==shared->retained.end() ? std::string() : held->second;
+            if (filter && !filter(topic,payload,existing)) return;
+            if (persist && topic.rfind(persistPrefix,0)==0) {
+                if (!retain || payload.empty() || (shared->retained.size()>=max_retained && held==shared->retained.end()))
                     return;
+                if (existing!=payload && !persist(topic,payload)) return;
             }
             if (retain) {
                 if (payload.empty())

@@ -368,7 +368,8 @@ enum Id {
     PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
     FirstToast = 1500,
     OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, SetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
-    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert, LatestRunLog, ActionPin, UndoAlertClear, ResetOnlineView, RedoSettings
+    OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert, LatestRunLog, ActionPin, UndoAlertClear, ResetOnlineView, RedoSettings,
+    DevRotateRoomInvites, DevCloseWaitingRoom, DevMuteInviteSender, DevClearInviteMutes, OpenBlockedPlayers, UnblockSelectedPlayer, CopyPlayerSummary, CopySelectedAlert, OpenModeration
 };
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
@@ -1062,6 +1063,8 @@ struct Window {
         std::mutex mutex;
         std::deque<Notice> notices;
         std::chrono::steady_clock::time_point invitesPausedUntil{};
+        std::map<std::string,std::chrono::steady_clock::time_point> mutedInviteSenders;
+        unsigned filteredInvites=0;
         bool inviteOnlyRooms=false;
         bool friendsOnlyInvites=false;
         std::deque<online::DirectMessage> messages;
@@ -1234,6 +1237,7 @@ struct Window {
     std::wstring setupMessage;
     int developerOrigin=0,developerReturnPage=0;
     std::string developerOwner;
+    std::optional<identity::Tag> lastRolePresentation;
     ui::FrameTrace developerTrace;
     ui::FrameTrace::Summary developerTiming;
     ui::FrameTrace::Clock::time_point developerUpdated{};
@@ -1273,6 +1277,8 @@ struct Window {
         {HomeControls, L"Controls", L"keyboard controller bindings"},
         {OnlineTab, L"Online", L"friends rooms multiplayer"},
         {OpenOnlinePeople,L"Online Players",L"online public directory social card recent opponents"},
+        {OpenBlockedPlayers,L"Blocked players",L"privacy safety manage unblock saved profiles"},
+        {OpenModeration,L"Room moderation",L"moderator manage invites rotate revoke waiting room"},
         {OpenOnlineFriends,L"Friends",L"saved friends contacts offline social card"},
         {FriendsPopout,L"Pop-out friends",L"window contacts add by id"},
         {SocialGuide,L"Social Guide",L"view friends guide messages players in game"},
@@ -1401,6 +1407,7 @@ struct Window {
         const auto flair=heldTag();
         for (size_t i=0;i<actions.size();++i) {
             const int action=actions[i].id;
+            if (action==OpenModeration && !holdsModeration()) continue;
             if ((action==OpenDeveloperStudio || action==DevRenderReport || action==DevStyleReport) && flair!=identity::Tag::developer) continue;
             if (action==CopyCreatorCard && !flair) continue;
             if (action==Backup && !disc) continue;
@@ -1587,7 +1594,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 1024 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? (holdsDevKey() ? 1300 : 610) : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1060 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -2359,6 +2366,7 @@ struct Window {
     const wchar_t* pageTitle(int index) const {
         if (index==onlinePage && waveStyle()) return L"Rooms";
         if (index==finderPage && contextualFinder) return L"Page actions";
+        if (index==developerPage && !holdsDevKey()) return L"Room moderation";
         return index>=0 && index<int(std::size(pageTitles)) ? pageTitles[index] : L"";
     }
     std::wstring clockText(const SYSTEMTIME& now) const {
@@ -3742,7 +3750,7 @@ struct Window {
         GdiFlush();
         for(const auto& motion:motions)applyOverlay(motion,0);
     }
-    std::optional<identity::Tag> heldTag() const {
+    std::optional<identity::Tag> legacyTag() const {
         const auto profile=activeProfile();if(!profile)return std::nullopt;
         const auto now=motionTicks();
         if(heldTagChecked && heldTagId==profile->id && heldTagName==profile->name && now-heldTagTime<3000)return heldTagValue;
@@ -3750,14 +3758,27 @@ struct Window {
         heldTagValue=online::can_use_flair(*profile) ? identity::claimed_tag(profile->name) : std::nullopt;
         return heldTagValue;
     }
+    std::optional<identity::Tag> heldTag() const {
+        const auto legacy=legacyTag();
+        if (legacy==identity::Tag::developer) return legacy;
+        const auto profile=activeProfile();
+        if (profile && directory)
+            if (const auto assigned=directory->assigned_role(profile->id)) return assigned;
+        return legacy;
+    }
     bool developerProfile() const {return heldTag().has_value();}
-    bool holdsDevKey() const {const auto tag=heldTag();return tag && *tag==identity::Tag::developer;}
+    bool holdsDevKey() const {return legacyTag()==identity::Tag::developer;}
+    bool holdsModeration() const {return holdsDevKey() || heldTag()==identity::Tag::tob;}
     static COLORREF tagColor(identity::Tag tag) {return styleColor(name_style::plain_tag_color(tag));}
     std::optional<identity::Tag> verifiedTag(const std::string& id,const std::string& name) {
         if(id.empty())return std::nullopt;
         const auto profile=activeProfile();
         if(profile && profile->id==id)return heldTag();
-        if(!directory || !directory->tagged(id))return std::nullopt;
+        if (!directory) return std::nullopt;
+        const auto claimed=identity::claimed_tag(name.empty() ? knownName(id) : name);
+        if (claimed==identity::Tag::developer && directory->tagged(id)) return claimed;
+        if (const auto assigned=directory->assigned_role(id)) return assigned;
+        if (!directory->tagged(id)) return std::nullopt;
         return identity::claimed_tag(name.empty() ? knownName(id) : name);
     }
     std::wstring netplayStyle() {
@@ -3803,9 +3824,21 @@ struct Window {
                   unsigned effect=~0u,std::optional<uint32_t> previewColor=std::nullopt) {
         if(effect==~0u)effect=effectOf(id);
         SetBkMode(dc,TRANSPARENT);
-        const auto tag=value.empty() || value.front()!=L'[' ? std::nullopt : verifiedTag(id,utf8(value));
+        const auto tag=verifiedTag(id,utf8(value));
+        const auto assigned=directory ? directory->assigned_role(id) : std::nullopt;
+        if (tag && assigned==tag && (value.empty() || value.front()!=L'[')) {
+            const auto label=wide(identity::tag_label(*tag))+L" ";
+            const int width=measure(dc,label,HFONT(GetCurrentObject(dc,OBJ_FONT)));
+            if ((flags&DT_CENTER)==0 && (flags&DT_RIGHT)==0 && r.right-r.left>width+p(22)) {
+                auto badge=r;
+                badge.right=badge.left+width;
+                SetTextColor(dc,tagColor(*tag));
+                DrawTextW(dc,label.c_str(),int(label.size()),&badge,flags);
+                r.left+=width;
+            }
+        }
         size_t tagEnd=0;
-        if(tag && value.front()==L'[') {
+        if(tag && !value.empty() && value.front()==L'[') {
             const auto label=wide(identity::tag_label(*tag));
             if(value.size()>=label.size() && _wcsnicmp(value.c_str(),label.c_str(),label.size())==0)tagEnd=label.size();
         }
@@ -3979,11 +4012,18 @@ struct Window {
     }
     void setBlocked(const std::string& id,const std::string& name,bool block) {
         const auto profile=activeProfile();if(!profile || id.empty() || id==profile->id)return;
-        if(block && isFriend(id)) {setFriend(id,name,false);if(directory)directory->send_friend(id,online::FriendKind::remove);}
+        const bool removeFriend=block && isFriend(id);
         Settings next=settings;
+        if (removeFriend)
+            next.onlineFriends.erase(std::remove_if(next.onlineFriends.begin(),next.onlineFriends.end(),
+                [&](const Settings::Friend& entry){return entry.owner==profile->id && entry.id==id;}),next.onlineFriends.end());
         next.blockedPlayers.erase(std::remove_if(next.blockedPlayers.begin(),next.blockedPlayers.end(),[&](const auto& entry){return entry.owner==profile->id && entry.id==id;}),next.blockedPlayers.end());
         if(block)next.blockedPlayers.push_back({profile->id,id,name});
         write_settings(settings_path(),next);settings=std::move(next);
+        if (directory) {
+            directory->set_message_friends(messageFriends());
+            if (removeFriend) directory->send_friend(id,online::FriendKind::remove);
+        }
         if(block){std::lock_guard lock(onlineShared->mutex);auto& queue=onlineShared->notices;
             queue.erase(std::remove_if(queue.begin(),queue.end(),[&](const Notice& notice){return notice.sender()==id;}),queue.end());}
         status=block ? wide(name)+L" is blocked. Their invites and friend requests are ignored." : wide(name)+L" is unblocked.";error=false;
@@ -4879,7 +4919,8 @@ struct Window {
         const auto profile=activeProfile();const bool own=profile && profile->id==playerId;
         const auto player=directory && !playerId.empty() ? directory->player(playerId) : std::nullopt;
         const auto hosted=player && !roomChoice ? roomHostedBy(player->name) : std::nullopt;
-        enum {ViewProfile=1,InviteOrJoin,FriendToggle,CopyName,CopyId,BlockToggle,OpenChannel,CopyChannel,QuickCard};
+        enum {ViewProfile=1,InviteOrJoin,FriendToggle,CopyName,CopyId,BlockToggle,OpenChannel,CopyChannel,QuickCard,
+              AssignTwitch,AssignYoutube,AssignKick,AssignTob,RevokeRole};
         const auto channel=playerId.empty() ? std::string() : channelOf(playerId);
         menuEntries.clear();menuPlayer=playerId;
         std::wstring presence=L"Offline";
@@ -4911,6 +4952,15 @@ struct Window {
             menuEntries.push_back({0,{},{},menuSeparator});
             menuEntries.push_back({BlockToggle,isBlocked(playerId) ? L"Unblock" : L"Block",{},menuBlock,!isBlocked(playerId)});
         }
+        if (id!=RoomList && !own && player && !player->impostor && holdsDevKey() && directory && directory->connected()) {
+            const auto role=directory->assigned_role(playerId);
+            menuEntries.push_back({0,{},{},menuSeparator});
+            menuEntries.push_back({AssignTwitch,L"Assign [TTV]",{},menuId,false,role==identity::Tag::twitch});
+            menuEntries.push_back({AssignYoutube,L"Assign [YT]",{},menuId,false,role==identity::Tag::youtube});
+            menuEntries.push_back({AssignKick,L"Assign [KICK]",{},menuId,false,role==identity::Tag::kick});
+            menuEntries.push_back({AssignTob,L"Assign [ToB] moderator",{},menuId,false,role==identity::Tag::tob});
+            menuEntries.push_back({RevokeRole,L"Revoke assigned tag",{},menuBlock,true,!role});
+        }
         const int choice=trackLauncherMenu(point,TPM_RIGHTBUTTON);
         switch(choice) {
         case QuickCard:openPlayerCard(playerId,child,name);break;
@@ -4929,6 +4979,20 @@ struct Window {
             status=result>32 ? L"Opening "+wide(channel) : std::wstring(L"Could not open the channel link.");error=result<=32;break;
         }
         case CopyChannel:status=copyText(wide(channel)) ? L"Channel link copied." : L"Could not access the clipboard.";error=false;break;
+        case AssignTwitch: case AssignYoutube: case AssignKick: case AssignTob: case RevokeRole: {
+            if (!holdsDevKey() || !directory || !directory->connected() || playerId.empty()) return;
+            constexpr identity::Tag tags[]{identity::Tag::twitch,identity::Tag::youtube,identity::Tag::kick,identity::Tag::tob};
+            const auto role=choice==RevokeRole ? std::nullopt : std::optional(tags[choice-AssignTwitch]);
+            if (role==identity::Tag::tob) {
+                const auto message=L"Grant room and invitation moderation to "+wide(name)+L"?";
+                if (MessageBoxW(hwnd,message.c_str(),L"Assign ToB moderator",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)
+                    return;
+                if (!holdsDevKey() || !directory || !directory->connected()) return;
+            }
+            error=!directory->assign_role(playerId,role);
+            status=error ? L"Could not send the role change." : L"Role change sent. The verified badge updates when the lobby returns it.";
+            break;
+        }
         default:return;
         }
         refreshEnabled();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
@@ -5916,6 +5980,9 @@ struct Window {
                                                           {ClearPeopleSearch,L"Clear"},
                 {NoticePlayer,L"Player card"},{NoticeNext,L"Next request"},{PausePopups,L"Pause pop-ups"},
                 {DevSample,L"Start sampling"},{DevClearSample,L"Clear"},{DevCopyTiming,L"Copy timing"},
+                {DevRotateRoomInvites,L"Revoke room invites"},{DevCloseWaitingRoom,L"Close waiting room"},
+                {DevMuteInviteSender,L"Mute next invite sender"},{DevClearInviteMutes,L"Clear sender mutes"},
+                {UnblockSelectedPlayer,L"Unblock"},{CopyPlayerSummary,L"Copy player summary"},
                 {DevFriendsOnlyInvites,L"Filter match invites"},{DevLobbyReport,L"Copy lobby report"},{DevRoomAdmission,L"Require room invitation"},{DevInvitePause,L"Pause / resume invites"},{DevClearInvites,L"Dismiss match invites"},{DevGuideReport,L"Copy Guide report"},{DevGuides,L"Show guides"},{DevToastPreview,L"Show pop-up"},{DevApplyLook,L"Preview on profile"},
                 {DevRenderReport,L"Copy render report"},{DevStyleReport,L"Copy appearance report"},
                                                           {PlayerChannel,L"Open channel"},
@@ -6043,7 +6110,7 @@ struct Window {
         combo(RoomFilter,{L"Same version",L"All versions",L"No password"},int(settings.onlineRoomFilter));
         combo(PlayerFilter,{L"All players",L"Friends online",L"All friends",L"Recent players"},int(settings.onlinePlayerFilter));
         edit(OnlineSearch,waveStyle() ? L"Search rooms or hosts" : L"Search rooms or players");
-        combo(OnlinePlayerScope,{L"Online players",L"Recent opponents",L"Playing now",L"In online matches"},int(settings.views.players));
+        combo(OnlinePlayerScope,{L"Online players",L"Recent opponents",L"Playing now",L"In online matches",L"Blocked players"},int(settings.views.players));
         combo(OnlineFriendScope,{L"All friends",L"Online friends"},int(settings.views.friends));
         edit(OnlinePeopleSearch,L"Search by player name");
         edit(DirectPassword,L"Password");
@@ -6326,6 +6393,8 @@ struct Window {
         EnableWindow(controls[AddFriend], online && !player.empty() && !isBlocked(player) &&
                      (isFriend(player) || !requestedFriends.count(player)));
         EnableWindow(controls[PlayerProfile], !player.empty());
+        EnableWindow(controls[UnblockSelectedPlayer],page==playersPage && isBlocked(player));
+        EnableWindow(controls[CopyPlayerSummary],!player.empty());
         EnableWindow(controls[HomeInvite],online && disc.has_value() && !busy() && !selectedPlayerId().empty() &&
             directory->player(selectedPlayerId()).has_value());
         EnableWindow(controls[HomeFindPlayers],true);
@@ -6405,7 +6474,7 @@ struct Window {
     }
     void layout() {
         if (layingOut) {layoutAgain=true;return;}
-        if (page==developerPage && !hasDeveloperSession()) page=developerReturnPage;
+        if (page==developerPage && !hasModeratorSession()) page=developerReturnPage;
         if (page==profileSetupPage && active_profile_index(settings)) page=setupReturnPage;
         if (page==profileGalleryPage && !active_profile_index(settings)) page=galleryReturnPage;
         if (IsIconic(hwnd)) return;
@@ -6604,13 +6673,19 @@ struct Window {
                     position(id,cell.x,cell.y,cell.width,cell.height);
                 }
             };
-            row({DevSample,DevClearSample,DevCopyTiming},268);
-            row({DevLookChoice,DevApplyLook},430);
-            row({DevToastKind,DevToastPreview},568);
-            position(DevGuides,left,686,std::min(190,width),38);
-            row({DevRenderReport,DevStyleReport,DevGuideReport},744);
-            row({DevRoomAdmission,DevInvitePause,DevClearInvites},890);
-            row({DevFriendsOnlyInvites,DevLobbyReport},942);
+            const bool developer=hasDeveloperSession();
+            if (developer) {
+                row({DevSample,DevClearSample,DevCopyTiming},268);
+                row({DevLookChoice,DevApplyLook},430);
+                row({DevToastKind,DevToastPreview},568);
+                position(DevGuides,left,686,std::min(190,width),38);
+                row({DevRenderReport,DevStyleReport,DevGuideReport},744);
+            }
+            const int offset=developer ? 0 : 700;
+            row({DevRoomAdmission,DevInvitePause,DevClearInvites},890-offset);
+            row({DevFriendsOnlyInvites,DevLobbyReport},942-offset);
+            row({DevMuteInviteSender,DevClearInviteMutes},1110-offset);
+            row({DevRotateRoomInvites,DevCloseWaitingRoom},1160-offset);
         } else if(page==helpPage) {
             const int diagnostics[]={CopySetup,OpenLogs,OpenIsoFolder};
             for (int i=0;i<int(std::size(diagnostics));++i) {
@@ -6949,8 +7024,9 @@ struct Window {
                     if (people) {
                         if (playerRows.empty()) conceal(PlayerList);
                         placeCell(PlayerProfile,hub.action(hub.peopleActions,0,3));
-                        placeCell(AddFriend,hub.action(hub.peopleActions,1,3));
-                        placeCell(InvitePlayer,hub.action(hub.peopleActions,2,3));
+                        const bool blocked=page==playersPage && selected(OnlinePlayerScope)==4;
+                        placeCell(blocked ? UnblockSelectedPlayer : AddFriend,hub.action(hub.peopleActions,1,3));
+                        placeCell(blocked ? CopyPlayerSummary : InvitePlayer,hub.action(hub.peopleActions,2,3));
                     } else {
                         if (roomRows.empty()) conceal(RoomList);
                         const bool locked=selectedRoomLocked();
@@ -7430,7 +7506,7 @@ struct Window {
         case finderPage: return {contextualFinder ? counted(actionRows.size(),L"action",L"actions") :
                                   counted(actionRows.size(),L"result",L"results"),orange};
         case notificationsPage: return {counted(noticeCount(),L"pending request",L"pending requests"),orange};
-        case developerPage: return {L"Verified developer",gold};
+        case developerPage: return {holdsDevKey() ? L"Verified developer" : L"Verified moderator",gold};
         case profileSetupPage: return {L"Required to play",gold};
         case profileGalleryPage: return {L"16 card designs",muted};
         case helpPage: return {L"F1 · Help",muted};
@@ -7571,8 +7647,8 @@ struct Window {
     }
     void copyTagTool(int action) {
         const auto profile=activeProfile();
-        if (!profile || !online::can_use_flair(*profile)) return;
-        const auto tag=identity::claimed_tag(profile->name);
+        if (!profile) return;
+        const auto tag=heldTag();
         if (!tag || (action!=CopyCreatorCard && *tag!=identity::Tag::developer)) return;
         std::wostringstream report;
         if (action==CopyCreatorCard) {
@@ -7614,9 +7690,56 @@ struct Window {
         const auto profile=activeProfile();
         return profile && profile->id==developerOwner && holdsDevKey();
     }
-    void openDeveloperStudio() {
+    bool hasModeratorSession() const {
         const auto profile=activeProfile();
-        if (!profile || !holdsDevKey()) return;
+        return profile && profile->id==developerOwner && holdsModeration();
+    }
+    static bool moderationAction(int id) {
+        return id==DevInvitePause || id==DevClearInvites || id==DevRoomAdmission || id==DevLobbyReport ||
+            id==DevFriendsOnlyInvites || (id>=DevRotateRoomInvites && id<=DevClearInviteMutes);
+    }
+    void clearModerationPolicy() {
+        std::lock_guard lock(onlineShared->mutex);
+        onlineShared->inviteOnlyRooms=false;
+        onlineShared->friendsOnlyInvites=false;
+        onlineShared->invitesPausedUntil={};
+        onlineShared->mutedInviteSenders.clear();
+    }
+    bool moderatingWaitingRoom() const {
+        if (!room || !roomHost || roomLaunched || running()) return false;
+        const auto phase=room->status().phase;
+        return phase==netplay::RoomPhase::opening || phase==netplay::RoomPhase::waiting;
+    }
+    struct InviteModerationSummary {
+        size_t pending=0, muted=0;
+        unsigned filtered=0;
+        auto values() const {return std::tie(pending,muted,filtered);}
+    };
+    InviteModerationSummary lastInviteModeration;
+    InviteModerationSummary inviteModerationSummary() const {
+        std::lock_guard lock(onlineShared->mutex);
+        const auto now=std::chrono::steady_clock::now();
+        return {size_t(std::count_if(onlineShared->notices.begin(),onlineShared->notices.end(),[](const Notice& n){return n.invite;})),
+                size_t(std::count_if(onlineShared->mutedInviteSenders.begin(),onlineShared->mutedInviteSenders.end(),
+                                     [&](const auto& entry){return entry.second>now;})),onlineShared->filteredInvites};
+    }
+    void refreshDeveloperModeration() {
+        if (page!=developerPage || !hasModeratorSession()) return;
+        const auto summary=inviteModerationSummary();
+        if (summary.values()!=lastInviteModeration.values()) {
+            lastInviteModeration=summary;
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
+        }
+        EnableWindow(controls[DevMuteInviteSender],summary.pending>0);
+        EnableWindow(controls[DevClearInviteMutes],summary.muted>0);
+        const bool waiting=moderatingWaitingRoom();
+        EnableWindow(controls[DevRotateRoomInvites],waiting);
+        EnableWindow(controls[DevCloseWaitingRoom],waiting);
+    }
+    void openDeveloperStudio(bool moderation=false) {
+        const auto profile=activeProfile();
+        if (!profile || (moderation ? !holdsModeration() : !holdsDevKey())) return;
         if (developerOwner!=profile->id) {
             developerOwner=profile->id;
             developerTrace.clear();
@@ -7635,6 +7758,7 @@ struct Window {
         if (waveStyle()) SetFocus(hwnd);
     }
     void refreshDeveloperActions() {
+        refreshDeveloperModeration();
         SetWindowTextW(controls[DevFriendsOnlyInvites],onlineShared->friendsOnlyInvites ? L"Allow all match invites" : L"Accept invites from friends");
         SetWindowTextW(controls[DevRoomAdmission],onlineShared->inviteOnlyRooms ? L"Restore room access" : L"Require room invitation");
         SetWindowTextW(controls[DevSample],developerSampling ? L"Pause sampling" : L"Start sampling");
@@ -7652,9 +7776,49 @@ struct Window {
         InvalidateRect(hwnd,nullptr,FALSE);
     }
     void developerAction(int id) {
-        if (page!=developerPage || !hasDeveloperSession()) return;
+        if (page!=developerPage || (moderationAction(id) ? !hasModeratorSession() : !hasDeveloperSession())) return;
         error=false;
         switch (id) {
+        case DevRotateRoomInvites: {
+            if (!moderatingWaitingRoom()) return;
+            const auto token=online::new_id();
+            if (!room->rotate_invite_token(token)) return;
+            hostingToken=token;
+            status=L"Previous room invitations revoked. Send new invites to let players join.";
+            break;
+        }
+        case DevCloseWaitingRoom:
+            if (!moderatingWaitingRoom() || !room->request_close_waiting()) return;
+            closeRoom(L"Your waiting room was closed and its invitations expired.");
+            break;
+        case DevMuteInviteSender:
+        case DevClearInviteMutes: {
+            std::lock_guard lock(onlineShared->mutex);
+            auto& muted=onlineShared->mutedInviteSenders;
+            if (id==DevClearInviteMutes) {
+                muted.clear();
+                status=L"Temporary sender mutes cleared.";
+            } else {
+                auto& queue=onlineShared->notices;
+                const auto invite=std::find_if(queue.begin(),queue.end(),[](const Notice& n){return n.invite;});
+                if (invite==queue.end()) return;
+                const auto now=std::chrono::steady_clock::now();
+                for (auto it=muted.begin();it!=muted.end();)
+                    if (it->second<=now) it=muted.erase(it); else ++it;
+                if (muted.size()>=64) {
+                    status=L"The temporary sender mute list is full.";
+                    error=true;
+                    break;
+                }
+                const auto sender=invite->sender();
+                muted[sender]=now+std::chrono::minutes(30);
+                status=L"Match invites from "+wide(invite->inviteMessage.from_name)+L" will be ignored for 30 minutes.";
+                queue.erase(std::remove_if(queue.begin(),queue.end(),
+                    [&](const Notice& n){return n.invite && n.sender()==sender;}),queue.end());
+                PostMessageW(hwnd,onlineChanged,0,0);
+            }
+            break;
+        }
         case DevSample:
             developerSampling=!developerSampling;
             developerTrace.breakSequence();
@@ -7730,6 +7894,7 @@ struct Window {
                     report<<L"\r\nConnection: "<<(state.relayed ? L"relay" : L"direct")
                           <<L"\r\nLatency: "<<state.ping_ms<<L" ms"
                           <<L"\r\nInput delay: "<<state.delay<<L" frames";
+                report<<L"\r\nRefused room admissions: "<<state.refused_admissions;
             }
             error=!copyText(report.str());
             status=error ? L"Could not access the clipboard." : L"Lobby diagnostics copied.";
@@ -7801,37 +7966,47 @@ struct Window {
         const auto caption=[&](const std::wstring& line,int y) {
             text(dc,line,left,y,width,36,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
         };
-        panelBox(dc,contentLeft,112,right,328);
-        heading(dc,L"Frame timing",left,130,width);
-        caption(L"Samples launcher paints in the foreground. Timings update as you browse.",172);
-        const auto timing=[](double ms) {
-            if (ms<=0) return std::wstring(L"—");
-            std::wostringstream label;
-            label<<std::fixed<<std::setprecision(2)<<ms<<L" ms";
-            return label.str();
-        };
-        const std::array<std::wstring,4> values{std::to_wstring(frameRate.load())+L" FPS",
-            std::to_wstring(developerTiming.paints),timing(developerTiming.paintP95),timing(developerTiming.gapP95)};
-        static constexpr const wchar_t* labels[]{L"Display target",L"Paint samples",L"95th-percentile paint",L"95th-percentile interval"};
-        for (int index=0;index<int(values.size());++index) {
-            const auto cell=ui::actionCell(left,width,208,index,int(values.size()),52,8);
-            text(dc,labels[index],cell.x,cell.y,cell.width,20,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            text(dc,values[size_t(index)],cell.x,cell.y+20,cell.width,25,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const bool developer=hasDeveloperSession();
+        if (developer) {
+            panelBox(dc,contentLeft,112,right,328);
+            heading(dc,L"Frame timing",left,130,width);
+            caption(L"Samples launcher paints in the foreground. Timings update as you browse.",172);
+            const auto timing=[](double ms) {
+                if (ms<=0) return std::wstring(L"—");
+                std::wostringstream label;
+                label<<std::fixed<<std::setprecision(2)<<ms<<L" ms";
+                return label.str();
+            };
+            const std::array<std::wstring,4> values{std::to_wstring(frameRate.load())+L" FPS",
+                std::to_wstring(developerTiming.paints),timing(developerTiming.paintP95),timing(developerTiming.gapP95)};
+            static constexpr const wchar_t* labels[]{L"Display target",L"Paint samples",L"95th-percentile paint",L"95th-percentile interval"};
+            for (int index=0;index<int(values.size());++index) {
+                const auto cell=ui::actionCell(left,width,208,index,int(values.size()),52,8);
+                text(dc,labels[index],cell.x,cell.y,cell.width,20,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                text(dc,values[size_t(index)],cell.x,cell.y+20,cell.width,25,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            }
+            panelBox(dc,contentLeft,348,right,484);
+            heading(dc,L"Developer profile looks",left,364,width);
+            caption(L"Preview an exclusive animated name effect with its matching frame and card.",398);
+            panelBox(dc,contentLeft,500,right,620);
+            heading(dc,L"Notification preview",left,508,width);
+            caption(L"Preview an alert locally without changing the inbox or unread count.",536);
+            panelBox(dc,contentLeft,638,right,798);
+            heading(dc,L"Layout & reports",left,650,width);
+            text(dc,L"Outline the scrollable viewport on launcher pages.",left+204,690,width-204,42,
+                 fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
         }
-        panelBox(dc,contentLeft,348,right,484);
-        heading(dc,L"Developer profile looks",left,364,width);
-        caption(L"Preview an exclusive animated name effect with its matching frame and card.",398);
-        panelBox(dc,contentLeft,500,right,620);
-        heading(dc,L"Notification preview",left,508,width);
-        caption(L"Preview an alert locally without changing the inbox or unread count.",536);
-        panelBox(dc,contentLeft,638,right,798);
-        heading(dc,L"Layout & reports",left,650,width);
-        text(dc,L"Outline the scrollable viewport on launcher pages.",left+204,690,width-204,42,
-             fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
-        panelBox(dc,contentLeft,812,right,998);
-        fill(dc,{p(left),p(833),p(left+3),p(854)},gold);
-        heading(dc,L"Lobby moderation",left+12,832,width-12);
-        caption(L"Manage room access and incoming match invitations for this profile.",858);
+        const int offset=developer ? 0 : 700;
+        panelBox(dc,contentLeft,812-offset,right,998-offset);
+        fill(dc,{p(left),p(833-offset),p(left+3),p(854-offset)},gold);
+        heading(dc,L"Lobby moderation",left+12,832-offset,width-12);
+        caption(L"Manage room access and incoming match invitations for this profile.",858-offset);
+        panelBox(dc,contentLeft,1015-offset,right,1245-offset);
+        heading(dc,L"Room & invitation controls",left,1030-offset,width);
+        const auto summary=inviteModerationSummary();
+        caption(std::to_wstring(summary.pending)+L" pending invites  ·  "+std::to_wstring(summary.muted)+
+                L" temporarily muted  ·  "+std::to_wstring(summary.filtered)+L" invites filtered this session",1066-offset);
+        caption(L"Revoke invitations or close a room while it is waiting for an opponent.",1206-offset);
     }
     void openHelp() {
         if(page!=helpPage) {helpReturnPage=page;helpOrigin=navigationPage();}
@@ -9687,12 +9862,14 @@ struct Window {
         const bool people=peoplePage();
         const auto count=people ? playerRows.size() : roomRows.size();
         const std::wstring heading=people ? pageTitle(page) : L"Match rooms";
-        const std::wstring hint=people ? L"Find a player, then open their card to message, invite or view their profile."
+        const bool blockedList=page==playersPage && selected(OnlinePlayerScope)==4;
+        const std::wstring hint=blockedList ? L"These players cannot send you invitations or friend requests. Use Actions to unblock a selection." :
+            people ? L"Find a player, then open their card to message, invite or view their profile."
                                        : L"Pick a room to see its connection and access details.";
         waveSection(dc,hub.top,hub.height(onlineView())-18,content,heading,hint,count);
         if (count==0) {
             if (people) {
-                const bool savedList=page==friendsPage || selected(OnlinePlayerScope)==1;
+                const bool savedList=page==friendsPage || selected(OnlinePlayerScope)==1 || blockedList;
                 waveEmpty(dc,hub.left,hub.right,hub.list,hub.listBottom,
                     !online && !savedList ? L"You're offline" : L"No matching players",
                     online || savedList ? L"Clear the search or choose another list." : L"Reconnect for live player listings, or open Friends for saved profiles.",false);
@@ -13029,6 +13206,7 @@ struct Window {
             profileInboxes.erase(existing);
         }
         inboxOwner=owner;
+        lastRolePresentation.reset();
         refreshCareer();
         guide.reset();
         gameGuideOpen=false;
@@ -13114,7 +13292,13 @@ struct Window {
             });
             opened->on_invite([shared](const online::Invite &invite) {
                 std::lock_guard lock(shared->mutex);
-                if (std::chrono::steady_clock::now()<shared->invitesPausedUntil) return;
+                if (!shared->window) return;
+                const auto now=std::chrono::steady_clock::now();
+                const auto mute=shared->mutedInviteSenders.find(invite.from_id);
+                if (now<shared->invitesPausedUntil || (mute!=shared->mutedInviteSenders.end() && now<mute->second)) {
+                    ++shared->filteredInvites;
+                    return;
+                }
                 auto &queue = shared->notices;
                 queue.erase(std::remove_if(queue.begin(), queue.end(),
                                            [&](const Notice &old) { return old.invite && old.sender() == invite.from_id; }),
@@ -13249,7 +13433,9 @@ struct Window {
             if (directory && profile) for (const auto &player:directory->players()) {
                 if (player.id==profile->id || isBlocked(player.id) || player.impostor) continue;
                 if (!matchesSearch(searchText(wide(player.name+" "+player.id)),filter)) continue;
-                view.friends.emplace_back(player.id,wide(player.name)+L"  ·  "+activityLine(player));
+                const auto role=directory->assigned_role(player.id);
+                view.friends.emplace_back(player.id,(role ? wide(identity::tag_label(*role))+L" " : std::wstring())+
+                    wide(player.name)+L"  ·  "+activityLine(player));
                 if (player.id==peer) {
                     view.detail=wide(player.name)+L"\r\n"+activityLine(player)+L"\r\nOpenKai2 "+wide(player.version);
                     if (isFriend(peer)) view.primary=L"Message";
@@ -13277,6 +13463,8 @@ struct Window {
                 if (label.empty()) label=wide(id.substr(0, 12));
                 if (!matchesSearch(searchText(label+L" "+wide(id)),filter)) continue;
                 const auto live=directory ? directory->player(id) : std::nullopt;
+                if (directory) if (const auto role=directory->assigned_role(id))
+                    label=wide(identity::tag_label(*role))+L" "+label;
                 const auto presence=live ? activityLine(*live) : L"Offline";
                 const size_t count=conversations[id].unread;
                 label+=count ? L"  ("+std::to_wstring(count)+L" new)" : L"  ·  "+presence;
@@ -13382,6 +13570,11 @@ struct Window {
                 return;
             }
             guideStatus.clear();
+            if (action==GuideAction::secondary && !peer.empty() &&
+                (tab==GuideTab::messages || tab==GuideTab::friends || tab==GuideTab::players)) {
+                guideStatus=copyText(wide(peer)) ? L"Profile ID copied." : L"Could not access the clipboard.";
+                return;
+            }
             if (action==GuideAction::next && tab==GuideTab::messages) {
                 const auto unread=firstUnreadFriend();
                 if (!unread.empty()) guide.open_conversation(unread);
@@ -13408,10 +13601,9 @@ struct Window {
                 else if (action==GuideAction::primary && !friendRequestProblem(peer) && directory->player(peer)) {
                     if (directory->send_friend(peer,online::FriendKind::request)) { requestedFriends.insert(peer); guideStatus=L"Friend request sent."; }
                     else guideStatus=L"Request failed. Check your connection.";
-                } else if (action==GuideAction::secondary && copyText(wide(peer))) guideStatus=L"Profile ID copied.";
+                }
             } else if (tab==GuideTab::friends && !peer.empty()) {
                 if (action==GuideAction::primary) guide.open_conversation(peer);
-                else if (action==GuideAction::secondary && copyText(wide(peer))) guideStatus=L"Profile ID copied.";
             } else if (tab==GuideTab::achievements && action==GuideAction::primary && !running()) {
                 guide.close();
                 openAchievements();
@@ -13673,34 +13865,35 @@ struct Window {
         }
         InvalidateRect(controls[FriendList], nullptr, FALSE);
         playerDetails.clear();
+        const int playerScope=listPage==playersPage ? selected(OnlinePlayerScope) : 0;
         const unsigned filter=listPage==friendsPage ? (selected(OnlineFriendScope)==1 ? 1u : 2u)
-            : listPage==playersPage ? (selected(OnlinePlayerScope)==1 ? 3u : 0u) : settings.onlinePlayerFilter;
+            : listPage==playersPage ? (playerScope==4 ? 4u : playerScope==1 ? 3u : 0u) : settings.onlinePlayerFilter;
         std::vector<online::Player> others;
         if (filter>=2 && profile) {
-            const auto& saved=filter==2 ? settings.onlineFriends : settings.recentPlayers;
+            const auto& saved=filter==2 ? settings.onlineFriends : filter==4 ? settings.blockedPlayers : settings.recentPlayers;
             for (const auto& entry : saved) {
-                if (entry.owner!=profile->id || entry.id==profile->id || isBlocked(entry.id)) continue;
+                if (entry.owner!=profile->id || entry.id==profile->id || (filter!=4 && isBlocked(entry.id))) continue;
                 const auto live=std::find_if(players.begin(),players.end(),[&](const auto& player){return player.id==entry.id;});
                 online::Player candidate=live!=players.end() ? *live : online::Player{entry.id,entry.name,"offline",application_version};
                 if (matches_player_search(candidate,playerQuery))
                     others.push_back(std::move(candidate));
             }
         } else others=browse_players(players,filter==1,playerQuery,[&](const auto& id){return isFriend(id);});
-        if (profile) others.erase(std::remove_if(others.begin(),others.end(),[&](const auto& player){return player.id==profile->id;}),others.end());
+        if (profile) others.erase(std::remove_if(others.begin(),others.end(),[&](const auto& player){
+            return player.id==profile->id || (filter!=4 && isBlocked(player.id));
+        }),others.end());
         if (filter!=3) std::stable_sort(others.begin(), others.end(), [&](const online::Player &a, const online::Player &b) {
             if ((a.status=="offline")!=(b.status=="offline")) return b.status=="offline";
             if ((a.version == application_version) != (b.version == application_version))
                 return a.version == application_version;
-            if (isBlocked(a.id) != isBlocked(b.id))
-                return isBlocked(b.id);
             if (isFriend(a.id) != isFriend(b.id))
                 return isFriend(a.id);
             if (a.impostor != b.impostor)
                 return b.impostor;
             return folded(a.name) < folded(b.name);
         });
-        if (listPage==playersPage && selected(OnlinePlayerScope)>=2) {
-            const bool matches=selected(OnlinePlayerScope)==3;
+        if (playerScope==2 || playerScope==3) {
+            const bool matches=playerScope==3;
             others.erase(std::remove_if(others.begin(),others.end(),[&](const auto &player) {
                 return !player.activity.game || (matches && player.activity.match.empty());
             }),others.end());
@@ -13718,8 +13911,9 @@ struct Window {
         for (const auto &player : others) {
             playerDetails.push_back(player);
             playerRows.emplace_back(player.id, player.name);
-            labels.push_back(wide(player.name) + (player.impostor ? L" (name not verified)" : L"") + L" · " + activityLine(player) +
-                             (player.version == application_version ? L"" : L" · version " + wide(player.version)));
+            labels.push_back(wide(player.name) + (filter==4 ? L" · Blocked" :
+                (player.impostor ? std::wstring(L" (name not verified)") : std::wstring()) + L" · " + activityLine(player) +
+                (player.version==application_version ? L"" : L" · version "+wide(player.version))));
         }
         std::vector<std::wstring> playerTexts;
         for (size_t i = 0; i < labels.size(); ++i)
@@ -14205,7 +14399,7 @@ struct Window {
         {
             std::lock_guard lock(onlineShared->mutex);
             auto &queue = onlineShared->notices;
-            const bool friendsOnly=onlineShared->friendsOnlyInvites && hasDeveloperSession();
+            const bool friendsOnly=onlineShared->friendsOnlyInvites && hasModeratorSession();
             queue.erase(std::remove_if(queue.begin(),queue.end(),[&](const Notice &notice) {
                             return isBlocked(notice.sender()) || (friendsOnly && notice.invite && !isFriend(notice.sender()));
                         }),
@@ -14689,7 +14883,7 @@ struct Window {
             hostingToken = online::new_id();
             const unsigned visibility = pendingInvitee.empty() ? settings.onlineVisibility
                                                                : settings.onlineVisibility == 0 ? 0u : 1u;
-            options.invitation_required=onlineShared->inviteOnlyRooms && hasDeveloperSession();
+            options.invitation_required=onlineShared->inviteOnlyRooms && hasModeratorSession();
             options.password = utf8(password);
             options.invite_token = hostingToken;
             options.room = settings.onlineRoom;
@@ -14726,6 +14920,7 @@ struct Window {
         lastRoomMessage.clear();
         room.reset();
         hostingRoom.clear();
+        hostingToken.clear();
         pendingInvitee.clear();
         if (directory && directory->connected())
             directory->set_status("online");
@@ -14735,6 +14930,12 @@ struct Window {
         (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
     }
     void roomTick() {
+        if (!developerOwner.empty() && !hasModeratorSession()) {
+            clearModerationPolicy();
+            developerOwner.clear();
+            if (page==developerPage) layout();
+        }
+        refreshDeveloperModeration();
         if (!room || running())
             return;
         const auto state = room->status();
@@ -14749,6 +14950,7 @@ struct Window {
                       << std::endl;
             room.reset();
             hostingRoom.clear();
+            hostingToken.clear();
             status = next.empty() ? L"Could not connect." : next;
             error = true;
             refreshEnabled();
@@ -14964,12 +15166,17 @@ struct Window {
         if (id==UndoSettings) return !settingsUndo.empty();
         if (id==RedoSettings) return !settingsRedo.empty();
         if (id==OpenSelectedCard) return !selectedPlayerId().empty();
+        if (id==OpenBlockedPlayers) return activeProfile().has_value();
+        if (id==UnblockSelectedPlayer) return page==playersPage && isBlocked(selectedPlayerId());
+        if (id==CopyPlayerSummary) return (peoplePage() || page==playerPage) && !selectedPlayerId().empty();
         if (id==JoinRoom && room) return false;
-        if (id==OpenHistoryAlert) return SendMessageW(controls.at(NotificationHistory),LB_GETCURSEL,0,0)>=0;
+        if (id==OpenHistoryAlert || id==CopySelectedAlert)
+            return SendMessageW(controls.at(NotificationHistory),LB_GETCURSEL,0,0)>=0;
         if (id==UndoAlertClear) return !clearedAlerts.empty();
         if (id==ProfilePreview || id==SaveCurrent || id==OpenProfileGallery) return activeProfile().has_value();
         if (id==CopyCreatorCard) return heldTag().has_value();
         if (id==OpenDeveloperStudio) return holdsDevKey();
+        if (id==OpenModeration) return holdsModeration();
         if (id==PageTop) return pageScroll>0;
         if (id==PageBottom) return pageScroll<pageCanvasHeight()-pageVisibleHeight();
         const auto control=controls.find(id);
@@ -14999,6 +15206,7 @@ struct Window {
         case hostPage: add({{FocusOnlineSearch,L"Focus direct address"},{PasteOnlineAddress,L"Paste direct address"},{FriendsPopout,L"Pop-out friends"}});break;
         case playersPage: case friendsPage:
             add({{FocusOnlineSearch,L"Focus player search"},{OpenSelectedCard,L"Open selected player card"},
+                 {CopyPlayerSummary,L"Copy selected player summary"},{UnblockSelectedPlayer,L"Unblock selected player"},
                  {RefreshRooms,L"Refresh player directory"},{ResetOnlineView,L"Reset player filters"},
                  {FriendsPopout,L"Pop-out friends"}});break;
         case speedrunPage: add({{OpenOverlay,L"Customize speedrun overlay"},{LatestRunLog,L"Open latest run log"},{UndoSettings,L"Undo last settings change"},{RedoSettings,L"Redo settings change"},{OpenHelp,L"Keyboard shortcuts"}});break;
@@ -15018,18 +15226,21 @@ struct Window {
         case profilePage: case profilePicturePage: case profileAboutPage: case profilePrivacyPage: case profileUsersPage:
             add({{ProfileCopyId,L"Copy profile ID"},{ProfilePreview,L"Preview edits"},{ProfilePublicView,L"View shared profile"},{SaveCurrent,L"Save profile"},{ProfileDiscard,L"Discard profile edits"}});
             if (page!=profilePage && activeProfile()) add({{OpenProfileGallery,L"Card design gallery"}});
-            add({{CopyCreatorCard,L"Copy creator card"},{OpenDeveloperStudio,L"Developer Studio"}});
+            if (page==profilePrivacyPage || page==profilePage) add({{OpenBlockedPlayers,L"View blocked players"}});
+            add({{CopyCreatorCard,L"Copy creator card"},{OpenDeveloperStudio,L"Developer Studio"},{OpenModeration,L"Room moderation"}});
             break;
         case profileGalleryPage: add({{GalleryPopout,L"Open preview card"},{GalleryApply,L"Use selected card design"}});break;
-        case playerPage: add({{PlayerCopyId,L"Copy player ID"},{OpenOnlineFriends,L"Friends"}});break;
-        case notificationsPage: add({{OpenHistoryAlert,L"Open selected alert"},{UndoAlertClear,L"Undo cleared alerts"},
+        case playerPage: add({{PlayerCopyId,L"Copy player ID"},{CopyPlayerSummary,L"Copy player summary"},{OpenOnlineFriends,L"Friends"}});break;
+        case notificationsPage: add({{OpenHistoryAlert,L"Open selected alert"},{CopySelectedAlert,L"Copy selected alert"},{UndoAlertClear,L"Undo cleared alerts"},
                                      {SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
         case helpPage: add({{CopySetup,L"Copy setup summary"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
         case achievementsPage: add({{RaRefresh,L"Refresh RetroAchievements"},{RaOpenSet,L"Open achievement set"},
                                     {RaCopyHash,L"Copy verified disc hash"}});break;
         case developerPage:
             if (hasDeveloperSession()) add({{DevCopyTiming,L"Copy frame timing"},{DevRenderReport,L"Copy render report"},
-                                            {DevGuideReport,L"Copy Guide report"},{DevLobbyReport,L"Copy lobby report"}});
+                                            {DevGuideReport,L"Copy Guide report"}});
+            if (hasModeratorSession()) add({{DevLobbyReport,L"Copy lobby report"},{DevRotateRoomInvites,L"Revoke room invites"},{DevCloseWaitingRoom,L"Close waiting room"},
+                                            {DevMuteInviteSender,L"Mute next invite sender"},{DevClearInviteMutes,L"Clear sender mutes"}});
             break;
         default:
             if (isSettingsPage(page)) add({{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"},{RedoSettings,L"Redo settings change"}});
@@ -15068,7 +15279,45 @@ struct Window {
         if(id==SocialGuide && notification==BN_CLICKED) {openGuide(GuideTab::friends);return;}
         if(id==OpenGuide && notification==BN_CLICKED) {openGuide(GuideTab::messages);return;}
         if(id==OpenHelp && notification==BN_CLICKED) {openHelp();return;}
+        if(id==OpenBlockedPlayers && notification==BN_CLICKED) {
+            if (!activeProfile()) return;
+            openOnlineSection(1,OnlinePeopleSearch);
+            SendMessageW(controls[OnlinePlayerScope],CB_SETCURSEL,4,0);
+            command(OnlinePlayerScope,CBN_SELCHANGE);
+            return;
+        }
+        if(id==UnblockSelectedPlayer && notification==BN_CLICKED) {
+            if (pageActionEnabled(id)) {
+                const auto player=selectedPlayerId();
+                setBlocked(player,knownName(player),false);
+            }
+            return;
+        }
+        if(id==CopyPlayerSummary && notification==BN_CLICKED) {
+            if (!pageActionEnabled(id)) return;
+            const auto player=selectedPlayerId();
+            const auto live=directory ? directory->player(player) : std::nullopt;
+            auto summary=wide(knownName(player))+L"\r\nProfile ID: "+wide(player);
+            if (live && !isBlocked(player) && !live->impostor) summary+=L"\r\n"+activityLine(*live);
+            error=!copyText(summary);
+            status=error ? L"Could not access the clipboard." : L"Player summary copied.";
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        if(id==CopySelectedAlert && notification==BN_CLICKED) {
+            if (page!=notificationsPage) return;
+            const auto row=SendMessageW(controls[NotificationHistory],LB_GETCURSEL,0,0);
+            if (row<0 || size_t(row)>=notificationRows.size()) return;
+            const auto& alert=notificationRows[size_t(row)];
+            error=!copyText(alert.title+L"\r\n"+alert.text);
+            status=error ? L"Could not access the clipboard." : L"Notification copied.";
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
         if (id==OpenDeveloperStudio && notification==BN_CLICKED) {openDeveloperStudio();return;}
+        if (id==OpenModeration && notification==BN_CLICKED) {openDeveloperStudio(true);return;}
         if (id==OpenProfileGallery && notification==BN_CLICKED) {openProfileGallery();return;}
         if (id==SetupLocal && page==profileSetupPage && notification==BN_CLICKED) {
             if (IsWindowEnabled(controls[SetupLocal])) addProfile(true);
@@ -15092,7 +15341,8 @@ struct Window {
             applyGalleryDesign();
             return;
         }
-        if ((id>=DevSample && id<=DevApplyLook) || id==DevGuideReport || id==DevInvitePause || id==DevClearInvites || id==DevRoomAdmission || id==DevLobbyReport || id==DevFriendsOnlyInvites) {
+        if ((id>=DevSample && id<=DevApplyLook) || id==DevGuideReport || id==DevInvitePause || id==DevClearInvites || id==DevRoomAdmission || id==DevLobbyReport || id==DevFriendsOnlyInvites ||
+            (id>=DevRotateRoomInvites && id<=DevClearInviteMutes)) {
             if (notification==BN_CLICKED && id!=DevToastKind && id!=DevLookChoice) developerAction(id);
             return;
         }
@@ -17415,6 +17665,15 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             return 0;
         case onlineChanged:
             self->finishNameCheck();
+            if (const auto role=self->heldTag();role!=self->lastRolePresentation) {
+                self->lastRolePresentation=role;
+                self->publishCard();
+                if (isProfilePage(self->page)) {
+                    const auto profile=self->activeProfile();
+                    self->refreshEffectChoices(profile ? self->profileStyle(profile->id) : nullptr);
+                    self->layout();
+                }
+            }
             self->ensureOnline();
             self->watchFriends();
             if (self->page == playerPage) {
