@@ -596,9 +596,12 @@ int main(int argc,char** argv) {
                     };
                     auto chat=showTranscripts();
                     const auto scrollLine=[&] {return SendMessageW(GetDlgItem(chat,111),EM_GETFIRSTVISIBLELINE,0,0);};
-                    SendMessageW(GetDlgItem(chat,111),EM_LINESCROLL,0,-25);
+                    const auto transcript=GetDlgItem(chat,111);
+                    SendMessageW(transcript,WM_VSCROLL,SB_TOP,0);
+                    for (int step=0;step<24;++step)
+                        SendMessageW(transcript,WM_VSCROLL,SB_LINEDOWN,0);
                     const auto earlier=scrollLine();
-                    require(earlier>0 && earlier<65,"Could not scroll back in the long conversation");
+                    require(earlier>0 && earlier<65,"Could not set a reading position in the long conversation");
                     transcripts.open_conversation("second");
                     require(scrollLine()==0,"Opening a short conversation inherited the previous scroll position");
                     transcripts.open_conversation("first");
