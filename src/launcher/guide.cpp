@@ -17,7 +17,7 @@
 namespace openkai2::launcher {
 namespace {
 constexpr wchar_t window_class[] = L"OpenKai2.Guide";
-constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116, search = 117, clear_search = 118, latest = 119, roster_toggle = 120, unread = 121;
+constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116, search = 117, clear_search = 118, latest = 119, roster_toggle = 120, unread = 121, filter_button = 122, alert_button = 123;
 constexpr COLORREF surface = RGB(14, 23, 44), field = RGB(23, 38, 66), ink = RGB(235, 242, 255);
 
 COLORREF blend(COLORREF base,COLORREF accent,int weight) {
@@ -184,7 +184,7 @@ void Guide::close() {
     if (!hwnd_) return;
     remember_window_bounds();
     remember_transcript();
-    if (!peer_.empty()) drafts_[peer_] = read_draft();
+    if (tab_==GuideTab::messages && !peer_.empty()) drafts_[peer_] = read_draft();
     tabQueries_[int(tab_)]=query_;
     tabSelections_[int(tab_)]=peer_;
     const bool restore = contains(GetForegroundWindow());
@@ -206,6 +206,7 @@ void Guide::reset() {
     transcriptPositions_.clear();
     query_.clear();
     tabQueries_={};
+    filters_={};
     tabSelections_={};
 }
 
@@ -218,7 +219,7 @@ std::wstring Guide::read_draft() const {
 void Guide::select_peer(std::string peer) {
     if (peer == peer_) return;
     remember_transcript();
-    if (!peer_.empty()) drafts_[peer_] = read_draft();
+    if (tab_==GuideTab::messages && !peer_.empty()) drafts_[peer_] = read_draft();
     peer_ = std::move(peer);
     shown_.detail.clear();
     SetWindowTextW(item(compose), peer_.empty() ? L"" : drafts_[peer_].c_str());
@@ -227,6 +228,7 @@ void Guide::select_peer(std::string peer) {
 void Guide::open_conversation(std::string peer) {
     if (!hwnd_) return;
     tabQueries_[int(GuideTab::messages)].clear();
+    filters_[int(GuideTab::messages)]=0;
     tabSelections_[int(GuideTab::messages)]=peer;
     if (tab_==GuideTab::messages) {
         query_.clear();
@@ -262,7 +264,7 @@ void Guide::switch_to(GuideTab tab) {
     if (!shown_.title.empty() && tab_==tab) return;
     if (!shown_.title.empty()) {
         remember_transcript();
-        if (!peer_.empty()) drafts_[peer_] = read_draft();
+        if (tab_==GuideTab::messages && !peer_.empty()) drafts_[peer_] = read_draft();
         tabQueries_[int(tab_)]=query_;
         tabSelections_[int(tab_)]=peer_;
     }
@@ -317,15 +319,30 @@ void Guide::jump_to_latest() {
     refresh();
 }
 
+void Guide::cycle_filter() {
+    if (tab_==GuideTab::notifications) return;
+    auto& scope=filters_[int(tab_)];
+    scope=(scope+1)%3;
+    refresh();
+}
 void Guide::refresh() {
     if (!hwnd_ || !view_) return;
     EnableWindow(item(clear_search),!query_.empty());
-    auto model = view_(tab_, peer_, query_);
+    const auto filter=filters_[int(tab_)];
+    static constexpr const wchar_t* labels[guide_tab_count][3]{
+        {L"",L"",L""},{L"All friends",L"Online",L"In a game"},{L"All chats",L"Unread",L"Can reply"},
+        {L"All progress",L"In progress",L"Completed"},{L"All players",L"In a game",L"Friends"}
+    };
+    const auto label=labels[int(tab_)][filter];
+    wchar_t previous[40]{};
+    GetWindowTextW(item(filter_button),previous,int(std::size(previous)));
+    if (std::wstring_view(previous)!=label) SetWindowTextW(item(filter_button),label);
+    auto model = view_(tab_, peer_, query_,filter);
     const auto row = [&] { return std::find_if(model.friends.begin(), model.friends.end(), [&](const auto &friendRow) { return friendRow.first == peer_; }); };
     const bool people=people_tab(tab_);
     if (people && row() == model.friends.end() && (!peer_.empty() || !model.friends.empty())) {
         select_peer(model.friends.empty() ? std::string{} : model.friends.front().first);
-        model = view_(tab_, peer_, query_);
+        model = view_(tab_, peer_, query_,filter);
     }
     const bool readingBack=reading_history();
     const auto resume=shown_.detail.empty() ? transcriptPositions_.find(peer_) : transcriptPositions_.end();
@@ -386,7 +403,7 @@ void Guide::refresh() {
     }
     const bool reposition = model.primary.empty() != shown_.primary.empty() || model.secondary.empty() != shown_.secondary.empty() || model.next.empty() != shown_.next.empty();
     const bool repaint = model.title != shown_.title || model.hint != shown_.hint || model.unreadCount!=shown_.unreadCount;
-    for (const auto &[id, label, old] : {std::tuple{primary, &model.primary, &shown_.primary}, {secondary, &model.secondary, &shown_.secondary}, {next, &model.next, &shown_.next}})
+    for (const auto &[id, label, old] : {std::tuple{primary, &model.primary, &shown_.primary}, {secondary, &model.secondary, &shown_.secondary}, {next, &model.next, &shown_.next}, {alert_button,&model.alertControl,&shown_.alertControl}})
         if (*label != *old) SetWindowTextW(item(id), label->c_str());
     EnableWindow(item(primary), model.canAct);
     EnableWindow(item(unread), model.canOpenUnread);
@@ -445,6 +462,8 @@ void Guide::build() {
     make(next, L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP);
     make(roster_toggle,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP);
     make(unread,L"BUTTON",L"Next unread",BS_OWNERDRAW|WS_TABSTOP);
+    make(filter_button,L"BUTTON",L"All",BS_OWNERDRAW|WS_TABSTOP);
+    make(alert_button,L"BUTTON",L"Pause pop-ups",BS_OWNERDRAW|WS_TABSTOP);
 }
 
 bool Guide::compact_people() const {
@@ -516,8 +535,12 @@ void Guide::layout() {
     const int searchLeft=trophySearch ? detailLeft : rosterLeft;
     const int searchRight=trophySearch ? detailRight : rosterRight;
     SendMessageW(item(search),EM_SETCUEBANNER,TRUE,LPARAM(trophySearch ? L"Search trophies and challenges" : L"Search name or profile ID"));
-    place(search,searchLeft,contentTop,searchRight-searchLeft-p(36),p(30),roster || trophySearch);
-    place(clear_search,searchRight-p(30),contentTop,p(30),p(30),roster || trophySearch);
+    const int scopeWidth=p(trophySearch ? 112 : 78);
+    const int searchEnd=searchRight-scopeWidth-p(7);
+    place(search,searchLeft,contentTop,searchEnd-searchLeft-p(31),p(30),roster || trophySearch);
+    place(clear_search,searchEnd-p(27),contentTop,p(27),p(30),roster || trophySearch);
+    place(filter_button,searchRight-scopeWidth,contentTop,scopeWidth,p(30),roster || trophySearch);
+    place(alert_button,detailRight-p(128),panelTop+p(7),p(128),p(27),tab_==GuideTab::notifications);
     const int listTop=contentTop+p(37);
     const int listBottom=contentBottom-(messages ? p(39) : 0);
     place(list,rosterLeft,listTop,rosterRight-rosterLeft,listBottom-listTop,roster);
@@ -548,7 +571,12 @@ bool Guide::route(MSG &message) {
     if (ctrl && message.wParam >= '1' && message.wParam < '1' + guide_tab_count) {
         switch_to(GuideTab(message.wParam - '1'));
         SetFocus(item(first_tab + int(tab_)));
-    } else if (ctrl && message.wParam == VK_END && tab_==GuideTab::messages && message.hwnd==item(details)) {
+    } else if (ctrl && message.wParam==VK_TAB) {
+        cycle(GetKeyState(VK_SHIFT)<0 ? -1 : 1);
+    } else if (ctrl && message.wParam=='R' && tab_==GuideTab::messages && !peer_.empty()) {
+        show_roster(false);
+        SetFocus(item(compose));
+    } else if (ctrl && message.wParam==VK_END && tab_==GuideTab::messages && message.hwnd==item(details)) {
         jump_to_latest();
     } else if (ctrl && message.wParam == 'U' && tab_ == GuideTab::messages) {
         action_(GuideAction::next, tab_, peer_, {});
@@ -559,6 +587,11 @@ bool Guide::route(MSG &message) {
         show_roster(true);
         SetFocus(item(search));
         SendMessageW(item(search), EM_SETSEL, 0, -1);
+    } else if (key && message.wParam==VK_DOWN && message.hwnd==item(search) && people_tab(tab_) &&
+               SendMessageW(item(list),LB_GETCOUNT,0,0)>0) {
+        SetFocus(item(list));
+    } else if (message.message==WM_SYSKEYDOWN && message.wParam==VK_LEFT && GetKeyState(VK_MENU)<0) {
+        back();
     } else if (key && message.wParam == VK_RETURN && message.hwnd == item(list)) {
         activate_row();
     } else if (key && message.wParam == VK_ESCAPE && message.hwnd == item(search) && !query_.empty()) {
@@ -1045,6 +1078,11 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         if (id >= first_tab && id < first_tab + guide_tab_count && event == BN_CLICKED) self->switch_to(GuideTab(id - first_tab));
         else if (id == compose && event == EN_CHANGE) self->update_composer();
         else if (id==latest && event==BN_CLICKED) self->jump_to_latest();
+        else if (id==filter_button && event==BN_CLICKED) self->cycle_filter();
+        else if (id==alert_button && event==BN_CLICKED) {
+            self->action_(GuideAction::toggle_alerts,self->tab_,{},L"");
+            self->refresh();
+        }
         else if (id==clear_search && event==BN_CLICKED) {
             SetWindowTextW(self->item(search),L"");
             SetFocus(self->item(search));

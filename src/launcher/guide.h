@@ -17,10 +17,10 @@ void save_messages(const std::string &profile, const std::vector<online::DirectM
 
 enum class GuideTab { notifications, friends, messages, achievements, players, count };
 inline constexpr int guide_tab_count = int(GuideTab::count);
-enum class GuideAction { select, send, primary, secondary, next };
+enum class GuideAction { select, send, primary, secondary, next, toggle_alerts };
 
 struct GuideView {
-    std::wstring title, hint, detail, primary, secondary, next;
+    std::wstring title, hint, detail, primary, secondary, next, alertControl;
     std::vector<std::pair<std::string, std::wstring>> friends;
     size_t unreadCount = 0;
     bool canSend = false, canAct = true, canOpenUnread = false;
@@ -28,7 +28,7 @@ struct GuideView {
 
 class Guide {
 public:
-    using View = std::function<GuideView(GuideTab, const std::string &, const std::wstring &)>;
+    using View = std::function<GuideView(GuideTab, const std::string &, const std::wstring &, unsigned)>;
     using Action = std::function<void(GuideAction, GuideTab, const std::string &, const std::wstring &)>;
     using Cadence = std::function<void(unsigned)>;
     using Portrait = std::function<bool(HDC,const RECT&,const std::string&)>;
@@ -63,6 +63,7 @@ private:
     bool compact_people() const;
     void remember_window_bounds();
     void switch_to(GuideTab tab);
+    void cycle_filter();
     void update_cadence(bool displayChanged = false);
     void set_cadence(unsigned rate);
     void update_fonts();
@@ -97,6 +98,7 @@ private:
     std::string peer_;
     std::wstring query_;
     std::array<std::wstring,guide_tab_count> tabQueries_;
+    std::array<unsigned,guide_tab_count> filters_{};
     std::array<std::string,guide_tab_count> tabSelections_;
     bool restoringTab_=false;
     bool showRoster_=true;

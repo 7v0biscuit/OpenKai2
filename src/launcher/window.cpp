@@ -13997,19 +13997,20 @@ struct Window {
             if (entry.unread && friends.count(entry.peer)) return entry.peer;
         return {};
     }
-    GuideView guideView(GuideTab tab,const std::string &peer,const std::wstring &query) const {
+    GuideView guideView(GuideTab tab,const std::string &peer,const std::wstring &query,unsigned filterMode) const {
         GuideView view;
         view.title=L"OpenKai2 Guide";
         const auto unread=unreadMessages();
         view.unreadCount=unread;
         view.canOpenUnread=tab==GuideTab::messages && unread && !firstUnreadFriend().empty();
-        view.hint=L"Ctrl+1–5 switches tabs  ·  ";
+        view.hint=L"Ctrl+Tab switches tabs  ·  ";
         if (tab==GuideTab::friends || tab==GuideTab::messages || tab==GuideTab::players) view.hint+=L"Ctrl+F searches players  ·  ";
         if (tab==GuideTab::achievements) view.hint+=L"Ctrl+F searches trophies and challenges  ·  ";
-        if (tab==GuideTab::messages && unread) view.hint+=L"Ctrl+U opens unread  ·  ";
+        if (tab==GuideTab::messages) view.hint+=unread ? L"Ctrl+U opens unread  ·  " : L"Ctrl+R replies  ·  ";
         view.hint+=gameGuideOpen ? L"Esc returns to game" : L"Esc closes";
         if (!guideStatus.empty()) view.hint=guideStatus;
         if (tab==GuideTab::notifications) {
+            view.alertControl=popupsPaused ? L"Resume pop-ups" : L"Pause pop-ups";
             if (const auto notice=noticeView()) {
                 view.detail=notice->name+L" "+notice->detail+L"\r\n";
                 if (!notice->actionHint.empty()) view.detail+=notice->actionHint+L"\r\n";
@@ -14029,13 +14030,14 @@ struct Window {
             }
             if (toastHistory.empty()) view.detail+=L"You're all caught up.";
         } else if (tab==GuideTab::achievements) {
-            view.detail=guideAchievements(query);
+            view.detail=guideAchievements(query,filterMode);
             if (!running()) view.primary=L"Open achievements";
         } else if (tab==GuideTab::players) {
             const auto filter=searchText(trimmed(query));
             const auto profile=activeProfile();
             if (directory && profile) for (const auto &player:directory->players()) {
                 if (player.id==profile->id || isBlocked(player.id) || player.impostor) continue;
+                if ((filterMode==1 && !player.activity.game) || (filterMode==2 && !isFriend(player.id))) continue;
                 if (!matchesSearch(searchText(wide(player.name+" "+player.id)),filter)) continue;
                 const auto role=directory->assigned_role(player.id);
                 view.friends.emplace_back(player.id,(role ? wide(identity::tag_label(*role))+L" " : std::wstring())+
@@ -14071,6 +14073,10 @@ struct Window {
                     label=wide(identity::tag_label(*role))+L" "+label;
                 const auto presence=live ? activityLine(*live) : L"Offline";
                 const size_t count=conversations[id].unread;
+                const bool chat=tab==GuideTab::messages;
+                if (chat && ((filterMode==1 && !count && peer!=id) ||
+                             (filterMode==2 && (!directory || !directory->can_message(id))))) continue;
+                if (!chat && ((filterMode==1 && !live) || (filterMode==2 && (!live || !live->activity.game)))) continue;
                 label+=count ? L"  ("+std::to_wstring(count)+L" new)" : L"  ·  "+presence;
                 view.friends.emplace_back(id,std::move(label));
             }
@@ -14080,8 +14086,8 @@ struct Window {
                 return std::tuple(!first.unread,messages.size()-first.activity,a.second) <
                        std::tuple(!second.unread,messages.size()-second.activity,b.second);
             });
-            if (!filter.empty() && view.friends.empty()) {
-                view.detail=L"No friends match your search.";
+            if ((!filter.empty() || filterMode) && view.friends.empty()) {
+                view.detail=tab==GuideTab::messages ? L"No conversations match this view." : L"No friends match this view.";
             } else if (!isFriend(peer) || isBlocked(peer)) {
                 view.detail=activeProfile() ? L"Add friends on Online to start a conversation." : L"Create a profile to use Friends and Messages.";
             } else if (tab==GuideTab::friends) {
@@ -14089,6 +14095,11 @@ struct Window {
                 view.detail=wide(knownName(peer))+L"\r\n\r\n"+(live ? activityLine(*live) : L"Offline");
                 view.primary=L"Message";
                 view.secondary=L"Copy profile ID";
+                view.next=L"Copy profile summary";
+                if (const auto card=directory ? directory->card(peer) : std::nullopt) {
+                    if (!card->tagline.empty()) view.detail+=L"\r\n\r\n"+wide(card->tagline);
+                    if (!card->about.empty()) view.detail+=L"\r\n"+wide(card->about);
+                }
             } else {
                 view.canSend=directory && directory->can_message(peer);
                 view.detail=wide(knownName(peer))+L"\r\n";
@@ -14110,13 +14121,15 @@ struct Window {
         if (!localtime_s(&local,&time)) std::wcsftime(label,std::size(label),L"%b %d, %H:%M",&local);
         return label;
     }
-    std::wstring guideAchievements(const std::wstring& query) const {
+    std::wstring guideAchievements(const std::wstring& query,unsigned filterMode) const {
         const auto game=running() ? gameGuideGame : achievementGame;
         const auto filter=searchText(trimmed(query));
         auto text=wide(achievements::game_name(game))+L" trophies\r\n\r\n";
         const auto headingLength=text.size();
         std::wstring section;
         auto append=[&](std::wstring title,std::wstring detail) {
+            const bool complete=title.front()==L'✓';
+            if ((filterMode==1 && complete) || (filterMode==2 && !complete)) return;
             if (!matchesSearch(searchText(title+L" "+detail),filter)) return;
             if (!section.empty()) {
                 text+=section+L"\r\n";
@@ -14127,7 +14140,7 @@ struct Window {
         const auto weekly=achievements::load_companion(achievements::companion_path(inboxOwner,game));
         const auto week=achievements::circuit_week(std::time(nullptr));
         const auto &drill=achievements::weekly_drill(game,week);
-        append(L"Weekly circuit",L"  ·  "+wide(drill.label)+L"  ·  "+std::to_wstring(weekly.week==week ? weekly.weeklyCount:0)+L"/"+std::to_wstring(drill.goal)+L"  ·  "+std::to_wstring(drill.reward)+L" XP");
+        append((weekly.week==week && weekly.weeklyCount>=drill.goal ? L"✓  " : L"○  ")+std::wstring(L"Weekly circuit"),L"  ·  "+wide(drill.label)+L"  ·  "+std::to_wstring(weekly.week==week ? weekly.weeklyCount:0)+L"/"+std::to_wstring(drill.goal)+L"  ·  "+std::to_wstring(drill.reward)+L" XP");
         const auto month=achievements::challenge_month(std::time(nullptr));
         section=L"\r\nWeekly challenges";
         for (const auto *challenge:achievements::weekly_challenges(game,week))
@@ -14174,6 +14187,11 @@ struct Window {
                 return;
             }
             guideStatus.clear();
+            if (action==GuideAction::toggle_alerts && tab==GuideTab::notifications) {
+                command(PausePopups,BN_CLICKED);
+                guideStatus=popupsPaused ? L"Pop-ups paused. Alerts still arrive in your inbox." : L"Pop-ups resumed.";
+                return;
+            }
             if (action==GuideAction::secondary && !peer.empty() &&
                 (tab==GuideTab::messages || tab==GuideTab::friends || tab==GuideTab::players)) {
                 guideStatus=copyText(wide(peer)) ? L"Profile ID copied." : L"Could not access the clipboard.";
@@ -14208,6 +14226,12 @@ struct Window {
                 }
             } else if (tab==GuideTab::friends && !peer.empty()) {
                 if (action==GuideAction::primary) guide.open_conversation(peer);
+                else if (action==GuideAction::next) {
+                    auto summary=wide(knownName(peer))+L"  ·  OpenKai2\r\nProfile ID "+wide(peer);
+                    if (const auto card=directory ? directory->card(peer) : std::nullopt)
+                        if (!card->tagline.empty()) summary+=L"\r\n"+wide(card->tagline);
+                    guideStatus=copyText(summary) ? L"Public profile copied." : L"Could not access the clipboard.";
+                }
             } else if (tab==GuideTab::achievements && action==GuideAction::primary && !running()) {
                 guide.close();
                 openAchievements();
@@ -14222,7 +14246,7 @@ struct Window {
         }
         guideStatus.clear();
         guide.show(game ? game : sourceWindow ? sourceWindow : hwnd,gameGuideOpen,fonts.body,orange,tab,
-            [this](GuideTab current,const std::string &peer,const std::wstring &query) { return guideView(current,peer,query); },
+            [this](GuideTab current,const std::string &peer,const std::wstring &query,unsigned scope) { return guideView(current,peer,query,scope); },
             [this](GuideAction action,GuideTab current,const std::string &peer,const std::wstring &text) { guideAction(action,current,peer,text); },
             [this](unsigned rate) {setGuideFrameRate(rate);},
             [this](HDC dc,const RECT& box,const std::string& id) {
@@ -18666,6 +18690,9 @@ int run_window(const LaunchDiscs &discs,unsigned guideProcess) {
                          {FCONTROL | FSHIFT | FVIRTKEY, 'N', OpenNotifications},
                          {FCONTROL | FSHIFT | FVIRTKEY, 'D', OpenStaffShortcut},
                          {FCONTROL | FSHIFT | FVIRTKEY, 'J', OpenModeration},
+                         {FCONTROL | FSHIFT | FVIRTKEY, 'M', OpenGuide},
+                         {FCONTROL | FSHIFT | FVIRTKEY, 'F', FriendsPopout},
+                         {FCONTROL | FSHIFT | FVIRTKEY, 'P', OpenAppearance},
                          {FCONTROL | FVIRTKEY, 'R', RefreshCurrentPage},
                          {FCONTROL | FVIRTKEY, 'F', FocusOnlineSearch},
                          {FCONTROL | FVIRTKEY, 'O', ChooseIso},
