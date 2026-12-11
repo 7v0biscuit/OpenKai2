@@ -1,7 +1,7 @@
 {
-  "version": "0.9.3",
-  "title": "v0.9.3",
-  "bundle_sha256": "0ba59fe18d51fb6bdcce2e5c82b39e755abddd7d811c8752e5c4b9bec2e6cd2b",
-  "bundle_source_revision": "da97544606ee02df4c41d627f2abc9d6d63ca040",
-  "input_commit": "e0358d7f20ed71183a0771f109998d16180e5b7c"
+  "version": "0.9.4",
+  "title": "v0.9.4",
+  "bundle_sha256": "346543f48e579b6719f770a704019b31a4e8a5adf180ed3427de0ae55f822a54",
+  "bundle_source_revision": "ead544221e803ad6fe54fa40da458c172df2e009",
+  "input_commit": "4174193003dbfc0e61540b7d461b54517ea09e83"
 }
