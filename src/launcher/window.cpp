@@ -2418,6 +2418,11 @@ struct Window {
         const auto key=feature_switches[index].key;
         if (key=="continue_tile") refreshWaveCategories();
         if (key=="game_backdrops") gameWash={};
+        if (key=="game_presets" && settings.feature("game_presets")==1 && settings.displayGame!=settings.gameplay) {
+            // Turning presets on: the current display choices belong to the game picked now.
+            auto next=settings;next.displayGame=std::min(settings.gameplay,4u);
+            try {write_settings(settings_path(),next);settings=std::move(next);} catch (const std::exception&) {}
+        }
         status=L"Launcher feature updated.";
         error=false;
         (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
@@ -16798,10 +16803,29 @@ struct Window {
         add({{PageTop,L"Scroll to top"},{PageBottom,L"Scroll to bottom"}});
         enterFinder(true,fromController);
     }
+    // With per-game display presets on, keeps the current display choices for the game they belong to and
+    // brings back the ones saved for `game`.
+    bool switchDisplayGame(unsigned game) {
+        if (settings.feature("game_presets")!=1 || game>4 || game==settings.displayGame) return false;
+        auto next=settings;
+        next.gamePresets[next.displayGame]=next.display_preset();
+        const bool restored=next.gamePresets[game].saved;
+        next.apply_display(next.gamePresets[game]);
+        next.displayGame=game;
+        try { write_settings(settings_path(), next); }
+        catch (const std::exception& problem) { status=wide(problem.what()); error=true; return false; }
+        settings=std::move(next);
+        syncOptions();
+        status=restored ? L"Display settings for "+std::wstring(gameplayNames[game])+L" restored." :
+                          L"Display settings for "+std::wstring(gameplayNames[game])+L" start from your current ones.";
+        error=false;
+        return true;
+    }
     void playGame(int id) {
         if (busy() || running() || room || !profileReady(id)) return;
         static constexpr unsigned modes[]={0u,1u,2u,4u,3u};
         const unsigned mode=modes[id-PlayBudokai2];
+        switchDisplayGame(mode);
         if (settings.gameplay!=mode) {
             const auto previousMode=settings.gameplay;
             settings.gameplay=mode;
@@ -17896,6 +17920,7 @@ struct Window {
         }
         if (id == GameplayMode && notification == CBN_SELCHANGE) {
             settings.gameplay = unsigned(std::clamp(selected(GameplayMode), 0, 4));
+            switchDisplayGame(settings.gameplay);
             refreshWaveCategories();
             saveLauncherLook(settings.gameplay == 1 ? L"Budokai 2.5 plays Budokai 2's story, modes and menus, with every fight on the Budokai 3 engine. Needs both the Budokai 2 and Budokai 3 ISOs."
                              : settings.gameplay == 2 ? L"Budokai 1 plays the original game from your Budokai USA ISO with OpenKai2 enhancements. Play asks for the ISO the first time."

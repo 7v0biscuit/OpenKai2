@@ -244,6 +244,11 @@ int main() {
         s.profileStyles[0].nameColor=0x1ffcc33u;s.profileStyles[0].fighter=29;s.profileStyles[1].sharing=2;
         s.profileStyles[1].friendAlerts=false;s.onlineFriends[0].seen=1763350000;
         s.rivals={{std::string(64,'a'),std::string(64,'c'),4}};
+        {
+            Settings::DisplayPreset preset=s.display_preset();
+            preset.width=1920;preset.height=1080;preset.renderer="vulkan";preset.vsync=false;
+            s.gamePresets[2]=preset;s.displayGame=3;
+        }
         s.features[feature_index("game_backdrops")]=1;
         s.launcherInterface=1;s.waveSky=10;s.launcherClock=2;s.waveRibbons=1;s.gameCover="cover \"one\".png";s.raUser="Goku Son";s.raToken="tok\"en";s.raHardcore=true;s.achievementsPaused=true;s.playSeconds=98765;s.lastPlayed=1790000000;s.sessions=42;s.homeCategory=3;s.homeItems={1,0,2,0,1,4};s.profileStyles[0].nameEffect=34;s.profileStyles[0].link="https://www.twitch.tv/example";s.profileStyles[1].pictureFit=2;s.profileStyles[0].frame=15;s.profileStyles[0].backdrop=14;s.profileStyles[0].title=31;s.profileStyles[0].frameColor=11;s.profileStyles[0].featured=29;
         s.profileStyles[0].about="Main \"Kid\" Buu, loves rematches";s.profileStyles[0].region=4;s.profileStyles[0].playstyle=2;
@@ -298,6 +303,8 @@ int main() {
         require(read.profileStyles[0].friendAlerts && !read.profileStyles[1].friendAlerts && read.onlineFriends.size()==1 &&
                 read.onlineFriends[0].seen==1763350000,"Friend alerts or last-seen times did not round-trip");
         require(read.profileStyles[0].nameEffect==34 && read.profileStyles[1].nameEffect==0,"Name effects did not round-trip");
+        require(read.displayGame==3 && read.gamePresets[2].saved && read.gamePresets[2].width==1920 && read.gamePresets[2].height==1080 &&
+                read.gamePresets[2].renderer=="vulkan" && !read.gamePresets[2].vsync && !read.gamePresets[0].saved,"Per-game display presets did not round-trip");
         require(read.rivals.size()==1 && read.rivals[0].id==std::string(64,'c') && read.rivals[0].matches==4,"Rival match counts did not round-trip");
         require(read.feature("game_backdrops")==1 && read.feature("continue_tile")==0 && read.feature("rivals")==0,"Launcher feature switches did not round-trip");
         require(read.launcherInterface==1,"The wave home setting did not round-trip");

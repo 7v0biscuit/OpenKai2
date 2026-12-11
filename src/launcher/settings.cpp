@@ -378,6 +378,24 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> s.hudLayout;
         else if (key == "brightness")
             row >> s.brightness;
+        else if (key == "display_game") {
+            row >> s.displayGame;
+            if (row.fail() || s.displayGame > 4) s.displayGame = 0;
+        }
+        else if (key == "game_preset") {
+            unsigned game = 0;
+            Settings::DisplayPreset p;
+            p.saved = true;
+            row >> game >> p.fps >> p.width >> p.height >> p.windowMode >> p.antialiasing >> p.textureFilter >> p.upscaler >>
+                p.aspect >> p.internalScale >> p.hdTextures >> p.imageEffect >> p.colorCorrection >> p.brightness >> p.vsync >>
+                std::quoted(p.renderer);
+            if (!row.fail() && game < s.gamePresets.size()) {
+                // A preset that would not pass the usual checks is dropped instead of breaking the file.
+                Settings check;
+                check.apply_display(p);
+                try { validate_settings(check); s.gamePresets[game] = p; } catch (const std::exception &) {}
+            }
+        }
         else if (key == "overlay")
         {
             row >> s.overlayItems >> s.overlayCorner >> s.overlaySize >> s.overlayBackground >> s.overlaySplits;
@@ -639,6 +657,13 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         out << ' ' << value;
     out << "\nspeedrun " << s.speedrun << ' ' << s.permadeath
         << "\nrandomizer " << s.randomizer << "\ngameplay " << s.gameplay << "\nps2_load_times " << s.ps2LoadTimes << "\nrun_ahead " << s.runAhead << "\nhigh_frame_rate " << s.highFrameRate << "\nimage_effect " << s.imageEffect << "\ncolor_correction " << s.colorCorrection << "\nhud_layout " << s.hudLayout << "\nbrightness " << s.brightness;
+    if (s.displayGame) out << "\ndisplay_game " << s.displayGame;
+    for (size_t game = 0; game < s.gamePresets.size(); ++game)
+        if (const auto &p = s.gamePresets[game]; p.saved)
+            out << "\ngame_preset " << game << ' ' << p.fps << ' ' << p.width << ' ' << p.height << ' ' << p.windowMode << ' '
+                << p.antialiasing << ' ' << p.textureFilter << ' ' << p.upscaler << ' ' << p.aspect << ' ' << p.internalScale << ' '
+                << p.hdTextures << ' ' << p.imageEffect << ' ' << p.colorCorrection << ' ' << p.brightness << ' ' << p.vsync << ' '
+                << std::quoted(p.renderer);
     for (const auto &[name, values] : {std::pair{"controls_keys", &s.controls.keys}, {"controls_alternate", &s.controls.alternate},
                                        {"controls_pad", &s.controls.pad}}) {
         out << '\n' << name;

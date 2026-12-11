@@ -25,6 +25,9 @@ inline constexpr FeatureSwitch feature_switches[]{
     {"rivals", L"RIVALS", L"rival rivals opponent head to head matches together",
      L"Mark players you have fought three or more times as rivals, with your match count.",
      {L"Shown", L"Hidden"}, 2},
+    {"game_presets", L"GAME DISPLAY PRESETS", L"per game settings preset display graphics resolution renderer each game",
+     L"Keep separate display and graphics choices for each game, switched in when you pick or play it.",
+     {L"Shared", L"Per game"}, 2},
 };
 
 inline constexpr std::size_t feature_count = sizeof(feature_switches) / sizeof(feature_switches[0]);

@@ -51,6 +51,28 @@ struct Settings {
     unsigned colorCorrection = 0;
     unsigned hudLayout = 0;
     unsigned brightness = 1;
+    // Display and graphics choices kept for each game (indexed like `gameplay`) when the
+    // "game_presets" feature is on. `displayGame` is the game the current choices belong to.
+    struct DisplayPreset {
+        bool saved = false;
+        unsigned fps = 0, width = 0, height = 0, windowMode = 0, antialiasing = 0, textureFilter = 0, upscaler = 0,
+                 aspect = 0, internalScale = 0, hdTextures = 0, imageEffect = 0, colorCorrection = 0, brightness = 0;
+        bool vsync = true;
+        std::string renderer;
+    };
+    std::array<DisplayPreset, 5> gamePresets{};
+    unsigned displayGame = 0;
+    DisplayPreset display_preset() const {
+        return {true, fps, width, height, windowMode, antialiasing, textureFilter, upscaler, aspect, internalScale,
+                hdTextures, imageEffect, colorCorrection, brightness, vsync, renderer};
+    }
+    void apply_display(const DisplayPreset &p) {
+        if (!p.saved) return;
+        fps = p.fps; width = p.width; height = p.height; windowMode = p.windowMode; antialiasing = p.antialiasing;
+        textureFilter = p.textureFilter; upscaler = p.upscaler; aspect = p.aspect; internalScale = p.internalScale;
+        hdTextures = p.hdTextures; imageEffect = p.imageEffect; colorCorrection = p.colorCorrection;
+        brightness = p.brightness; vsync = p.vsync; renderer = p.renderer;
+    }
     input::Bindings controls;
     unsigned overlayItems = speedrun::overlay_defaults;
     unsigned overlayCorner = 0, overlaySize = 1, overlayBackground = 1, overlaySplits = 1;
