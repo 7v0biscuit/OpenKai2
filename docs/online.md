@@ -339,10 +339,10 @@ Online matches and the member-since date are counted automatically. **Copy
 profile ID** copies the public ID for sharing. **Use defaults** resets
 appearance without deleting the profile, its friends or its stats.
 
-**Browse designs** opens the Card design gallery. Compare your draft next to a
-candidate cover. Portrait, Orbit, Split, and Panorama place the portrait and
-name differently. **Preview pop-out** shows how the selection looks on a
-compact card. **Use this design** brings the selection back to the editor.
+**Browse designs** opens the Card Design Gallery. Choose a banner and frame
+independently and compare the combination with your current draft. **Preview
+pop-out** shows the same choices on a compact card. **Use this look** applies
+both choices to the draft in the profile editor.
 **Save profile** applies it to your shared card.
 
 ## Viewing other players

@@ -572,20 +572,29 @@ int main(int argc,char** argv) {
                     wait_until([&]{return IsWindowVisible(GetDlgItem(guide,117)) && !IsWindowVisible(GetDlgItem(guide,112));},
                             "Players should show a directory search without a message composer");
                     SendMessageW(guide,WM_COMMAND,MAKEWPARAM(103,BN_CLICKED),0);
-                    wchar_t trophies[2048]{};
-                    GetWindowTextW(GetDlgItem(guide,111),trophies,2048);
-                    require(std::wcsstr(trophies,L"Budokai 3 trophies") && std::wcsstr(trophies,L"Ready to Train"),
-                            "The Guide did not show the running game's trophies");
-                    require(IsWindowVisible(GetDlgItem(guide,117)),"In-game trophies did not offer search");
+                    const auto trophyText=[&] {
+                        const auto view=GetDlgItem(guide,111);
+                        std::wstring text(size_t(GetWindowTextLengthW(view))+1,L'\0');
+                        text.resize(GetWindowTextW(view,text.data(),int(text.size())));
+                        return text;
+                    };
+                    wait_until([&]{
+                        const auto text=trophyText();
+                        return text.find(L"Budokai 3 trophies")!=text.npos && text.find(L"Ready to Train")!=text.npos;
+                    },"The Guide did not show the running game's trophies");
+                    require(IsWindowVisible(GetDlgItem(guide,117)),"In-game achievements did not offer search");
                     SetWindowTextW(GetDlgItem(guide,117),L"ready train");
-                    GetWindowTextW(GetDlgItem(guide,111),trophies,2048);
-                    require(std::wcsstr(trophies,L"Ready to Train") && !std::wcsstr(trophies,L"Weekly circuit"),
-                            "Trophy search did not narrow the running game's progress");
+                    wait_until([&]{
+                        const auto text=trophyText();
+                        return text.find(L"Ready to Train")!=text.npos && text.find(L"Weekly circuit")==text.npos;
+                    },"Trophy search did not narrow the running game's progress");
                     SetWindowTextW(GetDlgItem(guide,117),L"");
                     SendMessageW(GetDlgItem(guide,122),BM_CLICK,0,0);
                     SendMessageW(GetDlgItem(guide,122),BM_CLICK,0,0);
-                    GetWindowTextW(GetDlgItem(guide,111),trophies,2048);
-                    require(!std::wcsstr(trophies,L"Ready to Train"),"Completed filter included a locked trophy");
+                    wait_until([&]{
+                        const auto text=trophyText();
+                        return text.find(L"Budokai 3 trophies")!=text.npos && text.find(L"Ready to Train")==text.npos;
+                    },"Completed filter included a locked trophy");
                     SendMessageW(guide,WM_COMMAND,MAKEWPARAM(100,BN_CLICKED),0);
                     SendMessageW(GetDlgItem(guide,123),BM_CLICK,0,0);
                     wchar_t popups[80]{};
@@ -812,13 +821,16 @@ int main(int argc,char** argv) {
                     const auto popupRows=GetDlgItem(popup,2);
                     RECT popupBounds{};
                     GetWindowRect(popup,&popupBounds);
-                    const auto initialRowHeight=SendMessageW(popupRows,LB_GETITEMHEIGHT,0,0);
-                    SendMessageW(popup,WM_DPICHANGED,MAKEWPARAM(144,144),LPARAM(&popupBounds));
-                    require(SendMessageW(popupRows,LB_GETITEMHEIGHT,0,0)==MulDiv(43,144,96),
-                            "The pop-out did not rescale its rows on a higher-DPI monitor");
                     const auto dpiForWindow=reinterpret_cast<UINT(WINAPI*)(HWND)>(
                         GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow"));
-                    const auto originalDpi=dpiForWindow ? dpiForWindow(window) : 96u;
+                    const auto originalDpi=dpiForWindow ? dpiForWindow(popup) : 96u;
+                    const auto initialRowHeight=SendMessageW(popupRows,LB_GETITEMHEIGHT,0,0);
+                    SendMessageW(popupRows,LB_SETCURSEL,1,0);
+                    SendMessageW(popup,WM_DPICHANGED,MAKEWPARAM(144,144),LPARAM(&popupBounds));
+                    const auto scaled=SendMessageW(popupRows,LB_GETITEMHEIGHT,0,0);
+                    require(std::abs(scaled-MulDiv(int(initialRowHeight),144,int(originalDpi)))<=1 &&
+                            SendMessageW(popupRows,LB_GETCURSEL,0,0)==1,
+                            "Friends row heights or selection were lost during DPI scaling");
                     SendMessageW(popup,WM_DPICHANGED,MAKEWPARAM(originalDpi,originalDpi),LPARAM(&popupBounds));
                     require(SendMessageW(popupRows,LB_GETITEMHEIGHT,0,0)==initialRowHeight &&
                             SendMessageW(popupRows,LB_GETCOUNT,0,0)==2,"Rescaling the pop-out changed its friends list");
@@ -1328,9 +1340,11 @@ int main(int argc,char** argv) {
                         command(launcher);
                         const auto picker=GetDlgItem(w,templatePicker);
                         const auto pickerFailure="Launcher settings did not show the picker at choice "+std::to_string(choice);
+                        SendMessageW(w,WM_VSCROLL,SB_TOP,0);
                         wait_until([&]{
-                            SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
-                            return IsWindowVisible(picker);
+                            if (IsWindowVisible(picker)) return true;
+                            SendMessageW(w,WM_VSCROLL,SB_LINEDOWN,0);
+                            return IsWindowVisible(picker)!=FALSE;
                         },pickerFailure.c_str());
                         require(SendMessageW(picker,CB_GETCOUNT,0,0)==LRESULT(ui::waveTemplates.size()),"Template picker is missing a layout");
                         SendMessageW(picker,CB_SETCURSEL,choice,0);

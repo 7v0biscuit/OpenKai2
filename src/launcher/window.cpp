@@ -1961,7 +1961,7 @@ struct Window {
         frames(12);
         if(!scrollControls())layout();
         dropStaleHover();
-        redrawScrollViewport(!scrollGliding);
+        redrawScrollViewport(!scrollGliding && !dispatchingUi);
     }
     void redrawScrollViewport(bool immediate) {
         RECT area{};GetClientRect(hwnd,&area);
@@ -2674,14 +2674,33 @@ struct Window {
         GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,format ? 0 : TIME_NOSECONDS,&now,format,clock,40);
         return clock;
     }
-    // A quiet XMB status line under the clock: friends online and the battery, each only when it applies.
+    struct HomeBattery {
+        unsigned percent;
+        bool onBattery;
+        std::wstring label;
+    };
+    std::optional<HomeBattery> homeBattery;
+    std::chrono::steady_clock::time_point nextHomeBatteryCheck{},nextHomeFriendsCheck{};
+    std::wstring homeFriendsLabel;
+    bool homeFriendsOnline=false;
     void paintInfoBar(HDC dc,int right,int y,COLORREF ink,COLORREF accent) {
         if (settings.feature("info_bar")!=0) return;
         int x=right;
-        SYSTEM_POWER_STATUS power{};
-        if (GetSystemPowerStatus(&power) && power.BatteryFlag!=128 && power.BatteryFlag!=255 && power.BatteryLifePercent<=100) {
-            const int percent=power.BatteryLifePercent;
-            const std::wstring label=std::to_wstring(percent)+L"%"+(power.ACLineStatus==1 ? L" \u00b7 charging" : L"");
+        const auto now=std::chrono::steady_clock::now();
+        if (now>=nextHomeBatteryCheck) {
+            nextHomeBatteryCheck=now+std::chrono::seconds(10);
+            homeBattery.reset();
+            SYSTEM_POWER_STATUS power{};
+            if (GetSystemPowerStatus(&power) && power.BatteryFlag!=255 && !(power.BatteryFlag&128) &&
+                power.BatteryLifePercent<=100) {
+                const auto percent=unsigned(power.BatteryLifePercent);
+                const bool charging=power.ACLineStatus==1 && (power.BatteryFlag&8)!=0;
+                homeBattery=HomeBattery{percent,power.ACLineStatus==0,
+                    std::to_wstring(percent)+L"%"+(charging ? L"  ·  Charging" : L"")};
+            }
+        }
+        if (homeBattery) {
+            const auto& [percent,onBattery,label]=*homeBattery;
             const int labelWidth=measure(dc,label,fonts.caption);
             text(dc,label,x-labelWidth-2,y,labelWidth+4,20,fonts.caption,ink,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
             x-=labelWidth+8;
@@ -2699,21 +2718,27 @@ struct Window {
                 g.DrawPath(&pen,&shell);
                 SolidBrush nub(Color(230,GetRValue(ink),GetGValue(ink),GetBValue(ink)));
                 g.FillRectangle(&nub,bx+bw+1.f,by+bh*0.3f,float(std::max(2,p(2))),bh*0.4f);
-                const COLORREF level=percent<=15 && power.ACLineStatus!=1 ? RGB(255,120,110) : accent;
+                const COLORREF level=percent<=15 && onBattery ? RGB(255,120,110) : accent;
                 SolidBrush charge(Color(240,GetRValue(level),GetGValue(level),GetBValue(level)));
                 const float inset=float(std::max(2,p(2)));
                 g.FillRectangle(&charge,bx+inset,by+inset,std::max(0.f,(bw-inset*2)*float(percent)/100.f),bh-inset*2);
             }
             x-=36;
         }
-        if (directory && directory->connected()) {
-            const int count=onlineFriendCount();
-            const std::wstring label=count==1 ? L"1 friend online" : std::to_wstring(count)+L" friends online";
-            const int labelWidth=measure(dc,label,fonts.caption);
-            text(dc,label,x-labelWidth-2,y,labelWidth+4,20,fonts.caption,ink,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
-            x-=labelWidth+12;
-            ellipse(dc,p(x),p(y+10),p(3),count ? RGB(80,228,150) : mix(ink,RGB(0,0,0),90));
+        if (!directory || !directory->connected() || directory->name_taken() || directory->id()!=inboxOwner) {
+            nextHomeFriendsCheck={};
+            return;
         }
+        if (now>=nextHomeFriendsCheck) {
+            const int count=onlineFriendCount();
+            homeFriendsOnline=count>0;
+            homeFriendsLabel=count==1 ? L"1 friend online" : std::to_wstring(count)+L" friends online";
+            nextHomeFriendsCheck=now+std::chrono::seconds(1);
+        }
+        const int labelWidth=measure(dc,homeFriendsLabel,fonts.caption);
+        text(dc,homeFriendsLabel,x-labelWidth-2,y,labelWidth+4,20,fonts.caption,ink,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
+        x-=labelWidth+12;
+        ellipse(dc,p(x),p(y+10),p(3),homeFriendsOnline ? RGB(80,228,150) : mix(ink,RGB(0,0,0),90));
     }
     std::wstring dateClock(const SYSTEMTIME& now) const {
         wchar_t date[40]{};
@@ -7704,7 +7729,11 @@ struct Window {
         refreshEnabled();
         if (!playerCardId.empty()) placePlayerCard();
         positionToasts(true,true);
-        if(pageChanged)(pageDirty=true),RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);
+        if (pageChanged) {
+            pageDirty=true;
+            // Replay paint-time input in order and let Windows draw the settled page once.
+            RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|(dispatchingUi ? 0 : RDW_UPDATENOW));
+        }
     }
     bool scrollControls() {
         RECT rect{};
@@ -9083,7 +9112,7 @@ struct Window {
         const bool wideCard=width>=540;
         const int count=wideCard ? 4 : 3;
         const std::array<std::pair<const wchar_t*,std::wstring>,4> stats{{
-            {L"LEVEL",std::to_wstring(profileLevel(face.matches))}, {L"MATCHES",std::to_wstring(face.matches)},
+            {L"MATCH LEVEL",std::to_wstring(profileLevel(face.matches))}, {L"MATCHES",std::to_wstring(face.matches)},
             {L"FRIENDS",std::to_wstring(face.friends)},
             {face.fighter.empty() ? L"MEMBER SINCE" : L"MAIN FIGHTER",face.fighter.empty() ? face.since : face.fighter}
         }};
@@ -14156,6 +14185,7 @@ struct Window {
         const auto profile=activeProfile();
         const auto owner=profile ? profile->id : std::string();
         if (inboxOwner==owner) return;
+        nextHomeFriendsCheck={};
         if (!inboxOwner.empty()) {
             rememberNotificationPosition();
             auto& previous=profileInboxes[inboxOwner];
@@ -14625,6 +14655,7 @@ struct Window {
         } catch (const std::exception &problem) { guideStatus=wide(problem.what()); }
     }
     void openGuide(GuideTab tab,HWND game=nullptr,HWND sourceWindow=nullptr) {
+        syncProfileInbox();
         gameGuideOpen=game!=nullptr;
         if (game) {
             const auto mode=reinterpret_cast<uintptr_t>(GetPropW(game,L"OpenKai2.GameMode"));
@@ -18957,12 +18988,22 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         if (HIWORD(wp)) window->friendsDpi=HIWORD(wp);
         window->friendsFonts.make(window->friendsDpi);
         for (int id=FriendsQuery;id<=FriendsMessage;++id)
-            SendMessageW(GetDlgItem(hwnd,id),WM_SETFONT,WPARAM(window->friendsFonts.body),TRUE);
-        window->friendsWindowRows.clear();
-        window->refreshFriendsWindow();
+            SendMessageW(GetDlgItem(hwnd,id),WM_SETFONT,WPARAM(window->friendsFonts.body),FALSE);
+        const auto list=GetDlgItem(hwnd,FriendsRows);
+        const auto top=SendMessageW(list,LB_GETTOPINDEX,0,0);
+        SendMessageW(list,WM_SETREDRAW,FALSE,0);
+        for (size_t i=0;i<window->friendsWindowRows.size();++i)
+            SendMessageW(list,LB_SETITEMHEIGHT,i,window->friendsRowHeight(i));
+        if (!window->friendsWindowRows.empty()) SendMessageW(list,LB_SETTOPINDEX,top,0);
+        SendMessageW(list,WM_SETREDRAW,TRUE,0);
+        ShowWindow(list,window->friendsWindowRows.empty() ? SW_HIDE : SW_SHOWNA);
         const auto& bounds=*reinterpret_cast<const RECT*>(lp);
+        RECT before{},after{};
+        GetClientRect(hwnd,&before);
         SetWindowPos(hwnd,nullptr,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,
                      SWP_NOZORDER|SWP_NOACTIVATE);
+        GetClientRect(hwnd,&after);
+        if (EqualRect(&before,&after)) SendMessageW(hwnd,WM_SIZE,0,0);
         return 0;
     }
     case WM_SIZE: {
@@ -19460,6 +19501,13 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
                 PostMessageW(hwnd, pageClipMessage, 0, 0);
             self->command(LOWORD(wp), !lp && HIWORD(wp) == 1 ? BN_CLICKED : HIWORD(wp));
             return 0;
+        case WM_POWERBROADCAST:
+            if (wp==PBT_APMPOWERSTATUSCHANGE || wp==PBT_APMRESUMEAUTOMATIC) {
+                self->nextHomeBatteryCheck={};
+                if (self->page==wavePage && self->settings.feature("info_bar")==0) InvalidateRect(hwnd,nullptr,FALSE);
+                return TRUE;
+            }
+            break;
         case WM_ACTIVATEAPP:
             self->appActive=wp!=FALSE;
             self->pauseFrameClock(!self->appActive || IsIconic(hwnd));
@@ -19672,21 +19720,27 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_DPICHANGED: {
-            self->dpi = HIWORD(wp);
+            const UINT dpi=HIWORD(wp);
+            const bool scaleChanged=dpi && dpi!=self->dpi;
             self->refreshFrameRate();
-            self->ambient.clear();
-            self->pageDirty=true;
-            self->motions.clear();
-            self->fonts.make(self->dpi);
-            if (self->hoverHints) {
-                SendMessageW(self->hoverHints, WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.caption), TRUE);
-                SendMessageW(self->hoverHints, TTM_SETMAXTIPWIDTH, 0, self->p(360));
+            if (scaleChanged) {
+                self->dpi=dpi;
+                self->ambient.clear();
+                self->pageDirty=true;
+                self->motions.clear();
+                self->fonts.make(dpi);
+                if (self->hoverHints) {
+                    SendMessageW(self->hoverHints,WM_SETFONT,WPARAM(self->fonts.caption),FALSE);
+                    SendMessageW(self->hoverHints,TTM_SETMAXTIPWIDTH,0,self->p(360));
+                }
+                for (const auto& [id,control]:self->controls)
+                    SendMessageW(control,WM_SETFONT,WPARAM(self->fonts.body),FALSE);
+                SendMessageW(self->controls[TimingRules],WM_SETFONT,WPARAM(self->fonts.caption),FALSE);
+                if (self->playerCard) for (int id:{CardClose,CardProfile,CardCopyId,CardMatch,CardOverview,CardAbout,CardActivity,CardPrevious,CardNext,CardFriend,CardMessage})
+                    SendMessageW(GetDlgItem(self->playerCard,id),WM_SETFONT,WPARAM(self->fonts.body),TRUE);
             }
-            for (auto [id, c] : self->controls)
-                SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.body), TRUE);
-            SendMessageW(self->controls[TimingRules], WM_SETFONT, reinterpret_cast<WPARAM>(self->fonts.caption), TRUE);
-            if (self->playerCard) for (int id : {CardClose,CardProfile,CardCopyId,CardMatch,CardOverview,CardAbout,CardActivity,CardPrevious,CardNext,CardFriend,CardMessage})
-                SendMessageW(GetDlgItem(self->playerCard,id),WM_SETFONT,WPARAM(self->fonts.body),TRUE);
+            RECT before{},after{};
+            GetClientRect(hwnd,&before);
             if (self->fullscreen)
                 self->coverMonitor();
             else if (!IsZoomed(hwnd) && !IsIconic(hwnd)) {
@@ -19694,7 +19748,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
                 SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
                              SWP_NOZORDER | SWP_NOACTIVATE);
             }
-            self->layout();
+            GetClientRect(hwnd,&after);
+            if (scaleChanged && EqualRect(&before,&after)) self->layout();
             self->queueUiRestore();
             return 0;
         }
