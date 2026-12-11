@@ -3013,6 +3013,21 @@ struct Window {
             g.FillRectangle(&bloom,x,y+h,w,line*3);
             g.FillRectangle(&rim,x,y,w,line);
             g.FillRectangle(&rim,x,y+h-line,w,line);
+            if (animateAmbient() && strength>.5) {
+                // A slow band of light drifts across the selection now and then, like light on the XMB glass.
+                const double cycle=std::fmod(waveSeconds()*.42,2.4);
+                if (cycle<1.4) {
+                    const float centre=x+w*float(cycle/1.4)*1.2f-w*.1f,half=std::max(float(p(46)),w*.09f);
+                    LinearGradientBrush sweep(PointF(centre-half,0),PointF(centre+half,0),Color(0,255,255,255),Color(0,255,255,255));
+                    const BYTE peak=BYTE(std::clamp(54*strength*(1.0-cycle/1.4*.6),0.0,255.0));
+                    Color stops[]{Color(0,255,255,255),Color(peak,255,255,255),Color(0,255,255,255)};
+                    REAL at[]{0.f,.5f,1.f};
+                    sweep.SetInterpolationColors(stops,at,3);
+                    g.SetClip(RectF(x,y,w,h));
+                    g.FillRectangle(&sweep,centre-half,y,half*2,h);
+                    g.ResetClip();
+                }
+            }
         } else {
             const float cut=float(p(16));
             const PointF tile[]{{x+cut,y},{x+w,y},{x+w-cut,y+h},{x,y+h}};
@@ -4538,8 +4553,58 @@ struct Window {
              DT_SINGLELINE|DT_END_ELLIPSIS|DT_VCENTER|DT_NOPREFIX);
         return width;
     }
+    // XMB progress: a rounded glass track and a lit fill whose leading edge glows.
+    void xmbProgress(HDC dc,float x,float y,float w,float h,double amount,COLORREF from,COLORREF to) {
+        using namespace Gdiplus;
+        if (w<4 || h<1) return;
+        Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
+        const auto pill=[](GraphicsPath& path,float px,float py,float pw,float ph){
+            const float d=std::min(ph,pw);
+            path.AddArc(px,py,d,d,90,180);path.AddArc(px+pw-d,py,d,d,270,180);path.CloseFigure();
+        };
+        GraphicsPath track;pill(track,x,y,w,h);
+        SolidBrush groove(Color(70,0,4,18));g.FillPath(&groove,&track);
+        Pen edge(Color(60,220,234,255),1.f);g.DrawPath(&edge,&track);
+        const float filled=std::clamp(float(amount),0.f,1.f)*w;
+        if (filled<1.f) return;
+        const float span=std::max(filled,h);
+        GraphicsPath lit;pill(lit,x,y,span,h);
+        LinearGradientBrush fillBrush(PointF(x-1,0),PointF(x+span+1,0),Color(255,GetRValue(from),GetGValue(from),GetBValue(from)),Color(255,GetRValue(to),GetGValue(to),GetBValue(to)));
+        g.FillPath(&fillBrush,&lit);
+        LinearGradientBrush shine(PointF(0,y-1),PointF(0,y+h+1),Color(110,255,255,255),Color(0,255,255,255));
+        g.FillRectangle(&shine,x+h/2,y,std::max(0.f,span-h),h/2);
+        const float glow=h*2.6f;
+        GraphicsPath tip;tip.AddEllipse(x+span-glow,y+h/2-glow,glow*2,glow*2);
+        PathGradientBrush halo(&tip);
+        halo.SetCenterColor(Color(120,GetRValue(to),GetGValue(to),GetBValue(to)));
+        Color clear(0,GetRValue(to),GetGValue(to),GetBValue(to));int one=1;halo.SetSurroundColors(&clear,&one);
+        g.FillPath(&halo,&tip);
+    }
     void profileMetric(HDC dc,int left,int y,int width,const wchar_t* label,const std::wstring& value,
                        COLORREF accent,COLORREF base,int height=49) {
+        if (waveStyle()) {
+            // XMB glass tile: a translucent face tinted by the card's accent, lit along the top edge.
+            using namespace Gdiplus;
+            Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
+            const float x=float(p(left))+.5f,top=float(p(y))+.5f,w=float(p(width))-1.f,h=float(p(height))-1.f,d=float(p(16));
+            GraphicsPath tile;
+            tile.AddArc(x,top,d,d,180,90);tile.AddArc(x+w-d,top,d,d,270,90);
+            tile.AddArc(x+w-d,top+h-d,d,d,0,90);tile.AddArc(x,top+h-d,d,d,90,90);tile.CloseFigure();
+            const auto tint=mix(base,accent,90);
+            SolidBrush settle(Color(150,GetRValue(base),GetGValue(base),GetBValue(base)));
+            g.FillPath(&settle,&tile);
+            LinearGradientBrush face(PointF(0,top-1),PointF(0,top+h+1),Color(70,GetRValue(tint),GetGValue(tint),GetBValue(tint)),Color(18,255,255,255));
+            g.FillPath(&face,&tile);
+            LinearGradientBrush rimLight(PointF(0,top-1),PointF(0,top+h+1),Color(130,220,234,255),Color(40,150,190,240));
+            Pen rim(&rimLight,1.f);g.DrawPath(&rim,&tile);
+            LinearGradientBrush sheen(PointF(x,0),PointF(x+w,0),Color(0,255,255,255),Color(0,255,255,255));
+            Color stops[]{Color(0,255,255,255),Color(110,255,255,255),Color(0,255,255,255)};
+            REAL at[]{0.f,.5f,1.f};
+            sheen.SetInterpolationColors(stops,at,3);
+            g.FillRectangle(&sheen,x+d/2,top+1,w-d,1.f);
+            SolidBrush bar(Color(220,GetRValue(accent),GetGValue(accent),GetBValue(accent)));
+            g.FillRectangle(&bar,x+1.5f,top+h*.28f,float(std::max(2,p(2))),h*.44f);
+        } else
         box(dc,{p(left),p(y),p(left+width),p(y+height)},mix(base,raised,74),mix(base,accent,65),10);
         text(dc,label,left+12,y+6,width-24,16,fonts.label,mix(accent,ink,164),
              DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -8630,8 +8695,12 @@ struct Window {
         const int track=width-28;
         const auto level=profileLevel(face.matches);
         const int progress=level>=99 ? track : track*int(face.matches%5u)/5;
-        fill(dc,{p(left+14),p(bottom-5),p(right-14),p(bottom-3)},mix(base,accent,67));
-        if (progress>0) fill(dc,{p(left+14),p(bottom-5),p(left+14+progress),p(bottom-3)},accent);
+        if (waveStyle()) xmbProgress(dc,float(p(left+14)),float(p(bottom-6)),float(p(track)),float(std::max(2,p(3))),
+                                     double(progress)/double(std::max(1,track)),accent,accent);
+        else {
+            fill(dc,{p(left+14),p(bottom-5),p(right-14),p(bottom-3)},mix(base,accent,67));
+            if (progress>0) fill(dc,{p(left+14),p(bottom-5),p(left+14+progress),p(bottom-3)},accent);
+        }
     }
     static constexpr std::array<unsigned,5> galaxyOrder{0u,1u,3u,4u,2u};
     static int galaxyIndex(unsigned value) {
@@ -9279,13 +9348,7 @@ struct Window {
                 const unsigned level=profileLevel(face.matches);
                 const double progress=level>=99 ? 1.0 : double(face.matches%5u)/5.0;
                 text(dc,L"Lv "+std::to_wstring(level),g.left+20,366,60,22,fonts.display,ink,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
-                {
-                    Gdiplus::Graphics bar(dc);bar.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-                    const float x=float(p(g.left+76)),y=float(p(375)),w=float(p(130)),h=float(p(6));
-                    Gdiplus::SolidBrush track(Gdiplus::Color(40,255,255,255));bar.FillRectangle(&track,x,y,w,h);
-                    Gdiplus::LinearGradientBrush lit(Gdiplus::PointF(x,0),Gdiplus::PointF(x+w,0),Gdiplus::Color(255,143,182,255),Gdiplus::Color(255,210,168,255));
-                    bar.FillRectangle(&lit,x,y,std::max(h,w*float(std::max(progress,0.04))),h);
-                }
+                xmbProgress(dc,float(p(g.left+76)),float(p(375)),float(p(130)),float(p(6)),std::max(progress,0.04),RGB(143,182,255),RGB(210,168,255));
                 text(dc,level>=99 ? std::wstring(L"Max level") : std::to_wstring(5u-face.matches%5u)+L" matches to level "+std::to_wstring(level+1),g.left,394,226,18,fonts.caption,muted,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
             }
             const bool edited=profileDrafts.count(profile->id)!=0;
