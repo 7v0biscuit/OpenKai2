@@ -15,15 +15,17 @@ inline constexpr std::array<const char *, 8> region_names = {"North America East
 inline constexpr unsigned region_count = unsigned(region_names.size());
 inline constexpr std::array<const char *, 4> playstyle_names = {"Casual", "Competitive", "Learning", "Speedrunner"};
 inline constexpr unsigned playstyle_count = unsigned(playstyle_names.size());
-inline constexpr std::array<const char *, 16> frame_names = {"Accent ring", "Orbit", "Lunar silver", "Eclipse",
-                                                            "Binary stars", "Ringed planet", "Nebula halo", "Star crown",
-                                                            "Gravity wave", "Event horizon", "Aurora", "Comet",
-                                                            "Constellation", "Blue giant", "Solar corona", "Stardust"};
+inline constexpr std::array<const char *, 16> frame_names = {
+    "Wave Glass", "Diffraction", "Silver Brackets", "Amber Lattice",
+    "Twin Flare", "Gold Filaments", "Rose Refraction", "Star Diadem",
+    "Prism Wave", "Ember Current", "Jade Aurora", "Comet Trace",
+    "Star Atlas", "Cobalt Facets", "Nova Crown", "Diamond Dust"};
 inline constexpr unsigned frame_count = unsigned(frame_names.size());
-inline constexpr std::array<const char *, 16> backdrop_names = {"Plain", "Midnight sky", "Andromeda", "Rose nebula",
-                                                               "Emerald nebula", "Golden galaxy", "Crimson void", "Frozen cosmos",
-                                                               "Violet storm", "Milky Way", "Twin suns", "Cosmic dawn",
-                                                               "Supernova", "Ringed planet", "Starfall", "Black hole"};
+inline constexpr std::array<const char *, 16> backdrop_names = {
+    "Blue Wave", "Midnight Clusters", "Violet Andromeda", "Rose Dust",
+    "Jade Curtains", "Gilded Spiral", "Crimson Filaments", "Glacier Bloom",
+    "Iris Wave", "Milky Way", "Amber Starfield", "Chromatic Stream",
+    "Magenta Burst", "Opal Nebula", "Icefall", "Copper Veil"};
 inline constexpr unsigned backdrop_count = unsigned(backdrop_names.size());
 struct TitleChoice {
     const char *name;

@@ -42,6 +42,7 @@
 #include <xinput.h>
 #include <windowsx.h>
 #include "launcher/display_refresh.h"
+#include "launcher/galaxy_art.h"
 #include <objidl.h>
 #include <gdiplus.h>
 #include "launcher/guide.h"
@@ -2366,7 +2367,7 @@ struct Window {
     ULONGLONG imageTicks() const {return pinnedTicks ? pinnedTicks : motionTicks();}
     double profileClock() const {
         if(pinnedClock>=0.0)return pinnedClock;
-        return double(motionTicks());
+        return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }
     void updateDockMotion() {
         const int target=tabSlot(navigationPage());
@@ -4057,7 +4058,7 @@ struct Window {
         return color;
     }
     COLORREF nameInk(const std::string& id,COLORREF fallback) {return readableName(nameColorOf(id),fallback);}
-    static constexpr const wchar_t* name_effect_names[]={L"",L"Shenron wish",L"Fusion dance",L"Super Saiyan",L"Ki blast",L"Frost demon",L"Galick Gun",L"Majin Buu",L"Death Ball",L"Kaio-ken",L"Kaio-ken x20",L"Red Ribbon",L"Namek inferno",L"Kamehameha",L"Perfect Cell",L"Super Saiyan 2",L"Dragon Balls",L"Spirit Bomb",L"Majin magic",L"Candy beam",L"Instant Transmission",L"Champion belt",L"Cell Games",L"Dragon Fist",L"Planet Vegeta",L"Big Bang Attack",L"Piccolo",L"Powering up",L"Ginyu Force",L"Dynamite Kick",L"Kid Buu rampage",L"Aurora drift",L"Solar ember",L"Lunar silk",L"Jade shimmer",
+    static constexpr const wchar_t* name_effect_names[]={L"",L"Shenron wish",L"Fusion dance",L"Super Saiyan",L"Ki blast",L"Frost demon",L"Galick Gun",L"Majin Buu",L"Death Ball",L"Kaio-ken",L"Kaio-ken x20",L"Red Ribbon",L"Namek inferno",L"Kamehameha",L"Perfect Cell",L"Super Saiyan 2",L"Dragon Balls",L"Spirit Bomb",L"Majin magic",L"Candy beam",L"Instant Transmission",L"Champion belt",L"Cell Games",L"Dragon Fist",L"Ember Filaments",L"Big Bang Attack",L"Piccolo",L"Powering up",L"Ginyu Force",L"Dynamite Kick",L"Kid Buu rampage",L"Aurora drift",L"Solar ember",L"Lunar silk",L"Jade shimmer",
         L"Founder spectrum",L"Dev glass",L"Creator orchid",L"Broadcast violet",
         L"Premiere coral",L"Studio sunset",L"Club aurora",L"Tidal glass",
         L"Aurora developer",L"Blueprint pulse",L"Solar circuit"};
@@ -4599,6 +4600,23 @@ struct Window {
         }
         return out;
     }
+    void placePlayerCardActions(int width) {
+        const auto profile=activeProfile();
+        const bool own=playerCardPreview || (profile && profile->id==playerCardId);
+        const int actions[]{CardMatch,CardMessage,CardFriend,CardProfile,CardCopyId};
+        const int count=own ? 3 : int(std::size(actions));
+        int slot=0;
+        for (const auto action:actions) {
+            const auto button=GetDlgItem(playerCard,action);
+            if (own && (action==CardMessage || action==CardFriend)) {
+                ShowWindow(button,SW_HIDE);
+                continue;
+            }
+            const auto cell=ui::actionCell(p(16),width-p(32),p(cardActionsY),slot++,count,p(38),p(8));
+            SetWindowPos(button,nullptr,cell.x,cell.y,cell.width,cell.height,
+                         SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+        }
+    }
     void placePlayerCard() {
         if (playerCardId.empty()) return;
         RECT client{};
@@ -4619,11 +4637,7 @@ struct Window {
         if (width!=playerCardWidth || dpi!=playerCardDpi) {
             playerCardWidth=width;
             playerCardDpi=dpi;
-            const int actions[]={CardMatch,CardMessage,CardFriend,CardProfile,CardCopyId};
-            for (int i=0;i<int(std::size(actions));++i) {
-                const auto cell=ui::actionCell(p(16),width-p(32),p(cardActionsY),i,int(std::size(actions)),p(38),p(8));
-                SetWindowPos(GetDlgItem(playerCard,actions[i]),nullptr,cell.x,cell.y,cell.width,cell.height,SWP_NOZORDER|SWP_NOACTIVATE);
-            }
+            placePlayerCardActions(width);
             for (size_t i=0;i<playerCardTabs.size();++i) {
                 const auto cell=ui::actionCell(p(16),width-p(32),p(cardTabsY),int(i),int(playerCardTabs.size()),p(34),p(8));
                 SetWindowPos(GetDlgItem(playerCard,playerCardTabs[i]),nullptr,cell.x,cell.y,cell.width,cell.height,SWP_NOZORDER|SWP_NOACTIVATE);
@@ -4769,11 +4783,14 @@ struct Window {
         playerCardName=name.empty() ? knownName(id) : name;
         if (playerCardName.empty()) playerCardName="Player "+id.substr(0,8);
         placePlayerCard();
+        placePlayerCardActions(playerCardWidth);
         refreshPlayerCard();
         ShowWindow(playerCard,SW_SHOWNA);
         SetFocus(GetDlgItem(playerCard,CardOverview));
+        RedrawWindow(playerCard,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);
         frames(14);
     }
+    std::array<std::vector<uint32_t>,backdrop_count> profileBannerTextures;
     void paintProfileRibbon(HDC dc,RECT area,COLORREF accent,unsigned design,bool track=true) {
         if (area.right<=area.left || area.bottom<=area.top) return;
         if (track) {
@@ -4799,18 +4816,18 @@ struct Window {
             {0xffa6d9,1.2f,.48f,.40f}, {0xf2cf9d,.56f,.18f,.26f},
             {0xa4daff,1.3f,.67f,.18f}, {0xfbbf94,.86f,.27f,.45f}
         }};
-        for (unsigned i=0;i<18;++i) {
-            const float phase=float(motionTicks()%64000)/64000.f;
+        const float phase=float(std::fmod(profileClock(),64000.)/64000.);
+        for (unsigned i=0;i<9;++i) {
             const float sx=x+width*std::fmod(i*.618034f+design*.037f+phase*.12f,1.f);
             const float sy=y+height*std::fmod(i*.41421f+design*.091f,1.f);
             Gdiplus::SolidBrush star(Gdiplus::Color(BYTE(100+55*std::sin(phase*6.283f+i)),185,219,255));
             graphics.FillEllipse(&star,sx,sy,float(p(i%6==0?3:1)),float(p(i%6==0?3:1)));
         }
         const auto& shape=styles[design%styles.size()];
-        const double phase=profileClock()*shape.speed/1000;
+        const double driftPhase=profileClock()*shape.speed/1000;
         const auto tint=mix(accent,layoutColor(shape.tint),170);
         for (int strand=0;strand<4;++strand) {
-            const float drift=float(std::sin(phase+strand*0.47))*height*shape.spread;
+            const float drift=float(std::sin(driftPhase+strand*0.47))*height*shape.spread;
             const float offset=height*(0.02f+strand*0.11f);
             const auto light=strand==0 ? mix(tint,RGB(237,248,255),120) : tint;
             Pen wave(Color(BYTE(122-strand*19),GetRValue(light),GetGValue(light),GetBValue(light)),
@@ -4828,67 +4845,29 @@ struct Window {
         const auto tint=[&](COLORREF color,BYTE opacity=255) {
             return Gdiplus::Color(opacity,GetRValue(color),GetGValue(color),GetBValue(color));
         };
-        {
-            Gdiplus::Graphics g(dc);
-            Gdiplus::LinearGradientBrush bed(Gdiplus::PointF(left,top),Gdiplus::PointF(left+w,top+h),
-                tint(mix(base,RGB(3,8,23),148)),tint(mix(base,accent,65)));
-            g.FillRectangle(&bed,left,top,w,h);
-        }
         paintBackdrop(dc,area,design,accent);
         Gdiplus::Graphics g(dc);
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         g.IntersectClip(Gdiplus::RectF(left,top,w,h));
-        Gdiplus::GraphicsPath glow;
-        glow.AddEllipse(left+w*.48f,top-h*.34f,w*.70f,h*1.45f);
-        Gdiplus::PathGradientBrush light(&glow);
-        light.SetCenterColor(tint(mix(accent,ink,38),105));
-        auto transparent=tint(accent,0);
-        int stopCount=1;
-        light.SetSurroundColors(&transparent,&stopCount);
-        g.FillPath(&light,&glow);
-        const auto shadow=mix(base,RGB(5,9,24),190);
+        const auto shadow=RGB(8,13,28);
         Gdiplus::LinearGradientBrush scrim(Gdiplus::PointF(left,top),Gdiplus::PointF(left+w,top),
-            tint(shadow,224),tint(shadow,36));
+            tint(mix(base,shadow,190),158),tint(shadow,14));
         g.FillRectangle(&scrim,left,top,w,h);
-        Gdiplus::LinearGradientBrush lower(Gdiplus::PointF(left,top+h*.48f),Gdiplus::PointF(left,top+h),
-            tint(shadow,0),tint(shadow,186));
-        g.FillRectangle(&lower,left,top+h*.48f,w,h*.52f);
-        Gdiplus::Pen seam(tint(mix(accent,ink,90),102),float(std::max(1,p(1))));
-        Gdiplus::SolidBrush paneColor(tint(accent,27));
-        switch (ui::profileComposition(design)) {
-        case ui::ProfileComposition::portrait: {
-            const float angle=h*(.46f+float(design%3)*.14f);
-            const std::array<Gdiplus::PointF,4> pane{{
-                {left+w*.72f,top},{left+w*.94f,top},{left+w*.94f-angle,top+h},{left+w*.72f-angle,top+h}
-            }};
-            g.FillPolygon(&paneColor,pane.data(),int(pane.size()));
-            g.DrawLine(&seam,pane[0],pane[3]);
-            g.DrawLine(&seam,pane[1],pane[2]);
-            break;
-        }
-        case ui::ProfileComposition::orbit:
-            for (int ring=1;ring<=3;++ring) {
-                const float radius=h*(.42f+.19f*float(ring));
-                g.DrawEllipse(&seam,left+w*.5f-radius*1.95f,top+h*.38f-radius,
-                              radius*3.9f,radius*2.f);
-            }
-            break;
-        case ui::ProfileComposition::split: {
-            const float split=left+w*.62f;
-            g.FillRectangle(&paneColor,split,top,left+w-split,h);
-            g.DrawLine(&seam,split,top,split,top+h);
-            g.DrawLine(&seam,split+p(8),top+h*.20f,split+p(8),top+h*.80f);
-            break;
-        }
-        case ui::ProfileComposition::panorama: {
-            const float horizon=top+h*.68f;
-            g.FillRectangle(&paneColor,left,horizon,w,top+h-horizon);
-            g.DrawLine(&seam,left,horizon,left+w,horizon);
-            const float sunX=left+w*.77f,sunY=top+h*.48f,radius=h*.34f;
-            g.DrawArc(&seam,sunX-radius,sunY-radius,2.f*radius,2.f*radius,180.f,180.f);
-            break;
-        }
-        }
+        Gdiplus::LinearGradientBrush lower(Gdiplus::PointF(left,top-1.f),Gdiplus::PointF(left,top+h+1.f),
+            tint(shadow,0),tint(shadow,197));
+        const Gdiplus::Color fade[]{tint(shadow,0),tint(shadow,0),tint(shadow,197)};
+        const float stops[]{0.f,.49f,1.f};
+        lower.SetInterpolationColors(fade,stops,int(std::size(stops)));
+        g.FillRectangle(&lower,left,top,w,h);
+        const auto shine=mix(accent,RGB(222,240,255),150);
+        Gdiplus::Pen seam(tint(shine,140),float(std::max(1,p(1))));
+        const float shoulder=h*.13f;
+        const Gdiplus::PointF edgeFrame[]{{left+p(12),top+h*.23f},{left+p(12),top+shoulder},
+            {left+p(12)+shoulder,top+p(6)},{left+w*.47f,top+p(6)}};
+        g.DrawLines(&seam,edgeFrame,int(std::size(edgeFrame)));
+        const Gdiplus::PointF trim[]{{left+w*.76f,top+h-p(6)},{left+w-p(10)-shoulder,top+h-p(6)},
+            {left+w-p(10),top+h-p(6)-shoulder},{left+w-p(10),top+h*.66f}};
+        g.DrawLines(&seam,trim,int(std::size(trim)));
         Gdiplus::LinearGradientBrush edge(Gdiplus::PointF(left,top),Gdiplus::PointF(left+w,top),
             tint(accent,36),tint(mix(accent,ink,125),210));
         g.FillRectangle(&edge,left,top+h-float(p(2)),w,float(std::max(1,p(2))));
@@ -5019,13 +4998,8 @@ struct Window {
                  isFriend(playerCardId) ? L"SAVED FRIEND" : recentSeen(playerCardId) ? L"RECENT OPPONENT" : L"PLAYER CARD",
                  18,18,width-178,mix(accent,ink,105));
             const int presenceCode=!live || live->impostor ? 0 : live->status.empty() || live->status=="online" ? 1 : 2;
-            if (style && !styleShared && !playerCardPreview) {
-                paintProfileMonogram(dc,p(cx),p(cy),p(radius),initials(display),mix(base,accent,116));
-            } else {
-                avatar(dc,p(cx),p(cy),p(radius),display,playerCardId,base,-1,false,
-                       playerCardPreview ? std::max(0,selected(ProfileFrame)) : -1,
-                       true);
-            }
+            avatar(dc,p(cx),p(cy),p(radius),display,playerCardId,base,-1,false,
+                   playerCardPreview ? std::max(0,selected(ProfileFrame)) : -1);
             const auto previewColor=playerCardPreview ? std::optional<uint32_t>(chosenNameColor()) : std::nullopt;
             nameText(dc,display,copyX,48,copyWidth,38,fonts.title,
                      previewColor ? readableName(*previewColor,ink) : nameInk(playerCardId,ink),
@@ -5640,14 +5614,25 @@ struct Window {
         SmoothArt art(dc,{cx-edge,cy-edge,cx+edge+1,cy+edge+1},true,2,2);
         auto& g=art.g();
         profile_art::paint_frame(g,float(cx),float(cy),float(radius)/64.f,frame,tone,tint,profileClock(),
-                                 page!=wavePage && page!=0 && radius>=p(28));
+                                 radius>=p(21));
     }
     static COLORREF lighterTone(COLORREF c) {return RGB((GetRValue(c)+255)/2,(GetGValue(c)+255)/2,(GetBValue(c)+255)/2);}
-    void paintBackdrop(HDC dc,RECT area,unsigned backdrop,COLORREF) {
-        if(!backdrop || backdrop>=backdrop_count)return;
-        Gdiplus::Graphics g(dc);
-        profile_art::paint_backdrop(g,Gdiplus::RectF(float(area.left),float(area.top),float(area.right-area.left),float(area.bottom-area.top)),
-                                    float(p(waveStyle() ? 14 : 12)),float(std::max(1,p(1))),backdrop);
+    void paintBackdrop(HDC dc,RECT area,unsigned design,COLORREF) {
+        if (design>=backdrop_count || IsRectEmpty(&area)) return;
+        constexpr int artWidth=512,artHeight=168;
+        auto& pixels=profileBannerTextures[design];
+        if (pixels.empty()) pixels=ui::renderGalaxyBanner(design,artWidth,artHeight);
+        BITMAPINFO art{};
+        art.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+        art.bmiHeader.biWidth=artWidth;
+        art.bmiHeader.biHeight=-artHeight;
+        art.bmiHeader.biPlanes=1;
+        art.bmiHeader.biBitCount=32;
+        art.bmiHeader.biCompression=BI_RGB;
+        SavedDc restore(dc);
+        SetStretchBltMode(dc,COLORONCOLOR);
+        StretchDIBits(dc,area.left,area.top,area.right-area.left,area.bottom-area.top,
+                      0,0,artWidth,artHeight,pixels.data(),&art,DIB_RGB_COLORS,SRCCOPY);
     }
     void paintProfileMonogram(HDC dc,int cx,int cy,int radius,const std::wstring& letters,COLORREF tone,bool dim=false) {
         if (radius>=p(23)) {
@@ -6461,7 +6446,7 @@ struct Window {
         combo(AppearanceSlot,{L"Look slot 1",L"Look slot 2",L"Look slot 3"},0);
         edit(AppearanceName,L"Name this look");
         SendMessageW(controls[AppearanceName],EM_SETLIMITTEXT,24,0);
-        combo(SceneChoice,{L"Capsule Night",L"Planet Vegeta",L"Namek Drift",L"Time Chamber",L"Majin Nebula"},0);
+        combo(SceneChoice,{L"Capsule Night",L"Ember Filaments",L"Jade Nebula",L"Time Chamber",L"Majin Nebula"},0);
         list(ModQueue,L"Moderation queue",40,false);
         edit(ModSearchSender,L"Filter by player name or profile ID");
         SendMessageW(controls[ModSearchSender],EM_SETLIMITTEXT,96,0);
@@ -6492,12 +6477,12 @@ struct Window {
         {std::vector<std::wstring> names;for(const auto& title:title_choices)names.emplace_back(wide(title.name));combo(ProfileTitle,names,0);}
         {std::vector<std::wstring> names;for(const auto& color:frame_colors)names.emplace_back(wide(color.name));combo(ProfileFrameColor,names,0);}
         {std::vector<std::wstring> names{L"No featured achievement"};for(const auto& definition:achievements::definitions)names.emplace_back(wide(definition.title));combo(ProfileFeatured,names,0);}
-        combo(WaveSky,{L"Time of day",L"Saiyan sunset",L"Namek",L"Kaio-ken",L"Kami's lookout",L"Frieza night",L"Ki blue",
-                       L"Time chamber",L"Planet Vegeta",L"Kame House dusk",L"Majin pink",L"Starry night"},int(settings.waveSky));
+        combo(WaveSky,{L"Time of day",L"Saiyan sunset",L"Jade Nebula",L"Kaio-ken",L"Cloud Arc",L"Frieza night",L"Ki blue",
+                       L"Time chamber",L"Ember Filaments",L"Kame House dusk",L"Majin pink",L"Starry night"},int(settings.waveSky));
         combo(WaveEmblem,{L"Hidden",L"One-star",L"Two-star",L"Three-star",L"Four-star",L"Five-star",L"Six-star",L"Seven-star"},
               settings.waveEmblem ? int(settings.waveBallStars) : 0);
         combo(LauncherClock,{L"Windows format",L"12-hour",L"24-hour",L"Hidden"},int(settings.launcherClock));
-        combo(WaveRibbons,{L"Spiral galaxy",L"Nebula drift",L"Milky Way",L"Star voyage",L"Star field"},galaxyIndex(settings.waveRibbons));
+        combo(WaveRibbons,{L"Spiral galaxy",L"Nebula drift",L"Milky Way",L"Drifting stars",L"Star field"},galaxyIndex(settings.waveRibbons));
         std::vector<std::wstring> templateNames;
         for (const auto* name : ui::waveTemplates) templateNames.emplace_back(name);
         combo(WaveTemplateChoice,templateNames,int(settings.waveTemplate));
@@ -9035,7 +9020,7 @@ struct Window {
         const COLORREF base=mix(panel,RGB(6,11,28),172);
         const auto accent=face.tag ? tagColor(*face.tag) : face.accent;
         box(dc,{p(left),p(top),p(right),p(bottom)},base,mix(base,accent,135),12);
-        const int coverBottom=face.starterFrameColor ? bottom-2 : bottom-60;
+        const int coverBottom=face.starterFrameColor ? bottom-2 : bottom-56;
         roundedPicture(dc,{p(left+2),p(top+2),p(right-2),p(coverBottom)},p(10),true,face.starterFrameColor.has_value(),[&]{
             paintProfileCover(dc,{p(left+2),p(top+2),p(right-2),p(coverBottom)},face.backdrop,accent,base);});
         paintProfileRibbon(dc,{p(left+width/2),p(top+10),p(right-3),p(coverBottom-3)},accent,face.backdrop);
@@ -9059,7 +9044,7 @@ struct Window {
         const int x=hero.copy.x,available=hero.copy.width;
         const auto align=hero.centered ? DT_CENTER : DT_LEFT;
         const auto identity=face.tag ? L"VERIFIED "+wide(identity::tag_label(*face.tag)) :
-            std::wstring(ui::profileCompositionName(ui::profileComposition(face.backdrop)));
+            wide(backdrop_names[std::min<size_t>(face.backdrop,backdrop_names.size()-1)]);
         if (!hero.centered) text(dc,identity,x,hero.copy.y,available,18,fonts.label,mix(accent,ink,180),
                                   DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         const int nameSize=std::clamp(width/16,22,hero.centered ? 30 : 40);
@@ -9593,7 +9578,6 @@ struct Window {
                 next.waveSky=scene.sky;
                 next.waveRibbons=scene.ribbons;
                 next.waveBallStars=scene.stars;
-                next.waveEmblem=true;
                 next.launcherColors=no_custom_colors();
                 status=L"Launcher scene applied.";
             } else if (id==SceneNextBall) {
@@ -9747,7 +9731,7 @@ struct Window {
                 const double progress=level>=99 ? 1.0 : double(face.matches%5u)/5.0;
                 text(dc,L"Lv "+std::to_wstring(level),g.left+20,366,60,22,fonts.display,ink,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
                 xmbProgress(dc,float(p(g.left+76)),float(p(375)),float(p(130)),float(p(6)),std::max(progress,0.04),RGB(143,182,255),RGB(210,168,255));
-                text(dc,level>=99 ? std::wstring(L"Max level") : std::to_wstring(5u-face.matches%5u)+L" matches to level "+std::to_wstring(level+1),g.left,394,226,18,fonts.caption,muted,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
+                text(dc,level>=99 ? std::wstring(L"Max level") : std::to_wstring(5u-face.matches%5u)+(face.matches%5u==4 ? L" match to level " : L" matches to level ")+std::to_wstring(level+1),g.left,394,226,18,fonts.caption,muted,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
             }
             const bool edited=profileDrafts.count(profile->id)!=0;
             const int titleWidth=std::min(230,(g.right-g.area-48)/2);
@@ -10115,6 +10099,7 @@ struct Window {
         storeSplitStyle(std::move(style),L"Split image added. The original file was kept.");
     }
     void animateImages() {
+        if (motionTick) return;
         bool animated = false;
         if (page == overlayPage || page == speedrunPage)
             for (const auto& style : settings.splitStyles) {
@@ -10135,10 +10120,9 @@ struct Window {
             RECT client{};GetClientRect(hwnd,&client);
             const int visibleHeight=std::max(1,unscale(client.bottom)-shellHeader-dockReserve());
             const LONG top=p(shellHeader),bottom=p(shellHeader+visibleHeight),shift=top-p(pageScroll);
-            motionTick=true;
             for (const auto& motion:motions) {
                 RECT area{motion.rect.left,std::max(top,motion.rect.top+shift),motion.rect.right,std::min(bottom,motion.rect.bottom+shift)};
-                if (area.bottom>area.top) InvalidateRect(hwnd,&area,FALSE);
+                if (area.bottom>area.top) motionTick=InvalidateRect(hwnd,&area,FALSE)!=FALSE || motionTick;
             }
         }
         if (effects)

@@ -744,35 +744,6 @@ void guide_icon(Graphics& canvas,GuideTab tab,float x,float y,float size,COLORRE
     canvas.Restore(state);
 }
 
-// The XMB home's translucent four-star ball: a glass sphere with a soft rim, a gloss and faint stars.
-void glass_orb(Graphics& art,float cx,float cy,float r,COLORREF tint,int strength) {
-    if (r<2.f) return;
-    const auto alpha=[strength](int value){return BYTE(std::clamp(value*strength/100,0,255));};
-    GraphicsPath sphere;
-    sphere.AddEllipse(cx-r,cy-r,r*2,r*2);
-    PathGradientBrush body(&sphere);
-    body.SetCenterPoint(PointF(cx-r*.3f,cy-r*.35f));
-    body.SetCenterColor(shade(blend(tint,RGB(255,255,255),150),alpha(70)));
-    const Color rim=shade(tint,alpha(26));
-    int count=1;
-    body.SetSurroundColors(&rim,&count);
-    art.FillPath(&body,&sphere);
-    Pen edge(shade(RGB(235,244,255),alpha(110)),std::max(1.f,r*.022f));
-    art.DrawEllipse(&edge,cx-r,cy-r,r*2,r*2);
-    const float spots[4][2]{{-.27f,-.22f},{.27f,-.22f},{-.27f,.27f},{.27f,.27f}};
-    for (const auto& spot:spots) {
-        PointF star[10];
-        for (int i=0;i<10;++i) {
-            const float reach=(i%2 ? .45f : 1.f)*r*.17f,angle=(-90.f+36.f*float(i))*3.14159265f/180.f;
-            star[i]=PointF(cx+spot[0]*r*1.6f+reach*std::cos(angle),cy+spot[1]*r*1.6f+reach*std::sin(angle));
-        }
-        SolidBrush fill(Color(alpha(120),214,46,52));
-        art.FillPolygon(&fill,star,10);
-    }
-    SolidBrush gloss(shade(RGB(255,255,255),alpha(60)));
-    art.FillEllipse(&gloss,cx-r*.58f,cy-r*.78f,r*.62f,r*.34f);
-}
-
 void rounded(GraphicsPath& path,float x,float y,float w,float h,float r) {
     r=std::min({r,w/2,h/2});
     path.AddArc(x,y,2*r,2*r,180,90);
