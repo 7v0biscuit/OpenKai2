@@ -28,6 +28,9 @@ inline constexpr FeatureSwitch feature_switches[]{
     {"game_presets", L"GAME DISPLAY PRESETS", L"per game settings preset display graphics resolution renderer each game",
      L"Keep separate display and graphics choices for each game, switched in when you pick or play it.",
      {L"Shared", L"Per game"}, 2},
+    {"menu_sounds", L"MENU SOUNDS", L"menu sounds sound effects click navigation audio beep",
+     L"Play soft sounds as you move, choose and go back in the launcher.",
+     {L"On", L"Off"}, 2},
 };
 
 inline constexpr std::size_t feature_count = sizeof(feature_switches) / sizeof(feature_switches[0]);

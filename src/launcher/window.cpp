@@ -573,6 +573,49 @@ void sampledVector(HDC dc,RECT area,Draw draw) {
 }
 // Windows draws GDI+ shapes on a window with anti-aliasing. Wine (and so Proton and Steam Deck) draws
 // them with hard stair-stepped edges, which turns circles into octagons and pills into lozenges.
+// Soft navigation sounds in the style of a console menu, made at start-up from sine tones, so the launcher
+// ships no sound files. Each is a short mono 16-bit WAV kept in memory.
+class MenuSounds {
+public:
+    enum Kind { move, category, confirm, back, count };
+    MenuSounds() {
+        make(move, {{1760.0, 0.0, 0.030}}, 0.16);
+        make(category, {{1320.0, 0.0, 0.050}, {1980.0, 0.012, 0.040}}, 0.15);
+        make(confirm, {{880.0, 0.0, 0.110}, {1318.5, 0.045, 0.140}}, 0.22);
+        make(back, {{987.8, 0.0, 0.070}, {659.3, 0.040, 0.090}}, 0.18);
+    }
+    void play(Kind kind) const {
+        if (kind < count && !sounds[kind].empty())
+            PlaySoundW(reinterpret_cast<LPCWSTR>(sounds[kind].data()), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    }
+private:
+    struct Tone { double hz, start, length; };
+    std::array<std::vector<unsigned char>, count> sounds;
+    void make(Kind kind, std::initializer_list<Tone> tones, double level) {
+        constexpr int rate = 44100;
+        double end = 0;
+        for (const auto &tone : tones) end = std::max(end, tone.start + tone.length);
+        const size_t frames = size_t(end * rate) + 64;
+        std::vector<double> mix(frames, 0.0);
+        for (const auto &tone : tones) {
+            const size_t first = size_t(tone.start * rate), length = size_t(tone.length * rate);
+            for (size_t i = 0; i < length && first + i < frames; ++i) {
+                const double t = double(i) / rate;
+                // A 2 ms rise and an exponential fall keep each tone free of clicks.
+                const double envelope = std::min(1.0, t / 0.002) * std::exp(-5.5 * t / tone.length);
+                mix[first + i] += std::sin(2 * 3.14159265358979 * tone.hz * t) * envelope;
+            }
+        }
+        auto &out = sounds[kind];
+        const auto put = [&](uint32_t value, int bytes) { for (int b = 0; b < bytes; ++b) out.push_back(uint8_t(value >> (8 * b))); };
+        const uint32_t data = uint32_t(frames * 2);
+        out.insert(out.end(), {'R', 'I', 'F', 'F'}); put(36 + data, 4);
+        out.insert(out.end(), {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '}); put(16, 4); put(1, 2); put(1, 2);
+        put(rate, 4); put(rate * 2, 4); put(2, 2); put(16, 2);
+        out.insert(out.end(), {'d', 'a', 't', 'a'}); put(data, 4);
+        for (double sample : mix) put(uint16_t(int16_t(std::clamp(sample * level, -1.0, 1.0) * 32767)), 2);
+    }
+};
 bool hardEdgedGdiplus() {
     static const bool wine=GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"wine_get_version")!=nullptr;
     return wine;
@@ -2353,6 +2396,8 @@ struct Window {
     static constexpr int gameplayPlayIds[]={PlayBudokai2,PlayBudokai25,PlayBudokai1,PlayBudokai3Original,PlayBudokai15};
     static constexpr const wchar_t* gameplayNames[]={L"Budokai 2",L"Budokai 2.5",L"Budokai 1",L"Budokai 3",L"Budokai 1.5"};
     bool continueShown() const {return settings.feature("continue_tile")==0 && settings.lastPlayed>0;}
+    MenuSounds menuSounds;
+    void menuSound(MenuSounds::Kind kind) const {if (settings.feature("menu_sounds")==0) menuSounds.play(kind);}
     // How strongly each game's own colour washes the home sky, indexed from PlayBudokai2.
     std::array<double,5> gameWash{};
     // The game selected on the home screen (counted from PlayBudokai2), or -1.
@@ -2949,12 +2994,14 @@ struct Window {
         auto& item=waveItem[size_t(selectedCategory.icon-PlayTab)];
         const int next=std::clamp(item+dy,0,int(selectedCategory.items.size())-1);
         if (category==waveCategory && item==next) return;
+        menuSound(category!=waveCategory ? MenuSounds::category : MenuSounds::move);
         waveCategory=category;
         item=next;
         startWave(true);
     }
     void waveActivate() {
         if (waveCategories.empty()) return;
+        menuSound(MenuSounds::confirm);
         const auto& category=waveCategories[size_t(waveCategory)];
         const auto& item=category.items[size_t(waveItem[size_t(category.icon-PlayTab)])];
         const int resolved=item.action==ContinueGame ? (continueResumesState() ? int(LoadState) : gameplayPlayIds[std::min(settings.gameplay,4u)]) : item.action;
@@ -16684,6 +16731,7 @@ struct Window {
         return false;
     }
     void goBackFromPage() {
+        if (page!=wavePage) menuSound(MenuSounds::back);
         if (page==finderPage) {returnFromFinder();return;}
         while (!pageHistory.empty() && (pageHistory.back()==page ||
             (pageHistory.back()==profileSetupPage && active_profile_index(settings)))) pageHistory.pop_back();
