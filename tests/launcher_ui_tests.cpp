@@ -581,6 +581,17 @@ int main(int argc,char** argv) {
                     GetWindowTextW(GetDlgItem(guide,111),trophies,2048);
                     require(std::wcsstr(trophies,L"Ready to Train") && !std::wcsstr(trophies,L"Weekly circuit"),
                             "Trophy search did not narrow the running game's progress");
+                    SetWindowTextW(GetDlgItem(guide,117),L"");
+                    SendMessageW(GetDlgItem(guide,122),BM_CLICK,0,0);
+                    SendMessageW(GetDlgItem(guide,122),BM_CLICK,0,0);
+                    GetWindowTextW(GetDlgItem(guide,111),trophies,2048);
+                    require(!std::wcsstr(trophies,L"Ready to Train"),"Completed filter included a locked trophy");
+                    SendMessageW(guide,WM_COMMAND,MAKEWPARAM(100,BN_CLICKED),0);
+                    SendMessageW(GetDlgItem(guide,123),BM_CLICK,0,0);
+                    wchar_t popups[80]{};
+                    GetWindowTextW(GetDlgItem(guide,123),popups,80);
+                    require(std::wstring(popups)==L"Resume pop-ups","Guide did not pause new pop-ups");
+                    SendMessageW(GetDlgItem(guide,123),BM_CLICK,0,0);
                     PostMessageW(GetDlgItem(guide,111),WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return !IsWindow(guide);},"Escape did not return from the overlay");
 
@@ -591,7 +602,7 @@ int main(int argc,char** argv) {
                         history+=L"Earlier message "+std::to_wstring(line)+L"\r\n";
                     const auto showTranscripts=[&] {
                         transcripts.show(game,false,HFONT(GetStockObject(DEFAULT_GUI_FONT)),RGB(255,174,80),GuideTab::messages,
-                            [&](GuideTab,const std::string& peer,const std::wstring&) {
+                            [&](GuideTab,const std::string& peer,const std::wstring&,unsigned) {
                                 GuideView view;
                                 view.title=L"Messages";
                                 view.friends={{"first",L"First friend"},{"second",L"Second friend"}};

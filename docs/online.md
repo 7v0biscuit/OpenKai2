@@ -512,3 +512,9 @@ The Guide keeps separate searches and selections for Players, Friends and Messag
 **Page actions** can reset the Rooms, Online Players, or Friends filters. In a
 conversation, **Latest** returns to the newest message when you are reading
 older replies.
+
+The Guide keeps each tab's search and filter when you move between tabs. Use
+Ctrl+Tab to cycle tabs, Ctrl+F to search, or Ctrl+R to reply in Messages.
+Ctrl+Shift+M opens Messages and Ctrl+Shift+F opens the Friends pop-out from the
+launcher. In Guide Notifications, **Pause pop-ups** silences on-screen alerts
+for the session. Inbox entries still arrive.
