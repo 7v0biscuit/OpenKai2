@@ -8,6 +8,7 @@
 #include <sstream>
 #include <utility>
 #include <vector>
+#include "launcher/features.h"
 
 namespace openkai2::launcher::ui {
 
@@ -255,7 +256,8 @@ struct SettingsLayout {
     bool list;
     int start=top;
     std::array<int,4> sections{};
-    static constexpr std::array<int,4> fields{7,9,8,12};
+    static constexpr int max_fields=12+int(feature_count);
+    static constexpr std::array<int,4> fields{7,9,8,12+int(feature_count)};
     struct SearchField { const wchar_t *label,*terms; };
     static constexpr SearchField catalog[4][12]={
         {{L"WINDOW MODE",L"window mode fullscreen borderless windowed"},
@@ -295,7 +297,12 @@ struct SettingsLayout {
          {L"LAUNCHER LAYOUT",L"launcher layout templates glass deck orbit prism strata midnight console home"},
          {L"GAME COVER",L"game cover picture box art"}}
     };
-    std::array<std::array<int,12>,4> visibleFields{};
+    // Launcher fields past the fixed twelve are the optional feature switches.
+    static constexpr SearchField entry(size_t group,size_t index) {
+        if (group==3 && index>=12) return {feature_switches[index-12].label,feature_switches[index-12].terms};
+        return catalog[group][index];
+    }
+    std::array<std::array<int,max_fields>,4> visibleFields{};
     std::array<int,4> visibleCount{};
     int results() const {
         return visibleCount[0]+visibleCount[1]+visibleCount[2]+visibleCount[3];
@@ -329,7 +336,7 @@ struct SettingsLayout {
             if (section>=0 && group!=size_t(section)) continue;
             const std::wstring_view category=names[group];
             for (int index=0;index<fields[group];++index) {
-                const std::wstring_view words=catalog[group][index].terms;
+                const std::wstring_view words=entry(group,size_t(index)).terms;
                 if (std::all_of(terms.begin(),terms.end(),[&](const auto& term) {
                     return category.find(term)!=std::wstring_view::npos || words.find(term)!=std::wstring_view::npos;
                 })) visibleFields[group][count++]=index;

@@ -212,6 +212,14 @@ Settings read_settings(const std::filesystem::path &file) {
             if (!row.fail() && (row >> std::ws, !row.eof()))
                 row >> s.launcherClock >> s.waveRibbons;
         }
+        else if (key == "feature") {
+            std::string name;
+            unsigned value = 0;
+            if (row >> name >> value) {
+                const auto index = feature_index(name);
+                if (index < feature_count && value < feature_switches[index].count) s.features[index] = value;
+            }
+        }
         else if (key == "wave_ball_stars") {
             unsigned stars = 0;
             if (row >> stars && stars >= 1 && stars <= 7)
@@ -615,6 +623,8 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         out << "\nlauncher_pins";
         for (const auto pin:s.launcherPins) out << ' ' << pin;
     }
+    for (std::size_t i = 0; i < feature_count; ++i)
+        if (s.features[i]) out << "\nfeature " << feature_switches[i].key << ' ' << s.features[i];
     const auto &view=s.views;
     out << "\nlauncher_views " << view.players << ' ' << view.friends << ' ' << view.mods << ' '
         << view.saves << ' ' << view.backupOrder << ' ' << view.notifications;

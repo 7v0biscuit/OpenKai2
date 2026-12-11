@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include <array>
+#include <cstddef>
+#include <string_view>
+
+namespace openkai2::launcher {
+
+// Optional launcher features that each have one switch in Settings > Launcher.
+// The first option is always the default; values are saved as "feature <key> <index>".
+struct FeatureSwitch {
+    std::string_view key;
+    const wchar_t *label, *terms, *hint;
+    std::array<const wchar_t *, 4> options;
+    unsigned count;
+};
+
+inline constexpr FeatureSwitch feature_switches[]{
+    {"continue_tile", L"CONTINUE TILE", L"continue resume last game home tile wave",
+     L"Show a Continue item first in the Game column that picks up your last game.",
+     {L"Shown", L"Hidden"}, 2},
+};
+
+inline constexpr std::size_t feature_count = sizeof(feature_switches) / sizeof(feature_switches[0]);
+
+inline constexpr std::size_t feature_index(std::string_view key) {
+    for (std::size_t i = 0; i < feature_count; ++i)
+        if (feature_switches[i].key == key) return i;
+    return feature_count;
+}
+
+}

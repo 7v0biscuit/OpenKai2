@@ -8,6 +8,7 @@
 #include "input_bindings.h"
 #include "speedrun_items.h"
 #include "launcher/appearance.h"
+#include "launcher/features.h"
 
 namespace openkai2::launcher {
 struct Settings {
@@ -120,6 +121,11 @@ struct Settings {
         unsigned players=0, friends=0, mods=0, saves=0, backupOrder=0, notifications=0;
     } views;
     CustomColors launcherColors = no_custom_colors();
+    std::array<unsigned, feature_count> features{};
+    unsigned feature(std::string_view key) const {
+        const auto index = feature_index(key);
+        return index < feature_count ? features[index] : 0u;
+    }
 };
 struct SplitAppearance {
     std::vector<std::string> names;

@@ -380,8 +380,12 @@ enum Id {
     DevGuideTab, DevPreviewGuide, DevRefreshPreview,
     OpenAppearance, AppearanceSlot, AppearanceName, LookStore, LookLoad, LookRename, LookClear,
     LookCopy, LookPaste, LookShuffle, LookShuffleFrame, LookShuffleCard, LookUseLauncherAccent, LookUndo,
-    CopyPublicProfile, SceneChoice, SceneApply, SceneShuffle, SceneNextBall, SceneUseProfileAccent, SceneUndo
+    CopyPublicProfile, SceneChoice, SceneApply, SceneShuffle, SceneNextBall, SceneUseProfileAccent, SceneUndo,
+    ContinueGame = 3000,
+    FeatureSwitchFirst = 3100
 };
+constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
+constexpr bool isFeatureSwitch(int id) {return id>=FeatureSwitchFirst && id<FeatureSwitchFirst+int(feature_count);}
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
               profilePage = 12, finderPage = 13, notificationsPage=14, helpPage=15, playerPage=16, wavePage=17, achievementsPage=18, playersPage=19, hostPage=20, friendsPage=21,
@@ -935,7 +939,7 @@ auto preferences(Settings &s) {
         s.textureFilter, s.upscaler, s.internalScale, s.hdTextures, s.music, s.vsync, s.cpuDifficulty,
         s.audio, s.volume, s.fpsCounter, s.randomizer, s.ps2LoadTimes, s.runAhead, s.highFrameRate, s.imageEffect, s.colorCorrection, s.hudLayout, s.brightness, s.launcherTheme, s.launcherAccent,
         s.launcherColors, s.startPage, s.discordPresence, s.discordLauncherActivity, s.helpHints, s.launcherInterface,
-        s.waveSky, s.waveEmblem, s.waveBallStars, s.launcherClock, s.waveRibbons, s.waveTemplate);
+        s.waveSky, s.waveEmblem, s.waveBallStars, s.launcherClock, s.waveRibbons, s.waveTemplate, s.features);
 }
 auto preferenceSnapshot(Settings& state) {
     return std::apply([](const auto&... values) {return std::make_tuple(values...);},preferences(state));
@@ -1329,11 +1333,16 @@ struct Window {
         {WindowMode,Resolution,Aspect,Fps,HighFrameRate,Vsync,Audio},
         {Renderer,Antialiasing,Filtering,Upscaler,InternalScale,ImageEffect,ColorCorrection,Brightness,ClearImage},
         {CpuDifficulty,HdTextures,Music,FpsCounter,RandomizerMode,LoadTimes,RunAhead,HudLayout},
-        {LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose}}};
+        [] {
+            std::vector<int> fields{LauncherTheme,LauncherAccent,StartPage,DiscordActivity,LauncherHints,LauncherInterface,WaveSky,WaveEmblem,LauncherClock,WaveRibbons,WaveTemplateChoice,CoverChoose};
+            for (std::size_t i=0;i<feature_count;++i) fields.push_back(featureSwitchId(i));
+            return fields;
+        }()}};
     struct Action { int id; const wchar_t *name; const wchar_t *keywords; int settingsPage=0; };
     const std::vector<Action> actions=[] {
         std::vector<Action> result{
         {Play, L"Play last selected game", L"start offline launch"},
+        {ContinueGame, L"Continue last game", L"resume continue last played save state"},
         {PlayBudokai1,L"Play Budokai 1",L"launch original first game"},
         {PlayBudokai15,L"Play Budokai 1.5",L"launch first game with budokai 3 battles"},
         {PlayBudokai2,L"Play Budokai 2",L"launch dragon world original"},
@@ -1388,7 +1397,7 @@ struct Window {
         };
         for (size_t section=0;section<settingsFields.size();++section) {
             for (size_t index=0;index<settingsFields[section].size();++index) {
-                const auto &field=ui::SettingsLayout::catalog[section][index];
+                const auto field=ui::SettingsLayout::entry(section,index);
                 result.push_back({settingsFields[section][index],field.label,field.terms,settingsDestinations[section+1]});
             }
         }
@@ -2263,6 +2272,31 @@ struct Window {
     struct WaveItem { int action; const wchar_t* title; const wchar_t* detail; int icon; };
     struct WaveCategory { int icon; const wchar_t* name; std::vector<WaveItem> items; };
     std::vector<WaveCategory> waveCategories;
+    std::wstring continueTitle;
+    static constexpr int gameplayPlayIds[]={PlayBudokai2,PlayBudokai25,PlayBudokai1,PlayBudokai3Original,PlayBudokai15};
+    static constexpr const wchar_t* gameplayNames[]={L"Budokai 2",L"Budokai 2.5",L"Budokai 1",L"Budokai 3",L"Budokai 1.5"};
+    bool continueShown() const {return settings.feature("continue_tile")==0 && settings.lastPlayed>0;}
+    bool continueResumesState() const {
+        return settings.gameplay==0 && !settings.speedrun && stateAge().has_value() && controls.count(LoadState) && IsWindowEnabled(controls.at(LoadState));
+    }
+    std::wstring continueDetail() const {
+        const auto since=std::max<int64_t>(0,int64_t(std::time(nullptr))-settings.lastPlayed);
+        const std::wstring when=since<120 ? L"just now" : since<3600 ? std::to_wstring(since/60)+L" min ago" :
+                                since<86400 ? std::to_wstring(since/3600)+L" h ago" : since<172800 ? L"yesterday" : std::to_wstring(since/86400)+L" days ago";
+        return L"Played "+when+(continueResumesState() ? L" \u00b7 Resumes your save state." : L" \u00b7 Starts from the title screen.");
+    }
+    void continueGame() {
+        if (busy() || running() || room) return;
+        if (continueResumesState()) {command(LoadState,BN_CLICKED);return;}
+        playGame(gameplayPlayIds[std::min(settings.gameplay,4u)]);
+    }
+    void applyFeatureSwitch(std::size_t index) {
+        const auto key=feature_switches[index].key;
+        if (key=="continue_tile") refreshWaveCategories();
+        status=L"Launcher feature updated.";
+        error=false;
+        (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+    }
     std::vector<WaveCategory> waveCategoryList() const {
         return {
             {PlayTab,L"Game",{{PlayBudokai1,L"Play Budokai 1",L"The first game from your Budokai USA ISO.",PlayTab},
@@ -2427,6 +2461,10 @@ struct Window {
             const auto found=std::find_if(all.begin(),all.end(),[tab](const WaveCategory& category){return category.icon==PlayTab+tab;});
             if (found!=all.end()) waveCategories.push_back(*found);
         }
+        continueTitle=L"Continue "+std::wstring(gameplayNames[std::min(settings.gameplay,4u)]);
+        if (continueShown())
+            for (auto& category:waveCategories)
+                if (category.icon==PlayTab) category.items.insert(category.items.begin(),{ContinueGame,continueTitle.c_str(),L"",PlayTab});
         const auto current=std::find_if(waveCategories.begin(),waveCategories.end(),
             [selected](const WaveCategory& category){return category.icon==selected;});
         waveCategory=current!=waveCategories.end() ? int(current-waveCategories.begin()) : 0;
@@ -2777,8 +2815,9 @@ struct Window {
         if (waveCategories.empty()) return;
         const auto& category=waveCategories[size_t(waveCategory)];
         const auto& item=category.items[size_t(waveItem[size_t(category.icon-PlayTab)])];
-        const int control=item.action>=PlayBudokai2 && item.action<=PlayBudokai3Original ? int(Play) : item.action;
-        if ((control==Play || control==LoadState) && !profileReady(item.action)) return;
+        const int resolved=item.action==ContinueGame ? (continueResumesState() ? int(LoadState) : gameplayPlayIds[std::min(settings.gameplay,4u)]) : item.action;
+        const int control=resolved>=PlayBudokai2 && resolved<=PlayBudokai3Original ? int(Play) : resolved;
+        if ((control==Play || control==LoadState) && !profileReady(resolved)) return;
         if ((control==Play || control==LoadState || control==VerifyIso || control==ChooseIso) &&
             !IsWindowEnabled(controls.at(control))) {
             status=item.action==VerifyIso && candidateIso.empty() ? L"Choose an ISO before verifying it."
@@ -3229,7 +3268,7 @@ struct Window {
             else navigationIcon(dc,action.icon,icon,i==item ? accent : soft,p(iconSize));
             const int x=cell.x+iconSize+22,y=cell.y+(tall ? (cell.height-39)/2 : 10),span=cell.x+cell.width-x-10;
             text(dc,action.title,x,y,span,24,tall ? fonts.strong : fonts.caption,light,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            if (tall) text(dc,action.action==Play ? playDetail() : action.detail,x,y+22,span,18,fonts.caption,soft,
+            if (tall) text(dc,action.action==Play ? playDetail() : action.action==ContinueGame ? continueDetail() : std::wstring(action.detail),x,y+22,span,18,fonts.caption,soft,
                            DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
         if (int(category.items.size())>home.capacity)
@@ -3353,7 +3392,7 @@ struct Window {
             const double crossing=offset<0 && offset>-1 ? 1.0-std::sin(-offset*3.1416)*0.8 : 1.0;
             const double alpha=columnAlpha*crossing*(offset<-0.5 ? 0.45 : 0.55+0.45*focus)*std::clamp(1.0-(std::fabs(offset)-3.5)*0.5,0.0,1.0);
             if(alpha<0.02)continue;
-            const auto cover=items[size_t(j)].action==PlayBudokai2 ? coverArt : nullptr;
+            const auto cover=items[size_t(j)].action==PlayBudokai2 || (items[size_t(j)].action==ContinueGame && settings.gameplay==0) ? coverArt : nullptr;
             const bool gameTile=cover!=nullptr;
             const int tile=gameTile ? int(p(40)+p(56)*focus) : int(p(40)+p(14)*focus);
             const RECT box{LONG(columnX-tile/2),LONG(cy-tile/2),LONG(columnX+tile/2),LONG(cy+tile/2)};
@@ -3378,7 +3417,7 @@ struct Window {
                 const int titleHeight=fontHeight(dc,fonts.heading),detailHeight=fontHeight(dc,fonts.caption),gap=2;
                 const int top=unscale(int(cy))-(titleHeight+gap+detailHeight)/2;
                 text(dc,items[size_t(j)].title,textX,top,textWidth,titleHeight+2,fonts.heading,titleTone,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-                text(dc,items[size_t(j)].action==Play ? playDetail() : std::wstring(items[size_t(j)].detail),textX,top+titleHeight+gap,textWidth,detailHeight+2,fonts.caption,fade(RGB(240,228,204),alpha*focus),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                text(dc,items[size_t(j)].action==Play ? playDetail() : items[size_t(j)].action==ContinueGame ? continueDetail() : std::wstring(items[size_t(j)].detail),textX,top+titleHeight+gap,textWidth,detailHeight+2,fonts.caption,fade(RGB(240,228,204),alpha*focus),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             } else {
                 const int lineHeight=fontHeight(dc,fonts.item);
                 text(dc,items[size_t(j)].title,textX,unscale(int(cy))-lineHeight/2,textWidth,lineHeight+2,fonts.item,titleTone,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -6191,6 +6230,11 @@ struct Window {
         std::vector<std::wstring> templateNames;
         for (const auto* name : ui::waveTemplates) templateNames.emplace_back(name);
         combo(WaveTemplateChoice,templateNames,int(settings.waveTemplate));
+        for (std::size_t i=0;i<feature_count;++i) {
+            const auto& feature=feature_switches[i];
+            combo(featureSwitchId(i),std::vector<std::wstring>(feature.options.begin(),feature.options.begin()+feature.count),int(settings.features[i]));
+            hint(featureSwitchId(i),feature.hint);
+        }
         hint(LauncherClock,L"How the clock at the top of the launcher shows the time.");
         hint(WaveTemplateChoice,L"Change the design of the entire Wave launcher.");
         hint(PreviewWaveTemplate,L"Preview this layout on Wave home. Ctrl+K finds Launcher settings.");
@@ -10622,7 +10666,7 @@ struct Window {
                  DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             for (int index=0;index<grid.visibleCount[group];++index) {
                 const auto cell=grid.label(top,index);
-                const auto label=ui::SettingsLayout::catalog[group][grid.visibleFields[group][index]].label;
+                const auto label=ui::SettingsLayout::entry(group,size_t(grid.visibleFields[group][index])).label;
                 if(grid.list) {
                     const int rowTop=top+ui::SettingsLayout::header+int(index)*ui::SettingsLayout::listRow;
                     if(index>0) {
@@ -16392,6 +16436,7 @@ struct Window {
             {DiscordActivity,settings.discord_activity_choice()},{LauncherHints,settings.helpHints ? 0 : 1},{LauncherInterface,int(settings.launcherInterface)},{WaveSky,int(settings.waveSky)},{WaveEmblem,settings.waveEmblem ? int(settings.waveBallStars) : 0},
             {LauncherClock,int(settings.launcherClock)},{WaveRibbons,galaxyIndex(settings.waveRibbons)},{WaveTemplateChoice,int(settings.waveTemplate)}};
         for (auto [id,value] : choices) SendMessageW(controls[id],CB_SETCURSEL,value,0);
+        for (std::size_t i=0;i<feature_count;++i) SendMessageW(controls[featureSwitchId(i)],CB_SETCURSEL,int(settings.features[i]),0);
     }
     bool focusSettingsResult() {
         if (!isSettingsPage(page) || textOf(SettingsSearch).empty()) return false;
@@ -16480,7 +16525,7 @@ struct Window {
         restorePageFocus();
     }
     bool pageActionEnabled(int id) const {
-        if (id>=PlayBudokai2 && id<=PlayBudokai3Original) return !busy() && !running() && !room;
+        if ((id>=PlayBudokai2 && id<=PlayBudokai3Original) || id==ContinueGame) return !busy() && !running() && !room && (id!=ContinueGame || settings.lastPlayed>0);
         if (id==VerifySelectedIso) return !candidateIso.empty() && !busy() && !running();
         if (id==UndoSettings) return !settingsUndo.empty();
         if (id==RedoSettings) return !settingsRedo.empty();
@@ -16597,6 +16642,7 @@ struct Window {
             return;
         if(id==PageBackAction && notification==BN_CLICKED) {goBackFromPage();return;}
         if(id>=PlayBudokai2 && id<=PlayBudokai3Original && notification==BN_CLICKED) {playGame(id);return;}
+        if(id==ContinueGame && notification==BN_CLICKED) {continueGame();return;}
         if(id==PageTools && notification==BN_CLICKED) {showPageActions();return;}
         if(id==SocialGuide && notification==BN_CLICKED) {openGuide(GuideTab::friends);return;}
         if(id==OpenGuide && notification==BN_CLICKED) {openGuide(GuideTab::messages);return;}
@@ -17914,6 +17960,14 @@ struct Window {
             const auto message=id == LauncherClock ? L"Clock changed." : L"Wave background changed.";
             commitPreferences(std::move(next),message);
             (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        if (isFeatureSwitch(id) && notification == CBN_SELCHANGE) {
+            const auto index=std::size_t(id-FeatureSwitchFirst);
+            Settings next=settings;
+            next.features[index]=unsigned(std::clamp(selected(id),0,int(feature_switches[index].count)-1));
+            commitPreferences(std::move(next));
+            applyFeatureSwitch(index);
             return;
         }
         if ((id == WaveSky || id == WaveEmblem) && notification == CBN_SELCHANGE) {
