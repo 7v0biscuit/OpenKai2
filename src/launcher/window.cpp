@@ -867,7 +867,7 @@ LRESULT CALLBACK player_card_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK friends_procedure(HWND, UINT, WPARAM, LPARAM);
 constexpr wchar_t friendsClass[]=L"OpenKai2.FriendsWindow";
 enum FriendsControl { FriendsQuery=1, FriendsRows, FriendsCard, FriendsBrowse, FriendsSend, FriendsClear,
-                      FriendsAvailable, FriendsCopy, FriendsMatch, FriendsPaste };
+                      FriendsAvailable, FriendsCopy, FriendsMatch, FriendsPaste, FriendsMessage };
 
 constexpr wchar_t playerCardClass[]=L"OpenKai2.PlayerCard";
 constexpr wchar_t toastClass[]=L"OpenKai2.Notification";
@@ -1586,6 +1586,7 @@ struct Window {
             settingsHeight=grid.height();
         }
         if (page == wavePage) return pageVisibleHeight();
+        if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
         return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 1024 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1060 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
@@ -1993,7 +1994,7 @@ struct Window {
         if ((event.pressed & accept) && padKeyboard.open(GetFocus(),fonts.body)) return;
         if (guide.contains(foreground)) {
             const auto focus=GetFocus();
-            if (event.pressed & back) guide.close();
+            if (event.pressed & back) guide.back();
             else if (event.pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER)) guide.cycle(event.pressed & XINPUT_GAMEPAD_LEFT_SHOULDER ? -1:1);
             else if (event.direction!=Direction::none) {
                 if (focus==GetDlgItem(foreground,110) && (event.direction==Direction::up || event.direction==Direction::down))
@@ -6618,12 +6619,13 @@ struct Window {
                 position(diagnostics[i],cell.x,cell.y,cell.width,cell.height);
             }
         } else if (page == finderPage) {
-            position(ActionSearch,contentLeft+30,212,content-144,24);
-            position(ActionClear,right-94,207,74,34);
-            position(ActionList, contentLeft + 20, 258, content - 40, h - 366);
+            const ui::FinderLayout finder(h);
+            position(ActionSearch,contentLeft+30,finder.search+5,content-144,24);
+            position(ActionClear,right-94,finder.search,74,34);
+            position(ActionList,contentLeft+20,finder.results,content-40,finder.listHeight());
             if (actionRows.empty()) conceal(ActionList);
-            position(ActionOpen, right - 160, h - 94, 140, 38);
-            if (!contextualFinder) position(ActionPin,right-314,h-94,144,38);
+            position(ActionOpen,right-160,finder.footer(),140,finder.actionHeight);
+            if (!contextualFinder) position(ActionPin,right-314,finder.footer(),144,finder.actionHeight);
         } else if(page==achievementsPage) {
             const int row=324,gap=12;
             position(RaGame,right-246,136,222,36);
@@ -10142,25 +10144,26 @@ struct Window {
             if (page != 0)
                 paintHeader(memory, w, content);
             if (page == finderPage) {
-                panelBox(memory, contentLeft, 112, contentLeft + content, pageHeight - 40);
+                const ui::FinderLayout finder(pageHeight);
+                panelBox(memory,contentLeft,finder.panelTop,contentLeft+content,pageHeight-10);
                 const int left=contentLeft+20;
-                fill(memory,{p(left),p(134),p(left+3),p(151)},gold);
-                heading(memory,contextualFinder ? pageTitle(finderReturnPage) : L"Quick access",left+13,128,content-220);
+                fill(memory,{p(left),p(finder.heading+6),p(left+3),p(finder.heading+23)},gold);
+                heading(memory,contextualFinder ? pageTitle(finderReturnPage) : L"Quick access",left+13,finder.heading,content-48);
                 const auto* hint=contextualFinder ? L"Search the actions available on this page." :
                     lastFinderQuery.empty() && (!recentActions.empty() || !settings.launcherPins.empty())
                     ? L"Pinned tools appear first, followed by recently used tools."
                     : L"Search for a page, setting, tool, or player. Pin frequently used actions.";
-                text(memory,hint,contentLeft+20,168,content-40,24,fonts.caption,muted,
+                text(memory,hint,left,finder.hint,content-40,24,fonts.caption,muted,
                      DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 const auto footer=contextualFinder ? std::wstring(L"↑ / ↓  Select     Enter  Run     Esc  Back") :
                     std::to_wstring(settings.launcherPins.size())+L" of "+
                     std::to_wstring(Settings::launcher_pin_limit)+L" pinned";
-                text(memory,footer,left,pageHeight-94,content-(contextualFinder ? 190 : 350),38,fonts.caption,muted,
+                text(memory,footer,left,finder.footer(),content-(contextualFinder ? 190 : 350),finder.actionHeight,fonts.caption,muted,
                      DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 if (actionRows.empty()) {
                     const auto empty=contextualFinder ? (lastFinderQuery.empty() ? L"No actions are available here." :
                         L"No actions match your search.") : L"No matching results. Try a shorter name or a profile ID.";
-                    text(memory,empty,contentLeft+40,278,content-80,48,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
+                    text(memory,empty,contentLeft+40,finder.results+14,content-80,48,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
                 }
             } else if (page==profileGalleryPage) {
                 paintProfileGallery(memory,content);
@@ -13210,9 +13213,11 @@ struct Window {
         GuideView view;
         view.title=L"OpenKai2 Guide";
         const auto unread=unreadMessages();
+        view.canOpenUnread=tab==GuideTab::messages && unread && !firstUnreadFriend().empty();
         if (unread) view.title+=L"  ·  "+std::to_wstring(unread)+L" unread";
         view.hint=L"Ctrl+1–5 switches tabs  ·  ";
         if (tab==GuideTab::friends || tab==GuideTab::messages || tab==GuideTab::players) view.hint+=L"Ctrl+F searches players  ·  ";
+        if (tab==GuideTab::achievements) view.hint+=L"Ctrl+F searches trophies and challenges  ·  ";
         if (tab==GuideTab::messages && unread) view.hint+=L"Ctrl+U opens unread  ·  ";
         view.hint+=gameGuideOpen ? L"Esc returns to game" : L"Esc closes";
         if (!guideStatus.empty()) view.hint=guideStatus;
@@ -13236,7 +13241,7 @@ struct Window {
             }
             if (toastHistory.empty()) view.detail+=L"You're all caught up.";
         } else if (tab==GuideTab::achievements) {
-            view.detail=guideAchievements();
+            view.detail=guideAchievements(query);
             if (!running()) view.primary=L"Open achievements";
         } else if (tab==GuideTab::players) {
             const auto filter=searchText(trimmed(query));
@@ -13313,45 +13318,58 @@ struct Window {
         if (!localtime_s(&local,&time)) std::wcsftime(label,std::size(label),L"%b %d, %H:%M",&local);
         return label;
     }
-    std::wstring guideAchievements() const {
+    std::wstring guideAchievements(const std::wstring& query) const {
         const auto game=running() ? gameGuideGame : achievementGame;
+        const auto filter=searchText(trimmed(query));
         auto text=wide(achievements::game_name(game))+L" trophies\r\n\r\n";
+        const auto headingLength=text.size();
+        std::wstring section;
+        auto append=[&](std::wstring title,std::wstring detail) {
+            if (!matchesSearch(searchText(title+L" "+detail),filter)) return;
+            if (!section.empty()) {
+                text+=section+L"\r\n";
+                section.clear();
+            }
+            text+=title+detail+L"\r\n";
+        };
         const auto weekly=achievements::load_companion(achievements::companion_path(inboxOwner,game));
         const auto week=achievements::circuit_week(std::time(nullptr));
         const auto &drill=achievements::weekly_drill(game,week);
-        text+=L"Weekly circuit  ·  "+wide(drill.label)+L"  ·  "+std::to_wstring(weekly.week==week ? weekly.weeklyCount:0)+L"/"+std::to_wstring(drill.goal)+L"  ·  "+std::to_wstring(drill.reward)+L" XP\r\n\r\n";
+        append(L"Weekly circuit",L"  ·  "+wide(drill.label)+L"  ·  "+std::to_wstring(weekly.week==week ? weekly.weeklyCount:0)+L"/"+std::to_wstring(drill.goal)+L"  ·  "+std::to_wstring(drill.reward)+L" XP");
         const auto month=achievements::challenge_month(std::time(nullptr));
-        text+=L"Weekly challenges\r\n";
+        section=L"\r\nWeekly challenges";
         for (const auto *challenge:achievements::weekly_challenges(game,week))
-            text+=(achievements::weekly_value(weekly,*challenge,week)>=challenge->goal ? L"✓  " : L"○  ")+wide(challenge->title)+L"  ·  "+wide(challenge->description)+L"  ·  "+challengeAmount(*challenge,achievements::weekly_value(weekly,*challenge,week))+L"\r\n";
-        text+=L"\r\nMonthly challenges  ·  "+wide(achievements::month_theme(month))+L"  ·  "+wide(achievements::month_name(month))+L"\r\n";
+            append((achievements::weekly_value(weekly,*challenge,week)>=challenge->goal ? L"✓  " : L"○  ")+wide(challenge->title),
+                   L"  ·  "+wide(challenge->description)+L"  ·  "+challengeAmount(*challenge,achievements::weekly_value(weekly,*challenge,week)));
+        section=L"\r\nMonthly challenges  ·  "+wide(achievements::month_theme(month))+L"  ·  "+wide(achievements::month_name(month));
         for (const auto *challenge:achievements::monthly_challenges(game,month))
-            text+=(achievements::monthly_value(weekly,*challenge,month)>=challenge->goal ? L"✓  " : L"○  ")+wide(challenge->title)+L"  ·  "+wide(challenge->description)+L"  ·  "+challengeAmount(*challenge,achievements::monthly_value(weekly,*challenge,month))+L"\r\n";
-        text+=L"\r\n";
+            append((achievements::monthly_value(weekly,*challenge,month)>=challenge->goal ? L"✓  " : L"○  ")+wide(challenge->title),
+                   L"  ·  "+wide(challenge->description)+L"  ·  "+challengeAmount(*challenge,achievements::monthly_value(weekly,*challenge,month)));
+        section=L"\r\nOpenKai2 trophies";
         if (game==achievements::Game::budokai2) {
             const auto progress=achievements::load(achievements::progress_path());
             for (const auto &entry:achievements::definitions)
-                text+=(progress.has(entry.id) ? L"✓  " : L"○  ")+wide(entry.title)+L"  ·  "+wide(entry.description)+L"\r\n";
+                append((progress.has(entry.id) ? L"✓  " : L"○  ")+wide(entry.title),L"  ·  "+wide(entry.description));
         } else {
-            const auto progress=achievements::load_companion(achievements::companion_path(inboxOwner,game));
             for (const auto &entry:achievements::companion_definitions) {
-                const auto value=std::min(progress.value(entry),entry.goal);
-                text+=(value==entry.goal ? L"✓  " : L"○  ")+wide(entry.title)+L"  ·  "+wide(entry.description);
+                const auto value=std::min(weekly.value(entry),entry.goal);
+                auto detail=L"  ·  "+wide(entry.description);
                 if (value<entry.goal) {
                     const bool seconds=entry.goal>=60;
-                    text+=L"  ("+std::to_wstring(value)+L"/"+std::to_wstring(entry.goal)+(seconds ? L" sec)" : L")");
+                    detail+=L"  ("+std::to_wstring(value)+L"/"+std::to_wstring(entry.goal)+(seconds ? L" sec)" : L")");
                 }
-                text+=L"\r\n";
+                append((value==entry.goal ? L"✓  " : L"○  ")+wide(entry.title),std::move(detail));
             }
         }
         if (!settings.raToken.empty()) {
             const auto set=retro::load_cache(retro::cache_path(achievements::disc_number(game)));
             if (set.ok) {
-                text+=L"\r\nRetroAchievements  ·  "+std::to_wstring(set.earned())+L" / "+std::to_wstring(set.points())+L" points\r\n\r\n";
+                section=L"\r\nRetroAchievements  ·  "+std::to_wstring(set.earned())+L" / "+std::to_wstring(set.points())+L" points";
                 for (const auto &entry:set.entries)
-                    text+=(entry.unlocked ? L"✓  " : L"○  ")+wide(entry.title)+L"\r\n";
+                    append((entry.unlocked ? L"✓  " : L"○  ")+wide(entry.title),{});
             }
         }
+        if (text.size()==headingLength) text+=L"No trophies or challenges match your search.";
         return text;
     }
     void guideAction(GuideAction action,GuideTab tab,const std::string &peer,const std::wstring &text) {
@@ -13400,14 +13418,14 @@ struct Window {
             }
         } catch (const std::exception &problem) { guideStatus=wide(problem.what()); }
     }
-    void openGuide(GuideTab tab,HWND game=nullptr) {
+    void openGuide(GuideTab tab,HWND game=nullptr,HWND sourceWindow=nullptr) {
         gameGuideOpen=game!=nullptr;
         if (game) {
             const auto mode=reinterpret_cast<uintptr_t>(GetPropW(game,L"OpenKai2.GameMode"));
             if (mode && mode<=5) gameGuideGame=achievements::Game(mode-1);
         }
         guideStatus.clear();
-        guide.show(game ? game : hwnd,gameGuideOpen,fonts.body,orange,tab,
+        guide.show(game ? game : sourceWindow ? sourceWindow : hwnd,gameGuideOpen,fonts.body,orange,tab,
             [this](GuideTab current,const std::string &peer,const std::wstring &query) { return guideView(current,peer,query); },
             [this](GuideAction action,GuideTab current,const std::string &peer,const std::wstring &text) { guideAction(action,current,peer,text); });
     }
@@ -14311,6 +14329,7 @@ struct Window {
         EnableWindow(GetDlgItem(friendsWindow,FriendsClear),GetWindowTextLengthW(GetDlgItem(friendsWindow,FriendsQuery))>0);
         EnableWindow(GetDlgItem(friendsWindow,FriendsCard),selected!=nullptr);
         EnableWindow(GetDlgItem(friendsWindow,FriendsCopy),selected!=nullptr);
+        EnableWindow(GetDlgItem(friendsWindow,FriendsMessage),selected && isFriend(selected->id) && !isBlocked(selected->id));
         const auto matchButton=GetDlgItem(friendsWindow,FriendsMatch);
         const std::wstring matchLabel=match==PlayerMatch::join ? L"Join room" : L"Invite";
         wchar_t existing[32]{};
@@ -14438,7 +14457,7 @@ struct Window {
             openOnlineSection(1,OnlinePeopleSearch);
             return;
         }
-        if (action==FriendsCard || action==FriendsCopy || action==FriendsMatch) {
+        if (action==FriendsCard || action==FriendsCopy || action==FriendsMatch || action==FriendsMessage) {
             const auto selected=selectedFriendInPopout();
             if (!selected) return;
             const auto id=selected->id, name=selected->name;
@@ -14449,6 +14468,11 @@ struct Window {
             } else if (action==FriendsCopy) {
                 friendsWindowStatus=copyText(wide(id)) ? L"Profile ID copied." : L"Could not access the clipboard.";
                 InvalidateRect(friendsWindow,nullptr,FALSE);
+            } else if (action==FriendsMessage) {
+                if (isFriend(id) && !isBlocked(id)) {
+                    openGuide(GuideTab::messages,nullptr,friendsWindow);
+                    guide.open_conversation(id);
+                }
             } else {
                 const auto match=playerMatch(id);
                 if (match==PlayerMatch::unavailable) {refreshFriendsActions();return;}
@@ -14935,6 +14959,7 @@ struct Window {
         restorePageFocus();
     }
     bool pageActionEnabled(int id) const {
+        if (id>=PlayBudokai2 && id<=PlayBudokai3Original) return !busy() && !running() && !room;
         if (id==VerifySelectedIso) return !candidateIso.empty() && !busy() && !running();
         if (id==UndoSettings) return !settingsUndo.empty();
         if (id==RedoSettings) return !settingsRedo.empty();
@@ -14962,8 +14987,12 @@ struct Window {
                 if (pageActionEnabled(item.command)) pageActions.push_back(item);
         };
         switch (page) {
-        case 0: case wavePage: add({{ChooseIso,L"Choose game ISO…"},{VerifySelectedIso,L"Verify selected ISO"},
-                     {HomeSaves,L"Saves & backups"},{HomeControls,L"Controls"},{OpenAchievements,L"Achievements"}});break;
+        case 0: case wavePage:
+            for (const auto& action:actions)
+                if (action.id>=PlayBudokai2 && action.id<=PlayBudokai3Original) add({{action.id,action.name}});
+            add({{ChooseIso,L"Choose game ISO…"},{VerifySelectedIso,L"Verify selected ISO"},
+                 {HomeSaves,L"Saves & backups"},{HomeControls,L"Controls"},{OpenAchievements,L"Achievements"}});
+            break;
         case onlinePage: add({{FocusOnlineSearch,L"Focus room search"},{RefreshRooms,L"Refresh rooms"},
                               {JoinRoom,L"Join selected room"},{RoomCopyDetails,L"Copy selected room details"},
                               {ResetOnlineView,L"Reset room filters"},{FriendsPopout,L"Pop-out friends"}});break;
@@ -16877,6 +16906,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         add(FriendsCopy,L"BUTTON",L"Copy ID",BS_OWNERDRAW);
         add(FriendsMatch,L"BUTTON",L"Invite",BS_OWNERDRAW);
         add(FriendsPaste,L"BUTTON",L"Paste ID",BS_OWNERDRAW);
+        add(FriendsMessage,L"BUTTON",L"Message",BS_OWNERDRAW);
         return 0;
     }
     case WM_GETMINMAXINFO: {
@@ -16887,7 +16917,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
     case WM_DPICHANGED: {
         if (HIWORD(wp)) window->friendsDpi=HIWORD(wp);
         window->friendsFonts.make(window->friendsDpi);
-        for (int id=FriendsQuery;id<=FriendsPaste;++id)
+        for (int id=FriendsQuery;id<=FriendsMessage;++id)
             SendMessageW(GetDlgItem(hwnd,id),WM_SETFONT,WPARAM(window->friendsFonts.body),TRUE);
         SendMessageW(GetDlgItem(hwnd,FriendsRows),LB_SETITEMHEIGHT,0,scale(43));
         const auto& bounds=*reinterpret_cast<const RECT*>(lp);
@@ -16903,10 +16933,11 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         MoveWindow(GetDlgItem(hwnd,FriendsAvailable),margin,scale(102),scale(132),scale(32),TRUE);
         MoveWindow(GetDlgItem(hwnd,FriendsPaste),rail ? margin:scale(156),scale(rail ? 146:102),scale(86),scale(32),TRUE);
         MoveWindow(GetDlgItem(hwnd,FriendsRows),margin+rail,scale(rail ? 59:146),inner-rail,std::max(0,height-scale(rail ? 191:278)),TRUE);
-        const int actions[][3]={{FriendsCard,FriendsMatch,FriendsCopy},{FriendsBrowse,FriendsSend,FriendsClear}};
+        const int actions[][4]={{FriendsCard,FriendsMessage,FriendsMatch,FriendsCopy},{FriendsBrowse,FriendsSend,FriendsClear}};
         for (int row=0;row<2;++row) {
-            for (int column=0;column<3;++column) {
-                const auto cell=ui::actionCell(margin,inner,height-scale(94-row*41),column,3,scale(34),scale(8));
+            const int columns=row==0 ? 4 : 3;
+            for (int column=0;column<columns;++column) {
+                const auto cell=ui::actionCell(margin,inner,height-scale(94-row*41),column,columns,scale(34),scale(8));
                 MoveWindow(GetDlgItem(hwnd,actions[row][column]),cell.x,cell.y,cell.width,cell.height,TRUE);
             }
         }
@@ -16926,7 +16957,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             window->friendsWindowAction(FriendsCard);
         } else if (LOWORD(wp)==FriendsRows && HIWORD(wp)==LBN_SELCHANGE) {
             window->refreshFriendsActions();
-        } else if (LOWORD(wp)>=FriendsCard && LOWORD(wp)<=FriendsPaste && HIWORD(wp)==BN_CLICKED) {
+        } else if (LOWORD(wp)>=FriendsCard && LOWORD(wp)<=FriendsMessage && HIWORD(wp)==BN_CLICKED) {
             window->friendsWindowAction(LOWORD(wp));
         }
         return 0;
@@ -17012,7 +17043,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 (window->friendsWindowRows.empty() ? (window->friendsAvailableOnly ?
                  L"No available friends match. Switch to All friends to see saved profiles." :
                  L"No matching friends. Search or add by profile ID.") :
-                 L"Enter  Open card    ·    Ctrl+C  Copy ID    ·    Ctrl+F  Search") : window->friendsWindowStatus;
+                 L"Enter  Player card    ·    Ctrl+M  Message    ·    Ctrl+F  Search") : window->friendsWindowStatus;
             text(footer,{scale(16),client.bottom-scale(125),client.right-scale(16),client.bottom-scale(98)},
                  window->friendsFonts.caption,muted,DT_LEFT);
             const auto& r=paint.rcPaint;
@@ -17742,6 +17773,7 @@ int run_window(const LaunchDiscs &discs,unsigned guideProcess) {
                          {FCONTROL | FVIRTKEY, 'K', FindAction},
                          {FCONTROL | FSHIFT | FVIRTKEY, 'K', PageTools},
                          {FCONTROL | FVIRTKEY, 'M', OpenGuide},
+                         {FCONTROL | FSHIFT | FVIRTKEY, 'F', FriendsPopout},
                          {FCONTROL | FSHIFT | FVIRTKEY, 'N', OpenNotifications},
                          {FCONTROL | FSHIFT | FVIRTKEY, 'D', OpenDeveloperStudio},
                          {FCONTROL | FVIRTKEY, 'R', RefreshCurrentPage},
@@ -17782,6 +17814,10 @@ int run_window(const LaunchDiscs &discs,unsigned guideProcess) {
                 }
                 if (message.wParam=='C' && message.hwnd==GetDlgItem(state.friendsWindow,FriendsRows)) {
                     state.friendsWindowAction(FriendsCopy);
+                    continue;
+                }
+                if (message.wParam=='M') {
+                    state.friendsWindowAction(FriendsMessage);
                     continue;
                 }
             }

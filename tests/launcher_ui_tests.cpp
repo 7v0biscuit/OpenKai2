@@ -576,6 +576,11 @@ int main(int argc,char** argv) {
                     GetWindowTextW(GetDlgItem(guide,111),trophies,2048);
                     require(std::wcsstr(trophies,L"Budokai 3 trophies") && std::wcsstr(trophies,L"Ready to Train"),
                             "The Guide did not show the running game's trophies");
+                    require(IsWindowVisible(GetDlgItem(guide,117)),"In-game trophies did not offer search");
+                    SetWindowTextW(GetDlgItem(guide,117),L"ready train");
+                    GetWindowTextW(GetDlgItem(guide,111),trophies,2048);
+                    require(std::wcsstr(trophies,L"Ready to Train") && !std::wcsstr(trophies,L"Weekly circuit"),
+                            "Trophy search did not narrow the running game's progress");
                     PostMessageW(GetDlgItem(guide,111),WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return !IsWindow(guide);},"Escape did not return from the overlay");
 
@@ -609,6 +614,22 @@ int main(int argc,char** argv) {
                     transcripts.close();
                     chat=showTranscripts();
                     require(scrollLine()==earlier,"Reopening the Guide lost the conversation reading position");
+                    SetWindowPos(chat,nullptr,0,0,540,390,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+                    require(IsWindowVisible(GetDlgItem(chat,110)) && !IsWindowVisible(GetDlgItem(chat,111)),
+                            "The narrow Guide did not start with a full-width roster");
+                    transcripts.open_conversation("first");
+                    require(!IsWindowVisible(GetDlgItem(chat,110)) && IsWindowVisible(GetDlgItem(chat,112)),
+                            "Opening a narrow conversation did not make room for the composer");
+                    SendMessageW(GetDlgItem(chat,120),BM_CLICK,0,0);
+                    require(IsWindowVisible(GetDlgItem(chat,110)) && !IsWindowVisible(GetDlgItem(chat,112)),
+                            "The narrow Guide could not return to its roster");
+                    RECT compactBounds{};
+                    GetWindowRect(chat,&compactBounds);
+                    transcripts.close();
+                    chat=showTranscripts();
+                    RECT reopenedBounds{};
+                    GetWindowRect(chat,&reopenedBounds);
+                    require(EqualRect(&compactBounds,&reopenedBounds),"The desktop Guide lost its window size or position");
                     transcripts.close();
                 } catch (...) {failure=std::current_exception();}
                 if (game) DestroyWindow(game);
@@ -801,6 +822,15 @@ int main(int argc,char** argv) {
                     wait_until([&]{return IsWindowVisible(popup) && !IsWindowVisible(card());},
                                "Closing the player card did not return to the pop-out");
                     require(SendMessageW(popupRows,LB_GETCURSEL,0,0)==1,"Returning from a card lost the pop-out selection");
+                    const auto messageFriend=GetDlgItem(popup,11);
+                    require(IsWindowVisible(messageFriend) && IsWindowEnabled(messageFriend),
+                            "Friends did not offer direct access to the selected conversation");
+                    SendMessageW(messageFriend,BM_CLICK,0,0);
+                    wait_until([&]{social=FindWindowW(L"OpenKai2.Guide",nullptr);return IsWindowVisible(social);},
+                               "Message from Friends did not open the Guide");
+                    require(IsWindowVisible(popup) && IsWindowVisible(GetDlgItem(social,112)),
+                            "Messaging replaced Friends or did not show the composer");
+                    SendMessageW(social,WM_CLOSE,0,0);
                     const std::wstring recipientId(recipient.id.begin(),recipient.id.end());
                     write_test_clipboard(window,recipientId);
                     SendMessageW(GetDlgItem(popup,10),BM_CLICK,0,0);
@@ -1539,14 +1569,22 @@ int main(int argc,char** argv) {
                 key_press('K',VK_CONTROL,VK_SHIFT);
                 wait_until([&]{return IsWindowVisible(GetDlgItem(w,1101)) && IsWindowVisible(GetDlgItem(w,1102));},
                            "Ctrl+Shift+K did not open Play actions");
+                wait_until([&]{return IsWindowVisible(GetDlgItem(w,1103));},
+                           "The Page Actions run button required scrolling the page");
+                SCROLLINFO actionsView{sizeof(actionsView),SIF_ALL};
+                page_scroll(w,actionsView);
+                require(actionsView.nMax+1<=int(actionsView.nPage),"The actions page was taller than its viewport");
                 require(SendMessageW(GetDlgItem(w,1102),LB_FINDSTRINGEXACT,WPARAM(-1),LPARAM(L"Controls"))!=LB_ERR,
                         "Play actions did not contain their Controls shortcut");
+                require(SendMessageW(GetDlgItem(w,1102),LB_FINDSTRINGEXACT,WPARAM(-1),LPARAM(L"Play Budokai 2.5"))!=LB_ERR,
+                        "Play actions did not offer selection by title");
                 click(w,1100); // Use Find all here. Ctrl+K is exercised independently from the Controls page.
                 wait_until([&]{
                     wchar_t title[128]{};
                     GetWindowTextW(w,title,int(std::size(title)));
                     return std::wcsstr(title,L"Find an action")!=nullptr;
                 },"Find all did not switch to Quick Access");
+                require(IsWindowVisible(GetDlgItem(w,1593)),"Quick Access pins were clipped at the bottom of the page");
                 SetWindowTextW(GetDlgItem(w,1101),L"controls");
                 require(SendMessageW(GetDlgItem(w,1102),LB_GETCOUNT,0,0)==1,"Action search did not narrow the results");
                 reveal_control(GetDlgItem(w,1593));
