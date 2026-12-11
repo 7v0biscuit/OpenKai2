@@ -46,6 +46,11 @@ inline const wchar_t* profileCompositionName(ProfileComposition composition) {
     return names[static_cast<unsigned>(composition)];
 }
 
+// Allow for the outer facets and their highlights.
+constexpr int profileFrameExtent(int portraitRadius) {
+    return ((portraitRadius+portraitRadius/8)*88+63)/64+3;
+}
+
 struct ProfileIdentityLayout {
     int portraitX,portraitY,radius;
     Cell copy;
@@ -54,26 +59,28 @@ struct ProfileIdentityLayout {
     ProfileIdentityLayout(Cell cover,ProfileComposition composition) {
         const int right=cover.x+cover.width, bottom=cover.y+cover.height;
         const int padding=std::clamp(cover.width/32,12,26);
-        const bool spacious=cover.height>=126;
-        radius=std::clamp(std::min(cover.height/3,cover.width/9),18,66);
+        radius=std::clamp(std::min({(cover.height-10)/3,cover.width/9,66}),16,66);
         portraitY=cover.y+cover.height/2;
-        if (composition==ProfileComposition::orbit && spacious) {
+        if (composition==ProfileComposition::orbit && cover.height>=126) {
             centered=true;
-            radius=std::clamp(cover.height/6,22,46);
+            radius=std::clamp((cover.height-90)/3,16,34);
+            const int extent=profileFrameExtent(radius);
             portraitX=cover.x+cover.width/2;
-            portraitY=cover.y+radius+12;
-            const int copyTop=portraitY+radius+9;
+            portraitY=cover.y+extent+5;
+            const int copyTop=portraitY+extent+5;
             copy={cover.x+padding,copyTop,cover.width-2*padding,bottom-copyTop-7};
         } else if (composition==ProfileComposition::split || composition==ProfileComposition::panorama) {
             const bool panorama=composition==ProfileComposition::panorama;
-            if (panorama) radius=std::max(18,radius*4/5);
-            portraitX=right-padding-radius-(panorama ? cover.width/10 : 0);
-            if (panorama) portraitY=bottom-padding-radius;
+            if (panorama) radius=std::max(16,radius*4/5);
+            const int extent=profileFrameExtent(radius);
+            portraitX=right-padding-extent-(panorama ? cover.width/14 : 0);
+            if (panorama) portraitY=bottom-extent-8;
             const int copyTop=cover.y+(panorama ? padding : std::max(9,cover.height/7));
-            copy={cover.x+padding,copyTop,portraitX-radius-cover.x-2*padding,bottom-copyTop-8};
+            copy={cover.x+padding,copyTop,portraitX-extent-cover.x-padding-9,bottom-copyTop-8};
         } else {
-            portraitX=cover.x+padding+radius;
-            const int copyLeft=portraitX+radius+padding;
+            const int extent=profileFrameExtent(radius);
+            portraitX=cover.x+padding+extent;
+            const int copyLeft=portraitX+extent+9;
             const int copyTop=cover.y+std::max(8,cover.height/8);
             copy={copyLeft,copyTop,right-copyLeft-padding,bottom-copyTop-8};
         }
@@ -81,15 +88,25 @@ struct ProfileIdentityLayout {
 };
 
 struct ProfileGalleryLayout {
-    static constexpr int toolbarTop=118,controlsTop=170,previewTop=245,cardHeight=248,gap=18;
+    static constexpr int toolbarTop=118,controlsTop=166,previewTop=252,cardHeight=260,gap=18;
     int left,width;
     bool stacked;
     explicit ProfileGalleryLayout(int x,int span):left(x),width(span),stacked(span<850) {}
+    bool stackedControls() const {return width<700;}
+    int toolbarBottom() const {return stackedControls() ? 274 : 224;}
+    Cell control(int slot) const {
+        if (stackedControls())
+            return actionCell(left+8,width-16,slot<2 ? controlsTop : controlsTop+51,slot%2,2,37,10);
+        const int actions=290;
+        if (slot>=2) return actionCell(left+width-actions,actions-8,controlsTop,slot-2,2,37,10);
+        return actionCell(left+8,width-actions-26,controlsTop,slot,2,37,12);
+    }
     Cell preview(int side) const {
-        if (stacked) return {left,previewTop+side*(cardHeight+gap+32),width,cardHeight};
+        const int y=previewTop+(stackedControls() ? 50 : 0);
+        if (stacked) return {left,y+side*(cardHeight+gap+32),width,cardHeight};
         const int first=(width-gap)/2;
-        return side==0 ? Cell{left,previewTop,first,cardHeight} :
-            Cell{left+first+gap,previewTop,width-first-gap,cardHeight};
+        return side==0 ? Cell{left,y,first,cardHeight} :
+            Cell{left+first+gap,y,width-first-gap,cardHeight};
     }
     int height() const { const auto last=preview(1);return last.y+last.height+75; }
 };

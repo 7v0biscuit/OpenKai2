@@ -1216,23 +1216,35 @@ int main(int argc,char** argv) {
                     const auto galleryDesign=GetDlgItem(w,1573);
                     wait_until([&]{return IsWindowVisible(galleryDesign);},"The card gallery did not open");
                     require(SendMessageW(galleryDesign,CB_GETCOUNT,0,0)==16,"The gallery omitted card designs");
+                    const auto galleryFrame=GetDlgItem(w,1662);
+                    require(IsWindowVisible(galleryFrame) && SendMessageW(galleryFrame,CB_GETCOUNT,0,0)==16,
+                            "The card gallery omitted frame previews");
+                    SendMessageW(galleryDesign,CB_SETCURSEL,13,0);
+                    command(1573,CBN_SELCHANGE);
+                    require(!IsWindowEnabled(GetDlgItem(w,1574)),"The gallery allowed an unchanged look");
+                    SendMessageW(galleryFrame,CB_SETCURSEL,4,0);
+                    command(1662,CBN_SELCHANGE);
+                    require(IsWindowEnabled(GetDlgItem(w,1574)),"A frame-only change did not enable Apply");
                     SendMessageW(galleryDesign,CB_SETCURSEL,6,0);
                     command(1573,CBN_SELCHANGE);
-                    require(read_settings(settings_path()).profileStyles[0].backdrop==13,
-                            "Comparing a card design changed the saved profile");
+                    const auto storedCard=read_settings(settings_path()).profileStyles[0];
+                    require(storedCard.backdrop==13 && storedCard.frame==13,
+                            "Comparing a banner and frame changed the saved profile");
                     command(1577);
                     const auto galleryPopout=FindWindowExW(w,nullptr,L"OpenKai2.PlayerCard",nullptr);
                     require(IsWindowVisible(galleryPopout),"The gallery did not open its pop-out preview");
                     wchar_t back[64]{};
                     GetWindowTextW(GetDlgItem(galleryPopout,1453),back,int(std::size(back)));
-                    require(std::wstring(back)==L"Back to gallery" && SendMessageW(GetDlgItem(w,1329),CB_GETCURSEL,0,0)==13,
+                    require(std::wstring(back)==L"Back to gallery" && SendMessageW(GetDlgItem(w,1329),CB_GETCURSEL,0,0)==13 &&
+                            SendMessageW(GetDlgItem(w,1328),CB_GETCURSEL,0,0)==13,
                             "Pop-out preview edited the profile or lost its return path");
                     SendMessageW(GetDlgItem(galleryPopout,1450),BM_CLICK,0,0);
                     command(1574);
                     wait_until([&]{return !IsWindowVisible(galleryDesign);},"Applying a card design did not return to the editor");
                     require(SendMessageW(GetDlgItem(w,1329),CB_GETCURSEL,0,0)==6 &&
+                            SendMessageW(GetDlgItem(w,1328),CB_GETCURSEL,0,0)==4 &&
                             read_settings(settings_path()).profileStyles[0].backdrop==13,
-                            "The gallery did not stage its choice as a draft");
+                            "The gallery did not stage both choices as one draft");
                     command(1641);
                     wait_until([&]{return IsWindowVisible(GetDlgItem(w,1650));},"Appearance Studio did not open from Profile");
                     SetWindowTextW(GetDlgItem(w,1643),L"Training preset");

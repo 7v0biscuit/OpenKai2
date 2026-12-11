@@ -65,12 +65,13 @@ int main() {
                 for (const int width:{340,530,850,1260}) {
                     for (const int height:{102,156,238}) {
                         const ui::ProfileIdentityLayout card({40,30,width,height},ui::profileComposition(i));
-                        require(card.portraitX-card.radius>=40 && card.portraitX+card.radius<=40+width &&
-                                card.portraitY-card.radius>=30 && card.portraitY+card.radius<=30+height &&
+                        const auto framing=ui::profileFrameExtent(card.radius);
+                        require(card.portraitX-framing>=40 && card.portraitX+framing<=40+width &&
+                                card.portraitY-framing>=30 && card.portraitY+framing<=30+height &&
                                 card.copy.width>=120 && card.copy.height>=60,
                                 "Profile composition clipped a portrait or the identity text");
-                        const bool separated=card.centered ? card.copy.y>card.portraitY+card.radius :
-                            card.copy.x>=card.portraitX+card.radius || card.copy.x+card.copy.width<=card.portraitX-card.radius;
+                        const bool separated=card.centered ? card.copy.y>card.portraitY+framing :
+                            card.copy.x>=card.portraitX+framing || card.copy.x+card.copy.width<=card.portraitX-framing;
                         require(separated,"Profile identity text overlaps its portrait");
                     }
                 }
@@ -81,6 +82,19 @@ int main() {
             require(narrow.preview(1).y>narrow.preview(0).y+narrow.preview(0).height &&
                     wide.preview(1).x>wide.preview(0).x+wide.preview(0).width,
                     "Profile gallery comparison cards overlap");
+            for (const int width:{480,680,700,850,1260}) {
+                const ui::ProfileGalleryLayout gallery(20,width);
+                for (int i=0;i<4;++i) {
+                    const auto ctl=gallery.control(i);
+                    require(ctl.x>=20 && ctl.x+ctl.width<=20+width && ctl.y+ctl.height<=gallery.toolbarBottom() &&
+                            ctl.width>=100,"Profile gallery control clipped at a supported width");
+                    if (i) {
+                        const auto previous=gallery.control(i-1);
+                        require(previous.y+previous.height<=ctl.y || previous.x+previous.width<=ctl.x,
+                                "Profile gallery controls overlap");
+                    }
+                }
+            }
         }
         {
             Settings settings;

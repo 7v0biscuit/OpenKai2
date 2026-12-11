@@ -381,7 +381,7 @@ enum Id {
     DevGuideTab, DevPreviewGuide, DevRefreshPreview,
     OpenAppearance, AppearanceSlot, AppearanceName, LookStore, LookLoad, LookRename, LookClear,
     LookCopy, LookPaste, LookShuffle, LookShuffleFrame, LookShuffleCard, LookUseLauncherAccent, LookUndo,
-    CopyPublicProfile, SceneChoice, SceneApply, SceneShuffle, SceneNextBall, SceneUseProfileAccent, SceneUndo,
+    CopyPublicProfile, SceneChoice, SceneApply, SceneShuffle, SceneNextBall, SceneUseProfileAccent, SceneUndo, GalleryFrame,
     ContinueGame = 3000,
     ThemePackSave = 3010, ThemePackLoad,
     FeatureSwitchFirst = 3100
@@ -1448,7 +1448,8 @@ struct Window {
     unsigned playerCardDpi=0;
     int playerCardSection=0;
     bool playerCardPreview=false;
-    std::optional<unsigned> playerCardPreviewBackdrop;
+    struct GalleryLook { unsigned banner,frame; };
+    std::optional<GalleryLook> playerCardGalleryLook;
     std::tuple<unsigned,COLORREF,COLORREF> playerCardArtKey{};
     ui::Cell playerCardBounds{};
     static const inline std::array<std::vector<int>,4> settingsFields{{
@@ -4658,7 +4659,7 @@ struct Window {
         playerCardId.clear();
         playerCardName.clear();
         playerCardPreview=false;
-        playerCardPreviewBackdrop.reset();
+        playerCardGalleryLook.reset();
         playerCardArt.release();
         playerCardOpened=0;
         endFrames(14);
@@ -4753,12 +4754,12 @@ struct Window {
                      (saved || (directory && directory->connected() && !profileNameConflict() && !requestedFriends.count(playerCardId) &&
                                 !(live && live->impostor))));
         const auto match=playerMatch(playerCardId);
-        changeLabel(CardMatch,playerCardPreview ? (playerCardPreviewBackdrop ? L"Back to gallery" : L"Back to editor") : own ? L"Edit profile" : match==PlayerMatch::join ? L"Join room" : L"Invite");
+        changeLabel(CardMatch,playerCardPreview ? (playerCardGalleryLook ? L"Back to gallery" : L"Back to editor") : own ? L"Edit profile" : match==PlayerMatch::join ? L"Join room" : L"Invite");
         EnableWindow(GetDlgItem(playerCard,CardMatch),own || match!=PlayerMatch::unavailable);
         InvalidateRect(playerCard,nullptr,FALSE);
     }
     void openPlayerCard(const std::string& id,HWND source,const std::string& name={},bool preview=false,
-                        std::optional<unsigned> previewBackdrop=std::nullopt) {
+                        std::optional<GalleryLook> galleryLook=std::nullopt) {
         if (id.empty()) return;
         if (!playerCard) {
             playerCard=CreateWindowExW(WS_EX_CONTROLPARENT,playerCardClass,L"Player card",WS_CHILD|WS_CLIPSIBLINGS|WS_CLIPCHILDREN,
@@ -4776,7 +4777,7 @@ struct Window {
         cardReturnFocus=source;
         playerCardSection=0;
         playerCardPreview=preview;
-        playerCardPreviewBackdrop=previewBackdrop;
+        playerCardGalleryLook=galleryLook;
         SetWindowTextW(GetDlgItem(playerCard,CardCopyId),L"Copy ID");
         playerCardOpened=animateAmbient() ? motionTicks() : 0;
         playerCardId=id;
@@ -4802,40 +4803,44 @@ struct Window {
         using namespace Gdiplus;
         Graphics graphics(dc);
         graphics.SetSmoothingMode(SmoothingModeAntiAlias);
-        graphics.SetClip(Rect(area.left,area.top,area.right-area.left,area.bottom-area.top));
+        graphics.IntersectClip(Rect(area.left,area.top,area.right-area.left,area.bottom-area.top));
         const float width=float(area.right-area.left),height=float(area.bottom-area.top);
         const float x=float(area.left),y=float(area.top);
-        struct RibbonStyle { uint32_t tint; float speed, slope, spread; };
-        static constexpr std::array<RibbonStyle,backdrop_count> styles{{
-            {0xc2dcff, .72f,.30f,.24f}, {0x95beff,.61f,.20f,.33f},
-            {0xc7aaff,.66f,.37f,.40f}, {0xff9ac5,.53f,.44f,.23f},
-            {0x81f4ca,.82f,.32f,.43f}, {0xffda99,.59f,.52f,.28f},
-            {0xff8c83,.90f,.62f,.21f}, {0xaae8ff,.44f,.16f,.30f},
-            {0xd7a4ff,1.1f,.36f,.36f}, {0xd7e4ff,.57f,.53f,.42f},
-            {0xffbc7e,.76f,.26f,.18f}, {0xffd3a0,.64f,.54f,.39f},
-            {0xffa6d9,1.2f,.48f,.40f}, {0xf2cf9d,.56f,.18f,.26f},
-            {0xa4daff,1.3f,.67f,.18f}, {0xfbbf94,.86f,.27f,.45f}
-        }};
-        const float phase=float(std::fmod(profileClock(),64000.)/64000.);
-        for (unsigned i=0;i<9;++i) {
-            const float sx=x+width*std::fmod(i*.618034f+design*.037f+phase*.12f,1.f);
-            const float sy=y+height*std::fmod(i*.41421f+design*.091f,1.f);
-            Gdiplus::SolidBrush star(Gdiplus::Color(BYTE(100+55*std::sin(phase*6.283f+i)),185,219,255));
-            graphics.FillEllipse(&star,sx,sy,float(p(i%6==0?3:1)),float(p(i%6==0?3:1)));
+        const auto& banner=ui::galaxyBanners[design%ui::galaxyBanners.size()];
+        const double seconds=profileClock()/1000.;
+        const auto tint=mix(accent,layoutColor(banner.bright),190);
+        const auto glow=[&](int alpha) {return Color(BYTE(alpha),GetRValue(tint),GetGValue(tint),GetBValue(tint));};
+        // The animated layer follows the shape of the artwork underneath it.
+        using P=ui::StarPattern;
+        std::array<float,4> path{};
+        switch (banner.pattern) {
+        case P::wave: path={.76f,.15f,1.20f,.45f}; break;
+        case P::clusters: path={.70f,.33f,.55f,.25f}; break;
+        case P::spiral: path={.96f,.79f,-.16f,.31f}; break;
+        case P::dust: path={.34f,.18f,.41f,.58f}; break;
+        case P::folds: path={.48f,.02f,.19f,.73f}; break;
+        case P::fan: path={.78f,.65f,.14f,.08f}; break;
+        case P::filaments: path={.42f,.81f,.16f,.54f}; break;
+        case P::streams: path={.66f,.57f,.54f,.22f}; break;
         }
-        const auto& shape=styles[design%styles.size()];
-        const double driftPhase=profileClock()*shape.speed/1000;
-        const auto tint=mix(accent,layoutColor(shape.tint),170);
-        for (int strand=0;strand<4;++strand) {
-            const float drift=float(std::sin(driftPhase+strand*0.47))*height*shape.spread;
-            const float offset=height*(0.02f+strand*0.11f);
-            const auto light=strand==0 ? mix(tint,RGB(237,248,255),120) : tint;
-            Pen wave(Color(BYTE(122-strand*19),GetRValue(light),GetGValue(light),GetBValue(light)),
-                     strand==0 ? 1.7f : 1.f);
-            graphics.DrawBezier(&wave,x,y+height*0.70f+offset,
-                x+width*0.31f,y-height*shape.slope+drift+offset,
-                x+width*0.67f,y+height*0.98f-drift+offset,
-                x+width,y+height*(0.71f-shape.slope)+offset);
+        const float drift=float(std::sin(seconds*.86+design*.8))*height*(.035f+banner.bend*.04f);
+        for (int strand=0;strand<3;++strand) {
+            const float gap=float(strand-1)*height*.079f;
+            Pen filament(glow(strand==1 ? 133 : 78),std::max(1.f,float(p(1))*(strand==1 ? 1.45f : .86f)));
+            graphics.DrawBezier(&filament,x,y+height*path[0]+gap,
+                x+width*.32f,y+height*path[1]+gap+drift,
+                x+width*.69f,y+height*path[2]+gap-drift,
+                x+width,y+height*path[3]+gap);
+        }
+        SolidBrush star(glow(180));
+        for (unsigned i=0;i<7;++i) {
+            const uint32_t seed=design*1739u+i*611u;
+            const float phase=float(std::sin(seconds*(.72+i*.077)+ui::dustRandom(seed+17)*6.28f));
+            const float sx=x+width*(.13f+ui::dustRandom(seed)*.84f);
+            const float sy=y+height*(.10f+ui::dustRandom(seed+1)*.84f);
+            star.SetColor(glow(int(93+phase*62)));
+            const float size=float(p(i%3==0 ? 2 : 1));
+            graphics.FillRectangle(&star,sx,sy,size,size);
         }
     }
     void paintProfileCover(HDC dc,RECT area,unsigned design,COLORREF accent,COLORREF base) {
@@ -4961,7 +4966,7 @@ struct Window {
         const auto* shared=remote ? &remote->card : local.shared ? &local.card : nullptr;
         const bool styleShared=style!=nullptr;
         const unsigned design=playerCardPreview ?
-            playerCardPreviewBackdrop.value_or(unsigned(std::max(0,selected(ProfileBackdrop)))) :
+            (playerCardGalleryLook ? playerCardGalleryLook->banner : unsigned(std::max(0,selected(ProfileBackdrop)))) :
             remote ? remote->card.backdrop : styleShared ? style->backdrop : 0u;
         const int width=unscale(client.right);
         const ui::ProfileIdentityLayout identity({8,36,width-16,102},ui::profileComposition(design));
@@ -4998,8 +5003,9 @@ struct Window {
                  isFriend(playerCardId) ? L"SAVED FRIEND" : recentSeen(playerCardId) ? L"RECENT OPPONENT" : L"PLAYER CARD",
                  18,18,width-178,mix(accent,ink,105));
             const int presenceCode=!live || live->impostor ? 0 : live->status.empty() || live->status=="online" ? 1 : 2;
-            avatar(dc,p(cx),p(cy),p(radius),display,playerCardId,base,-1,false,
-                   playerCardPreview ? std::max(0,selected(ProfileFrame)) : -1);
+            const int frame=playerCardGalleryLook ? int(playerCardGalleryLook->frame) :
+                playerCardPreview ? std::max(0,selected(ProfileFrame)) : -1;
+            avatar(dc,p(cx),p(cy),p(radius),display,playerCardId,base,-1,false,frame);
             const auto previewColor=playerCardPreview ? std::optional<uint32_t>(chosenNameColor()) : std::nullopt;
             nameText(dc,display,copyX,48,copyWidth,38,fonts.title,
                      previewColor ? readableName(*previewColor,ink) : nameInk(playerCardId,ink),
@@ -5630,7 +5636,8 @@ struct Window {
         art.bmiHeader.biBitCount=32;
         art.bmiHeader.biCompression=BI_RGB;
         SavedDc restore(dc);
-        SetStretchBltMode(dc,COLORONCOLOR);
+        SetStretchBltMode(dc,HALFTONE);
+        SetBrushOrgEx(dc,0,0,nullptr);
         StretchDIBits(dc,area.left,area.top,area.right-area.left,area.bottom-area.top,
                       0,0,artWidth,artHeight,pixels.data(),&art,DIB_RGB_COLORS,SRCCOPY);
     }
@@ -5684,8 +5691,9 @@ struct Window {
         const bool portrait=radius>=p(16) && (!drawingRow || dc==playerCardBuffer.dc);
         const bool animatedFrame=portrait && shownFrame<frame_count;
         if (animatedFrame && !drawingRow) keepProfileMotion();
-        if(recordingMotion && dc==buffer.dc && (((style || remote) && accentIndex==rgb_accent) || effectOf(key) || animatedPhoto || animatedFrame)) {
-            const int outer=radius>=p(16) && shownFrame ? radius*9/5+p(4) : radius+std::max(2,radius/5)+std::max(1,radius/10)+p(3);
+        const unsigned effect=effectOf(key);
+        if(recordingMotion && dc==buffer.dc && (((style || remote) && accentIndex==rgb_accent) || effect || animatedPhoto || animatedFrame)) {
+            const int outer=animatedFrame ? ui::profileFrameExtent(radius) : radius+std::max(2,radius/5)+std::max(1,radius/10)+p(3);
             recordMotion(dc,{cx-outer,cy-outer,cx+outer+1,cy+outer+1},[this,cx,cy,radius,name,key,ring,presence,dim,frameOverride,showPicture](HDC target) {
                 const bool recording=std::exchange(recordingMotion,false);
                 avatar(target,cx,cy,radius,name,key,ring,presence,dim,frameOverride,showPicture);
@@ -5694,7 +5702,7 @@ struct Window {
         }
         const auto accent=style || remote || frameOverride>=0 ? (accentIndex==rgb_accent ? colorOf(cycling_accent(uint64_t(profileClock()))) : accentIndex ? colorOf(accents[accentIndex].color) : orange) : own && own->id==key ? orange : avatarTone(key);
         const COLORREF tone = dim ? mix(accent, panel, 150) : accent;
-        if (const unsigned effect = effectOf(key)) {
+        if (effect) {
             keepProfileMotion();
             const double now = profileClock();
             const int band = std::max(2, radius / 5);
@@ -6340,7 +6348,7 @@ struct Window {
                                                           {ProfileSectionAbout, L"About me"},
                                                           {ProfileSectionPrivacy, L"Privacy"},
                                                           {ProfilePublicView, L"View shared profile"},
-                                                          {OpenProfileGallery,L"Browse designs"},{GalleryApply,L"Use this design"},
+                                                          {OpenProfileGallery,L"Browse designs"},{GalleryApply,L"Use this look"},
                                                           {SetupLocal,L"Create offline"},{ContinueProfilePlay,L"Continue to game"},
                                                           {GalleryPopout,L"Preview pop-out"},
                                                           {ProfileSectionUsers, L"Users"},
@@ -6467,7 +6475,12 @@ struct Window {
         combo(RaHardcore,{L"Softcore: save states allowed",L"Hardcore: no save states, mods or CPU changes"},settings.raHardcore ? 1 : 0);
         combo(RaGame,{L"Budokai 2",L"Budokai 2.5",L"Budokai 1",L"Budokai 3",L"Budokai 1.5"},0);
         combo(ProfileLookPreset,std::vector<std::wstring>(lookNames.begin(),lookNames.end()),0);
-        {std::vector<std::wstring> names;for(const char* name:frame_names)names.emplace_back(wide(name));combo(ProfileFrame,names,0);}
+        {
+            std::vector<std::wstring> names;
+            for (const char* name:frame_names) names.emplace_back(wide(name));
+            combo(ProfileFrame,names,0);
+            combo(GalleryFrame,names,0);
+        }
         {
             std::vector<std::wstring> names;
             for (const char* name:backdrop_names) names.emplace_back(wide(name));
@@ -6982,11 +6995,12 @@ struct Window {
             position(ClearNotifications,right-156,recentTop()+18,132,36);
         }
         if (page==profileGalleryPage) {
-            const int left=contentLeft+24,width=content-48;
-            const int row=ui::ProfileGalleryLayout::controlsTop;
-            position(GalleryDesign,left,row,width-322,39);
-            position(GalleryPopout,right-336,row,140,39);
-            position(GalleryApply,right-178,row,154,39);
+            const ui::ProfileGalleryLayout gallery(contentLeft+16,content-32);
+            const int fields[]{GalleryDesign,GalleryFrame,GalleryPopout,GalleryApply};
+            for (int i=0;i<int(std::size(fields));++i) {
+                const auto cell=gallery.control(i);
+                position(fields[i],cell.x,cell.y,cell.width,cell.height);
+            }
         } else if (page==profileSetupPage) {
             const int left=contentLeft+28,width=content-56;
             position(OnlineName,left+10,196,width-20,34);
@@ -7913,7 +7927,7 @@ struct Window {
             L"Manage your availability, friend requests and notifications.",L"Create, switch and recover your local profiles.",
             L"Inspect launcher motion and preview exclusive profile looks.",
             L"Choose the name and player card you’ll use across OpenKai2.",
-            L"Compare a card design with your current draft.",
+            L"Compare a banner and frame with your current draft.",
             L"Review invitations, manage sender filters and protect rooms you host.",
             L"Save your favorite card looks and try new launcher palettes."};
         static_assert(std::size(subtitles)==std::size(pageTitles));
@@ -9047,33 +9061,41 @@ struct Window {
             wide(backdrop_names[std::min<size_t>(face.backdrop,backdrop_names.size()-1)]);
         if (!hero.centered) text(dc,identity,x,hero.copy.y,available,18,fonts.label,mix(accent,ink,180),
                                   DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        const int nameSize=std::clamp(width/16,22,hero.centered ? 30 : 40);
+        const int nameLimit=hero.centered ? 26 : std::clamp(hero.copy.height-43,22,40);
+        const int nameSize=std::clamp(width/16,22,nameLimit);
         const int nameY=hero.copy.y+(hero.centered ? 0 : 21);
         const auto nameFont=fonts.cardFace(p(nameSize));
         nameText(dc,face.name,x,nameY,available,nameSize+7,nameFont,face.nameColor,
                  align|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,face.id,face.effect,face.previewColor);
-        const int labels=nameY+nameSize+9;
+        const int labels=nameY+nameSize+(hero.centered ? 7 : 9);
         const std::wstring award=face.title.empty() ? face.featured : face.featured.empty() ? face.title :
             face.title+L"  ·  ★ "+face.featured;
         const int footer=hero.copy.y+hero.copy.height;
         if (!award.empty() && footer-labels>=18)
             text(dc,award,x,labels,available,19,fonts.label,mix(gold,ink,155),
                  align|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        const int tagline=labels+(award.empty() ? 0 : 20);
+        const int tagline=labels+(award.empty() ? 0 : hero.centered ? 17 : 20);
         if (footer-tagline>=15)
             text(dc,face.tagline,x,tagline,available,footer-tagline,fonts.caption,mix(ink,accent,35),
                  align|DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
         if (face.starterFrameColor) return;
 
+        const bool wideCard=width>=540;
+        const int count=wideCard ? 4 : 3;
         const std::array<std::pair<const wchar_t*,std::wstring>,4> stats{{
             {L"LEVEL",std::to_wstring(profileLevel(face.matches))}, {L"MATCHES",std::to_wstring(face.matches)},
-            {L"FRIENDS",std::to_wstring(face.friends)}, {face.fighter.empty() ? L"MEMBER SINCE" : L"MAIN FIGHTER",
-              face.fighter.empty() ? face.since : face.fighter}
+            {L"FRIENDS",std::to_wstring(face.friends)},
+            {face.fighter.empty() ? L"MEMBER SINCE" : L"MAIN FIGHTER",face.fighter.empty() ? face.since : face.fighter}
         }};
-        const size_t count=width>=550 ? stats.size() : 3;
-        for (size_t i=0;i<count;++i) {
-            const auto cell=ui::actionCell(left+9,width-18,coverBottom+6,int(i),int(count),45,7);
-            profileMetric(dc,cell.x,cell.y,cell.width,stats[i].first,stats[i].second,accent,base,cell.height);
+        fill(dc,{p(left+3),p(coverBottom+1),p(right-3),p(bottom-7)},mix(base,raised,70));
+        for (int i=0;i<count;++i) {
+            const auto cell=ui::actionCell(left+9,width-18,coverBottom+8,i,count,38,0);
+            if (i) fill(dc,{p(cell.x),p(cell.y+1),p(cell.x+1),p(cell.y+cell.height-2)},mix(base,accent,80));
+            const auto& [label,value]=stats[!wideCard && i==2 ? 3 : i];
+            text(dc,label,cell.x+12,cell.y,cell.width-22,16,fonts.label,mix(accent,ink,160),
+                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            text(dc,value,cell.x+12,cell.y+16,cell.width-22,22,fonts.body,i==0 ? mix(accent,ink,172) : ink,
+                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
         const int track=width-28;
         const auto level=profileLevel(face.matches);
@@ -9668,28 +9690,37 @@ struct Window {
             ellipse(dc,p(x),p(776),p(selected ? 15 : 10),selected ? focus : mix(colorOf(style.background),focus,116));
         }
     }
+    std::optional<GalleryLook> selectedGalleryLook() const {
+        const int banner=selected(GalleryDesign),frame=selected(GalleryFrame);
+        if (banner<0 || unsigned(banner)>=backdrop_count || frame<0 || unsigned(frame)>=frame_count) return std::nullopt;
+        return GalleryLook{unsigned(banner),unsigned(frame)};
+    }
+    bool galleryLookChanged(const GalleryLook& look) const {
+        return int(look.banner)!=selected(ProfileBackdrop) || int(look.frame)!=selected(ProfileFrame);
+    }
     void openProfileGallery() {
         if (page==profileGalleryPage) {focusControl(GalleryDesign);return;}
         if (!profileReady()) return;
         if (!isProfilePage(page)) openProfile(profilePage);
         galleryReturnPage=page;
-        const auto design=unsigned(std::max(0,selected(ProfileBackdrop)));
-        SendMessageW(controls[GalleryDesign],CB_SETCURSEL,(design+1)%backdrop_count,0);
+        const auto draft=currentLook();
+        SendMessageW(controls[GalleryDesign],CB_SETCURSEL,(draft.backdrop+1)%backdrop_count,0);
+        SendMessageW(controls[GalleryFrame],CB_SETCURSEL,draft.frame,0);
         EnableWindow(controls[GalleryApply],TRUE);
         page=profileGalleryPage;
         layout();
         focusControl(GalleryDesign);
     }
     void applyGalleryDesign() {
-        const int design=selected(GalleryDesign);
-        if (design<0 || unsigned(design)>=backdrop_count || design==selected(ProfileBackdrop)) return;
+        const auto candidate=selectedGalleryLook();
         const auto profile=activeProfile();
-        if (!profile || profileEditorId!=profile->id) return;
+        if (!candidate || !galleryLookChanged(*candidate) || !profile || profileEditorId!=profile->id) return;
         previousLook=std::pair(profile->id,currentLook());
-        SendMessageW(controls[ProfileBackdrop],CB_SETCURSEL,design,0);
+        SendMessageW(controls[ProfileBackdrop],CB_SETCURSEL,candidate->banner,0);
+        SendMessageW(controls[ProfileFrame],CB_SETCURSEL,candidate->frame,0);
         EnableWindow(controls[UndoProfileLook],TRUE);
         refreshProfileDraft();
-        status=L"Card design selected. Save profile to keep it.";
+        status=L"Look added to the draft. Save profile to share it.";
         error=false;
         navigateBack();
         if (page!=profilePage) {page=profilePage;layout();}
@@ -9699,19 +9730,23 @@ struct Window {
         if (!profile) return;
         const ui::ProfileGalleryLayout g(contentLeft+16,content-32);
         const auto right=contentLeft+content;
-        panelBox(dc,contentLeft,g.toolbarTop,right,224);
-        heading(dc,L"Card design",contentLeft+24,130,content-48);
+        panelBox(dc,contentLeft,g.toolbarTop,right,g.toolbarBottom());
+        for (int i=0;i<2;++i) {
+            const auto field=g.control(i);
+            caps(dc,i==0 ? L"BANNER" : L"FRAME",field.x,field.y-23,field.width);
+        }
         auto face=profileDraftFace(*profile);
-        const unsigned choices[]{face.backdrop,unsigned(std::clamp(selected(GalleryDesign),0,int(backdrop_count)-1))};
+        const GalleryLook draft{face.backdrop,unsigned(std::clamp(face.frame,0,int(frame_count)-1))};
+        const GalleryLook looks[]{draft,selectedGalleryLook().value_or(draft)};
         for (int side=0;side<2;++side) {
             const auto tile=g.preview(side);
-            face.backdrop=choices[side];
-            const auto composition=ui::profileCompositionName(ui::profileComposition(face.backdrop));
-            const auto label=std::wstring(side==0 ? L"CURRENT DRAFT" : L"SELECTED DESIGN")+L"  ·  "+composition;
-            caps(dc,label,tile.x,tile.y-19,tile.width,side==0 ? muted : gold);
+            const auto& look=looks[side];
+            face.backdrop=look.banner;
+            face.frame=int(look.frame);
+            caps(dc,side==0 ? L"CURRENT DRAFT" : L"PREVIEW",tile.x,tile.y-20,tile.width,side==0 ? muted : gold);
             paintCardFace(dc,{tile.x,tile.y,tile.x+tile.width,tile.y+tile.height},face);
-            text(dc,wide(backdrop_names[face.backdrop]),tile.x+8,tile.y+tile.height+9,tile.width-16,22,
-                 fonts.caption,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const auto caption=wide(backdrop_names[look.banner])+L"  ·  "+wide(frame_names[look.frame]);
+            text(dc,caption,tile.x+8,tile.y+tile.height+9,tile.width-16,22,fonts.caption,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
     }
     void paintProfileWave(HDC dc,int content) {
@@ -16884,7 +16919,7 @@ struct Window {
             if (page==profilePrivacyPage || page==profilePage) add({{OpenBlockedPlayers,L"View blocked players"}});
             add({{CopyCreatorCard,L"Copy creator card"},{OpenDeveloperStudio,L"Developer Studio"},{OpenModeration,L"Room moderation"}});
             break;
-        case profileGalleryPage: add({{OpenAppearance,L"Appearance Studio"},{GalleryPopout,L"Open preview card"},{GalleryApply,L"Use selected card design"}});break;
+        case profileGalleryPage: add({{OpenAppearance,L"Appearance Studio"},{GalleryPopout,L"Open preview card"},{GalleryApply,L"Use selected look"}});break;
         case playerPage: add({{PlayerCopyId,L"Copy player ID"},{CopyPlayerSummary,L"Copy player summary"},{OpenOnlineFriends,L"Friends"}});break;
         case notificationsPage: add({{OpenHistoryAlert,L"Open selected alert"},{CopySelectedAlert,L"Copy selected alert"},{UndoAlertClear,L"Undo cleared alerts"},
                                      {SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
@@ -17012,17 +17047,17 @@ struct Window {
             return;
         }
         if (id==ContinueProfilePlay && notification==BN_CLICKED) {continueProfilePlay();return;}
-        if (page==profileGalleryPage && id==GalleryDesign && notification==CBN_SELCHANGE) {
-            EnableWindow(controls[GalleryApply],selected(GalleryDesign)!=selected(ProfileBackdrop));
+        if (page==profileGalleryPage && (id==GalleryDesign || id==GalleryFrame) && notification==CBN_SELCHANGE) {
+            const auto look=selectedGalleryLook();
+            EnableWindow(controls[GalleryApply],look && galleryLookChanged(*look));
             pageDirty=true;
             InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if (page==profileGalleryPage && id==GalleryPopout && notification==BN_CLICKED) {
             const auto profile=activeProfile();
-            const int design=selected(GalleryDesign);
-            if (profile && design>=0 && unsigned(design)<backdrop_count)
-                openPlayerCard(profile->id,controls[GalleryPopout],profile->name,true,unsigned(design));
+            const auto look=selectedGalleryLook();
+            if (profile && look) openPlayerCard(profile->id,controls[GalleryPopout],profile->name,true,*look);
             return;
         }
         if (page==profileGalleryPage && id==GalleryApply && notification==BN_CLICKED) {
@@ -17073,7 +17108,7 @@ struct Window {
             return;
         }
         if(id==SaveCurrent && notification==BN_CLICKED) {
-            if(isProfilePage(page))command(ProfileSave,BN_CLICKED);
+            if(isProfilePage(page) || page==appearancePage)command(ProfileSave,BN_CLICKED);
             else if(page==overlayPage)saveSplitName();
             else {status=isSettingsPage(page)?L"Settings are saved automatically.":L"There are no unsaved profile edits on this page.";error=false;}
             return;
@@ -17082,7 +17117,7 @@ struct Window {
             wchar_t kind[16]{};const auto focus=GetFocus();if(focus)GetClassNameW(focus,kind,16);
             if(_wcsicmp(kind,L"Edit")==0)SendMessageW(focus,EM_UNDO,0,0);
             else if((isSettingsPage(page) || page==colorsPage || page==speedrunPage) && !settingsUndo.empty())command(UndoSettings,BN_CLICKED);
-            else if(isProfilePage(page) && previousLook)previewProfileLook(UndoProfileLook);
+            else if((isProfilePage(page) || page==appearancePage) && previousLook)previewProfileLook(UndoProfileLook);
             return;
         }
         if(id==ToggleLauncher && notification==BN_CLICKED) {toggleFullscreen();return;}
