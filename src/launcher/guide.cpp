@@ -18,12 +18,32 @@ namespace openkai2::launcher {
 namespace {
 constexpr wchar_t window_class[] = L"OpenKai2.Guide";
 constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116, search = 117, clear_search = 118, latest = 119, roster_toggle = 120, unread = 121, filter_button = 122, alert_button = 123;
-constexpr COLORREF surface = RGB(14, 23, 44), field = RGB(23, 38, 66), ink = RGB(235, 242, 255);
+constexpr COLORREF ink = RGB(235, 242, 255);
 
 COLORREF blend(COLORREF base,COLORREF accent,int weight) {
     return RGB((GetRValue(base)*(255-weight)+GetRValue(accent)*weight)/255,
                (GetGValue(base)*(255-weight)+GetGValue(accent)*weight)/255,
                (GetBValue(base)*(255-weight)+GetBValue(accent)*weight)/255);
+}
+// Keeps a sky colour dark enough for white text, as the XMB home does under its labels.
+COLORREF dim(COLORREF color,int limit) {
+    const int light=(GetRValue(color)*3+GetGValue(color)*6+GetBValue(color))/10;
+    if (light<=limit) return color;
+    return RGB(GetRValue(color)*limit/light,GetGValue(color)*limit/light,GetBValue(color)*limit/light);
+}
+// Windows 11 tints a window caption; older systems ignore the request.
+void tint_caption(HWND hwnd,COLORREF color) {
+    using Setter=HRESULT (WINAPI *)(HWND,DWORD,LPCVOID,DWORD);
+    static const auto set=[] {
+        const auto module=LoadLibraryW(L"dwmapi.dll");
+        return module ? reinterpret_cast<Setter>(GetProcAddress(module,"DwmSetWindowAttribute")) : Setter{};
+    }();
+    if (!set || !hwnd) return;
+    const BOOL dark=TRUE;
+    const COLORREF text=ink;
+    set(hwnd,20,&dark,sizeof(dark));
+    set(hwnd,35,&color,sizeof(color));
+    set(hwnd,36,&text,sizeof(text));
 }
 bool people_tab(GuideTab tab) {
     return tab==GuideTab::friends || tab==GuideTab::players || tab==GuideTab::messages;
@@ -116,14 +136,41 @@ struct Guide::Artwork {
             return true;
         }
     };
-    Bitmap base, frame;
+    Bitmap scene, frame;
     int width=0,height=0;
+    std::vector<LONG> key;
 };
 
 Guide::Guide()=default;
 Guide::~Guide() {
     close();
-    for (const auto font:{font_,titleFont_,labelFont_}) if (font) DeleteObject(font);
+    for (const auto font:{font_,titleFont_,labelFont_,displayFont_,headingFont_,keyFont_}) if (font) DeleteObject(font);
+    if (fieldBrush_) DeleteObject(fieldBrush_);
+    if (inputBrush_) DeleteObject(inputBrush_);
+}
+
+void Guide::set_sky(COLORREF top,COLORREF middle,COLORREF horizon) {
+    if (skyTop_==top && skyMiddle_==middle && skyHorizon_==horizon) return;
+    skyTop_=top;skyMiddle_=middle;skyHorizon_=horizon;
+    apply_field();
+    if (hwnd_) {
+        tint_caption(hwnd_,dim(skyTop_,34));
+        InvalidateRect(hwnd_,nullptr,FALSE);
+    }
+}
+
+void Guide::apply_field() {
+    // Panel bodies are a dark glass of the sky's middle so text fields sit flush inside them.
+    field_=blend(blend(dim(skyTop_,40),dim(skyMiddle_,92),120),RGB(3,7,18),128);
+    input_=blend(field_,RGB(225,236,255),26);
+    if (fieldBrush_) DeleteObject(fieldBrush_);
+    if (inputBrush_) DeleteObject(inputBrush_);
+    fieldBrush_=CreateSolidBrush(field_);
+    inputBrush_=CreateSolidBrush(input_);
+    if (!hwnd_) return;
+    SendMessageW(item(details),EM_SETBKGNDCOLOR,0,field_);
+    for (const int id:{int(list),int(details),int(compose),int(search)})
+        if (const auto control=item(id)) InvalidateRect(control,nullptr,TRUE);
 }
 
 bool Guide::contains(HWND handle) const { return hwnd_ && (handle == hwnd_ || IsChild(hwnd_, handle)); }
@@ -150,8 +197,10 @@ void Guide::show(HWND anchor,bool overlay,HFONT font,COLORREF accent,GuideTab ta
                                 L"OpenKai2 Guide", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
                                 CW_USEDEFAULT, CW_USEDEFAULT, 960, 580, nullptr, nullptr, type.hInstance, this);
         if (!hwnd_) return;
+        tint_caption(hwnd_,dim(skyTop_,34));
         update_fonts();
         build();
+        apply_field();
         layout();
     }
     const auto monitor = MonitorFromWindow(anchor_, MONITOR_DEFAULTTONEAREST);
@@ -449,7 +498,7 @@ void Guide::build() {
     SendMessageW(item(list), LB_SETITEMHEIGHT, 0, MulDiv(46,window_dpi(hwnd_),96));
     static const auto rich=LoadLibraryW(L"Msftedit.dll");
     make(details, rich ? L"RICHEDIT50W" : L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL);
-    SendMessageW(item(details), EM_SETBKGNDCOLOR,0,RGB(18,31,53));
+    SendMessageW(item(details), EM_SETBKGNDCOLOR,0,field_);
     SendMessageW(item(details), EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(14,14));
     SendMessageW(item(details), EM_SETLIMITTEXT, 360000, 0);
     make(compose, L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL);
@@ -537,7 +586,8 @@ void Guide::layout() {
     SendMessageW(item(search),EM_SETCUEBANNER,TRUE,LPARAM(trophySearch ? L"Search trophies and challenges" : L"Search name or profile ID"));
     const int scopeWidth=p(trophySearch ? 112 : 78);
     const int searchEnd=searchRight-scopeWidth-p(7);
-    place(search,searchLeft,contentTop,searchEnd-searchLeft-p(31),p(30),roster || trophySearch);
+    // Text fields sit inset in rounded wells painted behind them (see build_scene).
+    place(search,searchLeft+p(8),contentTop+p(5),searchEnd-searchLeft-p(31)-p(16),p(20),roster || trophySearch);
     place(clear_search,searchEnd-p(27),contentTop,p(27),p(30),roster || trophySearch);
     place(filter_button,searchRight-scopeWidth,contentTop,scopeWidth,p(30),roster || trophySearch);
     place(alert_button,detailRight-p(128),panelTop+p(7),p(128),p(27),tab_==GuideTab::notifications);
@@ -551,7 +601,7 @@ void Guide::layout() {
     const int transcriptBottom=messages || actions ? toolbar-gap : contentBottom;
     const int transcriptTop=trophySearch ? contentTop+p(37) : contentTop;
     place(details,detailLeft,transcriptTop,detailRight-detailLeft,transcriptBottom-transcriptTop,detail);
-    place(compose,detailLeft,toolbar,detailRight-detailLeft-p(160),p(33),detail && messages);
+    place(compose,detailLeft+p(8),toolbar+p(6),detailRight-detailLeft-p(160)-p(16),p(21),detail && messages);
     place(latest,detailRight-p(152),toolbar,p(66),p(33),detail && messages);
     place(send,detailRight-p(78),toolbar,p(78),p(33),detail && messages);
     const int actionWidth=std::min(p(160),(detailRight-detailLeft-(actions-1)*gap)/std::max(1,actions));
@@ -620,6 +670,12 @@ ULONGLONG visual_time() {
 Color shade(COLORREF color,BYTE alpha=255) {
     return {alpha,GetRValue(color),GetGValue(color),GetBValue(color)};
 }
+Color shade_of(COLORREF color,BYTE alpha) { return shade(color,alpha); }
+struct SavedDcState {
+    HDC dc;
+    int saved=SaveDC(dc);
+    ~SavedDcState() { RestoreDC(dc,saved); }
+};
 
 void flat(HDC dc,const RECT& area,COLORREF color) {
     SetDCBrushColor(dc,color);
@@ -685,30 +741,98 @@ void guide_icon(Graphics& canvas,GuideTab tab,float x,float y,float size,COLORRE
     canvas.Restore(state);
 }
 
-void paint_atmosphere(HDC dc,int width,int height) {
+// The XMB home's translucent four-star ball: a glass sphere with a soft rim, a gloss and faint stars.
+void glass_orb(Graphics& art,float cx,float cy,float r,COLORREF tint,int strength) {
+    if (r<2.f) return;
+    const auto alpha=[strength](int value){return BYTE(std::clamp(value*strength/100,0,255));};
+    GraphicsPath sphere;
+    sphere.AddEllipse(cx-r,cy-r,r*2,r*2);
+    PathGradientBrush body(&sphere);
+    body.SetCenterPoint(PointF(cx-r*.3f,cy-r*.35f));
+    body.SetCenterColor(shade(blend(tint,RGB(255,255,255),150),alpha(70)));
+    const Color rim=shade(tint,alpha(26));
+    int count=1;
+    body.SetSurroundColors(&rim,&count);
+    art.FillPath(&body,&sphere);
+    Pen edge(shade(RGB(235,244,255),alpha(110)),std::max(1.f,r*.022f));
+    art.DrawEllipse(&edge,cx-r,cy-r,r*2,r*2);
+    const float spots[4][2]{{-.27f,-.22f},{.27f,-.22f},{-.27f,.27f},{.27f,.27f}};
+    for (const auto& spot:spots) {
+        PointF star[10];
+        for (int i=0;i<10;++i) {
+            const float reach=(i%2 ? .45f : 1.f)*r*.17f,angle=(-90.f+36.f*float(i))*3.14159265f/180.f;
+            star[i]=PointF(cx+spot[0]*r*1.6f+reach*std::cos(angle),cy+spot[1]*r*1.6f+reach*std::sin(angle));
+        }
+        SolidBrush fill(Color(alpha(120),214,46,52));
+        art.FillPolygon(&fill,star,10);
+    }
+    SolidBrush gloss(shade(RGB(255,255,255),alpha(60)));
+    art.FillEllipse(&gloss,cx-r*.58f,cy-r*.78f,r*.62f,r*.34f);
+}
+
+void rounded(GraphicsPath& path,float x,float y,float w,float h,float r) {
+    r=std::min({r,w/2,h/2});
+    path.AddArc(x,y,2*r,2*r,180,90);
+    path.AddArc(x+w-2*r,y,2*r,2*r,270,90);
+    path.AddArc(x+w-2*r,y+h-2*r,2*r,2*r,0,90);
+    path.AddArc(x,y+h-2*r,2*r,2*r,90,90);
+    path.CloseFigure();
+}
+
+// The XMB home's sky: a deep top fading to the horizon, a nebula glow, stars, the slow wave ribbons
+// and a faint Dragon Ball resting in the corner.
+void paint_sky(HDC dc,int width,int height,COLORREF top,COLORREF middle,COLORREF horizon,int hero) {
     Graphics art(dc);
     art.SetSmoothingMode(SmoothingModeAntiAlias);
-    LinearGradientBrush sky(PointF(0,0),PointF(float(width),float(height)),Color(13,21,41),Color(31,53,92));
-    art.FillRectangle(&sky,0,0,width,height);
-    const float w=float(width),h=float(height);
-    const PointF center(w*.81f,h*.56f);
-    GraphicsPath aura;
-    aura.AddEllipse(center.X-h*1.45f,center.Y-h*.96f,h*2.9f,h*1.92f);
-    PathGradientBrush glow(&aura);
-    glow.SetCenterPoint(center);
-    glow.SetCenterColor(Color(106,83,126,205));
-    int count=1;
-    const Color clear(0,42,65,112);
-    glow.SetSurroundColors(&clear,&count);
-    art.FillPath(&glow,&aura);
+    const float w=float(width),h=float(height),unit=std::max(1.f,std::min(w,h)/580.f);
+    const COLORREF upper=dim(top,40),lower=dim(middle,92),floor=dim(blend(middle,horizon,110),118);
+    LinearGradientBrush sky(PointF(0,-1),PointF(0,h+1),shade(upper),shade(floor));
+    Color colors[]{shade(upper),shade(upper),shade(lower),shade(floor)};
+    REAL stops[]{0.f,.08f,.62f,1.f};
+    sky.SetInterpolationColors(colors,stops,4);
+    art.FillRectangle(&sky,0.f,0.f,w,h);
 
-    SolidBrush dust(Color(105,188,209,255));
-    for (int star=1;star<68;++star) {
-        const float x=w*(.39f+.6f*float((star*541)%101)/101.f);
-        const float y=h*(.06f+.88f*float((star*157)%113)/113.f);
-        const float size=star%11==0 ? h*.024f : h*.012f;
+    const PointF heart(w*.74f,float(hero)*.7f);
+    GraphicsPath nebula;
+    nebula.AddEllipse(heart.X-w*.42f,heart.Y-h*.32f,w*.84f,h*.64f);
+    PathGradientBrush glow(&nebula);
+    glow.SetCenterPoint(heart);
+    glow.SetCenterColor(shade(blend(RGB(150,120,235),horizon,70),64));
+    const Color clear(0,GetRValue(lower),GetGValue(lower),GetBValue(lower));
+    int count=1;
+    glow.SetSurroundColors(&clear,&count);
+    art.FillPath(&glow,&nebula);
+
+    for (int star=1;star<90;++star) {
+        const float x=w*float((star*541)%997)/997.f;
+        const float y=h*.58f*float((star*157)%613)/613.f;
+        const float size=unit*(star%13==0 ? 2.6f : star%4==0 ? 1.7f : 1.1f);
+        SolidBrush dust(Color(BYTE(70+(star*37)%120),225,235,255));
         art.FillEllipse(&dust,x,y,size,size);
     }
+
+    // Wave ribbons, as on the XMB home: a soft band and thin filaments that cross the lower sky.
+    for (int layer=0;layer<6;++layer) {
+        const float base=h*(.64f+layer*.035f),amplitude=h*(.05f+.012f*float(layer%3));
+        const float phase=float(layer)*.9f,stretch=1.6f+.22f*float(layer);
+        std::vector<PointF> crest;
+        for (int step=0;step<=40;++step) {
+            const float t=float(step)/40.f;
+            crest.emplace_back(-w*.05f+w*1.1f*t,base+amplitude*std::sin(t*stretch*3.14159f+phase)+amplitude*.4f*std::sin(t*7.f+phase*2.f));
+        }
+        if (layer<2) {
+            GraphicsPath band;
+            band.AddCurve(crest.data(),int(crest.size()));
+            band.AddLine(crest.back(),PointF(crest.back().X,h+2));
+            band.AddLine(PointF(crest.back().X,h+2),PointF(crest.front().X,h+2));
+            band.CloseFigure();
+            LinearGradientBrush wash(PointF(0,base-amplitude),PointF(0,h),Color(BYTE(layer ? 16 : 22),255,255,255),Color(0,255,255,255));
+            art.FillPath(&wash,&band);
+        }
+        Pen filament(Color(BYTE(layer<2 ? 66 : 34),232,242,255),unit*(layer<2 ? 1.6f : 1.f));
+        art.DrawCurve(&filament,crest.data(),int(crest.size()));
+    }
+    glass_orb(art,w*.93f,h*.95f,h*.32f,blend(lower,horizon,120),45);
 }
 
 void paint_energy(HDC dc,int width,int height,COLORREF accent,double seconds) {
@@ -718,7 +842,6 @@ void paint_energy(HDC dc,int width,int height,COLORREF accent,double seconds) {
     const float pulse=float(std::sin(seconds*.72));
     const PointF center(w*.82f,h*.53f);
     const float radius=h*.27f;
-    const Color tone=shade(accent);
     GraphicsPath orbit;
     orbit.AddEllipse(-h*.67f,-h*.13f,h*1.34f,h*.26f);
     Matrix transform;
@@ -728,18 +851,16 @@ void paint_energy(HDC dc,int width,int height,COLORREF accent,double seconds) {
     Pen orbitLight(shade(accent,118),std::max(1.f,h*.010f));
     art.DrawPath(&orbitLight,&orbit);
 
-    GraphicsPath orb;
-    orb.AddEllipse(center.X-radius,center.Y-radius,2*radius,2*radius);
-    PathGradientBrush core(&orb);
-    core.SetCenterPoint(PointF(center.X-radius*.22f,center.Y-radius*.31f));
-    core.SetCenterColor(shade(blend(accent,RGB(255,249,219),180)));
+    GraphicsPath halo;
+    halo.AddEllipse(center.X-radius*1.9f,center.Y-radius*1.9f,radius*3.8f,radius*3.8f);
+    PathGradientBrush aura(&halo);
+    aura.SetCenterPoint(center);
+    aura.SetCenterColor(shade(accent,BYTE(110+24*pulse)));
     int count=1;
-    const auto rim=shade(blend(RGB(40,29,54),accent,143));
-    core.SetSurroundColors(&rim,&count);
-    art.FillPath(&core,&orb);
-    Pen edge(shade(accent,170),std::max(1.f,h*.011f));
-    art.DrawPath(&edge,&orb);
-
+    const Color fade=shade(accent,0);
+    aura.SetSurroundColors(&fade,&count);
+    art.FillPath(&aura,&halo);
+    glass_orb(art,center.X,center.Y,radius,blend(accent,RGB(255,255,255),60),100);
     for (int layer=0;layer<3;++layer) {
         const float drift=float(std::sin(seconds*1.18+layer*.82))*h*.075f;
         GraphicsPath ribbon;
@@ -776,12 +897,26 @@ void Guide::update_fonts() {
     const auto heading=CreateFontIndirectW(&spec);
     spec.lfHeight=-MulDiv(27,dpi,96);
     const auto title=CreateFontIndirectW(&spec);
+    spec.lfHeight=-MulDiv(11,dpi,96);
+    const auto keys=CreateFontIndirectW(&spec);
+    // The launcher's display face, shared with the XMB home's category and item names.
+    LOGFONTW display{};
+    display.lfCharSet=DEFAULT_CHARSET;
+    display.lfQuality=CLEARTYPE_QUALITY;
+    lstrcpynW(display.lfFaceName,L"OpenKai2 Display",LF_FACESIZE);
+    display.lfHeight=-MulDiv(28,dpi,96);
+    const auto banner=CreateFontIndirectW(&display);
+    display.lfHeight=-MulDiv(16,dpi,96);
+    const auto section=CreateFontIndirectW(&display);
     for (int id=first_tab;id<=unread;++id)
         if (const auto control=item(id)) SendMessageW(control,WM_SETFONT,WPARAM(body),FALSE);
-    for (const auto font:{font_,titleFont_,labelFont_}) if (font) DeleteObject(font);
+    for (const auto font:{font_,titleFont_,labelFont_,displayFont_,headingFont_,keyFont_}) if (font) DeleteObject(font);
     font_=body;
     labelFont_=heading;
     titleFont_=title;
+    keyFont_=keys;
+    displayFont_=banner;
+    headingFont_=section;
     fontDpi_=dpi;
 }
 
@@ -858,87 +993,189 @@ void Guide::animation_frame() {
     }
 }
 
+void Guide::build_scene(HDC reference) {
+    RECT client{};
+    GetClientRect(hwnd_,&client);
+    const int width=client.right,height=client.bottom;
+    if (width<=0 || height<=0 || hero_.bottom<=0) return;
+    if (!art_) art_=std::make_unique<Artwork>();
+    const std::vector<LONG> key{width,height,LONG(fontDpi_),LONG(skyTop_),LONG(skyMiddle_),LONG(skyHorizon_),LONG(tab_),LONG(accent_),
+        hero_.bottom,rosterPanel_.left,rosterPanel_.top,rosterPanel_.right,rosterPanel_.bottom,
+        detailPanel_.left,detailPanel_.top,detailPanel_.right,detailPanel_.bottom,
+        LONG(IsWindowVisible(item(search))),LONG(IsWindowVisible(item(compose)))};
+    if (art_->width==width && art_->height==height && art_->key==key) return;
+    art_->width=0;
+    if (!art_->scene.make(reference,width,height) || !art_->frame.make(reference,width,hero_.bottom)) return;
+    const HDC dc=art_->scene.dc;
+    const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
+    paint_sky(dc,width,height,skyTop_,skyMiddle_,skyHorizon_,hero_.bottom);
+    const auto tab=tab_;
+    struct Heading { RECT bounds; const wchar_t* title; };
+    std::vector<Heading> headings;
+    {
+        Graphics canvas(dc);
+        canvas.SetSmoothingMode(SmoothingModeAntiAlias);
+        // A hairline of light under the header, brightest in the middle like the XMB's horizon.
+        LinearGradientBrush line(PointF(0,0),PointF(float(width),0),Color(0,255,255,255),Color(0,255,255,255));
+        Color stops[]{Color(0,255,255,255),Color(90,235,244,255),Color(0,255,255,255)};
+        REAL places[]{0.f,.5f,1.f};
+        line.SetInterpolationColors(stops,places,3);
+        canvas.FillRectangle(&line,0.f,float(hero_.bottom-1),float(width),1.f);
+        const auto panel=[&](RECT bounds,const wchar_t* title) {
+            if (IsRectEmpty(&bounds)) return;
+            const float x=float(bounds.left),y=float(bounds.top),w=float(bounds.right-bounds.left),h=float(bounds.bottom-bounds.top);
+            const float radius=float(p(12)),head=float(p(38));
+            GraphicsPath shadow;
+            rounded(shadow,x-1,y+1,w+2,h+2,radius+1);
+            SolidBrush dropShadow(Color(70,0,3,12));
+            canvas.FillPath(&dropShadow,&shadow);
+            GraphicsPath shape;
+            rounded(shape,x,y,w,h,radius);
+            SolidBrush glass(Color(78,4,10,28));
+            canvas.FillPath(&glass,&shape);
+            canvas.SetClip(&shape);
+            SolidBrush body(Color(255,GetRValue(field_),GetGValue(field_),GetBValue(field_)));
+            canvas.FillRectangle(&body,x,y+head,w,h-head);
+            LinearGradientBrush sheen(PointF(0,y-1),PointF(0,y+head+1),Color(40,255,255,255),Color(6,255,255,255));
+            canvas.FillRectangle(&sheen,x,y,w,head);
+            LinearGradientBrush rule(PointF(x,0),PointF(x+w,0),shade_of(artwork_accent(),190),shade_of(artwork_accent(),0));
+            canvas.FillRectangle(&rule,x,y+head-1,w,float(std::max(1,p(2))));
+            canvas.ResetClip();
+            Pen rim(Color(56,225,236,255),1.f);
+            canvas.DrawPath(&rim,&shape);
+            Pen top(Color(96,255,255,255),1.f);
+            canvas.DrawArc(&top,x+.5f,y+.5f,radius*2,radius*2,200,70);
+            canvas.DrawLine(&top,x+radius,y+.5f,x+w-radius,y+.5f);
+            headings.push_back({bounds,title});
+        };
+        panel(rosterPanel_,tab==GuideTab::messages ? L"Conversations" : tab==GuideTab::friends ? L"Your friends" : L"Player directory");
+        panel(detailPanel_,tab==GuideTab::messages ? L"Conversation" : tab==GuideTab::notifications ? L"Recent alerts" :
+              tab==GuideTab::achievements ? L"Progress" : L"Player details");
+        // Text fields get rounded wells in the input colour so their square edges disappear.
+        for (const int id:{int(search),int(compose)}) {
+            const auto control=item(id);
+            if (!control || !IsWindowVisible(control)) continue;
+            RECT box{};
+            GetWindowRect(control,&box);
+            MapWindowPoints(nullptr,hwnd_,reinterpret_cast<POINT*>(&box),2);
+            GraphicsPath well;
+            const int lift=id==compose ? p(6) : p(5);
+            rounded(well,float(box.left-p(8))+.5f,float(box.top-lift)+.5f,float(box.right-box.left+p(16))-1,float(box.bottom-box.top+2*lift)-1,float(p(8)));
+            SolidBrush face(shade(input_));
+            canvas.FillPath(&face,&well);
+            Pen rim(Color(70,225,236,255),1.f);
+            canvas.DrawPath(&rim,&well);
+        }
+        for (const auto& heading:headings)
+            guide_icon(canvas,tab,float(heading.bounds.left+p(13)),float(heading.bounds.top+p(10)),float(p(17)),artwork_accent());
+    }
+    for (const auto& heading:headings) {
+        const auto& b=heading.bounds;
+        label(dc,heading.title,{b.left+p(38),b.top+p(3),b.right-p(14),b.top+p(36)},headingFont_ ? headingFont_ : labelFont_,ink,DT_SINGLELINE|DT_VCENTER);
+    }
+    art_->width=width;
+    art_->height=height;
+    art_->key=key;
+}
+
+void Guide::paint_hints(HDC dc,RECT area) {
+    const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
+    const std::wstring_view hint=shown_.hint;
+    std::vector<std::wstring_view> parts;
+    for (size_t start=0;start<hint.size();) {
+        const auto split=hint.find(L"  ·  ",start);
+        parts.push_back(hint.substr(start,split==hint.npos ? hint.npos : split-start));
+        if (split==hint.npos) break;
+        start=split+5;
+    }
+    const auto is_key=[](std::wstring_view word){
+        return word.find(L'+')!=word.npos || word==L"Esc" || word==L"Enter" || word==L"Tab" || word==L"F1";
+    };
+    int x=area.left;
+    const int middle=(area.top+area.bottom)/2;
+    SavedDcState guard{dc};
+    for (const auto part:parts) {
+        const auto space=part.find(L' ');
+        const auto word=part.substr(0,space);
+        if (parts.size()==1 && !is_key(word)) {
+            label(dc,part,{x,area.top,area.right,area.bottom},font_,RGB(205,218,240),DT_SINGLELINE|DT_VCENTER);
+            return;
+        }
+        SIZE keySize{},textSize{};
+        SelectObject(dc,keyFont_ ? keyFont_ : labelFont_);
+        GetTextExtentPoint32W(dc,word.data(),int(word.size()),&keySize);
+        const auto action=space==part.npos ? std::wstring_view{} : part.substr(space+1);
+        SelectObject(dc,font_);
+        GetTextExtentPoint32W(dc,action.data(),int(action.size()),&textSize);
+        const int cap=keySize.cx+p(12),capHeight=p(18);
+        if (x+cap+p(6)+textSize.cx>area.right) break;
+        {
+            Graphics art(dc);
+            art.SetSmoothingMode(SmoothingModeAntiAlias);
+            GraphicsPath shape;
+            rounded(shape,float(x),float(middle-capHeight/2),float(cap),float(capHeight),float(p(4)));
+            LinearGradientBrush face(PointF(0,float(middle-capHeight/2)),PointF(0,float(middle+capHeight/2+1)),
+                Color(235,236,241,250),Color(235,184,196,218));
+            art.FillPath(&face,&shape);
+        }
+        label(dc,word,{x,middle-capHeight/2,x+cap,middle+capHeight/2},keyFont_ ? keyFont_ : labelFont_,RGB(22,32,56),DT_SINGLELINE|DT_VCENTER|DT_CENTER);
+        x+=cap+p(6);
+        label(dc,action,{x,area.top,area.right,area.bottom},font_,RGB(205,218,240),DT_SINGLELINE|DT_VCENTER);
+        x+=textSize.cx+p(18);
+    }
+}
+
 void Guide::paint(HDC dc,const RECT& dirty) {
+    build_scene(dc);
+    const bool ready=art_ && art_->width>0;
+    const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
     RECT clip{};
     if (IntersectRect(&clip,&dirty,&hero_)) {
         const int width=hero_.right,height=hero_.bottom;
-        if (width>0 && height>0) {
-            if (!art_) art_=std::make_unique<Artwork>();
-            if (art_->width!=width || art_->height!=height) {
-                art_->width=0;
-                if (art_->base.make(dc,width,height) && art_->frame.make(dc,width,height)) {
-                    paint_atmosphere(art_->base.dc,width,height);
-                    art_->width=width;
-                    art_->height=height;
-                }
-            }
-            HDC target=dc;
-            if (art_->width==width) {
-                target=art_->frame.dc;
-                BitBlt(target,0,0,width,height,art_->base.dc,0,0,SRCCOPY);
-            } else flat(dc,hero_,surface);
-            const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
-            paint_energy(target,width,height,artwork_accent(),animationSeconds_);
-            const int textRight=std::max(p(160),width*54/100);
-            label(target,shown_.title.empty() ? L"OpenKai2 Guide" : shown_.title,{p(20),p(10),textRight,p(45)},
-                  titleFont_,ink,DT_SINGLELINE|DT_VCENTER);
-            if (shown_.unreadCount) {
-                const auto unreadLabel=std::to_wstring(shown_.unreadCount)+L" unread";
-                label(target,unreadLabel,{p(22),p(47),textRight,p(66)},labelFont_,
-                      blend(RGB(220,235,255),accent_,105),DT_SINGLELINE|DT_VCENTER);
-            } else {
-                flat(target,{p(22),p(53),p(51),p(55)},artwork_accent());
-                if (overlay_)
-                    label(target,L"In-game Guide",{p(62),p(47),textRight,p(66)},font_,RGB(169,193,228),DT_SINGLELINE|DT_VCENTER);
-            }
-            flat(target,{0,height-1,width,height},RGB(50,73,111));
-            if (target!=dc) BitBlt(dc,clip.left,clip.top,clip.right-clip.left,clip.bottom-clip.top,
-                                   target,clip.left,clip.top,SRCCOPY);
+        HDC target=dc;
+        if (ready) {
+            target=art_->frame.dc;
+            BitBlt(target,0,0,width,height,art_->scene.dc,0,0,SRCCOPY);
+        } else flat(dc,hero_,field_);
+        paint_energy(target,width,height,artwork_accent(),animationSeconds_);
+        const int textRight=std::max(p(160),width*54/100);
+        const auto title=shown_.title.empty() ? std::wstring(L"OpenKai2 Guide") : shown_.title;
+        label(target,title,{p(22),p(11),textRight,p(47)},displayFont_ ? displayFont_ : titleFont_,RGB(4,10,26),DT_SINGLELINE|DT_VCENTER);
+        label(target,title,{p(20),p(9),textRight,p(45)},displayFont_ ? displayFont_ : titleFont_,RGB(250,246,236),DT_SINGLELINE|DT_VCENTER);
+        if (shown_.unreadCount) {
+            const auto unreadLabel=std::to_wstring(shown_.unreadCount)+L" unread";
+            label(target,unreadLabel,{p(22),p(47),textRight,p(66)},labelFont_,
+                  blend(RGB(220,235,255),accent_,105),DT_SINGLELINE|DT_VCENTER);
+        } else {
+            flat(target,{p(22),p(53),p(51),p(55)},artwork_accent());
+            if (overlay_)
+                label(target,L"In-game Guide",{p(62),p(47),textRight,p(66)},font_,RGB(190,208,236),DT_SINGLELINE|DT_VCENTER);
         }
+        if (target!=dc) BitBlt(dc,clip.left,clip.top,clip.right-clip.left,clip.bottom-clip.top,
+                               target,clip.left,clip.top,SRCCOPY);
     }
     RECT body=dirty;
     body.top=std::max(body.top,hero_.bottom);
     if (IsRectEmpty(&body)) return;
-    flat(dc,body,surface);
-    const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
-    const auto panel=[&](RECT bounds,const wchar_t* title,GuideTab icon) {
-        RECT overlap{};
-        if (!IntersectRect(&overlap,&body,&bounds)) return;
-        flat(dc,bounds,RGB(18,30,54));
-        SetDCBrushColor(dc,RGB(47,69,106));
-        FrameRect(dc,&bounds,HBRUSH(GetStockObject(DC_BRUSH)));
-        flat(dc,{bounds.left+1,bounds.top+1,bounds.right-1,bounds.top+p(38)},RGB(23,38,66));
-        {
-            Graphics canvas(dc);
-            canvas.SetSmoothingMode(SmoothingModeAntiAlias);
-            guide_icon(canvas,icon,float(bounds.left+p(11)),float(bounds.top+p(10)),float(p(17)),accent_);
-        }
-        label(dc,title,{bounds.left+p(35),bounds.top+p(4),bounds.right-p(14),bounds.top+p(34)},
-              labelFont_,ink,DT_SINGLELINE|DT_VCENTER);
-    };
-    const bool compact=compact_people();
-    const auto tab=tab_;
-    panel(rosterPanel_,tab==GuideTab::messages ? L"Conversations" : tab==GuideTab::friends ? L"Your friends" : L"Player directory",tab);
-    panel(detailPanel_,tab==GuideTab::messages ? L"Conversation" : tab==GuideTab::notifications ? L"Recent alerts" :
-          tab==GuideTab::achievements ? L"Progress" : L"Player details",tab);
-    if (!compact && !IsRectEmpty(&rosterPanel_) && !shown_.friends.empty()) {
+    if (ready) BitBlt(dc,body.left,body.top,body.right-body.left,body.bottom-body.top,art_->scene.dc,body.left,body.top,SRCCOPY);
+    else flat(dc,body,field_);
+    if (!compact_people() && !IsRectEmpty(&rosterPanel_) && !shown_.friends.empty()) {
         const RECT number{rosterPanel_.right-p(58),rosterPanel_.top+p(7),rosterPanel_.right-p(13),rosterPanel_.top+p(33)};
-        label(dc,std::to_wstring(shown_.friends.size()),number,labelFont_,RGB(164,189,227),DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
+        label(dc,std::to_wstring(shown_.friends.size()),number,labelFont_,RGB(186,206,236),DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
     }
     flat(dc,tab_marker(),artwork_accent());
     if (IntersectRect(&clip,&body,&footer_)) {
-        flat(dc,{footer_.left,footer_.top,footer_.right,footer_.top+1},RGB(55,76,102));
         auto hint=footer_;
-        hint.top+=p(3);
-        if (tab==GuideTab::messages && !IsRectEmpty(&detailPanel_)) {
+        hint.top+=p(2);
+        if (tab_==GuideTab::messages && !IsRectEmpty(&detailPanel_)) {
             auto counter=hint;
             counter.left=std::max(hint.left,hint.right-p(130));
             const auto count=std::to_wstring(draftBytes_)+L" / "+std::to_wstring(online::message_limit)+L" bytes";
-            label(dc,count,counter,labelFont_,size_t(draftBytes_)>online::message_limit ? RGB(255,166,134) : RGB(169,193,228),
+            label(dc,count,counter,labelFont_,size_t(draftBytes_)>online::message_limit ? RGB(255,166,134) : RGB(190,208,236),
                   DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
             hint.right=counter.left-p(8);
         }
-        label(dc,shown_.hint,hint,font_,RGB(174,193,220),DT_SINGLELINE|DT_VCENTER);
+        paint_hints(dc,hint);
     }
 }
 
@@ -954,41 +1191,50 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
     const auto dc=item.hDC;
     const RECT row=item.rcItem;
     const auto tone=tabButton ? blend(tab_color(GuideTab(item.CtlID-first_tab)),accent_,90) : accent_;
-    const auto idle=roster ? (item.itemID%2 ? RGB(22,35,59) : RGB(17,29,51)) : RGB(25,39,65);
-    const auto face=active || focused || confirm || pressed ? blend(idle,tone,pressed ? 95 : focused ? 63 : 43) : idle;
-    flat(dc,row,face);
-    flat(dc,{row.left,row.bottom-1,row.right,row.bottom},RGB(51,72,112));
-    if (active || focused || confirm) flat(dc,{row.left,row.top,row.left+3,row.bottom},tone);
-    if (focused) {
-        RECT ring=row;
-        InflateRect(&ring,-2,-2);
-        SetDCBrushColor(dc,blend(face,tone,144));
-        FrameRect(dc,&ring,HBRUSH(GetStockObject(DC_BRUSH)));
-    }
     const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
+    // Controls sit on the scene behind them, so the sky and glass show through like on the XMB.
+    if (!roster && art_ && art_->width>0) {
+        POINT origin{row.left,row.top};
+        MapWindowPoints(item.hwndItem,hwnd_,&origin,1);
+        BitBlt(dc,row.left,row.top,row.right-row.left,row.bottom-row.top,art_->scene.dc,origin.x,origin.y,SRCCOPY);
+    } else flat(dc,row,roster && item.itemID%2 ? blend(field_,RGB(255,255,255),6) : field_);
+    const auto band=[&](double strength) {
+        // The XMB selection: a white glow that fades to the right, with fine rims above and below.
+        Graphics art(dc);
+        const float x=float(row.left),y=float(row.top),w=float(row.right-row.left),h=float(row.bottom-row.top);
+        const auto alpha=[strength](int value){return BYTE(std::clamp(int(value*strength),0,255));};
+        LinearGradientBrush glow(PointF(x-1,0),PointF(x+w+1,0),Color(alpha(78),255,255,255),Color(0,255,255,255));
+        art.FillRectangle(&glow,x,y,w,h);
+        LinearGradientBrush rim(PointF(x-1,0),PointF(x+w+1,0),Color(alpha(170),255,255,255),Color(0,255,255,255));
+        art.FillRectangle(&rim,x,y,w,1.f);
+        art.FillRectangle(&rim,x,y+h-1,w,1.f);
+        SolidBrush bar(shade_of(tone,alpha(255)));
+        art.FillRectangle(&bar,x,y,float(std::max(2,p(3))),h);
+    };
     RECT textRect{row.left+p(9),row.top,row.right-p(8),row.bottom};
-    const auto textColor=disabled ? RGB(151,165,187) : ink;
+    const auto textColor=disabled ? RGB(140,154,180) : ink;
     if (roster) {
+        if (active || focused) band(active ? 1.0 : .55);
         const auto &[id,text]=shown_.friends[item.itemID];
         const auto split=text.find(L"  ");
         const auto name=std::wstring_view(text).substr(0,split);
         const COLORREF swatches[]{RGB(166,194,255),RGB(123,222,190),RGB(235,179,126),RGB(206,172,250),RGB(250,148,160)};
         const auto avatarTone=swatches[id.empty() ? 0 : unsigned(id.front())%std::size(swatches)];
         const int size=p(29),top=row.top+(row.bottom-row.top-size)/2;
-        const RECT avatar{row.left+p(8),top,row.left+p(8)+size,top+size};
+        const RECT avatar{row.left+p(10),top,row.left+p(10)+size,top+size};
         {
             Graphics art(dc);
             art.SetSmoothingMode(SmoothingModeAntiAlias);
-            SolidBrush avatarFace(shade(blend(idle,avatarTone,80)));
+            SolidBrush avatarFace(shade(blend(field_,avatarTone,80)));
             art.FillEllipse(&avatarFace,avatar.left,avatar.top,size,size);
-            Pen ring(shade(blend(idle,avatarTone,140)),1.f);
+            Pen ring(shade(blend(field_,avatarTone,160)),1.f);
             art.DrawEllipse(&ring,avatar.left,avatar.top,size-1,size-1);
         }
         if (!portrait_ || !portrait_(dc,{avatar.left+1,avatar.top+1,avatar.right-1,avatar.bottom-1},id)) {
             const auto letter=name.empty() ? L"?" : name.substr(0,1);
             label(dc,letter,avatar,labelFont_,avatarTone,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
         }
-        textRect.left=avatar.right+p(8);
+        textRect.left=avatar.right+p(9);
         RECT nameRect=textRect;
         nameRect.bottom=split==text.npos ? row.bottom : (row.top+row.bottom)/2+2;
         label(dc,name,nameRect,labelFont_,ink,DT_SINGLELINE|DT_VCENTER);
@@ -996,20 +1242,22 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
             textRect.top=nameRect.bottom-1;
             auto detail=std::wstring_view(text).substr(split+2);
             if (detail.rfind(L"· ",0)==0) detail.remove_prefix(2);
-            label(dc,detail,textRect,font_,RGB(175,197,231),DT_SINGLELINE);
+            label(dc,detail,textRect,font_,RGB(184,204,234),DT_SINGLELINE);
         }
         return;
     }
     wchar_t text[96]{};
     GetWindowTextW(item.hwndItem,text,int(std::size(text)));
     if (tabButton) {
+        if (active || focused || pressed) band(pressed ? 1.2 : active ? 1.0 : .5);
         const auto tab=GuideTab(item.CtlID-first_tab);
-        const int icon=p(15);
+        const int icon=p(16);
+        textRect.left+=p(4);
         if (verticalNavigation_ || row.right-row.left>=p(109)) {
             Graphics art(dc);
             art.SetSmoothingMode(SmoothingModeAntiAlias);
-            guide_icon(art,tab,float(textRect.left),float((row.top+row.bottom-icon)/2),float(icon),tone);
-            textRect.left+=icon+p(7);
+            guide_icon(art,tab,float(textRect.left),float((row.top+row.bottom-icon)/2),float(icon),active ? RGB(255,255,255) : tone);
+            textRect.left+=icon+p(8);
         } else if (tab==GuideTab::achievements) lstrcpyW(text,L"Trophies");
         if (tab==GuideTab::messages && shown_.unreadCount && row.right-row.left>=p(87)) {
             const auto badge=std::to_wstring(std::min<size_t>(shown_.unreadCount,99))+(shown_.unreadCount>99 ? L"+" : L"");
@@ -1017,9 +1265,28 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
             label(dc,badge,count,labelFont_,tone,DT_SINGLELINE|DT_CENTER|DT_VCENTER);
             textRect.right=count.left-p(3);
         }
+        label(dc,text,textRect,headingFont_ ? headingFont_ : labelFont_,active ? RGB(255,255,255) : RGB(196,212,238),
+              DT_SINGLELINE|DT_VCENTER|DT_LEFT);
+        return;
     }
-    label(dc,text,textRect,tabButton || confirm ? labelFont_ : font_,textColor,
-          DT_SINGLELINE|DT_VCENTER|(tabButton ? DT_LEFT : DT_CENTER));
+    {
+        // Buttons are rounded glass keys: quiet when idle, lit in the accent when focused or ready.
+        Graphics art(dc);
+        art.SetSmoothingMode(SmoothingModeAntiAlias);
+        GraphicsPath shape;
+        rounded(shape,float(row.left)+.5f,float(row.top)+.5f,float(row.right-row.left)-1,float(row.bottom-row.top)-1,float(p(7)));
+        const int lift=pressed ? 150 : focused ? 112 : confirm ? 96 : 0;
+        if (lift) {
+            LinearGradientBrush face(PointF(0,float(row.top)),PointF(0,float(row.bottom)),shade_of(blend(tone,RGB(255,255,255),40),BYTE(lift)),shade_of(tone,BYTE(lift*2/3)));
+            art.FillPath(&face,&shape);
+        } else {
+            LinearGradientBrush face(PointF(0,float(row.top)),PointF(0,float(row.bottom)),Color(disabled ? 16 : 34,255,255,255),Color(disabled ? 8 : 14,255,255,255));
+            art.FillPath(&face,&shape);
+        }
+        Pen rim(lift ? shade_of(blend(tone,RGB(255,255,255),90),220) : Color(disabled ? 40 : 78,235,242,255),1.f);
+        art.DrawPath(&rim,&shape);
+    }
+    label(dc,text,textRect,confirm ? labelFont_ : font_,textColor,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
 }
 
 LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM lp) {
@@ -1115,10 +1382,11 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
     case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC: case WM_CTLCOLORLISTBOX: {
         const auto dc = HDC(wp);
         SetTextColor(dc, ink);
-        SetBkColor(dc, field);
+        if (!self->fieldBrush_) self->apply_field();
+        const bool input=message==WM_CTLCOLOREDIT && (HWND(lp)==self->item(search) || HWND(lp)==self->item(compose));
+        SetBkColor(dc, input ? self->input_ : self->field_);
         SetBkMode(dc, OPAQUE);
-        static auto brush = CreateSolidBrush(field);
-        return LRESULT(brush);
+        return LRESULT(input ? self->inputBrush_ : self->fieldBrush_);
     }
     case WM_PAINT: {
         PAINTSTRUCT ps{};

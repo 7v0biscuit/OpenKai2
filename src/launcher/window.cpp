@@ -13942,6 +13942,7 @@ struct Window {
             if (mode && mode<=5) gameGuideGame=achievements::Game(mode-1);
         }
         guideStatus.clear();
+        guide.set_sky(waveSkyTop(),waveSkyMid(),waveSkyLow());
         guide.show(game ? game : sourceWindow ? sourceWindow : hwnd,gameGuideOpen,fonts.body,orange,tab,
             [this](GuideTab current,const std::string &peer,const std::wstring &query,unsigned scope) { return guideView(current,peer,query,scope); },
             [this](GuideAction action,GuideTab current,const std::string &peer,const std::wstring &text) { guideAction(action,current,peer,text); },

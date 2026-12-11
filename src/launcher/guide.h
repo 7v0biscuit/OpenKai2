@@ -42,6 +42,8 @@ public:
     void reset();
     void refresh();
     void open_tab(GuideTab tab) { if (hwnd_) switch_to(tab); }
+    // Sky colours from the XMB home (top, middle, horizon) so the Guide shares its backdrop.
+    void set_sky(COLORREF top, COLORREF middle, COLORREF horizon);
     void open_conversation(std::string peer);
     void cycle(int direction) { switch_to(GuideTab((int(tab_)+direction+guide_tab_count)%guide_tab_count)); SetFocus(item(100+int(tab_))); }
     void activate_row();
@@ -72,10 +74,17 @@ private:
     COLORREF artwork_accent() const;
     void paint(HDC dc,const RECT& dirty);
     void paint_item(const DRAWITEMSTRUCT& item);
+    void build_scene(HDC reference);
+    void paint_hints(HDC dc,RECT area);
+    void apply_field();
     HWND item(int id) const { return GetDlgItem(hwnd_, id); }
     HWND hwnd_{}, anchor_{};
     LOGFONTW textFont_{};
-    HFONT font_{}, titleFont_{}, labelFont_{};
+    HFONT font_{}, titleFont_{}, labelFont_{}, displayFont_{}, headingFont_{}, keyFont_{};
+    COLORREF skyTop_=RGB(4,10,30), skyMiddle_=RGB(20,70,150), skyHorizon_=RGB(92,178,236);
+    COLORREF field_=RGB(17,30,58);
+    HBRUSH fieldBrush_{}, inputBrush_{};
+    COLORREF input_=RGB(40,52,80);
     UINT fontDpi_=0;
     COLORREF accent_{};
     View view_;
