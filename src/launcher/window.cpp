@@ -178,7 +178,7 @@ struct HostRow {
     static constexpr int label = onlineHostTop + 44, field = onlineHostTop + 62;
 };
 constexpr UINT onlineChanged = WM_APP + 30, onlineNotice = WM_APP + 31;
-constexpr UINT_PTR controllerTimer=15,toastExpiryTimer=16;
+constexpr UINT_PTR controllerTimer=15,toastExpiryTimer=16,friendsFrameTimer=17;
 
 enum Id {
     PlayTab = 101,
@@ -877,6 +877,52 @@ LRESULT CALLBACK edit_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK save_list_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK player_card_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK friends_procedure(HWND, UINT, WPARAM, LPARAM);
+// Friends window layout, shared by sizing and painting. Wide windows get a detail column on the
+// right; narrow ones keep the friend actions in a glass strip under the list.
+struct FriendsGeometry {
+    RECT header{},search{},edit{},clear{},paste{},filter{},find{},add{},box{},list{},detail{},strip{},footer{};
+    RECT keys[4]{};
+    bool wide=false;
+};
+FriendsGeometry friendsGeometry(RECT client,unsigned dpi) {
+    const auto s=[&](int v){return MulDiv(v,int(dpi),96);};
+    FriendsGeometry g;
+    const int w=int(client.right),h=int(client.bottom),m=s(16);
+    g.wide=w>=s(700);
+    g.header={m-s(4),s(10),w-m+s(4),s(88)};
+    int y=s(100),row=s(38);
+    g.paste={w-m-s(104),y,w-m,y+row};
+    g.search={m,y,g.paste.left-s(8),y+row};
+    g.clear={g.search.right-s(36),y+s(5),g.search.right-s(8),y+row-s(5)};
+    const int field=s(22);
+    g.edit={g.search.left+s(38),y+(row-field)/2,g.clear.left-s(4),y+(row-field)/2+field};
+    y=s(148);row=s(34);
+    g.add={w-m-s(116),y,w-m,y+row};
+    g.find={g.add.left-s(8)-s(128),y,g.add.left-s(8),y+row};
+    g.filter={m,y,std::max<LONG>(m+s(120),std::min<LONG>(m+s(236),g.find.left-s(10))),y+row};
+    g.footer={m,h-s(34),w-m,h-s(8)};
+    const int top=s(196),bottom=int(g.footer.top)-s(6);
+    if (g.wide) {
+        g.detail={w-m-s(272),top,w-m,bottom};
+        g.box={m,top,g.detail.left-s(12),bottom};
+        const int key=s(40),gap=s(8);
+        int ky=int(g.detail.bottom)-s(16)-4*key-3*gap;
+        for (auto& k:g.keys) {k={g.detail.left+s(16),ky,g.detail.right-s(16),ky+key};ky+=key+gap;}
+    } else {
+        g.strip={m,bottom-s(60),w-m,bottom};
+        g.box={m,top,w-m,g.strip.top-s(10)};
+        const int inner=int(g.strip.right-g.strip.left)-s(20),gap=s(8),key=(inner-3*gap)/4;
+        for (int i=0;i<4;++i) {
+            const int x=int(g.strip.left)+s(10)+i*(key+gap);
+            g.keys[i]={x,g.strip.top+s(10),x+key,g.strip.bottom-s(10)};
+        }
+    }
+    g.list={g.box.left+s(6),g.box.top+s(6),g.box.right-s(16),g.box.bottom-s(6)};
+    return g;
+}
+LRESULT CALLBACK friends_list_procedure(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK friends_edit_procedure(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK friends_key_procedure(HWND, UINT, WPARAM, LPARAM);
 constexpr wchar_t friendsClass[]=L"OpenKai2.FriendsWindow";
 enum FriendsControl { FriendsQuery=1, FriendsRows, FriendsCard, FriendsBrowse, FriendsSend, FriendsClear,
                       FriendsAvailable, FriendsCopy, FriendsMatch, FriendsPaste, FriendsMessage };
@@ -909,7 +955,9 @@ struct Window {
     std::wstring friendsSearchDraft;
     std::string friendsPreferenceOwner,friendsSelectedId;
     std::optional<RECT> friendsWindowBounds;
-    size_t friendsAvailableCount=0;
+    size_t friendsAvailableCount=0,friendsBusyCount=0,friendsTotalCount=0;
+    int friendsHot=-1,friendsHotButton=0;
+    ULONGLONG friendsOpenedAt=0,friendsSelectAt=0,friendsPulseAt=0;
     unsigned friendsDpi=96;
     bool friendsAvailableOnly=false;
     Fonts friendsFonts;
@@ -989,7 +1037,7 @@ struct Window {
             frame = {};
         }
         ~FrameBuffer() { release(); }
-    } buffer, playerCardBuffer, playerCardArt, friendsBuffer;
+    } buffer, playerCardBuffer, playerCardArt, friendsBuffer, friendsRowBuffer;
     std::vector<uint32_t> ambient,ambientBase,subGalaxy;
     int subGalaxyRows=0,subGalaxySlice=0;
     ULONGLONG subGalaxyAt=0;
@@ -1765,7 +1813,7 @@ struct Window {
             guide.animation_frame();
         } else if (!framePaused) {
             if (glideActive) glideStep();
-            for (const UINT timer : {2u,3u,4u,6u,7u,8u,9u,11u,12u,13u,14u})
+            for (const UINT timer : {2u,3u,4u,6u,7u,8u,9u,11u,12u,13u,14u,17u})
                 if ((requested & frameTasks.load()) & (1u<<timer))
                     SendMessageW(hwnd,WM_TIMER,timer,0);
         }
@@ -11313,13 +11361,12 @@ struct Window {
         const COLORREF base = friends ? panel : list ? field : panel;
         fill(dc, r, base);
         if (chosen && waveStyle()) {
+            // Lists share the home screen's selection: a white glass band with a sheen and blooming rims.
+            paintWaveSelection(dc,false,r,RGB(226,236,255),.9);
+            const float bar=float(std::max(2,p(3)));
             Gdiplus::Graphics graphics(dc);
-            const Gdiplus::REAL left = Gdiplus::REAL(r.left), top = Gdiplus::REAL(r.top), width = Gdiplus::REAL(r.right - r.left), height = Gdiplus::REAL(r.bottom - r.top);
-            Gdiplus::LinearGradientBrush glow(Gdiplus::PointF(left, 0), Gdiplus::PointF(left + width, 0), Gdiplus::Color(80, 255, 226, 176), Gdiplus::Color(10, 255, 226, 176));
-            graphics.FillRectangle(&glow, left, top, width, height);
-            Gdiplus::LinearGradientBrush edge(Gdiplus::PointF(left, 0), Gdiplus::PointF(left + width, 0), Gdiplus::Color(170, 255, 240, 210), Gdiplus::Color(0, 255, 240, 210));
-            graphics.FillRectangle(&edge, left, top, width, Gdiplus::REAL(std::max(1, p(1))));
-            graphics.FillRectangle(&edge, left, top + height - Gdiplus::REAL(std::max(1, p(1))), width, Gdiplus::REAL(std::max(1, p(1))));
+            Gdiplus::SolidBrush accentBar(Gdiplus::Color(230,GetRValue(orange),GetGValue(orange),GetBValue(orange)));
+            graphics.FillRectangle(&accentBar,float(r.left),float(r.top)+float(p(list ? 8 : 6)),bar,float(r.bottom-r.top)-float(p(list ? 16 : 12)));
         } else if (chosen) {
             fill(dc, r, mix(base, orange, 26));
             fill(dc, {r.left, r.top + p(list ? 8 : 6), r.left + p(3), r.bottom - p(list ? 8 : 6)}, orange);
@@ -15165,7 +15212,7 @@ struct Window {
         const auto selected=selectedFriendInPopout();
         const std::string prior=selected ? selected->id : friendsSelectedId;
         std::vector<FriendListEntry> rows;
-        size_t available=0;
+        size_t available=0,busy=0,total=0;
         if (profile) {
             for (const auto& entry : settings.onlineFriends) {
                 if (entry.owner!=profile->id || isBlocked(entry.id)) continue;
@@ -15174,6 +15221,7 @@ struct Window {
                 const auto& name=verified ? player->name : entry.name;
                 auto presence=verified ? (player->status.empty() ? "online" : player->status) : "offline";
                 available+=availableFriend(presence);
+                busy+=friendsGroup(presence)==1;++total;
                 if ((friendsAvailableOnly && !availableFriend(presence)) ||
                     (!matches_online_search(name,query) && (exactId.empty() || entry.id.find(exactId)==std::string::npos))) continue;
                 rows.push_back({entry.id,name,std::move(presence)});
@@ -15204,9 +15252,16 @@ struct Window {
                 SendMessageW(list,LB_SETTOPINDEX,nextTop,0);
             }
             SendMessageW(list,WM_SETREDRAW,TRUE,0);
+            friendsHot=-1;
+            // An empty list gives way to the empty-state art drawn on the window itself.
+            const bool none=friendsWindowRows.empty();
+            if (none && GetFocus()==list) SetFocus(GetDlgItem(friendsWindow,FriendsQuery));
+            ShowWindow(list,none ? SW_HIDE : SW_SHOWNA);
             InvalidateRect(list,nullptr,FALSE);
         }
-        const bool countChanged=std::exchange(friendsAvailableCount,available)!=available;
+        bool countChanged=std::exchange(friendsAvailableCount,available)!=available;
+        countChanged|=std::exchange(friendsBusyCount,busy)!=busy;
+        countChanged|=std::exchange(friendsTotalCount,total)!=total;
         refreshFriendsActions();
         if (changed || countChanged) InvalidateRect(friendsWindow,nullptr,FALSE);
     }
@@ -15218,7 +15273,7 @@ struct Window {
             return;
         }
         RECT owner{};GetWindowRect(hwnd,&owner);
-        const int width=p(490),height=p(550);
+        const int width=p(780),height=p(700);
         const RECT fallback{owner.right-width-p(18),owner.top+p(52),
                             owner.right-p(18),owner.top+p(52)+height};
         const auto bounds=fitWindowToMonitor(friendsWindowBounds.value_or(fallback));
@@ -15234,9 +15289,652 @@ struct Window {
         if (profile && profile->id==friendsPreferenceOwner && !friendsSearchDraft.empty())
             SetWindowTextW(GetDlgItem(friendsWindow,FriendsQuery),friendsSearchDraft.c_str());
         refreshFriendsWindow();
+        if (friendsWindowRows.empty()) ShowWindow(GetDlgItem(friendsWindow,FriendsRows),SW_HIDE);
+        friendsOpenedAt=friendsSelectAt=motionTicks();
         ShowWindow(friendsWindow,SW_SHOWNORMAL);
         SetFocus(GetDlgItem(friendsWindow,FriendsQuery));
+        frames(friendsFrameTimer);
     }
+    // ---- Friends window (XMB) -------------------------------------------------------------------
+    int friendsScale(int value) const {return MulDiv(value,int(friendsDpi),96);}
+    COLORREF friendsFill() const {return mix(waveSkyMid(),RGB(6,12,30),196);}
+    COLORREF friendsField() const {return mix(friendsFill(),RGB(190,214,255),20);}
+    static int friendsGroup(const std::string& presence) {
+        return availableFriend(presence) ? 0 : presence=="offline" ? 2 : 1;
+    }
+    bool friendsGroupStarts(size_t index) const {
+        return index<friendsWindowRows.size() &&
+            (index==0 || friendsGroup(friendsWindowRows[index-1].presence)!=friendsGroup(friendsWindowRows[index].presence));
+    }
+    int friendsRowHeight(size_t index) const {
+        return friendsScale(68)+(friendsGroupStarts(index) ? friendsScale(30) : 0);
+    }
+    double friendsSelectionLight() const {
+        const double t=std::clamp(double(motionTicks()-friendsSelectAt)/220.0,0.0,1.0);
+        return .35+.55*(t*t*(3.0-2.0*t));
+    }
+    std::wstring friendsActivity(const FriendListEntry& row) {
+        const auto live=directory ? directory->player(row.id) : std::nullopt;
+        if (live && !live->impostor) return activityLine(*live);
+        return friendsGroup(row.presence)==2 ? seenText(friendSeen(row.id)) : statusLabel(row.presence);
+    }
+    void friendsText(HDC dc,const std::wstring& value,RECT area,HFONT font,COLORREF tone,UINT flags) {
+        const auto previous=SelectObject(dc,font);
+        SetBkMode(dc,TRANSPARENT);SetTextColor(dc,tone);
+        DrawTextW(dc,value.c_str(),-1,&area,flags|DT_NOPREFIX);
+        SelectObject(dc,previous);
+    }
+    int friendsMeasure(HDC dc,const std::wstring& value,HFONT font) {
+        const auto previous=SelectObject(dc,font);
+        SIZE size{};GetTextExtentPoint32W(dc,value.c_str(),int(value.size()),&size);
+        SelectObject(dc,previous);
+        return int(size.cx);
+    }
+    // A soft presence pill: a tinted glass capsule with the state in small caps.
+    RECT friendsPill(HDC dc,int right,int cy,const std::wstring& value,COLORREF tone,bool centred=false) {
+        const auto s=[&](int v){return friendsScale(v);};
+        const int width=friendsMeasure(dc,value,friendsFonts.label)+s(26),height=s(22);
+        RECT pill{right-width,cy-height/2,right,cy-height/2+height};
+        if (centred) OffsetRect(&pill,width/2,0);
+        using namespace Gdiplus;
+        Graphics g(dc);smoothDrawing(g);
+        GraphicsPath shape;roundedShape(shape,float(pill.left)+.5f,float(pill.top)+.5f,float(width)-1.f,float(height)-1.f,float(height)-1.f);
+        LinearGradientBrush face(PointF(0,float(pill.top)),PointF(0,float(pill.bottom)),
+            Color(70,GetRValue(tone),GetGValue(tone),GetBValue(tone)),Color(26,GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+        g.FillPath(&face,&shape);
+        Pen rim(Color(130,GetRValue(tone),GetGValue(tone),GetBValue(tone)),1.f);g.DrawPath(&rim,&shape);
+        SolidBrush dot(Color(255,GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+        g.FillEllipse(&dot,float(pill.left+s(9)),float(cy)-float(s(3)),float(s(6)),float(s(6)));
+        RECT text=pill;text.left+=s(19);text.right-=s(6);
+        friendsText(dc,value,text,friendsFonts.label,mix(tone,RGB(255,255,255),150),DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+        return pill;
+    }
+    static void roundedShape(Gdiplus::GraphicsPath& path,float x,float y,float w,float h,float d) {
+        d=std::min({d,w,h});
+        if (d<1.f) {path.AddRectangle(Gdiplus::RectF(x,y,w,h));return;}
+        path.AddArc(x,y,d,d,180,90);path.AddArc(x+w-d,y,d,d,270,90);
+        path.AddArc(x+w-d,y+h-d,d,d,0,90);path.AddArc(x,y+h-d,d,d,90,90);path.CloseFigure();
+    }
+    // XMB glass panel for the Friends window: a settled shadow, a face that is either clear glass
+    // over the sky or the solid list tone, light along the top and a rim lit from above.
+    void friendsGlass(HDC dc,RECT r,float radius,bool solid,double light=1.0) {
+        if (r.right-r.left<4 || r.bottom-r.top<4) return;
+        using namespace Gdiplus;
+        Graphics g(dc);smoothDrawing(g);
+        const float x=float(r.left)+.5f,y=float(r.top)+.5f,w=float(r.right-r.left)-1.f,h=float(r.bottom-r.top)-1.f;
+        for (int k=4;k>=1;--k) {
+            const float spread=float(friendsScale(k*2));
+            GraphicsPath shade;roundedShape(shade,x-spread*.5f,y+spread*.8f,w+spread,h,radius*2+spread);
+            SolidBrush dark(Color(BYTE(20),0,3,14));g.FillPath(&dark,&shade);
+        }
+        GraphicsPath shape;roundedShape(shape,x,y,w,h,radius*2);
+        const auto fillTone=friendsFill();
+        if (solid) {
+            SolidBrush face(drawingColor(fillTone));g.FillPath(&face,&shape);
+        } else {
+            const auto top=mix(fillTone,RGB(120,160,230),40),low=mix(fillTone,RGB(0,0,0),30);
+            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(170),GetRValue(top),GetGValue(top),GetBValue(top)),
+                                     Color(BYTE(150),GetRValue(low),GetGValue(low),GetBValue(low)));
+            g.FillPath(&face,&shape);
+        }
+        g.SetClip(&shape);
+        const float shine=std::min(h,float(friendsScale(46)));
+        LinearGradientBrush gloss(PointF(0,y-1),PointF(0,y+shine),Color(BYTE(34*light),220,236,255),Color(0,220,236,255));
+        g.FillRectangle(&gloss,x,y,w,shine);
+        g.ResetClip();
+        LinearGradientBrush rimLight(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(160*light),200,224,255),Color(BYTE(60*light),110,170,230));
+        Pen edge(&rimLight,1.f);g.DrawPath(&edge,&shape);
+        LinearGradientBrush top(PointF(x,0),PointF(x+w,0),Color(0,255,255,255),Color(0,255,255,255));
+        Color stops[]{Color(0,255,255,255),Color(BYTE(130*light),255,255,255),Color(0,255,255,255)};
+        REAL at[]{0.f,.5f,1.f};top.SetInterpolationColors(stops,at,3);
+        g.FillRectangle(&top,x+radius,y+1,w-radius*2,1.f);
+    }
+    // Small line glyphs for the Friends keys and states, drawn like the XMB's thin white icons.
+    void friendsGlyph(HDC dc,int kind,float cx,float cy,float u,COLORREF tone,int alpha=235) {
+        using namespace Gdiplus;
+        Graphics g(dc);smoothDrawing(g);
+        const Color c(BYTE(alpha),GetRValue(tone),GetGValue(tone),GetBValue(tone));
+        Pen pen(c,std::max(1.2f,u*.17f));pen.SetLineJoin(LineJoinRound);pen.SetStartCap(LineCapRound);pen.SetEndCap(LineCapRound);
+        SolidBrush brush(c);
+        const auto person=[&](float px,float py,float k) {
+            g.DrawEllipse(&pen,px-k*.38f,py-k*.95f,k*.76f,k*.76f);
+            g.DrawArc(&pen,px-k*.78f,py-k*.05f,k*1.56f,k*1.5f,200.f,140.f);
+        };
+        switch (kind) {
+        case 0: { // player card
+            GraphicsPath card;roundedShape(card,cx-u,cy-u*.72f,u*2,u*1.44f,u*.5f);g.DrawPath(&pen,&card);
+            g.DrawEllipse(&pen,cx-u*.68f,cy-u*.38f,u*.5f,u*.5f);
+            g.DrawLine(&pen,cx-u*.02f,cy-u*.22f,cx+u*.62f,cy-u*.22f);
+            g.DrawLine(&pen,cx-u*.02f,cy+u*.2f,cx+u*.42f,cy+u*.2f);
+            break;
+        }
+        case 1: { // message bubble
+            GraphicsPath bubble;roundedShape(bubble,cx-u,cy-u*.8f,u*2,u*1.3f,u*.7f);g.DrawPath(&pen,&bubble);
+            const PointF tail[]{{cx-u*.45f,cy+u*.5f},{cx-u*.62f,cy+u*.95f},{cx-u*.05f,cy+u*.5f}};
+            g.DrawLines(&pen,tail,3);
+            for (int i=-1;i<=1;++i) g.FillEllipse(&brush,cx+float(i)*u*.48f-u*.11f,cy-u*.26f,u*.22f,u*.22f);
+            break;
+        }
+        case 2: // invite: a person with a plus
+            person(cx-u*.25f,cy+u*.15f,u*.95f);
+            g.DrawLine(&pen,cx+u*.72f,cy-u*.75f,cx+u*.72f,cy-u*.05f);
+            g.DrawLine(&pen,cx+u*.37f,cy-u*.4f,cx+u*1.07f,cy-u*.4f);
+            break;
+        case 3: { // copy: two sheets
+            GraphicsPath back,front;
+            roundedShape(back,cx-u*.85f,cy-u*.85f,u*1.15f,u*1.3f,u*.3f);
+            roundedShape(front,cx-u*.3f,cy-u*.45f,u*1.15f,u*1.3f,u*.3f);
+            g.DrawPath(&pen,&back);
+            SolidBrush clear(Color(BYTE(alpha/3),GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+            g.FillPath(&clear,&front);g.DrawPath(&pen,&front);
+            break;
+        }
+        case 4: // find: magnifier
+            g.DrawEllipse(&pen,cx-u*.8f,cy-u*.8f,u*1.25f,u*1.25f);
+            g.DrawLine(&pen,cx+u*.32f,cy+u*.32f,cx+u*.85f,cy+u*.85f);
+            break;
+        case 5: // add by id: plus inside a ring
+            g.DrawEllipse(&pen,cx-u*.9f,cy-u*.9f,u*1.8f,u*1.8f);
+            g.DrawLine(&pen,cx,cy-u*.45f,cx,cy+u*.45f);
+            g.DrawLine(&pen,cx-u*.45f,cy,cx+u*.45f,cy);
+            break;
+        case 6: { // paste: clipboard
+            GraphicsPath board;roundedShape(board,cx-u*.75f,cy-u*.7f,u*1.5f,u*1.65f,u*.3f);g.DrawPath(&pen,&board);
+            GraphicsPath clip;roundedShape(clip,cx-u*.38f,cy-u*.98f,u*.76f,u*.5f,u*.2f);
+            SolidBrush solidClip(c);g.FillPath(&solidClip,&clip);
+            g.DrawLine(&pen,cx-u*.38f,cy+u*.05f,cx+u*.38f,cy+u*.05f);
+            g.DrawLine(&pen,cx-u*.38f,cy+u*.45f,cx+u*.15f,cy+u*.45f);
+            break;
+        }
+        case 7: // clear: a cross
+            g.DrawLine(&pen,cx-u*.5f,cy-u*.5f,cx+u*.5f,cy+u*.5f);
+            g.DrawLine(&pen,cx+u*.5f,cy-u*.5f,cx-u*.5f,cy+u*.5f);
+            break;
+        case 8: // friends: two people
+            person(cx+u*.45f,cy+u*.15f,u*.8f);
+            person(cx-u*.35f,cy+u*.25f,u*1.0f);
+            break;
+        case 9: { // join: an arrow into a doorway
+            g.DrawLine(&pen,cx+u*.35f,cy-u*.9f,cx+u*.9f,cy-u*.9f);
+            g.DrawLine(&pen,cx+u*.9f,cy-u*.9f,cx+u*.9f,cy+u*.9f);
+            g.DrawLine(&pen,cx+u*.9f,cy+u*.9f,cx+u*.35f,cy+u*.9f);
+            g.DrawLine(&pen,cx-u*.95f,cy,cx+u*.3f,cy);
+            const PointF head[]{{cx-u*.12f,cy-u*.42f},{cx+u*.3f,cy},{cx-u*.12f,cy+u*.42f}};
+            g.DrawLines(&pen,head,3);
+            break;
+        }
+        }
+    }
+    // Stars behind the Friends glass. Those over the header (and the empty list) glitter; the rest
+    // hold still so partial repaints never jump.
+    void friendsStars(HDC dc,RECT client,const FriendsGeometry& layout,bool animate,const RECT* live,int liveCount) {
+        using namespace Gdiplus;
+        Graphics g(dc);smoothDrawing(g);
+        const int width=client.right,height=client.bottom;
+        const int count=std::clamp(width*height/2400,60,420);
+        const double now=animate ? waveSeconds() : 0.0;
+        uint32_t seed=0x9e3779b9u;
+        const auto next=[&]{seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return double(seed%100000u)/100000.0;};
+        const auto unit=float(friendsScale(1));
+        for (int i=0;i<count;++i) {
+            const float x=float(next()*width),y=float(next()*height);
+            const double size=.55+next()*next()*1.9,phase=next()*6.283,speed=.6+next()*2.2,base=.25+next()*.6;
+            const bool spark=next()<.08;
+            const POINT at{LONG(x),LONG(y)};
+            bool glitter=false;
+            for (int k=0;k<liveCount;++k) if (PtInRect(&live[k],at)) glitter=true;
+            if (!glitter && (PtInRect(&layout.box,at) || (layout.wide && PtInRect(&layout.detail,at)) ||
+                             (!layout.wide && PtInRect(&layout.strip,at)))) continue;
+            double shine=base;
+            if (glitter && animate) {
+                const double wave=.5+.5*std::sin(now*speed+phase);
+                shine=base*(.25+.75*wave*wave*wave*wave)+.15*wave;
+            } else shine=base*.55;
+            const float r=float(size)*unit;
+            const BYTE alpha=BYTE(std::clamp(shine*255.0,0.0,255.0));
+            if (shine>.45) {
+                SolidBrush halo(Color(BYTE(alpha/5),200,220,255));
+                g.FillEllipse(&halo,x-r*3.f,y-r*3.f,r*6.f,r*6.f);
+            }
+            SolidBrush core(Color(alpha,236,244,255));
+            g.FillEllipse(&core,x-r,y-r,r*2.f,r*2.f);
+            if (spark && glitter && shine>.6) {
+                Pen ray(Color(BYTE(alpha*2/3),230,240,255),std::max(1.f,unit*.6f));
+                const float reach=r*5.f*float(shine);
+                g.DrawLine(&ray,x-reach,y,x+reach,y);g.DrawLine(&ray,x,y-reach,x,y+reach);
+            }
+        }
+    }
+    // A slow band of light across a glass area, the same drift as the home selection.
+    void friendsSweep(HDC dc,RECT area,double offset,double strength,float radius) {
+        if (!animateAmbient() || strength<=0) return;
+        const double cycle=std::fmod(waveSeconds()*.32+offset,3.2);
+        if (cycle>=1.6) return;
+        using namespace Gdiplus;
+        Graphics g(dc);smoothDrawing(g);
+        const float x=float(area.left),y=float(area.top),w=float(area.right-area.left),h=float(area.bottom-area.top);
+        const float centre=x+w*float(cycle/1.6)*1.3f-w*.15f,half=std::max(float(friendsScale(60)),w*.12f);
+        LinearGradientBrush sweep(PointF(centre-half,0),PointF(centre+half,0),Color(0,255,255,255),Color(0,255,255,255));
+        const BYTE peak=BYTE(std::clamp(46*strength*(1.0-cycle/1.6*.5),0.0,255.0));
+        Color stops[]{Color(0,255,255,255),Color(peak,255,255,255),Color(0,255,255,255)};
+        REAL at[]{0.f,.5f,1.f};sweep.SetInterpolationColors(stops,at,3);
+        GraphicsPath shape;roundedShape(shape,x,y,w,h,radius*2);
+        g.SetClip(&shape);
+        g.FillRectangle(&sweep,centre-half,y,half*2,h);
+        g.ResetClip();
+    }
+    void friendsHalo(HDC dc,int cx,int cy,int radius,COLORREF tone,double amount) {
+        using namespace Gdiplus;
+        Graphics g(dc);smoothDrawing(g);
+        const float r=float(radius);
+        GraphicsPath glow;glow.AddEllipse(float(cx)-r,float(cy)-r,r*2,r*2);
+        PathGradientBrush halo(&glow);
+        halo.SetCenterColor(Color(BYTE(std::clamp(amount*120.0,0.0,255.0)),GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+        Color clear(0,GetRValue(tone),GetGValue(tone),GetBValue(tone));int one=1;halo.SetSurroundColors(&clear,&one);
+        g.FillPath(&halo,&glow);
+    }
+    void paintFriendRow(HDC dc,RECT r,size_t index,bool selected,bool hot,bool focused) {
+        const auto s=[&](int v){return friendsScale(v);};
+        const auto base=friendsFill();
+        fill(dc,r,base);
+        if (index>=friendsWindowRows.size()) return;
+        const auto row=friendsWindowRows[index];
+        const int group=friendsGroup(row.presence);
+        const COLORREF tones[]{green,gold,muted};
+        const COLORREF tone=tones[group];
+        RECT body=r;
+        if (friendsGroupStarts(index)) {
+            RECT head=r;head.bottom=r.top+s(30);body.top=head.bottom;
+            size_t count=0;
+            for (const auto& entry:friendsWindowRows) count+=friendsGroup(entry.presence)==group;
+            const wchar_t* names[]{L"ONLINE",L"BUSY",L"OFFLINE"};
+            const int cy=head.top+s(18);
+            friendsHalo(dc,head.left+s(18),cy,s(9),tone,.8);
+            ellipse(dc,head.left+s(18),cy,s(3),tone);
+            const std::wstring label=std::wstring(names[group])+L"   "+std::to_wstring(count);
+            RECT text{head.left+s(30),head.top+s(6),head.right-s(12),head.bottom};
+            friendsText(dc,label,text,friendsFonts.label,mix(ink,tone,70),DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+            const int after=text.left+friendsMeasure(dc,label,friendsFonts.label)+s(12);
+            using namespace Gdiplus;
+            Graphics g(dc);
+            LinearGradientBrush rule(PointF(float(after)-1,0),PointF(float(head.right-s(10))+1,0),
+                Color(110,GetRValue(tone),GetGValue(tone),GetBValue(tone)),Color(0,GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+            g.FillRectangle(&rule,float(after),float(cy),float(std::max(0L,head.right-s(10)-after)),1.f);
+        }
+        if (selected) {
+            const double light=friendsSelectionLight();
+            paintWaveSelection(dc,false,body,RGB(226,236,255),light);
+            using namespace Gdiplus;
+            Graphics g(dc);smoothDrawing(g);
+            GraphicsPath bar;roundedShape(bar,float(body.left+s(3)),float(body.top+s(10)),float(s(4)),float(body.bottom-body.top-s(20)),float(s(4)));
+            SolidBrush glow(Color(BYTE(70*light),GetRValue(orange),GetGValue(orange),GetBValue(orange)));
+            GraphicsPath wide;roundedShape(wide,float(body.left+s(1)),float(body.top+s(7)),float(s(8)),float(body.bottom-body.top-s(14)),float(s(8)));
+            g.FillPath(&glow,&wide);
+            SolidBrush core(Color(BYTE(255*std::min(1.0,light+.1)),GetRValue(orange),GetGValue(orange),GetBValue(orange)));
+            g.FillPath(&core,&bar);
+        } else if (hot) {
+            paintWaveSelection(dc,false,body,RGB(226,236,255),.3);
+        } else if (index+1<friendsWindowRows.size() && !friendsGroupStarts(index+1)) {
+            using namespace Gdiplus;
+            Graphics g(dc);
+            LinearGradientBrush rule(PointF(float(body.left+s(64))-1,0),PointF(float(body.right-s(12))+1,0),Color(70,150,180,230),Color(0,150,180,230));
+            g.FillRectangle(&rule,float(body.left+s(64)),float(body.bottom-1),float(std::max(0L,body.right-s(76)-body.left)),1.f);
+        }
+        const int cy=(body.top+body.bottom)/2,cx=body.left+s(38),radius=s(18);
+        if (group==0) {
+            const double breath=animateAmbient() ? .5+.5*std::sin(waveSeconds()*2.4+double(index)*.9) : .6;
+            friendsHalo(dc,cx,cy,radius+s(10)+int(s(4)*breath),green,.25+.35*breath);
+        }
+        const bool prior=std::exchange(drawingRow,true);
+        avatar(dc,cx,cy,radius,wide(row.name),row.id,selected ? mix(base,RGB(226,236,255),40) : base,group==0 ? 1 : group==1 ? 2 : 0,group==2);
+        drawingRow=prior;
+        const std::wstring state=group==2 ? std::wstring(L"Offline") : statusLabel(row.presence);
+        const auto pill=friendsPill(dc,body.right-s(14),cy,state,tone);
+        const int left=cx+radius+s(18);
+        RECT name{left,cy-s(22),pill.left-s(10),cy+s(2)};
+        const auto font=SelectObject(dc,friendsFonts.strong);
+        const auto nameTone=group==2 ? mix(ink,muted,130) : readableName(nameColorOf(row.id),ink);
+        drawName(dc,wide(row.name),name,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX,row.id,nameTone);
+        SelectObject(dc,font);
+        RECT line{left,cy+s(1),pill.left-s(10),cy+s(21)};
+        friendsText(dc,friendsActivity(row),line,friendsFonts.caption,group==0 ? mix(green,ink,90) : group==1 ? mix(gold,ink,60) : mix(muted,friendsFill(),40),
+                    DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        if (focused && selected) {RECT ring=body;InflateRect(&ring,-s(2),-s(3));xmbFocus(dc,ring,float(s(8)));}
+    }
+    void paintFriendsKey(HDC dc,const DRAWITEMSTRUCT& item,const FriendsGeometry& layout) {
+        const auto s=[&](int v){return friendsScale(v);};
+        RECT rect=item.rcItem;
+        const bool disabled=(item.itemState&ODS_DISABLED)!=0,pressed=(item.itemState&ODS_SELECTED)!=0,focused=(item.itemState&ODS_FOCUS)!=0;
+        const int id=int(item.CtlID);
+        const bool hot=friendsHotButton==id && !disabled;
+        // Glass needs the sky behind it, so each key starts from the window's composed frame.
+        RECT bounds{};GetWindowRect(item.hwndItem,&bounds);
+        MapWindowPoints(nullptr,friendsWindow,reinterpret_cast<POINT*>(&bounds),2);
+        if (friendsBuffer.dc) BitBlt(item.hDC,0,0,rect.right-rect.left,rect.bottom-rect.top,friendsBuffer.dc,bounds.left,bounds.top,SRCCOPY);
+        else fill(item.hDC,rect,friendsFill());
+        (void)layout;
+        if (id==FriendsAvailable) {
+            // A two-part XMB switch: the chosen side glows white with an accent underline.
+            xmbKey(item.hDC,rect,true,false,0.0,false,orange);
+            RECT halves[2]{rect,rect};
+            halves[0].right=halves[1].left=(rect.left+rect.right)/2;
+            const bool availableSide=friendsAvailableOnly;
+            for (int k=0;k<2;++k) {
+                RECT half=halves[k];InflateRect(&half,-s(3),-s(3));
+                const bool on=(k==1)==availableSide;
+                if (on) xmbTab(item.hDC,half,true,1.0,orange);
+                else if (hot) xmbTab(item.hDC,half,false,.4,orange);
+                const wchar_t* labels[]{L"All friends",L"Available"};
+                friendsText(item.hDC,labels[k],halves[k],friendsFonts.body,on ? ink : mix(muted,ink,60),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+            }
+            if (focused) {RECT ring=rect;InflateRect(&ring,-s(1),-s(1));xmbFocus(item.hDC,ring,float(s(9)));}
+            return;
+        }
+        if (id==FriendsClear) {
+            if (disabled) return;
+            const int cx=(rect.left+rect.right)/2,cy=(rect.top+rect.bottom)/2;
+            friendsHalo(item.hDC,cx,cy,s(13),RGB(220,232,255),hot || focused ? .9 : .45);
+            friendsGlyph(item.hDC,7,float(cx),float(cy),float(s(8)),ink,hot || focused ? 255 : 190);
+            return;
+        }
+        const bool primary=id==FriendsMatch && !disabled;
+        xmbKey(item.hDC,rect,!disabled,pressed,hot ? .8 : focused ? .45 : 0.0,primary,orange);
+        wchar_t label[64]{};GetWindowTextW(item.hwndItem,label,int(std::size(label)));
+        const std::wstring text=label;
+        int glyph=-1;
+        switch (id) {
+        case FriendsCard: glyph=0;break;
+        case FriendsMessage: glyph=1;break;
+        case FriendsMatch: glyph=text==L"Join room" ? 9 : 2;break;
+        case FriendsCopy: glyph=3;break;
+        case FriendsBrowse: glyph=4;break;
+        case FriendsSend: glyph=5;break;
+        case FriendsPaste: glyph=6;break;
+        }
+        const COLORREF tone=disabled ? mix(faint,ink,40) : primary ? RGB(255,250,244) : ink;
+        const int textWidth=friendsMeasure(item.hDC,text,friendsFonts.body),icon=s(18),gap=s(8);
+        const int width=rect.right-rect.left;
+        const bool showIcon=glyph>=0 && textWidth+icon+gap<=width-s(16);
+        const int total=showIcon ? textWidth+icon+gap : textWidth;
+        const int start=rect.left+std::max<int>(s(8),(width-total)/2);
+        const int cy=(rect.top+rect.bottom)/2;
+        if (showIcon) friendsGlyph(item.hDC,glyph,float(start+icon/2),float(cy),float(s(7)),tone,disabled ? 110 : 235);
+        RECT area{showIcon ? start+icon+gap : rect.left+s(6),rect.top,showIcon ? rect.right-s(4) : rect.right-s(6),rect.bottom};
+        if (pressed) OffsetRect(&area,0,s(1));
+        friendsText(item.hDC,text,area,friendsFonts.body,tone,(showIcon ? DT_LEFT : DT_CENTER)|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        if (focused) {RECT ring=rect;InflateRect(&ring,-s(1),-s(1));xmbFocus(item.hDC,ring,float(s(9)));}
+    }
+    void paintFriendsWindow(HDC dc,RECT client,const FriendsGeometry& layout) {
+        const auto s=[&](int v){return friendsScale(v);};
+        const bool animate=animateAmbient();
+        {
+            // The window sits in the same night sky as the home screen and the Guide.
+            using namespace Gdiplus;
+            Graphics g(dc);
+            const auto top=mix(waveSkyTop(),RGB(2,6,18),70),middle=mix(waveSkyMid(),RGB(2,6,18),120),low=mix(waveSkyLow(),RGB(2,6,18),150);
+            LinearGradientBrush sky(Point(0,-1),Point(0,int(client.bottom)+1),drawingColor(top),drawingColor(low));
+            Color stops[]{drawingColor(top),drawingColor(middle),drawingColor(low)};
+            REAL at[]{0.f,.55f,1.f};sky.SetInterpolationColors(stops,at,3);
+            g.FillRectangle(&sky,0,0,int(client.right),int(client.bottom));
+        }
+        const bool empty=friendsWindowRows.empty();
+        RECT live[2]{layout.header,layout.box};
+        friendsStars(dc,client,layout,animate,live,empty ? 2 : 1);
+        // Header: your own framed portrait, the title, and the presence counts as glass chips.
+        friendsGlass(dc,layout.header,float(s(14)),false);
+        const double opened=std::clamp(double(motionTicks()-friendsOpenedAt)/900.0,0.0,1.0);
+        if (opened<1.0 && animate) {
+            using namespace Gdiplus;
+            Graphics g(dc);smoothDrawing(g);
+            const RECT& h=layout.header;
+            const float w=float(h.right-h.left),glint=float(h.left)+w*float(opened)*1.3f-w*.15f,span=std::max(float(s(70)),w*.16f);
+            LinearGradientBrush sweep(PointF(glint-span,0),PointF(glint+span,0),Color(0,255,240,214),Color(0,255,240,214));
+            Color stops[]{Color(0,255,240,214),Color(BYTE(120*(1.0-opened)),255,244,222),Color(0,255,240,214)};
+            REAL at[]{0.f,.5f,1.f};sweep.SetInterpolationColors(stops,at,3);
+            GraphicsPath shape;roundedShape(shape,float(h.left),float(h.top),w,float(h.bottom-h.top),float(s(28)));
+            g.SetClip(&shape);g.FillRectangle(&sweep,glint-span,float(h.top),span*2,float(h.bottom-h.top));g.ResetClip();
+        } else friendsSweep(dc,layout.header,0.0,.8,float(s(14)));
+        const auto profile=activeProfile();
+        const int headerMid=(layout.header.top+layout.header.bottom)/2;
+        const int portraitX=layout.header.left+s(44),portraitR=s(23);
+        if (profile) {
+            const bool prior=std::exchange(drawingRow,true);
+            avatar(dc,portraitX,headerMid,portraitR,wide(profile->name),profile->id,mix(friendsFill(),RGB(120,160,230),40),1);
+            drawingRow=prior;
+        } else {
+            friendsHalo(dc,portraitX,headerMid,portraitR+s(6),RGB(200,220,255),.5);
+            friendsGlyph(dc,8,float(portraitX),float(headerMid),float(s(14)),ink);
+        }
+        const int titleLeft=portraitX+portraitR+s(22);
+        RECT title{titleLeft,layout.header.top+s(10),layout.header.right-s(16),headerMid+s(6)};
+        friendsText(dc,L"Friends",title,friendsFonts.brand,ink,DT_LEFT|DT_BOTTOM|DT_SINGLELINE);
+        RECT who{titleLeft,headerMid+s(6),layout.header.right/2,layout.header.bottom-s(8)};
+        if (profile) {
+            const auto font=SelectObject(dc,friendsFonts.caption);
+            drawName(dc,wide(profile->name),who,DT_LEFT|DT_TOP|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,profile->id,mix(muted,ink,120));
+            SelectObject(dc,font);
+        } else friendsText(dc,L"Choose a profile to see friends",who,friendsFonts.caption,muted,DT_LEFT|DT_TOP|DT_SINGLELINE|DT_END_ELLIPSIS);
+        {
+            int right=layout.header.right-s(16);
+            const int chipY=headerMid;
+            const std::wstring total=std::to_wstring(friendsTotalCount)+(friendsTotalCount==1 ? L" friend" : L" friends");
+            const bool roomy=layout.header.right-layout.header.left>=s(560);
+            right=friendsPill(dc,right,chipY,total,RGB(170,196,240)).left-s(8);
+            if (roomy) right=friendsPill(dc,right,chipY,std::to_wstring(friendsBusyCount)+L" busy",gold).left-s(8);
+            friendsPill(dc,right,chipY,std::to_wstring(friendsAvailableCount)+L" online",green);
+        }
+        // Search: a rounded glass field with a magnifier, lit when it has focus.
+        {
+            const auto edit=GetDlgItem(friendsWindow,FriendsQuery);
+            const bool focus=edit && GetFocus()==edit;
+            using namespace Gdiplus;
+            Graphics g(dc);smoothDrawing(g);
+            const RECT& r=layout.search;
+            const float x=float(r.left)+.5f,y=float(r.top)+.5f,w=float(r.right-r.left)-1.f,h=float(r.bottom-r.top)-1.f;
+            GraphicsPath shape;roundedShape(shape,x,y,w,h,h);
+            {
+                const auto state=g.Save();g.TranslateTransform(0,float(std::max(1,s(2))));
+                SolidBrush drop(Color(70,0,4,16));g.FillPath(&drop,&shape);g.Restore(state);
+            }
+            SolidBrush face(drawingColor(friendsField()));g.FillPath(&face,&shape);
+            LinearGradientBrush rim(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(focus ? 230 : 120),210,228,255),Color(BYTE(focus ? 150 : 60),120,170,230));
+            Pen edge(&rim,1.f);g.DrawPath(&edge,&shape);
+            friendsGlyph(dc,4,float(r.left+s(20)),float((r.top+r.bottom)/2),float(s(8)),focus ? ink : mix(muted,ink,80));
+            if (focus) {RECT ring=r;xmbFocus(dc,ring,float((r.bottom-r.top)/2));}
+        }
+        // The list sits on solid glass so its rows can draw without seams.
+        friendsGlass(dc,layout.box,float(s(12)),true);
+        if (const auto [start,share]=friendsScrollSpan(); !empty && share<.999) {
+            // A slim XMB scroll rail: a faint track and a lit glass thumb.
+            using namespace Gdiplus;
+            Graphics g(dc);smoothDrawing(g);
+            const auto rail=friendsRail(layout);
+            const float x=float(rail.left),w=float(rail.right-rail.left),y=float(rail.top),h=float(rail.bottom-rail.top);
+            GraphicsPath track;roundedShape(track,x+w*.3f,y,w*.4f,h,w*.4f);
+            SolidBrush faintTrack(Color(40,200,220,255));g.FillPath(&faintTrack,&track);
+            const float thumbTop=y+h*float(start),thumbHeight=std::max(float(s(24)),h*float(share));
+            GraphicsPath thumb;roundedShape(thumb,x,std::min(thumbTop,y+h-thumbHeight),w,thumbHeight,w);
+            LinearGradientBrush lit(PointF(x-1,0),PointF(x+w+1,0),Color(150,200,222,255),Color(230,244,250,255));
+            g.FillPath(&lit,&thumb);
+        }
+        if (empty) {
+            const auto& b=layout.box;
+            const int cx=(b.left+b.right)/2,cy=(b.top+b.bottom)/2-s(26);
+            const double now=waveSeconds();
+            const double breath=animate ? .5+.5*std::sin(now*1.6) : .6;
+            friendsHalo(dc,cx,cy,s(64)+int(s(6)*breath),RGB(150,190,255),.35+.25*breath);
+            {
+                using namespace Gdiplus;
+                Graphics g(dc);smoothDrawing(g);
+                const float r=float(s(36));
+                GraphicsPath orb;orb.AddEllipse(float(cx)-r,float(cy)-r,r*2,r*2);
+                PathGradientBrush body(&orb);
+                body.SetCenterPoint(PointF(float(cx)-r*.3f,float(cy)-r*.35f));
+                body.SetCenterColor(Color(120,200,222,255));
+                Color edge(40,90,130,210);int one=1;body.SetSurroundColors(&edge,&one);
+                g.FillPath(&body,&orb);
+                Pen rim(Color(150,214,232,255),1.2f);g.DrawEllipse(&rim,float(cx)-r,float(cy)-r,r*2,r*2);
+                Pen gloss(Color(120,255,255,255),float(std::max(1,s(2))));
+                g.DrawArc(&gloss,float(cx)-r*.78f,float(cy)-r*.78f,r*1.56f,r*1.56f,200.f,70.f);
+                // Three small sparks orbit the orb.
+                for (int k=0;k<3;++k) {
+                    const double angle=now*(.5+.12*k)+k*2.094;
+                    const float ox=float(cx)+float(std::cos(angle))*r*1.55f,oy=float(cy)+float(std::sin(angle))*r*.75f;
+                    const double glint=.5+.5*std::sin(now*2.2+k);
+                    SolidBrush spark(Color(BYTE(120+120*glint),240,246,255));
+                    const float sr=float(s(2))*(1.f+float(glint)*.6f);
+                    g.FillEllipse(&spark,ox-sr,oy-sr,sr*2,sr*2);
+                }
+            }
+            friendsGlyph(dc,8,float(cx),float(cy),float(s(17)),RGB(244,248,255));
+            const bool filtered=GetWindowTextLengthW(GetDlgItem(friendsWindow,FriendsQuery))>0;
+            const std::wstring heading=!profile ? L"No profile chosen" : friendsTotalCount==0 ? L"No friends yet" :
+                filtered ? L"No matches" : friendsAvailableOnly ? L"No one is online" : L"No friends to show";
+            const std::wstring detail=!profile ? L"Pick a profile on the home screen to see your friends." :
+                friendsTotalCount==0 ? L"Paste a profile ID and choose Add by ID, or use Find players." :
+                filtered ? L"Try another name, or paste a full profile ID." :
+                friendsAvailableOnly ? L"Switch to All friends to see everyone you have saved." : L"Search or add by profile ID.";
+            RECT line1{b.left+s(20),cy+s(50),b.right-s(20),cy+s(80)};
+            friendsText(dc,heading,line1,friendsFonts.strong,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+            RECT line2{b.left+s(30),cy+s(80),b.right-s(30),cy+s(124)};
+            friendsText(dc,detail,line2,friendsFonts.caption,mix(muted,ink,60),DT_CENTER|DT_TOP|DT_WORDBREAK);
+        }
+        if (layout.wide) {
+            friendsGlass(dc,layout.detail,float(s(12)),false);
+            const auto selected=selectedFriendInPopout();
+            const auto& d=layout.detail;
+            const int cx=(d.left+d.right)/2;
+            if (selected) {
+                const auto row=*selected;
+                const int group=friendsGroup(row.presence);
+                const COLORREF tones[]{green,gold,muted};
+                const int room=layout.keys[0].top-s(18)-d.top;
+                const bool roomy=room>=s(262);
+                const int radius=roomy ? s(40) : s(28);
+                // Centre the portrait, name, status and activity in the space above the keys.
+                const int block=radius*2+s(roomy ? 30 : 22)+s(roomy ? 30 : 28)+s(14)+s(78);
+                const int cy=d.top+std::max(s(22),(room-block)/2)+radius+s(10);
+                friendsSweep(dc,{d.left,d.top,d.right,d.top+s(150)},.9,.6,float(s(12)));
+                const double breath=animate ? .5+.5*std::sin(waveSeconds()*2.0) : .6;
+                friendsHalo(dc,cx,cy,radius+s(22)+int(s(5)*breath),group==2 ? RGB(150,170,210) : tones[group],group==2 ? .25 : .35+.3*breath);
+                const bool prior=std::exchange(drawingRow,true);
+                avatar(dc,cx,cy,radius,wide(row.name),row.id,mix(friendsFill(),RGB(120,160,230),50),group==0 ? 1 : group==1 ? 2 : 0,group==2);
+                drawingRow=prior;
+                RECT name{d.left+s(14),cy+radius+s(roomy ? 18 : 12),d.right-s(14),cy+radius+s(roomy ? 48 : 40)};
+                const auto font=SelectObject(dc,friendsFonts.brand);
+                drawName(dc,wide(row.name),name,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,row.id,
+                         group==2 ? mix(ink,muted,110) : readableName(nameColorOf(row.id),ink));
+                SelectObject(dc,font);
+                const int pillY=name.bottom+s(14),limit=layout.keys[0].top-s(16);
+                if (pillY+s(11)<=limit)
+                    friendsPill(dc,cx,pillY,group==2 ? std::wstring(L"Offline") : statusLabel(row.presence),tones[group],true);
+                RECT activity{d.left+s(18),pillY+s(18),d.right-s(18),std::min<LONG>(pillY+s(58),limit)};
+                if (activity.bottom-activity.top>=s(16))
+                    friendsText(dc,friendsActivity(row),activity,friendsFonts.caption,mix(muted,ink,90),DT_CENTER|DT_TOP|DT_WORDBREAK|DT_END_ELLIPSIS);
+                const std::wstring id=wide(row.id);
+                const std::wstring shortId=id.size()>12 ? L"ID  "+id.substr(0,6)+L"…"+id.substr(id.size()-6) : L"ID  "+id;
+                RECT idLine{d.left+s(18),activity.bottom,d.right-s(18),activity.bottom+s(20)};
+                if (idLine.bottom<layout.keys[0].top-s(6))
+                    friendsText(dc,shortId,idLine,friendsFonts.caption,mix(faint,ink,50),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+            } else {
+                const int cy=d.top+s(90);
+                friendsHalo(dc,cx,cy,s(48),RGB(150,190,255),.3);
+                friendsGlyph(dc,0,float(cx),float(cy),float(s(16)),mix(muted,ink,80));
+                RECT line1{d.left+s(16),cy+s(36),d.right-s(16),cy+s(62)};
+                friendsText(dc,L"Choose a friend",line1,friendsFonts.strong,mix(muted,ink,140),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+                RECT line2{d.left+s(22),cy+s(62),d.right-s(22),cy+s(100)};
+                friendsText(dc,L"Their card, status and actions show here.",line2,friendsFonts.caption,muted,DT_CENTER|DT_TOP|DT_WORDBREAK);
+            }
+            {
+                using namespace Gdiplus;
+                Graphics g(dc);
+                const float y=float(layout.keys[0].top-s(12)),x=float(d.left+s(16)),w=float(d.right-d.left-s(32));
+                LinearGradientBrush rule(PointF(x-1,0),PointF(x+w+1,0),Color(0,200,220,255),Color(0,200,220,255));
+                Color stops[]{Color(0,200,220,255),Color(90,200,220,255),Color(0,200,220,255)};
+                REAL at[]{0.f,.5f,1.f};rule.SetInterpolationColors(stops,at,3);
+                g.FillRectangle(&rule,x,y,w,1.f);
+            }
+        } else {
+            friendsGlass(dc,layout.strip,float(s(12)),false);
+        }
+        // Footer: the latest status, or the keys that work here as small glass caps.
+        if (!friendsWindowStatus.empty()) {
+            const int cy=(layout.footer.top+layout.footer.bottom)/2;
+            friendsHalo(dc,layout.footer.left+s(6),cy,s(8),orange,.7);
+            ellipse(dc,layout.footer.left+s(6),cy,s(3),orange);
+            RECT text=layout.footer;text.left+=s(18);
+            friendsText(dc,friendsWindowStatus,text,friendsFonts.caption,mix(muted,ink,150),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        } else {
+            const std::pair<const wchar_t*,const wchar_t*> hints[]{{L"Enter",L"Player card"},{L"Ctrl+M",L"Message"},{L"Ctrl+F",L"Search"}};
+            int x=layout.footer.left;
+            const int cy=(layout.footer.top+layout.footer.bottom)/2;
+            for (const auto& [key,label]:hints) {
+                const int keyWidth=friendsMeasure(dc,key,friendsFonts.label)+s(16),labelWidth=friendsMeasure(dc,label,friendsFonts.caption);
+                if (x+keyWidth+s(6)+labelWidth>layout.footer.right) break;
+                RECT cap{x,cy-s(10),x+keyWidth,cy+s(10)};
+                xmbKey(dc,cap,true,false,0.0,false,orange);
+                friendsText(dc,key,cap,friendsFonts.label,ink,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+                RECT text{cap.right+s(6),layout.footer.top,cap.right+s(6)+labelWidth+s(2),layout.footer.bottom};
+                friendsText(dc,label,text,friendsFonts.caption,muted,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+                x=text.right+s(16);
+            }
+        }
+    }
+    // Where the list stands, as a fraction of its whole height: {start, visible share}.
+    std::pair<double,double> friendsScrollSpan() const {
+        const auto list=friendsWindow ? GetDlgItem(friendsWindow,FriendsRows) : nullptr;
+        if (!list || friendsWindowRows.empty()) return {0.0,1.0};
+        RECT inside{};GetClientRect(list,&inside);
+        const auto top=SendMessageW(list,LB_GETTOPINDEX,0,0);
+        double total=0,before=0;
+        for (size_t i=0;i<friendsWindowRows.size();++i) {
+            const double height=double(friendsRowHeight(i));
+            if (LRESULT(i)<top) before+=height;
+            total+=height;
+        }
+        if (total<=0) return {0.0,1.0};
+        const double visible=std::min(1.0,double(inside.bottom)/total);
+        return {std::min(before/total,1.0-visible),visible};
+    }
+    RECT friendsRail(const FriendsGeometry& layout) const {
+        return {layout.box.right-friendsScale(13),layout.list.top+friendsScale(4),layout.box.right-friendsScale(7),layout.list.bottom-friendsScale(4)};
+    }
+    void friendsScrolled() {
+        if (!friendsWindow) return;
+        RECT client{};GetClientRect(friendsWindow,&client);
+        auto rail=friendsRail(friendsGeometry(client,friendsDpi));
+        InflateRect(&rail,friendsScale(3),friendsScale(3));
+        InvalidateRect(friendsWindow,&rail,FALSE);
+    }
+    void animateFriends() {
+        if (!friendsWindow) {endFrames(friendsFrameTimer);return;}
+        if (!animateAmbient() || IsIconic(friendsWindow) || !IsWindowVisible(friendsWindow)) return;
+        RECT client{};GetClientRect(friendsWindow,&client);
+        const auto layout=friendsGeometry(client,friendsDpi);
+        RedrawWindow(friendsWindow,&layout.header,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+        const auto list=GetDlgItem(friendsWindow,FriendsRows);
+        if (friendsWindowRows.empty()) {
+            RedrawWindow(friendsWindow,&layout.box,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+            return;
+        }
+        const auto selected=selectedFriendWindowRow();
+        const auto now=motionTicks();
+        const bool pulse=now-friendsPulseAt>=33;
+        if (pulse) friendsPulseAt=now;
+        RECT inside{};GetClientRect(list,&inside);
+        const auto top=SendMessageW(list,LB_GETTOPINDEX,0,0);
+        for (LRESULT i=std::max<LRESULT>(0,top);i<LRESULT(friendsWindowRows.size());++i) {
+            RECT item{};
+            if (SendMessageW(list,LB_GETITEMRECT,WPARAM(i),LPARAM(&item))==LB_ERR || item.top>=inside.bottom) break;
+            if (i==selected || (pulse && friendsGroup(friendsWindowRows[size_t(i)].presence)==0)) InvalidateRect(list,&item,FALSE);
+        }
+        UpdateWindow(list);
+        if (layout.wide && pulse) {
+            RECT portrait{layout.detail.left+1,layout.detail.top+1,layout.detail.right-1,layout.detail.top+friendsScale(150)};
+            RedrawWindow(friendsWindow,&portrait,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+        }
+    }
+
     void friendsWindowAction(int action) {
         if (action==FriendsPaste) {
             const auto id=searchText(trimmed(clipboardText(friendsWindow,127)));
@@ -17763,9 +18461,7 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
     const auto window=reinterpret_cast<Window*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
     if (!window) return DefWindowProcW(hwnd,message,wp,lp);
     const auto scale=[&](int size){return MulDiv(size,int(window->friendsDpi),96);};
-    const auto* design=window->launcherLayout();
-    const auto base=design ? window->layoutColor(design->background) : background;
-    const auto accent=design ? window->designAccent(*design) : orange;
+    const auto geometry=[&]{RECT client{};GetClientRect(hwnd,&client);return friendsGeometry(client,window->friendsDpi);};
     switch(message) {
     case WM_CREATE: {
         static const auto dpiForWindow=reinterpret_cast<UINT(WINAPI*)(HWND)>(
@@ -17778,11 +18474,16 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             if (child) SendMessageW(child,WM_SETFONT,WPARAM(window->friendsFonts.body),FALSE);
             return child;
         };
-        const auto query=add(FriendsQuery,L"EDIT",L"",ES_AUTOHSCROLL|WS_BORDER);
+        const auto subclass=[](HWND child,const wchar_t* key,WNDPROC procedure) {
+            if (!child) return;
+            SetPropW(child,key,reinterpret_cast<HANDLE>(SetWindowLongPtrW(child,GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(procedure))));
+        };
+        const auto query=add(FriendsQuery,L"EDIT",L"",ES_AUTOHSCROLL);
         SendMessageW(query,EM_LIMITTEXT,127,0);
         SendMessageW(query,EM_SETCUEBANNER,TRUE,LPARAM(L"Search friends or paste a profile ID"));
-        const auto list=add(FriendsRows,L"LISTBOX",L"Friends",LBS_NOTIFY|LBS_HASSTRINGS|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|WS_VSCROLL);
-        SendMessageW(list,LB_SETITEMHEIGHT,0,scale(43));
+        subclass(query,L"OpenKai2.FriendsEdit",friends_edit_procedure);
+        const auto list=add(FriendsRows,L"LISTBOX",L"Friends",LBS_NOTIFY|LBS_HASSTRINGS|LBS_OWNERDRAWVARIABLE|LBS_NOINTEGRALHEIGHT);
+        subclass(list,L"OpenKai2.FriendsList",friends_list_procedure);
         add(FriendsCard,L"BUTTON",L"Player card",BS_OWNERDRAW);
         add(FriendsBrowse,L"BUTTON",L"Find players",BS_OWNERDRAW);
         add(FriendsSend,L"BUTTON",L"Add by ID",BS_OWNERDRAW);
@@ -17792,11 +18493,13 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         add(FriendsMatch,L"BUTTON",L"Invite",BS_OWNERDRAW);
         add(FriendsPaste,L"BUTTON",L"Paste ID",BS_OWNERDRAW);
         add(FriendsMessage,L"BUTTON",L"Message",BS_OWNERDRAW);
+        for (int id=FriendsCard;id<=FriendsMessage;++id)
+            subclass(GetDlgItem(hwnd,id),L"OpenKai2.FriendsKey",friends_key_procedure);
         return 0;
     }
     case WM_GETMINMAXINFO: {
         auto& limits=*reinterpret_cast<MINMAXINFO*>(lp);
-        limits.ptMinTrackSize={scale(380),scale(370)};
+        limits.ptMinTrackSize={scale(470),scale(540)};
         return 0;
     }
     case WM_DPICHANGED: {
@@ -17804,36 +18507,42 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         window->friendsFonts.make(window->friendsDpi);
         for (int id=FriendsQuery;id<=FriendsMessage;++id)
             SendMessageW(GetDlgItem(hwnd,id),WM_SETFONT,WPARAM(window->friendsFonts.body),TRUE);
-        SendMessageW(GetDlgItem(hwnd,FriendsRows),LB_SETITEMHEIGHT,0,scale(43));
+        window->friendsWindowRows.clear();
+        window->refreshFriendsWindow();
         const auto& bounds=*reinterpret_cast<const RECT*>(lp);
         SetWindowPos(hwnd,nullptr,bounds.left,bounds.top,bounds.right-bounds.left,bounds.bottom-bounds.top,
                      SWP_NOZORDER|SWP_NOACTIVATE);
         return 0;
     }
     case WM_SIZE: {
-        RECT client{};GetClientRect(hwnd,&client);
-        const int width=int(client.right),height=int(client.bottom),margin=scale(16),inner=std::max(0,width-2*margin);
-        const int rail=width>=scale(650) ? scale(180):0;
-        MoveWindow(GetDlgItem(hwnd,FriendsQuery),margin,scale(59),rail ? rail-scale(8):inner,scale(32),TRUE);
-        MoveWindow(GetDlgItem(hwnd,FriendsAvailable),margin,scale(102),scale(132),scale(32),TRUE);
-        MoveWindow(GetDlgItem(hwnd,FriendsPaste),rail ? margin:scale(156),scale(rail ? 146:102),scale(86),scale(32),TRUE);
-        MoveWindow(GetDlgItem(hwnd,FriendsRows),margin+rail,scale(rail ? 59:146),inner-rail,std::max(0,height-scale(rail ? 191:278)),TRUE);
-        const int actions[][4]={{FriendsCard,FriendsMessage,FriendsMatch,FriendsCopy},{FriendsBrowse,FriendsSend,FriendsClear}};
-        for (int row=0;row<2;++row) {
-            const int columns=row==0 ? 4 : 3;
-            for (int column=0;column<columns;++column) {
-                const auto cell=ui::actionCell(margin,inner,height-scale(94-row*41),column,columns,scale(34),scale(8));
-                MoveWindow(GetDlgItem(hwnd,actions[row][column]),cell.x,cell.y,cell.width,cell.height,TRUE);
-            }
-        }
+        const auto g=geometry();
+        const auto place=[&](int id,RECT r){MoveWindow(GetDlgItem(hwnd,id),r.left,r.top,std::max(0L,r.right-r.left),std::max(0L,r.bottom-r.top),TRUE);};
+        place(FriendsQuery,g.edit);
+        place(FriendsClear,g.clear);
+        place(FriendsPaste,g.paste);
+        place(FriendsAvailable,g.filter);
+        place(FriendsBrowse,g.find);
+        place(FriendsSend,g.add);
+        place(FriendsRows,g.list);
+        const int keys[]{FriendsCard,FriendsMessage,FriendsMatch,FriendsCopy};
+        for (int i=0;i<4;++i) place(keys[i],g.keys[i]);
         InvalidateRect(hwnd,nullptr,FALSE);
+        RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
         return 0;
+    }
+    case WM_MEASUREITEM: {
+        auto& item=*reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
+        if (item.CtlID==FriendsRows) {item.itemHeight=UINT(window->friendsRowHeight(item.itemID));return TRUE;}
+        break;
     }
     case WM_COMMAND:
         if (LOWORD(wp)==FriendsQuery && HIWORD(wp)==EN_CHANGE) {
             window->friendsWindowStatus.clear();
             window->refreshFriendsWindow();
             InvalidateRect(hwnd,nullptr,FALSE);
+        } else if (LOWORD(wp)==FriendsQuery && (HIWORD(wp)==EN_SETFOCUS || HIWORD(wp)==EN_KILLFOCUS)) {
+            auto ring=geometry().search;InflateRect(&ring,scale(4),scale(4));
+            InvalidateRect(hwnd,&ring,FALSE);
         } else if (LOWORD(wp)==FriendsClear && HIWORD(wp)==BN_CLICKED) {
             const auto query=GetDlgItem(hwnd,FriendsQuery);
             SetFocus(query);
@@ -17841,7 +18550,10 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         } else if (LOWORD(wp)==FriendsRows && HIWORD(wp)==LBN_DBLCLK) {
             window->friendsWindowAction(FriendsCard);
         } else if (LOWORD(wp)==FriendsRows && HIWORD(wp)==LBN_SELCHANGE) {
+            window->friendsSelectAt=motionTicks();
             window->refreshFriendsActions();
+            const auto g=geometry();
+            if (g.wide) InvalidateRect(hwnd,&g.detail,FALSE);
         } else if (LOWORD(wp)>=FriendsCard && LOWORD(wp)<=FriendsMessage && HIWORD(wp)==BN_CLICKED) {
             window->friendsWindowAction(LOWORD(wp));
         }
@@ -17852,92 +18564,69 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         if (GetWindowRect(hwnd,&bounds) && !IsIconic(hwnd)) window->friendsWindowBounds=bounds;
         window->friendsSearchDraft=window->friendsQuery();
         if (const auto selected=window->selectedFriendInPopout()) window->friendsSelectedId=selected->id;
+        window->endFrames(friendsFrameTimer);
         window->friendsWindow=nullptr;
         window->friendsWindowRows.clear();
+        window->friendsHot=-1;window->friendsHotButton=0;
         window->friendsBuffer.release();
+        window->friendsRowBuffer.release();
         window->friendsFonts.clear();
         return 0;
     }
-    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLOREDIT: {
+        const auto dc=reinterpret_cast<HDC>(wp);
+        const auto tone=window->friendsField();
+        SetTextColor(dc,ink);SetBkColor(dc,tone);SetDCBrushColor(dc,tone);
+        return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+    }
     case WM_CTLCOLORLISTBOX: {
         const auto dc=reinterpret_cast<HDC>(wp);
-        SetTextColor(dc,ink);SetBkColor(dc,field);SetDCBrushColor(dc,field);
+        const auto tone=window->friendsFill();
+        SetTextColor(dc,ink);SetBkColor(dc,tone);SetDCBrushColor(dc,tone);
         return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
     }
     case WM_ERASEBKGND: return TRUE;
     case WM_DRAWITEM: {
         const auto& item=*reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
-        auto rect=item.rcItem;
-        const bool selected=(item.itemState&ODS_SELECTED)!=0,focused=(item.itemState&ODS_FOCUS)!=0;
         if (item.CtlID==FriendsRows) {
-            fill(item.hDC,rect,field);
-            if (selected && window->waveStyle()) window->paintWaveSelection(item.hDC,false,rect,RGB(226,236,255),.85);
-            else if (selected) fill(item.hDC,rect,mix(field,accent,53));
-            if (item.itemID<window->friendsWindowRows.size()) {
-                const auto& row=window->friendsWindowRows[item.itemID];
-                const auto tone=row.presence=="offline" ? muted : row.presence=="in a match" ? gold : Window::availableFriend(row.presence) ? green : muted;
-                ellipse(item.hDC,rect.left+scale(14),(rect.top+rect.bottom)/2,scale(3),tone);
-                line(item.hDC,rect.left+scale(24),rect.bottom-1,int(rect.right-rect.left)-scale(38),border);
-                RECT name=rect;
-                name.left+=scale(27);name.right-=scale(12);name.bottom=name.top+scale(25);
-                const auto font=SelectObject(item.hDC,window->friendsFonts.strong);
-                SetTextColor(item.hDC,ink);SetBkMode(item.hDC,TRANSPARENT);
-                const auto label=wide(row.name);
-                DrawTextW(item.hDC,label.c_str(),-1,&name,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
-                RECT status=name;status.top=name.bottom-scale(4);status.bottom=rect.bottom-scale(2);
-                SelectObject(item.hDC,window->friendsFonts.caption);
-                SetTextColor(item.hDC,tone);
-                const auto live=window->directory ? window->directory->player(row.id) : std::nullopt;
-                const auto summary=live ? window->activityLine(*live) : window->seenText(window->friendSeen(row.id));
-                DrawTextW(item.hDC,summary.c_str(),-1,&status,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
-                SelectObject(item.hDC,font);
+            if (item.itemID==UINT(-1)) return TRUE;
+            const RECT target=item.rcItem;
+            const int width=std::max(1L,target.right-target.left),height=std::max(1L,target.bottom-target.top);
+            try {
+                auto& rows=window->friendsRowBuffer;
+                if (!rows.dc || rows.frame.width<width || rows.frame.height<height)
+                    rows.make(std::max(width,rows.frame.width),std::max(height,rows.frame.height));
+                const bool selected=(item.itemState&ODS_SELECTED)!=0,focused=(item.itemState&ODS_FOCUS)!=0;
+                window->paintFriendRow(rows.dc,{0,0,width,height},item.itemID,selected,int(item.itemID)==window->friendsHot,
+                                       focused && GetFocus()==item.hwndItem);
+                BitBlt(item.hDC,target.left,target.top,width,height,rows.dc,0,0,SRCCOPY);
+            } catch (const std::exception& failure) {
+                std::cerr<<"[launcher:friends] "<<failure.what()<<std::endl;
             }
-        } else {
-            const bool disabled=(item.itemState&ODS_DISABLED)!=0;
-            const bool filter=item.CtlID==FriendsAvailable && window->friendsAvailableOnly;
-            fill(item.hDC,rect,base);
-            if (window->waveStyle()) window->xmbKey(item.hDC,rect,!disabled,selected,filter ? .7 : 0.0,false,accent);
-            else
-            smoothBox(item.hDC,rect,selected || filter ? mix(raised,accent,62) : raised,
-                      focused || filter ? accent : border,float(scale(6)));
-            wchar_t label[96]{};GetWindowTextW(item.hwndItem,label,int(std::size(label)));
-            const auto font=SelectObject(item.hDC,window->friendsFonts.body);
-            SetTextColor(item.hDC,disabled ? faint : ink);SetBkMode(item.hDC,TRANSPARENT);
-            DrawTextW(item.hDC,label,-1,&rect,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
-            SelectObject(item.hDC,font);
+            return TRUE;
         }
-        if (focused && window->waveStyle()) {RECT ring=rect;InflateRect(&ring,-scale(2),-scale(2));window->xmbFocus(item.hDC,ring,float(scale(6)));}
-        else if (focused) DrawFocusRect(item.hDC,&rect);
+        window->paintFriendsKey(item.hDC,item,geometry());
         return TRUE;
     }
     case WM_PAINT: {
         PAINTSTRUCT paint{};const auto target=BeginPaint(hwnd,&paint);
         RECT client{};GetClientRect(hwnd,&client);
         try {
-            window->friendsBuffer.make(std::max(1L,client.right),std::max(1L,client.bottom));
-            const auto dc=window->friendsBuffer.dc;
-            fill(dc,client,base);
-            const auto text=[&](const std::wstring& value,RECT area,HFONT font,COLORREF tone,UINT flags) {
-                const auto previous=SelectObject(dc,font);
-                SetBkMode(dc,TRANSPARENT);SetTextColor(dc,tone);
-                DrawTextW(dc,value.c_str(),-1,&area,flags|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-                SelectObject(dc,previous);
-            };
-            smoothBox(dc,{scale(10),scale(8),client.right-scale(10),scale(48)},mix(RGB(18,35,68),accent,36),mix(border,accent,38),float(scale(10)));
-            text(L"Friends",{scale(22),scale(8),client.right/2,scale(48)},window->friendsFonts.brand,ink,DT_LEFT);
-            text(std::to_wstring(window->friendsAvailableCount)+L" available",
-                 {client.right/2,scale(8),client.right-scale(23),scale(48)},window->friendsFonts.caption,green,DT_RIGHT);
-            if(client.right<scale(650)) text(std::to_wstring(window->friendsWindowRows.size())+L" shown",
-                 {scale(252),scale(102),client.right-scale(16),scale(134)},window->friendsFonts.caption,muted,DT_RIGHT);
-            const auto footer=window->friendsWindowStatus.empty() ?
-                (window->friendsWindowRows.empty() ? (window->friendsAvailableOnly ?
-                 L"No available friends match. Switch to All friends to see saved profiles." :
-                 L"No matching friends. Search or add by profile ID.") :
-                 L"Enter  Player card    ·    Ctrl+M  Message    ·    Ctrl+F  Search") : window->friendsWindowStatus;
-            text(footer,{scale(16),client.bottom-scale(125),client.right-scale(16),client.bottom-scale(98)},
-                 window->friendsFonts.caption,muted,DT_LEFT);
-            const auto& r=paint.rcPaint;
-            BitBlt(target,r.left,r.top,r.right-r.left,r.bottom-r.top,dc,r.left,r.top,SRCCOPY);
+            auto& buffer=window->friendsBuffer;
+            const bool fresh=!buffer.dc || buffer.frame.width!=client.right || buffer.frame.height!=client.bottom;
+            buffer.make(std::max(1L,client.right),std::max(1L,client.bottom));
+            const auto dc=buffer.dc;
+            const auto& r=fresh ? client : paint.rcPaint;
+            const int saved=SaveDC(dc);
+            IntersectClipRect(dc,r.left,r.top,r.right,r.bottom);
+            window->paintFriendsWindow(dc,client,friendsGeometry(client,window->friendsDpi));
+            RestoreDC(dc,saved);
+            BitBlt(target,paint.rcPaint.left,paint.rcPaint.top,paint.rcPaint.right-paint.rcPaint.left,paint.rcPaint.bottom-paint.rcPaint.top,
+                   dc,paint.rcPaint.left,paint.rcPaint.top,SRCCOPY);
+            if (fresh) {
+                // Glass keys take their backdrop from this frame, so let them redraw over it.
+                for (int id=FriendsCard;id<=FriendsMessage;++id) InvalidateRect(GetDlgItem(hwnd,id),nullptr,FALSE);
+            }
         } catch (const std::exception& failure) {
             std::cerr<<"[launcher:friends] "<<failure.what()<<std::endl;
         }
@@ -17946,6 +18635,92 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
     }
     }
     return DefWindowProcW(hwnd,message,wp,lp);
+}
+LRESULT CALLBACK friends_list_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
+    const auto original=reinterpret_cast<WNDPROC>(GetPropW(hwnd,L"OpenKai2.FriendsList"));
+    auto* window=reinterpret_cast<Window*>(GetWindowLongPtrW(GetParent(hwnd),GWLP_USERDATA));
+    const auto redraw=[&](int index) {
+        RECT item{};
+        if (index>=0 && SendMessageW(hwnd,LB_GETITEMRECT,WPARAM(index),LPARAM(&item))!=LB_ERR) InvalidateRect(hwnd,&item,FALSE);
+    };
+    if (window) {
+        if (message==WM_MOUSEMOVE) {
+            const auto hit=SendMessageW(hwnd,LB_ITEMFROMPOINT,0,lp);
+            const int index=HIWORD(hit) ? -1 : int(LOWORD(hit));
+            if (index!=window->friendsHot) {
+                redraw(std::exchange(window->friendsHot,index));
+                redraw(index);
+                TRACKMOUSEEVENT tracking{sizeof(TRACKMOUSEEVENT),TME_LEAVE,hwnd,0};
+                TrackMouseEvent(&tracking);
+            }
+        } else if (message==WM_MOUSELEAVE) {
+            redraw(std::exchange(window->friendsHot,-1));
+        } else if (message==WM_SETFOCUS || message==WM_KILLFOCUS) {
+            redraw(int(SendMessageW(hwnd,LB_GETCURSEL,0,0)));
+        } else if (message==WM_ERASEBKGND) {
+            RECT client{};GetClientRect(hwnd,&client);
+            fill(reinterpret_cast<HDC>(wp),client,window->friendsFill());
+            return 1;
+        } else if (message==WM_MOUSEWHEEL) {
+            // The list has no scroll bar of its own, so the wheel moves it a row or two at a time.
+            const auto top=SendMessageW(hwnd,LB_GETTOPINDEX,0,0),count=SendMessageW(hwnd,LB_GETCOUNT,0,0);
+            const int steps=GET_WHEEL_DELTA_WPARAM(wp)>0 ? -2 : 2;
+            SendMessageW(hwnd,LB_SETTOPINDEX,WPARAM(std::clamp<LRESULT>(top+steps,0,std::max<LRESULT>(0,count-1))),0);
+            window->friendsScrolled();
+            return 0;
+        }
+    }
+    if (message==WM_NCDESTROY) RemovePropW(hwnd,L"OpenKai2.FriendsList");
+    if (window && (message==WM_KEYDOWN || message==WM_VSCROLL || message==LB_SETTOPINDEX || message==LB_SETCURSEL)) {
+        const auto result=original ? CallWindowProcW(original,hwnd,message,wp,lp) : DefWindowProcW(hwnd,message,wp,lp);
+        window->friendsScrolled();
+        return result;
+    }
+    return original ? CallWindowProcW(original,hwnd,message,wp,lp) : DefWindowProcW(hwnd,message,wp,lp);
+}
+LRESULT CALLBACK friends_edit_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
+    const auto original=reinterpret_cast<WNDPROC>(GetPropW(hwnd,L"OpenKai2.FriendsEdit"));
+    auto* window=reinterpret_cast<Window*>(GetWindowLongPtrW(GetParent(hwnd),GWLP_USERDATA));
+    if (message==WM_NCDESTROY) RemovePropW(hwnd,L"OpenKai2.FriendsEdit");
+    const auto result=original ? CallWindowProcW(original,hwnd,message,wp,lp) : DefWindowProcW(hwnd,message,wp,lp);
+    if (message==WM_PAINT && window && GetWindowTextLengthW(hwnd)==0) {
+        // The hint stays in the field until you type, in the soft XMB grey.
+        const auto dc=GetDC(hwnd);
+        RECT rect{};GetClientRect(hwnd,&rect);
+        rect.left+=window->friendsScale(2);
+        const auto old=SelectObject(dc,window->friendsFonts.body);
+        SetBkMode(dc,TRANSPARENT);
+        SetTextColor(dc,mix(muted,window->friendsField(),GetFocus()==hwnd ? 110 : 40));
+        DrawTextW(dc,L"Search friends or paste a profile ID",-1,&rect,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        SelectObject(dc,old);
+        ReleaseDC(hwnd,dc);
+    }
+    if (message==WM_SETFOCUS || message==WM_KILLFOCUS) InvalidateRect(hwnd,nullptr,TRUE);
+    return result;
+}
+LRESULT CALLBACK friends_key_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
+    const auto original=reinterpret_cast<WNDPROC>(GetPropW(hwnd,L"OpenKai2.FriendsKey"));
+    auto* window=reinterpret_cast<Window*>(GetWindowLongPtrW(GetParent(hwnd),GWLP_USERDATA));
+    if (window && message==WM_MOUSEMOVE) {
+        const int id=GetDlgCtrlID(hwnd);
+        if (window->friendsHotButton!=id) {
+            if (const auto previous=GetDlgItem(GetParent(hwnd),window->friendsHotButton)) InvalidateRect(previous,nullptr,FALSE);
+            window->friendsHotButton=id;
+            TRACKMOUSEEVENT tracking{sizeof(TRACKMOUSEEVENT),TME_LEAVE,hwnd,0};
+            TrackMouseEvent(&tracking);
+            InvalidateRect(hwnd,nullptr,FALSE);
+        }
+    } else if (window && message==WM_MOUSELEAVE) {
+        if (window->friendsHotButton==GetDlgCtrlID(hwnd)) window->friendsHotButton=0;
+        InvalidateRect(hwnd,nullptr,FALSE);
+    } else if (message==WM_SETCURSOR && IsWindowEnabled(hwnd)) {
+        SetCursor(LoadCursor(nullptr,IDC_HAND));
+        return TRUE;
+    } else if (message==WM_ERASEBKGND) {
+        return 1;
+    }
+    if (message==WM_NCDESTROY) RemovePropW(hwnd,L"OpenKai2.FriendsKey");
+    return original ? CallWindowProcW(original,hwnd,message,wp,lp) : DefWindowProcW(hwnd,message,wp,lp);
 }
 LRESULT CALLBACK save_list_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     auto original = reinterpret_cast<WNDPROC>(GetPropW(hwnd, L"OpenKai2.SaveListProcedure"));
@@ -18059,7 +18834,10 @@ LRESULT CALLBACK combo_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
         const bool dropped = SendMessageW(hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0;
         const bool hot = enabled && GetPropW(hwnd, L"OpenKai2.Hot") != nullptr;
         owner->backdrop(dc, hwnd, rect, panel);
-        if (focused || dropped || hot) {
+        if (owner->waveStyle() && (focused || dropped || hot)) {
+            // The chosen setting lights like an XMB row: a white glass band with a sheen and rims.
+            owner->paintWaveSelection(dc,false,rect,RGB(226,236,255),focused || dropped ? .85 : .4);
+        } else if (focused || dropped || hot) {
             Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
             const float w=float(rect.right),h=float(rect.bottom),rr=float(owner->p(8));
             Gdiplus::GraphicsPath shape;shape.AddArc(0.f,0.f,rr*2,rr*2,180,90);shape.AddArc(w-rr*2-1,0.f,rr*2,rr*2,270,90);shape.AddArc(w-rr*2-1,h-rr*2-1,rr*2,rr*2,0,90);shape.AddArc(0.f,h-rr*2-1,rr*2,rr*2,90,90);shape.CloseFigure();
@@ -18089,6 +18867,13 @@ LRESULT CALLBACK combo_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
             const float cy=float(rect.bottom)/2.f,s=float(owner->p(5));
             const auto arrow=[&](float cx,float direction,bool live){
                 const Gdiplus::PointF tip[]={{cx+direction*s,cy},{cx-direction*s,cy-s*1.1f},{cx-direction*s,cy+s*1.1f}};
+                if (owner->waveStyle() && live && (focused || hot)) {
+                    Gdiplus::GraphicsPath glow;glow.AddEllipse(cx-s*3.f,cy-s*3.f,s*6.f,s*6.f);
+                    Gdiplus::PathGradientBrush halo(&glow);
+                    halo.SetCenterColor(Gdiplus::Color(BYTE(focused ? 90 : 50),200,220,255));
+                    Gdiplus::Color clear(0,200,220,255);int one=1;halo.SetSurroundColors(&clear,&one);
+                    g.FillPath(&halo,&glow);
+                }
                 Gdiplus::SolidBrush fillArrow(live ? (focused || hot ? Gdiplus::Color(255,214,226,255) : Gdiplus::Color(200,150,168,214)) : Gdiplus::Color(70,150,168,214));
                 g.FillPolygon(&fillArrow,tip,3);
             };
@@ -18275,6 +19060,8 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             }
             else if (wp == 11)
                 self->animateSky();
+            else if (wp == friendsFrameTimer)
+                self->animateFriends();
             else if (wp == 9)
                 self->animateTransition();
             else if (wp == 2)
