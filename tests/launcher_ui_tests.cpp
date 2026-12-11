@@ -585,6 +585,7 @@ int main(int argc,char** argv) {
                     wait_until([&]{return !IsWindow(guide);},"Escape did not return from the overlay");
 
                     Guide transcripts;
+                    unsigned requestedFps=0;
                     std::wstring history=L"First friend\r\n";
                     for (int line=0;line<80;++line)
                         history+=L"Earlier message "+std::to_wstring(line)+L"\r\n";
@@ -596,10 +597,15 @@ int main(int argc,char** argv) {
                                 view.friends={{"first",L"First friend"},{"second",L"Second friend"}};
                                 view.detail=peer=="first" ? history : L"Second friend\r\nHello!";
                                 return view;
-                            },[](GuideAction,GuideTab,const std::string&,const std::wstring&) {});
+                            },[](GuideAction,GuideTab,const std::string&,const std::wstring&) {},
+                            [&](unsigned rate) {requestedFps=rate;});
                         return FindWindowW(L"OpenKai2.Guide",nullptr);
                     };
                     auto chat=showTranscripts();
+                    SendMessageW(chat,WM_ACTIVATE,WA_ACTIVE,0);
+                    require(requestedFps>0 && requestedFps<=240,"Guide did not request the active monitor's frame rate");
+                    SendMessageW(chat,WM_ACTIVATE,WA_INACTIVE,0);
+                    require(requestedFps==0,"Guide artwork kept animating in the background");
                     const auto scrollLine=[&] {return SendMessageW(GetDlgItem(chat,111),EM_GETFIRSTVISIBLELINE,0,0);};
                     const auto transcript=GetDlgItem(chat,111);
                     SendMessageW(transcript,WM_VSCROLL,SB_TOP,0);
@@ -1169,8 +1175,7 @@ int main(int argc,char** argv) {
                             "First-run setup is missing a starter look");
                     SendMessageW(GetDlgItem(w,1569),CB_SETCURSEL,7,0);
                     command(1569,CBN_SELCHANGE);
-                    SendMessageW(GetDlgItem(w,1570),CB_SETCURSEL,1,0);
-                    command(1570,CBN_SELCHANGE);
+                    require(!GetDlgItem(w,1570),"Setup still offers a hidden profile option");
                     command(1575); // Create offline without waiting for the lobby.
                     wait_until([&]{return active_profile_index(read_settings(settings_path())).has_value();},
                                "The unreachable lobby blocked local profile creation");
@@ -1217,6 +1222,21 @@ int main(int argc,char** argv) {
                     require(SendMessageW(GetDlgItem(w,1329),CB_GETCURSEL,0,0)==6 &&
                             read_settings(settings_path()).profileStyles[0].backdrop==13,
                             "The gallery did not stage its choice as a draft");
+                    command(1641);
+                    wait_until([&]{return IsWindowVisible(GetDlgItem(w,1650));},"Appearance Studio did not open from Profile");
+                    SetWindowTextW(GetDlgItem(w,1643),L"Training preset");
+                    command(1644);
+                    auto savedLooks=read_settings(settings_path()).savedLooks;
+                    require(savedLooks.size()==1 && savedLooks[0].name=="Training preset" && savedLooks[0].style.backdrop==6,
+                            "Appearance Studio did not save the current draft in its named slot");
+                    command(1652);
+                    require(SendMessageW(GetDlgItem(w,1329),CB_GETCURSEL,0,0)!=6,"Card shuffle did not change the draft");
+                    command(1645);
+                    require(SendMessageW(GetDlgItem(w,1329),CB_GETCURSEL,0,0)==6,"Loading a look did not restore the saved card");
+                    command(1647);
+                    require(read_settings(settings_path()).savedLooks.empty(),"Clearing a look failed");
+                    command(1470);
+                    wait_until([&]{return !IsWindowVisible(GetDlgItem(w,1650));},"Back did not return from Appearance Studio");
                     command(1571);
                     wait_until([&]{
                         wchar_t title[128]{};
@@ -1225,8 +1245,8 @@ int main(int argc,char** argv) {
                     },"The saved public view did not open its own page");
                     const auto created=read_settings(settings_path());
                     require(created.onlineName=="First player" && created.profileStyles.size()==1 &&
-                            created.profileStyles[0].frame==13 && created.profileStyles[0].backdrop==13 && created.profileStyles[0].sharing==2,
-                            "Setup did not save the chosen starter look and privacy");
+                            created.profileStyles[0].frame==13 && created.profileStyles[0].backdrop==13 && created.profileStyles[0].sharing==0,
+                            "Setup did not save the chosen public starter look");
                     command(finder);
                     wait_until([&]{return focused(finderSearch);},"Wave finder did not receive focus after its transition");
                     SetWindowTextW(GetDlgItem(w,finderSearch),L"no matching entry at all");
@@ -1238,6 +1258,8 @@ int main(int argc,char** argv) {
                     require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==0,
                             "Developer Studio appeared in search for an unverified profile");
                     command(1560);
+                    command(1605);
+                    command(1606);
                     require(IsWindowVisible(GetDlgItem(w,finderSearch)) && !IsWindowVisible(GetDlgItem(w,1561)),
                             "An unverified profile opened Developer Studio directly");
                     SetWindowTextW(GetDlgItem(w,finderSearch),L"home layout templates");
@@ -1696,15 +1718,7 @@ int main(int argc,char** argv) {
                 const auto portrait=root/L"My profile animation.gif";
                 {std::ofstream out(portrait,std::ios::binary);out.write(reinterpret_cast<const char*>(openkai2::test_images::gif),sizeof(openkai2::test_images::gif));}
                 SetWindowTextW(GetDlgItem(w,1008),L"Draft tagline");
-                const auto sharing=GetDlgItem(w,1231);
-                reveal_control(sharing);
-                SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
-                SendMessageW(w,WM_VSCROLL,SB_TOP,0);
-                RECT sharingBounds{};
-                GetWindowRect(sharing,&sharingBounds);
-                MapWindowPoints(nullptr,w,reinterpret_cast<POINT*>(&sharingBounds),2);
-                require(sharingBounds.top>0,"Profile sharing retained its out-of-date off-screen bounds");
-                keyboard_choice(sharing,2);
+                require(!GetDlgItem(w,1231),"The local-only picture setting is still present");
                 choose_image(w,portrait,1040,L"Choose a profile picture");
                 auto picture=read_settings(settings_path());
                 require(picture.profileStyles[0].image.empty() && picture.profileStyles[0].sharing==0 &&
@@ -1712,7 +1726,7 @@ int main(int argc,char** argv) {
                 click(w,101);click(w,1000);
                 wchar_t tagline[64]{};
                 GetWindowTextW(GetDlgItem(w,1008),tagline,int(std::size(tagline)));
-                require(std::wstring(tagline)==L"Draft tagline" && SendMessageW(GetDlgItem(w,1231),CB_GETCURSEL,0,0)==2 &&
+                require(std::wstring(tagline)==L"Draft tagline" &&
                         IsWindowEnabled(GetDlgItem(w,1041)) && IsWindowEnabled(GetDlgItem(w,1485)),
                         "Navigating away lost the profile draft");
                 click(w,1485);
@@ -1743,23 +1757,21 @@ int main(int argc,char** argv) {
                 picture=read_settings(settings_path());
                 require(picture.profileStyles[0].pictureFit==1 && !picture.profileStyles[0].notifications && picture.profileStyles[0].availability==2,
                         "Profile picture framing or quiet mode was not saved");
-                keyboard_choice(GetDlgItem(w,1231),2);click(w,1010);
-                const auto privateStyle=read_settings(settings_path()).profileStyles[0];
+                const auto savedStyle=read_settings(settings_path()).profileStyles[0];
                 SendMessageW(w,WM_VSCROLL,SB_BOTTOM,0);
                 keyboard_choice(GetDlgItem(w,1477),3,0);
                 require(SendMessageW(GetDlgItem(w,1328),CB_GETCURSEL,0,0)==8 &&
-                        read_settings(settings_path()).profileStyles[0].frame==privateStyle.frame,
+                        read_settings(settings_path()).profileStyles[0].frame==savedStyle.frame,
                         "A profile preset did not preview its frame or saved before confirmation");
                 click(w,1478);
-                require(SendMessageW(GetDlgItem(w,1328),CB_GETCURSEL,0,0)==privateStyle.frame,
+                require(SendMessageW(GetDlgItem(w,1328),CB_GETCURSEL,0,0)==savedStyle.frame,
                         "Undo did not restore the old profile look");
                 SendMessageW(w,WM_VSCROLL,SB_TOP,0);
                 click(w,1011);click(w,1010);
                 const auto resetLook=read_settings(settings_path()).profileStyles[0];
-                require(resetLook.sharing==2 && resetLook.image==privateStyle.image &&
-                        resetLook.tagline==privateStyle.tagline && !resetLook.notifications && resetLook.availability==2,
-                        "Resetting and saving a look changed the profile's privacy, picture, or bio");
-                keyboard_choice(GetDlgItem(w,1231),0);click(w,1010);
+                require(resetLook.sharing==0 && resetLook.image==savedStyle.image &&
+                        resetLook.tagline==savedStyle.tagline && !resetLook.notifications && resetLook.availability==2,
+                        "Resetting and saving a look changed the profile's picture or bio");
                 Settings recovered;recovered.onlineName="Recovered profile";recovered.onlineProfiles={recovered.onlineName};recovered.onlineKeys={std::string(64,'c')};
                 const auto recoveryPath=settings_path().parent_path()/"profiles"/"recovery"/"last-removed.ini";
                 std::filesystem::create_directories(recoveryPath.parent_path());write_settings(recoveryPath,recovered);

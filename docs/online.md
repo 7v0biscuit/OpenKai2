@@ -259,7 +259,7 @@ drawn with their name color, tag colors and name effect.
 With a verified **[DEV]** profile active, open **Developer Studio** from Profile actions,
 Ctrl+Shift+D, or the Finder. Start a sample and move between pages to check
 launcher paint cost and spacing. Copy timing reports the 95th percentile over
-up to 480 recent paints. It records launcher paint activity, while GPU and
+up to 1,440 recent paints. It records launcher paint activity, while GPU and
 display timing require a separate capture.
 
 Show guides outlines the scrollable content on launcher pages. Preview social,
@@ -454,9 +454,15 @@ opens name creation and removal on Online. Switching and removal are disabled
 while a game or room is active so a match keeps the identity it started with.
 
 Use **Copy appearance** to preview another local profile’s frame, colors,
-and picture when its sharing settings allow it. The editor keeps drafts while
-you visit other pages or switch profiles during the same launcher session.
-**Save profile** applies appearance, picture, and privacy edits together.
+and picture. The editor keeps drafts while you visit other pages or switch
+profiles. **Save profile** shares the updated card and a compact copy of its
+picture with other players. Saved GIF portraits animate on v0.9.4 and later.
+Profiles previously set to local-only publish their cards when they connect.
+
+Use **Appearance Studio** in Profile Actions or Ctrl+K to save three named
+looks, share appearance codes, audition launcher palettes or match the two
+accents. Look codes carry only the visual settings used to recreate a style.
+Use **Save profile** when a draft is ready to share.
 **Discard edits** restores the last saved profile.
 
 **Online availability** lets each profile appear as Available, Away or Do not
@@ -482,13 +488,16 @@ dock shortcuts remain available.
 Verified **[DEV]** users can right-click a player in Online Players and assign
 **[TTV]**, **[YT]**, **[KICK]**, or **[ToB]** to that profile ID, or revoke an
 assigned tag. These changes replace the previous assignment for that ID. A
-verified **[ToB]** profile can open **Room moderation** from Quick Access.
+verified **[ToB]** profile can open **Moderation** with Ctrl+Shift+D. Both
+**[ToB]** and **[DEV]** can open it through Actions or with Ctrl+Shift+J.
 
-Room moderation applies to rooms you host and invitations you receive. It can
-close a waiting room, replace its invitation token, mute a sender for 30 minutes,
-pause incoming invitations for ten minutes, or dismiss pending match invites.
-Friend requests stay in the inbox. Developer Studio diagnostics, appearance
-tools, and role assignment require **[DEV]**.
+Moderation covers rooms you host and requests you receive. Search invites or
+muted senders, open a player card, dismiss individual invites, snooze or limit
+incoming invites, pause new friend requests, and manage blocks. Hosts can
+revoke previous invites or close a room that is waiting for an opponent.
+**Developer Studio** and role assignment require **[DEV]**. Studio adds timed
+paint sampling with CSV export, display-rate caps, layout guides, a clipping
+overlay, a Social Guide tab preview and diagnostic reports.
 
 For managed roles, connect everyone to the same **OpenKai2Lobby** service from
 this release. Start it with `OpenKai2Lobby --port=1883 --roles=PATH` and keep

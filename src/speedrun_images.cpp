@@ -2,6 +2,7 @@
 #include "speedrun_images.h"
 #include "disc_image.h"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <fstream>
@@ -91,7 +92,7 @@ ImageFrame resize_frame(const std::vector<uint8_t>& source, unsigned width, unsi
     return frame;
 }
 
-SplitImage decode_image(const std::vector<uint8_t>& bytes) {
+SplitImage decode_image(const std::vector<uint8_t>& bytes,unsigned maximum_dimension=4096) {
     const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     struct Apartment { HRESULT result; ~Apartment() { if (SUCCEEDED(result)) CoUninitialize(); } } apartment{initialized};
     ComPtr<IWICImagingFactory> factory;
@@ -122,7 +123,7 @@ SplitImage decode_image(const std::vector<uint8_t>& bytes) {
         width = metadata(global.value, L"/logscrdesc/Width", width);
         height = metadata(global.value, L"/logscrdesc/Height", height);
     }
-    if (!width || !height || width > 4096 || height > 4096 || uint64_t(width)*height*count > max_decode_pixels)
+    if (!width || !height || width > maximum_dimension || height > maximum_dimension || uint64_t(width)*height*count > max_decode_pixels)
         throw std::runtime_error("This image is too large. Choose a smaller image or a shorter GIF.");
     SplitImage result;
     const double scale = std::min(1.0, double(max_edge) / std::max(width, height));
@@ -238,7 +239,7 @@ std::vector<uint8_t> encode_jpeg(const std::vector<uint8_t>& rgb, unsigned side,
     return out;
 }
 #else
-SplitImage decode_image(const std::vector<uint8_t>&) {
+SplitImage decode_image(const std::vector<uint8_t>&,unsigned =4096) {
     throw std::runtime_error("Custom split images require Windows.");
 }
 std::vector<uint8_t> encode_jpeg(const std::vector<uint8_t>&, unsigned, float) { return {}; }
@@ -258,14 +259,14 @@ Framing picture_framing(unsigned width, unsigned height, unsigned side, unsigned
     return out;
 }
 
-std::vector<uint8_t> thumbnail_pixels(const SplitImage& image, unsigned side, unsigned mode, uint32_t background) {
+static std::vector<uint8_t> render_thumbnail(const SplitImage& image, size_t index, unsigned side, unsigned mode, uint32_t background) {
     std::vector<uint8_t> rgb(size_t(side) * side * 3);
     const uint8_t back[3] = {uint8_t(background >> 16u), uint8_t(background >> 8u), uint8_t(background)};
     for (size_t i = 0; i < rgb.size(); ++i)
         rgb[i] = back[i % 3];
     if (image.frames.empty() || !image.width || !image.height || !side)
         return rgb;
-    const auto& source = image.frames.front().rgba;
+    const auto& source = image.frames[index].rgba;
     const auto frame = picture_framing(image.width, image.height, side, mode);
     const double scale = frame.scale;
     for (unsigned y = 0; y < side; ++y)
@@ -297,6 +298,10 @@ std::vector<uint8_t> thumbnail_pixels(const SplitImage& image, unsigned side, un
     return rgb;
 }
 
+std::vector<uint8_t> thumbnail_pixels(const SplitImage& image, unsigned side, unsigned mode, uint32_t background) {
+    return render_thumbnail(image,0,side,mode,background);
+}
+
 std::vector<uint8_t> encode_thumbnail(const SplitImage& image, unsigned mode, uint32_t background, size_t limit) {
     for (const unsigned side : {96u, 72u, 56u})
         for (const float quality : {0.86f, 0.72f, 0.55f}) {
@@ -307,6 +312,99 @@ std::vector<uint8_t> encode_thumbnail(const SplitImage& image, unsigned mode, ui
                 return bytes;
         }
     return {};
+}
+
+namespace {
+constexpr std::array<uint8_t,6> portrait_signature{'O','K','2','G','I','F'};
+constexpr size_t max_portrait_frames=6;
+
+unsigned portrait_word(const std::vector<uint8_t>& bytes,size_t index) {
+    return unsigned(bytes[index])*256u+bytes[index+1];
+}
+
+void portrait_word(std::vector<uint8_t>& bytes,unsigned value) {
+    bytes.push_back(uint8_t(value>>8));
+    bytes.push_back(uint8_t(value));
+}
+}
+
+std::vector<uint8_t> encode_profile_portrait(const SplitImage& image,unsigned mode,uint32_t background,size_t limit) {
+    if (image.frames.size()>1) {
+        const size_t count=std::min(max_portrait_frames,image.frames.size());
+        for (const auto side:{64u,44u}) {
+            std::vector<uint8_t> segment{0xff,0xef,0,0};
+            segment.insert(segment.end(),portrait_signature.begin(),portrait_signature.end());
+            segment.push_back(uint8_t(count));
+            std::vector<uint8_t> poster;
+            bool fits=true;
+            for (size_t index=0;index<count;++index) {
+                const auto first=index*image.frames.size()/count;
+                const auto end=(index+1)*image.frames.size()/count;
+                unsigned delay=0;
+                for (size_t i=first;i<end;++i) delay=std::min(65535u,delay+std::min(65535u,image.frames[i].delay_ms));
+                portrait_word(segment,std::max(20u,delay));
+                auto frame=encode_jpeg(render_thumbnail(image,first,side,mode,background),side,0.67f);
+                if (frame.size()<8 || frame.size()>65535u || poster.size()+segment.size()+frame.size()+(index ? 2 : 0)>limit) {
+                    fits=false;
+                    break;
+                }
+                if (!index) {
+                    poster=std::move(frame);
+                } else {
+                    portrait_word(segment,unsigned(frame.size()));
+                    segment.insert(segment.end(),frame.begin(),frame.end());
+                }
+            }
+            if (fits && segment.size()<=65535u) {
+                const auto size=segment.size()-2;
+                segment[2]=uint8_t(size>>8);
+                segment[3]=uint8_t(size);
+                // Older clients ignore the APP15 marker and still display the first JPEG frame.
+                poster.insert(poster.begin()+2,segment.begin(),segment.end());
+                return poster;
+            }
+        }
+    }
+    return encode_thumbnail(image,mode,background,limit);
+}
+
+SplitImage decode_profile_portrait(const std::vector<uint8_t>& bytes) {
+    constexpr size_t header=6+portrait_signature.size()+1;
+    if (bytes.size()<header || bytes[0]!=0xff || bytes[1]!=0xd8 || bytes[2]!=0xff || bytes[3]!=0xef ||
+        !std::equal(portrait_signature.begin(),portrait_signature.end(),bytes.begin()+6))
+        return decode_image_bytes(bytes);
+    const auto end=size_t(portrait_word(bytes,4))+4;
+    if (end<header || end>=bytes.size()) return decode_image_bytes(bytes);
+    std::vector<uint8_t> poster{0xff,0xd8};
+    poster.insert(poster.end(),bytes.begin()+end,bytes.end());
+    auto first=decode_image_bytes(poster);
+    const unsigned count=bytes[header-1];
+    if (count<2 || count>max_portrait_frames || first.width>64 || first.width!=first.height) return first;
+    try {
+        SplitImage animated=first;
+        size_t offset=header;
+        for (unsigned index=0;index<count;++index) {
+            if (end-offset<2) return first;
+            const auto duration=portrait_word(bytes,offset);
+            offset+=2;
+            if (duration<20) return first;
+            if (index) {
+                if (end-offset<2) return first;
+                const auto length=portrait_word(bytes,offset);
+                offset+=2;
+                if (length<8 || length>end-offset || bytes[offset]!=0xff || bytes[offset+1]!=0xd8) return first;
+                auto frame=decode_image({bytes.begin()+offset,bytes.begin()+offset+length},64);
+                if (frame.width!=first.width || frame.height!=first.height || frame.frames.size()!=1) return first;
+                animated.frames.push_back(std::move(frame.frames.front()));
+                offset+=length;
+            }
+            animated.frames.back().delay_ms=duration;
+        }
+        if (offset==end) return animated;
+    } catch (const std::exception&) {
+        // Keep the poster if a supplemental frame cannot be decoded.
+    }
+    return first;
 }
 
 size_t SplitImage::frame_at(uint64_t milliseconds) const {

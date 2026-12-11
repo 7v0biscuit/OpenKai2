@@ -344,10 +344,11 @@ void service_format() {
     card.title = 31;
     card.frame_color = 15;
     card.featured = 29;
+    card.name_effect = 41;
     card.achievements = 0x3ff1c002c11ull;
     const auto payload = on::format_card(owner, card);
     const auto parsed = on::parse_card(owner.id, payload);
-    require(parsed && parsed->accent == 5 && parsed->fighter == 27 && parsed->name_color == 0x1ff8800u &&
+    require(parsed && parsed->accent == 5 && parsed->name_effect == 41 && parsed->fighter == 27 && parsed->name_color == 0x1ff8800u &&
                 parsed->initials == "BU" && parsed->tagline == "Capsule Corp" && parsed->picture == card.picture &&
                 parsed->about == "Builds a time machine on weekends. Likes rematches." && parsed->region == 4 &&
                 parsed->playstyle == 2 && parsed->matches == 1234 && parsed->since == 1763337600 && parsed->frame == 15 &&
@@ -477,10 +478,12 @@ void service_rooms_invites_passwords() {
         card.name_color = 0x10044ffu;
         card.tagline = "Special Beam Cannon";
         card.fighter = 7;
+        card.name_effect = 41;
         card.picture = std::string("\x89PNG\r\n\x1a\n", 8) + std::string(4000, 'p');
         piccolo.set_card(card);
         require(wait_for([&] { const auto seen = krillin.card(piccolo.id()); return seen && seen->picture == card.picture; }),
                 "a profile card with its picture reaches another launcher");
+        require(krillin.flair(piccolo.id())==0,"A public card cannot spoof a tag effect");
         const auto first = krillin.card(piccolo.id())->revision;
         card.picture.clear();
         piccolo.set_card(card);

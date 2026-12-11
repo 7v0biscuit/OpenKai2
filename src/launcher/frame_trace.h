@@ -9,7 +9,7 @@ namespace openkai2::launcher::ui {
 
 struct FrameTrace {
     using Clock=std::chrono::steady_clock;
-    static constexpr size_t capacity=480;
+    static constexpr size_t capacity=1440;
     struct Sample { double paintMs=0, gapMs=0; };
     struct Summary { size_t paints=0; double paintP95=0, gapP95=0; };
 
@@ -29,6 +29,12 @@ struct FrameTrace {
         samples[next]={std::max(0.0,milliseconds(completed-began)),gap};
         next=(next+1)%samples.size();
         count=std::min(count+1,samples.size());
+    }
+
+    template<class Visitor>
+    void visit(Visitor&& visitor) const {
+        const size_t first=(next+capacity-count)%capacity;
+        for (size_t i=0;i<count;++i) visitor(i,samples[(first+i)%capacity]);
     }
 
     Summary summarize() const {

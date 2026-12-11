@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Windows development prerelease.** [v0.9.3](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.3) redesigns the Social Guide, adds developer-assigned community tags, and introduces room and invitation moderation for verified moderators. Pick a title on Play to load its disc and supported settings. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
+> **Windows development prerelease.** [v0.9.4](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.4) brings an animated Social Guide, Appearance Studio, public profile pictures, and a dedicated Moderation page for verified ToB and DEV players. Pick a title on Play to load its disc and supported settings. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
 
 ## Quick start
 

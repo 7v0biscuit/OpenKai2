@@ -121,6 +121,16 @@ void validate_settings(const Settings &s) {
             !speedrun::valid_image_file(style.image) || style.imageName.size()>1024 || style.imageName.find_first_of("\r\n")!=std::string::npos)
             throw std::runtime_error("Invalid profile appearance");
     }
+    if (s.savedLooks.size()>32*Settings::profile_look_slots)
+        throw std::runtime_error("Too many saved profile looks");
+    std::set<std::pair<std::string,unsigned>> lookSlots;
+    for (const auto& look:s.savedLooks) {
+        if (look.owner.size()!=64 || !std::all_of(look.owner.begin(),look.owner.end(),[](unsigned char c){return std::isxdigit(c)!=0;}) ||
+            look.slot>=Settings::profile_look_slots || !lookSlots.emplace(look.owner,look.slot).second ||
+            look.name.size()>96 || look.name.find_first_of("\r\n")!=std::string::npos ||
+            !look.style.valid() || look.style.nameEffect>online::name_effect_count)
+            throw std::runtime_error("Invalid saved profile look");
+    }
     if (s.splitStyles.size() > 2048)
         throw std::runtime_error("Too many split appearance entries");
     std::set<std::pair<std::string,unsigned>> splitRows;
@@ -420,6 +430,14 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> std::quoted(id) >> std::get<0>(more) >> std::get<1>(more) >> std::get<2>(more) >> std::get<3>(more) >> std::quoted(std::get<4>(more));
             if(row.fail() || !profileMore.emplace(id,more).second)throw std::runtime_error("Duplicate profile details");
         }
+        else if (key == "saved_profile_look") {
+            Settings::SavedLook look;
+            row>>std::quoted(look.owner)>>look.slot>>std::quoted(look.name)
+               >>look.style.frame>>look.style.frameColor>>look.style.backdrop>>look.style.accent
+               >>look.style.nameColor>>look.style.nameEffect;
+            if (!row) throw std::runtime_error("Invalid saved profile look");
+            s.savedLooks.push_back(std::move(look));
+        }
         else if (key == "profile_look") {
             std::string id;std::array<unsigned,5> look{};
             row >> std::quoted(id) >> look[0] >> look[1] >> look[2];
@@ -544,7 +562,7 @@ Settings read_settings(const std::filesystem::path &file) {
     for(const auto& [id,card]:profileCards) {
         auto found=std::find_if(s.profileStyles.begin(),s.profileStyles.end(),[&](const auto& style){return style.id==id;});
         if(found==s.profileStyles.end()) {s.profileStyles.push_back({id,{},{},0,{},{}});found=std::prev(s.profileStyles.end());}
-        found->nameColor=card[0];found->fighter=card[1];found->sharing=card[2];
+        found->nameColor=card[0];found->fighter=card[1];
     }
     for(const auto& [id,availability]:profileAvailability) {
         auto found=std::find_if(s.profileStyles.begin(),s.profileStyles.end(),[&](const auto& style){return style.id==id;});
@@ -644,7 +662,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         if (!style.link.empty())
             out << "profile_link " << std::quoted(style.id) << ' ' << std::quoted(style.link) << '\n';
         out << "profile_more " << std::quoted(style.id) << ' ' << style.region << ' ' << style.playstyle << ' ' << style.matches << ' ' << style.since << ' ' << std::quoted(style.about) << '\n';
-        out << "profile_card " << std::quoted(style.id) << ' ' << style.nameColor << ' ' << style.fighter << ' ' << style.sharing << '\n';
+        out << "profile_card " << std::quoted(style.id) << ' ' << style.nameColor << ' ' << style.fighter << " 0\n";
         if (style.frame || style.backdrop || style.title || style.frameColor || style.featured)
             out << "profile_look " << std::quoted(style.id) << ' ' << style.frame << ' ' << style.backdrop << ' ' << style.title << ' '
                 << style.frameColor << ' ' << style.featured << '\n';
@@ -652,6 +670,10 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         if(!style.image.empty())out << "profile_image " << std::quoted(style.id) << ' ' << std::quoted(style.image) << ' ' << std::quoted(style.imageName) << '\n';
         out << "profile_style " << std::quoted(style.id) << ' ' << style.accent << ' ' << std::quoted(style.initials) << ' ' << std::quoted(style.tagline) << '\n';
     }
+    for (const auto& look:s.savedLooks)
+        out<<"saved_profile_look "<<std::quoted(look.owner)<<' '<<look.slot<<' '<<std::quoted(look.name)<<' '
+           <<look.style.frame<<' '<<look.style.frameColor<<' '<<look.style.backdrop<<' '<<look.style.accent<<' '
+           <<look.style.nameColor<<' '<<look.style.nameEffect<<'\n';
     for (const auto& style : s.splitStyles)
         out << "split_style " << std::quoted(style.run) << ' ' << style.index << ' ' << std::quoted(style.name) << ' '
             << std::quoted(style.image) << ' ' << std::quoted(style.imageName) << '\n';
@@ -679,6 +701,7 @@ Settings profile_recovery(const Settings& settings, size_t index, const std::str
     recovery.onlineProfiles={recovery.onlineName};
     recovery.onlineKeys={settings.onlineKeys[index]};
     for(const auto& style:settings.profileStyles)if(style.id==id)recovery.profileStyles.push_back(style);
+    for (const auto& look:settings.savedLooks) if (look.owner==id) recovery.savedLooks.push_back(look);
     for(const auto& entry:settings.onlineFriends)if(entry.owner==id)recovery.onlineFriends.push_back(entry);
     validate_settings(recovery);
     return recovery;
@@ -706,6 +729,12 @@ void restore_profile(Settings& settings, const Settings& recovery) {
     next.onlineProfiles.push_back(recovery.onlineProfiles[0]);
     next.onlineKeys.push_back(recovery.onlineKeys[0]);
     next.onlineName=recovery.onlineProfiles[0];
+    for (const auto& look:recovery.savedLooks) {
+        next.savedLooks.erase(std::remove_if(next.savedLooks.begin(),next.savedLooks.end(),[&](const auto& existing){
+            return existing.owner==look.owner && existing.slot==look.slot;
+        }),next.savedLooks.end());
+        next.savedLooks.push_back(look);
+    }
     for(const auto& style:recovery.profileStyles) {
         if(std::none_of(next.profileStyles.begin(),next.profileStyles.end(),[&](const auto& existing){return existing.id==style.id;}))
             next.profileStyles.push_back(style);

@@ -3,6 +3,7 @@
 
 #include "online.h"
 #include <array>
+#include <memory>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -21,6 +22,7 @@ enum class GuideAction { select, send, primary, secondary, next };
 struct GuideView {
     std::wstring title, hint, detail, primary, secondary, next;
     std::vector<std::pair<std::string, std::wstring>> friends;
+    size_t unreadCount = 0;
     bool canSend = false, canAct = true, canOpenUnread = false;
 };
 
@@ -28,8 +30,13 @@ class Guide {
 public:
     using View = std::function<GuideView(GuideTab, const std::string &, const std::wstring &)>;
     using Action = std::function<void(GuideAction, GuideTab, const std::string &, const std::wstring &)>;
+    using Cadence = std::function<void(unsigned)>;
+    using Portrait = std::function<bool(HDC,const RECT&,const std::string&)>;
+    Guide();
     ~Guide();
-    void show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTab tab, View view, Action action);
+    void show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTab tab, View view, Action action,
+              Cadence cadence = {}, Portrait portrait = {});
+    void animation_frame();
     void close();
     void back();
     void reset();
@@ -56,12 +63,36 @@ private:
     bool compact_people() const;
     void remember_window_bounds();
     void switch_to(GuideTab tab);
+    void update_cadence(bool displayChanged = false);
+    void set_cadence(unsigned rate);
+    void update_fonts();
+    void animate_tab(GuideTab tab);
+    RECT tab_marker() const;
+    COLORREF artwork_accent() const;
+    void paint(HDC dc,const RECT& dirty);
+    void paint_item(const DRAWITEMSTRUCT& item);
     HWND item(int id) const { return GetDlgItem(hwnd_, id); }
     HWND hwnd_{}, anchor_{};
-    HFONT font_{};
+    LOGFONTW textFont_{};
+    HFONT font_{}, titleFont_{}, labelFont_{};
+    UINT fontDpi_=0;
     COLORREF accent_{};
     View view_;
     Action action_;
+    Cadence cadence_;
+    Portrait portrait_;
+    unsigned requestedRate_=0, displayRate_=0;
+    HMONITOR display_{};
+    bool active_=false;
+    ULONGLONG animationAt_=0, animationStarted_=0;
+    double animationSeconds_=0;
+    double markerSlot_=0, markerFrom_=0;
+    COLORREF accentFrom_{};
+    RECT hero_{}, navigation_{}, footer_{};
+    int markerStep_=0,markerLength_=0;
+    bool verticalNavigation_=false;
+    struct Artwork;
+    std::unique_ptr<Artwork> art_;
     GuideTab tab_ = GuideTab::notifications;
     std::string peer_;
     std::wstring query_;
