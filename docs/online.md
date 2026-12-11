@@ -112,6 +112,13 @@ draft stays with its conversation while the launcher is open.
 
 During play, press **Ctrl+Shift+G** to open the **OpenKai2 Guide**. Switch
 between Notifications, Friends, Messages, Achievements, and Players with **Ctrl+1** through **Ctrl+5**. Open **Social Guide** in the lobby to reach the same views. Players can send a friend request from a search result. **Ctrl+U** opens an unread conversation. Use **Ctrl+F** in Players, Friends or Messages to filter by name or profile ID. Messages puts unread conversations first, followed by recently active chats. The composer shows the UTF-8 byte count. OpenKai2 keeps your reading position when replies arrive, when you switch conversations, and when you reopen the Guide during the same launcher session.
+
+On a narrow window, the Guide shows a full-width roster or conversation. Choose
+**Details** to open the selected player, and use **Conversations** or **Player list**
+to return. The Friends pop-out opens with **Ctrl+Shift+F**. Its **Message** button
+opens the selected friend's conversation and returns you to Friends when you close the Guide.
+The desktop Guide keeps its size and position during the launcher session.
+Use **Ctrl+F** in Achievements to search the running game's trophies and challenges.
 You can accept or decline friend requests and reply to messages. With requests cleared, **Read messages** jumps directly to the oldest unread conversation. Keep a match
 invitation for later or decline it when another game is running. Press **Esc**
 or the same shortcut to return to play.

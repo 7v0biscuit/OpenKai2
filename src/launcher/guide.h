@@ -21,7 +21,7 @@ enum class GuideAction { select, send, primary, secondary, next };
 struct GuideView {
     std::wstring title, hint, detail, primary, secondary, next;
     std::vector<std::pair<std::string, std::wstring>> friends;
-    bool canSend = false, canAct = true;
+    bool canSend = false, canAct = true, canOpenUnread = false;
 };
 
 class Guide {
@@ -31,6 +31,7 @@ public:
     ~Guide();
     void show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTab tab, View view, Action action);
     void close();
+    void back();
     void reset();
     void refresh();
     void open_tab(GuideTab tab) { if (hwnd_) switch_to(tab); }
@@ -48,8 +49,12 @@ private:
     void update_composer();
     bool reading_history() const;
     void remember_transcript();
+    void restore_transcript(LRESULT offset);
     void jump_to_latest();
     void layout();
+    void show_roster(bool show);
+    bool compact_people() const;
+    void remember_window_bounds();
     void switch_to(GuideTab tab);
     HWND item(int id) const { return GetDlgItem(hwnd_, id); }
     HWND hwnd_{}, anchor_{};
@@ -63,6 +68,10 @@ private:
     std::array<std::wstring,guide_tab_count> tabQueries_;
     std::array<std::string,guide_tab_count> tabSelections_;
     bool restoringTab_=false;
+    bool showRoster_=true;
+    RECT rosterPanel_{}, detailPanel_{};
+    RECT desktopBounds_{};
+    bool overlay_=false;
     int draftBytes_ = 0;
     GuideView shown_;
     std::map<std::string, std::wstring> drafts_;

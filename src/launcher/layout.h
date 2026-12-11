@@ -21,6 +21,15 @@ inline Cell actionCell(int left,int width,int row,int index,int count,int height
     return {left+start,row,end-start-gap,height};
 }
 
+struct FinderLayout {
+    static constexpr int panelTop=20, heading=35, hint=72, search=106, results=152;
+    static constexpr int minimumHeight=290, actionHeight=38;
+    int height;
+    explicit FinderLayout(int viewport) : height(std::max(minimumHeight,viewport)) {}
+    int footer() const {return height-59;}
+    int listHeight() const {return footer()-results-12;}
+};
+
 enum class ProfileComposition { portrait, orbit, split, panorama };
 
 inline ProfileComposition profileComposition(unsigned backdrop) {

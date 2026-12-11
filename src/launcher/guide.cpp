@@ -13,8 +13,11 @@
 namespace openkai2::launcher {
 namespace {
 constexpr wchar_t window_class[] = L"OpenKai2.Guide";
-constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116, search = 117, clear_search = 118, latest = 119;
+constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116, search = 117, clear_search = 118, latest = 119, roster_toggle = 120, unread = 121;
 constexpr COLORREF surface = RGB(14, 23, 44), field = RGB(23, 38, 66), ink = RGB(235, 242, 255);
+bool people_tab(GuideTab tab) {
+    return tab==GuideTab::friends || tab==GuideTab::players || tab==GuideTab::messages;
+}
 
 UINT window_dpi(HWND hwnd) {
     static auto dpi = reinterpret_cast<UINT (WINAPI *)(HWND)>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
@@ -84,6 +87,8 @@ Guide::~Guide() { close(); }
 bool Guide::contains(HWND handle) const { return hwnd_ && (handle == hwnd_ || IsChild(hwnd_, handle)); }
 
 void Guide::show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTab tab, View view, Action action) {
+    remember_window_bounds();
+    overlay_=overlay;
     anchor_ = anchor;
     view_ = std::move(view);
     action_ = std::move(action);
@@ -109,10 +114,12 @@ void Guide::show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTa
         RECT work=area.rcWork, game{}, clipped{};
         if (overlay && GetWindowRect(anchor,&game) && IntersectRect(&clipped,&work,&game) &&
             clipped.right-clipped.left>=MulDiv(515,scale,96) && clipped.bottom-clipped.top>=MulDiv(330,scale,96)) work=clipped;
-        const auto width = std::min(work.right - work.left, MulDiv(960, scale, 96) * 1L);
-        const auto height = std::min(work.bottom - work.top, MulDiv(580, scale, 96) * 1L);
-        SetWindowPos(hwnd_, overlay ? HWND_TOPMOST : HWND_NOTOPMOST, work.left + (work.right - work.left - width) / 2,
-                     work.top + (work.bottom - work.top - height) / 2, width, height, SWP_NOACTIVATE);
+        const bool restore=!overlay && !IsRectEmpty(&desktopBounds_) && MonitorFromRect(&desktopBounds_,MONITOR_DEFAULTTONULL)==monitor;
+        const LONG width=std::min(work.right-work.left,restore ? desktopBounds_.right-desktopBounds_.left : LONG(MulDiv(960,scale,96)));
+        const LONG height=std::min(work.bottom-work.top,restore ? desktopBounds_.bottom-desktopBounds_.top : LONG(MulDiv(580,scale,96)));
+        const LONG x=restore ? std::clamp(desktopBounds_.left,work.left,work.right-width) : work.left+(work.right-work.left-width)/2;
+        const LONG y=restore ? std::clamp(desktopBounds_.top,work.top,work.bottom-height) : work.top+(work.bottom-work.top-height)/2;
+        SetWindowPos(hwnd_,overlay ? HWND_TOPMOST : HWND_NOTOPMOST,x,y,width,height,SWP_NOACTIVATE);
     }
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     switch_to(tab);
@@ -120,8 +127,13 @@ void Guide::show(HWND anchor, bool overlay, HFONT font, COLORREF accent, GuideTa
     SetFocus(item(first_tab + int(tab_)));
 }
 
+void Guide::remember_window_bounds() {
+    if (hwnd_ && !overlay_ && !IsIconic(hwnd_) && !IsZoomed(hwnd_)) GetWindowRect(hwnd_,&desktopBounds_);
+}
+
 void Guide::close() {
     if (!hwnd_) return;
+    remember_window_bounds();
     remember_transcript();
     if (!peer_.empty()) drafts_[peer_] = read_draft();
     tabQueries_[int(tab_)]=query_;
@@ -130,6 +142,11 @@ void Guide::close() {
     DestroyWindow(hwnd_);
     shown_ = {};
     if (restore && IsWindow(anchor_) && !IsIconic(anchor_)) SetForegroundWindow(anchor_);
+}
+
+void Guide::back() {
+    if (compact_people() && !showRoster_) show_roster(true);
+    else close();
 }
 
 void Guide::reset() {
@@ -169,11 +186,16 @@ void Guide::open_conversation(std::string peer) {
         select_peer(std::move(peer));
         refresh();
     } else switch_to(GuideTab::messages);
+    if (compact_people()) show_roster(false);
     SetFocus(item(compose));
 }
 
 void Guide::activate_row() {
     if (peer_.empty()) return;
+    if (compact_people() && tab_!=GuideTab::messages && showRoster_) {
+        show_roster(false);
+        return;
+    }
     if (tab_ == GuideTab::players) {
         if (shown_.canAct) action_(GuideAction::primary, tab_, peer_, {});
     } else {
@@ -195,6 +217,7 @@ void Guide::switch_to(GuideTab tab) {
         tabSelections_[int(tab_)]=peer_;
     }
     tab_ = tab;
+    showRoster_=true;
     query_=tabQueries_[int(tab)];
     peer_=tabSelections_[int(tab)];
     restoringTab_=true;
@@ -219,13 +242,19 @@ bool Guide::reading_history() const {
 }
 
 void Guide::remember_transcript() {
-    if (tab_!=GuideTab::messages || peer_.empty() || shown_.detail.empty()) return;
+    if (tab_!=GuideTab::messages || peer_.empty() || shown_.detail.empty() || !IsWindowVisible(item(details))) return;
     if (reading_history()) {
         const auto transcript=item(details);
         const auto first=SendMessageW(transcript,EM_GETFIRSTVISIBLELINE,0,0);
         const auto offset=SendMessageW(transcript,EM_LINEINDEX,first,0);
         if (offset>=0) transcriptPositions_[peer_]=offset;
     } else transcriptPositions_.erase(peer_);
+}
+
+void Guide::restore_transcript(LRESULT offset) {
+    const auto edit=item(details);
+    const auto line=SendMessageW(edit,EM_EXLINEFROMCHAR,0,std::min<LRESULT>(offset,GetWindowTextLengthW(edit)));
+    SendMessageW(edit,EM_LINESCROLL,0,line-SendMessageW(edit,EM_GETFIRSTVISIBLELINE,0,0));
 }
 
 void Guide::jump_to_latest() {
@@ -242,7 +271,7 @@ void Guide::refresh() {
     EnableWindow(item(clear_search),!query_.empty());
     auto model = view_(tab_, peer_, query_);
     const auto row = [&] { return std::find_if(model.friends.begin(), model.friends.end(), [&](const auto &friendRow) { return friendRow.first == peer_; }); };
-    const bool people = tab_ == GuideTab::players || tab_ == GuideTab::friends || tab_ == GuideTab::messages;
+    const bool people=people_tab(tab_);
     if (people && row() == model.friends.end() && (!peer_.empty() || !model.friends.empty())) {
         select_peer(model.friends.empty() ? std::string{} : model.friends.front().first);
         model = view_(tab_, peer_, query_);
@@ -297,9 +326,7 @@ void Guide::refresh() {
             SendMessageW(edit, EM_LINESCROLL, 0, firstLine - SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0));
         } else if (tab_ == GuideTab::messages) {
             if (resume!=transcriptPositions_.end()) {
-                const auto offset=std::min<LRESULT>(resume->second,GetWindowTextLengthW(edit));
-                const auto line=SendMessageW(edit,EM_EXLINEFROMCHAR,0,offset);
-                SendMessageW(edit,EM_LINESCROLL,0,line-SendMessageW(edit,EM_GETFIRSTVISIBLELINE,0,0));
+                restore_transcript(resume->second);
             } else {
                 SendMessageW(edit, EM_SETSEL, model.detail.size(), model.detail.size());
                 SendMessageW(edit, EM_SCROLLCARET, 0, 0);
@@ -311,10 +338,11 @@ void Guide::refresh() {
     for (const auto &[id, label, old] : {std::tuple{primary, &model.primary, &shown_.primary}, {secondary, &model.secondary, &shown_.secondary}, {next, &model.next, &shown_.next}})
         if (*label != *old) SetWindowTextW(item(id), label->c_str());
     EnableWindow(item(primary), model.canAct);
+    EnableWindow(item(unread), model.canOpenUnread);
     const bool listChanged=shown_.friends!=model.friends;
     shown_ = std::move(model);
     if (tab_==GuideTab::messages && !reading_history() && !peer_.empty() &&
-        contains(GetForegroundWindow()) && GetFocus()!=item(search))
+        IsWindowVisible(item(details)) && contains(GetForegroundWindow()) && GetFocus()!=item(search))
         action_(GuideAction::select,tab_,peer_,{});
     EnableWindow(item(latest),reading_history());
     if(listChanged) InvalidateRect(item(list),nullptr,FALSE);
@@ -364,6 +392,33 @@ void Guide::build() {
     make(primary, L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP);
     make(secondary, L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP);
     make(next, L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP);
+    make(roster_toggle,L"BUTTON",L"",BS_OWNERDRAW|WS_TABSTOP);
+    make(unread,L"BUTTON",L"Next unread",BS_OWNERDRAW|WS_TABSTOP);
+}
+
+bool Guide::compact_people() const {
+    RECT bounds{};
+    GetClientRect(hwnd_,&bounds);
+    return people_tab(tab_) && bounds.right<MulDiv(705,window_dpi(hwnd_),96);
+}
+
+void Guide::show_roster(bool show) {
+    if (!compact_people() || showRoster_==show) return;
+    if (show) remember_transcript();
+    showRoster_=show;
+    layout();
+    SetFocus(item(show ? search : tab_==GuideTab::messages ? compose : details));
+    if (!show && tab_==GuideTab::messages) {
+        if (const auto position=transcriptPositions_.find(peer_);position!=transcriptPositions_.end())
+            restore_transcript(position->second);
+        else {
+            const auto edit=item(details);
+            const auto end=GetWindowTextLengthW(edit);
+            SendMessageW(edit,EM_SETSEL,end,end);
+            SendMessageW(edit,EM_SCROLLCARET,0,0);
+        }
+        refresh();
+    }
 }
 
 void Guide::layout() {
@@ -376,27 +431,51 @@ void Guide::layout() {
         SetWindowPos(item(id), nullptr, x, y, std::max(0, width), std::max(0, height),
                      SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
-    const bool rail=w>=p(810);
-    const int railWidth=rail ? p(149) : 0;
+    const bool rail=w>=p(900);
+    const int railWidth=rail ? p(156) : 0;
     for (int i=0;i<guide_tab_count;++i) {
         if (rail) place(first_tab+i,margin,p(78)+i*p(49),railWidth-gap,p(43));
         else place(first_tab+i,margin+i*(tabWidth+gap),p(52),tabWidth,p(34));
     }
-    const bool messages = tab_ == GuideTab::messages, people = messages || tab_ == GuideTab::friends || tab_ == GuideTab::players;
-    const int left = people ? std::max(p(154), w / 4) : 0;
-    const int textLeft = margin + railWidth + (people ? left + gap : 0), width = w - textLeft - margin;
-    const int top = p(rail ? 78 : 99), bottom = h - p(60);
-    place(search, margin+railWidth, top, left-p(34), p(28), people);
-    place(clear_search, margin+railWidth+left-p(29), top, p(29), p(28), people);
-    place(list, margin+railWidth, top + p(34), left, bottom - top - p(34), people);
-    place(details, textLeft, top, width, bottom - top, true);
-    place(compose, textLeft, bottom + gap, width - p(166), p(31), messages);
-    place(latest,w-margin-p(158),bottom+gap,p(64),p(31),messages);
-    place(send, w - margin - p(86), bottom + gap, p(86), p(31), messages);
-    const int actionWidth = std::min(p(146),(width-2*gap)/3);
+    const bool messages=tab_==GuideTab::messages, people=people_tab(tab_);
+    const bool trophySearch=tab_==GuideTab::achievements;
+    const bool compact=compact_people(), roster=people && (!compact || showRoster_);
+    const bool detail=!compact || !showRoster_;
+    const int left=margin+railWidth, right=w-margin, panelTop=p(rail ? 78 : 99), panelBottom=h-p(29);
+    const int rosterWidth=compact ? right-left : std::clamp((right-left)/3,p(180),p(260));
+    const int textLeft=left+(!compact && roster ? rosterWidth+gap : 0);
+    rosterPanel_=roster ? RECT{left,panelTop,left+rosterWidth,panelBottom} : RECT{};
+    detailPanel_=detail ? RECT{textLeft,panelTop,right,panelBottom} : RECT{};
+    const int inset=p(11), contentTop=panelTop+p(40), contentBottom=panelBottom-inset;
+    const int rosterLeft=left+inset, rosterRight=left+rosterWidth-inset;
+    const int detailLeft=textLeft+inset, detailRight=right-inset;
+    const int toggleRight=(roster ? left+rosterWidth : right)-inset;
+    SetWindowTextW(item(roster_toggle),showRoster_ ? L"Details" : messages ? L"Conversations" : L"Player list");
+    place(roster_toggle,toggleRight-p(120),panelTop+p(7),p(120),p(27),compact);
+    const int searchLeft=trophySearch ? detailLeft : rosterLeft;
+    const int searchRight=trophySearch ? detailRight : rosterRight;
+    SendMessageW(item(search),EM_SETCUEBANNER,TRUE,LPARAM(trophySearch ? L"Search trophies and challenges" : L"Search name or profile ID"));
+    place(search,searchLeft,contentTop,searchRight-searchLeft-p(36),p(30),roster || trophySearch);
+    place(clear_search,searchRight-p(30),contentTop,p(30),p(30),roster || trophySearch);
+    const int listTop=contentTop+p(37);
+    const int listBottom=contentBottom-(messages ? p(39) : 0);
+    place(list,rosterLeft,listTop,rosterRight-rosterLeft,listBottom-listTop,roster);
+    place(unread,rosterLeft,contentBottom-p(31),rosterRight-rosterLeft,p(31),roster && messages);
+    const std::array<const std::wstring*,3> labels{&shown_.primary,&shown_.secondary,&shown_.next};
+    const int actions=int(std::count_if(labels.begin(),labels.end(),[](const auto* label){return !label->empty();}));
+    const int toolbar=contentBottom-p(33);
+    const int transcriptBottom=messages || actions ? toolbar-gap : contentBottom;
+    const int transcriptTop=trophySearch ? contentTop+p(37) : contentTop;
+    place(details,detailLeft,transcriptTop,detailRight-detailLeft,transcriptBottom-transcriptTop,detail);
+    place(compose,detailLeft,toolbar,detailRight-detailLeft-p(160),p(33),detail && messages);
+    place(latest,detailRight-p(152),toolbar,p(66),p(33),detail && messages);
+    place(send,detailRight-p(78),toolbar,p(78),p(33),detail && messages);
+    const int actionWidth=std::min(p(160),(detailRight-detailLeft-(actions-1)*gap)/std::max(1,actions));
+    int slot=0;
     for (int i = 0; i < 3; ++i) {
-        const auto &label = i == 0 ? shown_.primary : i == 1 ? shown_.secondary : shown_.next;
-        place(primary + i, textLeft + i * (actionWidth + gap), bottom + gap, actionWidth, p(31), !messages && !label.empty());
+        const bool show=detail && !messages && !labels[size_t(i)]->empty();
+        place(primary+i,detailLeft+slot*(actionWidth+gap),toolbar,actionWidth,p(33),show);
+        slot+=show;
     }
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -412,14 +491,15 @@ bool Guide::route(MSG &message) {
         jump_to_latest();
     } else if (ctrl && message.wParam == 'U' && tab_ == GuideTab::messages) {
         action_(GuideAction::next, tab_, peer_, {});
-    } else if (ctrl && message.wParam == 'F' && IsWindowVisible(item(search))) {
+    } else if (ctrl && message.wParam == 'F' && (people_tab(tab_) || tab_==GuideTab::achievements)) {
+        show_roster(true);
         SetFocus(item(search));
         SendMessageW(item(search), EM_SETSEL, 0, -1);
     } else if (key && message.wParam == VK_RETURN && message.hwnd == item(list)) {
         activate_row();
     } else if (key && message.wParam == VK_ESCAPE && message.hwnd == item(search) && !query_.empty()) {
         SetWindowTextW(item(search), L"");
-    } else if (key && message.wParam == VK_ESCAPE) close();
+    } else if (key && message.wParam == VK_ESCAPE) back();
     else if (message.message == WM_KEYDOWN && message.hwnd == item(compose) && message.wParam == VK_RETURN) {
         if (IsWindowEnabled(item(send))) {
             action_(GuideAction::send, tab_, peer_, read_draft());
@@ -477,6 +557,10 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
             self->refresh();
         } else if (id == list && event == LBN_DBLCLK) {
             self->activate_row();
+        } else if (id==roster_toggle && event==BN_CLICKED) {
+            self->show_roster(!self->showRoster_);
+        } else if (id==unread && event==BN_CLICKED) {
+            self->action_(GuideAction::next,self->tab_,self->peer_,{});
         } else if (event == BN_CLICKED && id >= send && id <= next) {
             self->action_(id == send ? GuideAction::send : id == primary ? GuideAction::primary :
                           id == secondary ? GuideAction::secondary : GuideAction::next, self->tab_, self->peer_, self->read_draft());
@@ -561,6 +645,23 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         curve(wave,RGB(39,69,110),p(10));
         curve(wave,RGB(61,101,146),p(2));
         curve(flare,RGB(122,84,68),std::max(1,p(1)));
+        const auto panel=[&](RECT bounds,const wchar_t* title) {
+            if (IsRectEmpty(&bounds)) return;
+            const auto brush=HBRUSH(GetStockObject(DC_BRUSH));
+            SetDCBrushColor(dc,RGB(18,30,54));
+            FillRect(dc,&bounds,brush);
+            SetDCBrushColor(dc,RGB(54,78,113));
+            FrameRect(dc,&bounds,brush);
+            RECT heading{bounds.left+p(12),bounds.top+p(5),bounds.right-p(12),bounds.top+p(35)};
+            SelectObject(dc,self->font_);
+            SetBkMode(dc,TRANSPARENT);
+            SetTextColor(dc,RGB(177,208,237));
+            DrawTextW(dc,title,-1,&heading,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+        };
+        const auto tab=self->tab_;
+        panel(self->rosterPanel_,tab==GuideTab::messages ? L"Conversations" : tab==GuideTab::friends ? L"Your friends" : L"Player directory");
+        panel(self->detailPanel_,tab==GuideTab::messages ? L"Conversation" : tab==GuideTab::notifications ? L"Recent alerts" :
+              tab==GuideTab::achievements ? L"Progress" : L"Player details");
         const RECT accentRect{p(18),p(46),p(44),p(48)};
         SetDCBrushColor(dc,self->accent_);
         FillRect(dc,&accentRect,HBRUSH(GetStockObject(DC_BRUSH)));

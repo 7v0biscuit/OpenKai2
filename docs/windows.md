@@ -643,6 +643,8 @@ section and focus the control. **Clear** takes you back to pinned and recent act
 **Actions** in the header opens a searchable list of commands for the current page.
 Use **Ctrl+Shift+K** or the controller’s **View** button to open it. Select with the
 arrow keys or D-pad, and run the selected action with **Enter** or **A**.
+Play actions include all five game modes and apply the selected mode when launched.
+Search results scroll independently, with the action buttons kept in view.
 
 Online Players, Friends, Mods, Saves, and Notifications remember the selected
 views across launcher restarts. **Undo clear** in Notifications restores the most
