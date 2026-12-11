@@ -900,6 +900,15 @@ void Guide::animation_frame() {
         paint(dc,client);
         ReleaseDC(hwnd_,dc);
     }
+    // The selected tab and roster row carry a drifting light, so they redraw with the sky.
+    if (const auto chosen=item(first_tab+int(tab_)))
+        RedrawWindow(chosen,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+    if (const auto roster=item(list); roster && IsWindowVisible(roster)) {
+        const auto at=SendMessageW(roster,LB_GETCURSEL,0,0);
+        RECT row{};
+        if (at!=LB_ERR && SendMessageW(roster,LB_GETITEMRECT,WPARAM(at),LPARAM(&row))!=LB_ERR)
+            RedrawWindow(roster,&row,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+    }
     if (animationStarted_) {
         const auto before=tab_marker();
         const double t=std::clamp(double(now-animationStarted_)/245000.0,0.0,1.0);
@@ -1005,10 +1014,14 @@ void Guide::build_scene(HDC reference) {
             if (IsRectEmpty(&bounds)) return;
             const float x=float(bounds.left),y=float(bounds.top),w=float(bounds.right-bounds.left),h=float(bounds.bottom-bounds.top);
             const float radius=float(p(12)),head=float(p(38));
-            GraphicsPath shadow;
-            rounded(shadow,x-1,y+1,w+2,h+2,radius+1);
-            SolidBrush dropShadow(Color(70,0,3,12));
-            canvas.FillPath(&dropShadow,&shadow);
+            for (int k=4;k>=1;--k) {
+                // Soft depth beneath the glass, spreading as it falls away.
+                GraphicsPath shadow;
+                const float spread=float(p(k*2));
+                rounded(shadow,x-spread*.5f,y+spread,w+spread,h,radius+spread);
+                SolidBrush dropShadow(Color(BYTE(k==1 ? 60 : 20),0,3,12));
+                canvas.FillPath(&dropShadow,&shadow);
+            }
             GraphicsPath shape;
             rounded(shape,x,y,w,h,radius);
             SolidBrush glass(Color(78,4,10,28));
@@ -1021,7 +1034,8 @@ void Guide::build_scene(HDC reference) {
             LinearGradientBrush rule(PointF(x,0),PointF(x+w,0),shade_of(artwork_accent(),190),shade_of(artwork_accent(),0));
             canvas.FillRectangle(&rule,x,y+head-1,w,float(std::max(1,p(2))));
             canvas.ResetClip();
-            Pen rim(Color(56,225,236,255),1.f);
+            LinearGradientBrush rimLight(PointF(0,y-1),PointF(0,y+h+1),Color(140,214,230,255),Color(46,120,170,230));
+            Pen rim(&rimLight,1.f);
             canvas.DrawPath(&rim,&shape);
             Pen top(Color(96,255,255,255),1.f);
             canvas.DrawArc(&top,x+.5f,y+.5f,radius*2,radius*2,200,70);
@@ -1194,6 +1208,27 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
         art.FillRectangle(&rim,x,y+h-1,w,1.f);
         SolidBrush bar(shade_of(tone,alpha(255)));
         art.FillRectangle(&bar,x,y,float(std::max(2,p(3))),h);
+        // A glassy upper sheen, softly fading down and to the right.
+        for (int k=0;k<6;++k) {
+            const double fall=1.0-k/6.0;
+            const BYTE peak=alpha(int(44*fall*fall));
+            LinearGradientBrush sheen(PointF(x-1,0),PointF(x+w+1,0),Color(peak,255,255,255),Color(0,255,255,255));
+            art.FillRectangle(&sheen,x,y+h*.5f/6*k,w,h*.5f/6+.5f);
+        }
+        if (strength>=1.0 && requestedRate_) {
+            // The same drifting light as the XMB home's selected row.
+            const double cycle=std::fmod(animationSeconds_*.42+double(item.CtlID%7)*.31,2.4);
+            if (cycle<1.4) {
+                const float centre=x+w*float(cycle/1.4)*1.2f-w*.1f,half=std::max(float(p(30)),w*.16f);
+                LinearGradientBrush sweep(PointF(centre-half,0),PointF(centre+half,0),Color(0,255,255,255),Color(0,255,255,255));
+                Color stops[]{Color(0,255,255,255),Color(alpha(int(60*(1.0-cycle/1.4*.6))),255,255,255),Color(0,255,255,255)};
+                REAL at[]{0.f,.5f,1.f};
+                sweep.SetInterpolationColors(stops,at,3);
+                art.SetClip(RectF(x,y,w,h));
+                art.FillRectangle(&sweep,centre-half,y,half*2,h);
+                art.ResetClip();
+            }
+        }
     };
     RECT textRect{row.left+p(9),row.top,row.right-p(8),row.bottom};
     const auto textColor=disabled ? RGB(140,154,180) : ink;
@@ -1269,6 +1304,27 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
         }
         Pen rim(lift ? shade_of(blend(tone,RGB(255,255,255),90),220) : Color(disabled ? 40 : 78,235,242,255),1.f);
         art.DrawPath(&rim,&shape);
+        if (!disabled && !pressed) {
+            // A fine sheen along the top and light gathering on the lower lip, as on the launcher's keys.
+            const float x=float(row.left),w=float(row.right-row.left),r=float(p(7));
+            const auto line=[&](float ly,Color mid){
+                LinearGradientBrush brush(PointF(x,0),PointF(x+w,0),Color(0,255,255,255),Color(0,255,255,255));
+                Color stops[]{Color(0,mid.GetR(),mid.GetG(),mid.GetB()),mid,Color(0,mid.GetR(),mid.GetG(),mid.GetB())};
+                REAL at[]{0.f,.5f,1.f};
+                brush.SetInterpolationColors(stops,at,3);
+                art.FillRectangle(&brush,x+r,ly,w-2*r,1.5f);
+            };
+            line(float(row.top)+1.f,Color(BYTE(lift ? 160 : 96),255,255,255));
+            const auto lip=blend(RGB(150,196,255),tone,lift ? 200 : 60);
+            line(float(row.bottom)-2.5f,shade_of(lip,BYTE(lift ? 220 : 120)));
+        }
+        if (focused) {
+            Pen ring(Color(220,240,246,255),1.4f),bloom(Color(44,200,224,255),float(std::max(3,p(4))));
+            GraphicsPath outer;
+            rounded(outer,float(row.left)+1.5f,float(row.top)+1.5f,float(row.right-row.left)-3,float(row.bottom-row.top)-3,float(p(6)));
+            art.DrawPath(&bloom,&outer);
+            art.DrawPath(&ring,&outer);
+        }
     }
     label(dc,text,textRect,confirm ? labelFont_ : font_,textColor,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
 }

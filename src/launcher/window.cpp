@@ -5481,6 +5481,28 @@ struct Window {
         Pen ring(Color(230,240,246,255),float(std::max(1,p(1))*1.4f));
         g.DrawPath(&ring,&shape);
     }
+    // XMB tab: faint glass that brightens to a white glow with an accent underline when chosen.
+    void xmbTab(HDC dc,RECT r,bool active,double glow,COLORREF accent) {
+        using namespace Gdiplus;
+        Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
+        const float x=float(r.left),y=float(r.top),w=float(r.right-r.left),h=float(r.bottom-r.top);
+        const int strength=active ? 255 : int(70+150*std::clamp(glow,0.0,1.0));
+        LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(62*strength/255),220,232,255),Color(BYTE(14*strength/255),220,232,255));
+        g.FillRectangle(&face,x,y,w,h);
+        const auto fadeLine=[&](float ly,COLORREF c,int alpha,float lx,float lw,float lh){
+            LinearGradientBrush line(PointF(lx-1,0),PointF(lx+lw+1,0),Color(0,0,0,0),Color(0,0,0,0));
+            Color stops[]{Color(0,GetRValue(c),GetGValue(c),GetBValue(c)),Color(BYTE(alpha),GetRValue(c),GetGValue(c),GetBValue(c)),Color(0,GetRValue(c),GetGValue(c),GetBValue(c))};
+            REAL at[]{0.f,.5f,1.f};
+            line.SetInterpolationColors(stops,at,3);
+            g.FillRectangle(&line,lx,ly,lw,lh);
+        };
+        fadeLine(y,RGB(255,255,255),170*strength/255,x,w,1.f);
+        fadeLine(y+h-1,RGB(255,255,255),170*strength/255,x,w,1.f);
+        if (active) {
+            fadeLine(y+h-float(p(8)),accent,70,x+w*.08f,w*.84f,float(p(6)));
+            fadeLine(y+h-float(p(3)),accent,255,x+w*.15f,w*.7f,float(std::max(1,p(2))));
+        }
+    }
     void panelBox(HDC dc, int left, int top, int right, int bottom) {
         if (right<=left || bottom<=top) return;
         if (const auto* design=launcherLayout()) {
@@ -17715,6 +17737,10 @@ LRESULT CALLBACK player_card_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM l
         const bool selected=item.CtlID==UINT(playerCardTabs[size_t(window->playerCardSection)]);
         const auto face=!enabled ? panel : item.itemState&ODS_SELECTED ? hover : selected || focused ? mix(raised,orange,38) : raised;
         fill(item.hDC,item.rcItem,mix(panel,background,42));
+        if (window->waveStyle()) {
+            window->xmbTab(item.hDC,item.rcItem,selected,focused ? .6 : 0.0,orange);
+            if (focused) {RECT ring=item.rcItem;InflateRect(&ring,-window->p(2),-window->p(2));window->xmbFocus(item.hDC,ring,float(window->p(6)));}
+        } else
         window->box(item.hDC,item.rcItem,face,focused || selected ? orange : border,8);
         wchar_t title[64]{};
         GetWindowTextW(item.hwndItem,title,64);
@@ -17844,7 +17870,9 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         auto rect=item.rcItem;
         const bool selected=(item.itemState&ODS_SELECTED)!=0,focused=(item.itemState&ODS_FOCUS)!=0;
         if (item.CtlID==FriendsRows) {
-            fill(item.hDC,rect,selected ? mix(field,accent,53) : field);
+            fill(item.hDC,rect,field);
+            if (selected && window->waveStyle()) window->paintWaveSelection(item.hDC,false,rect,RGB(226,236,255),.85);
+            else if (selected) fill(item.hDC,rect,mix(field,accent,53));
             if (item.itemID<window->friendsWindowRows.size()) {
                 const auto& row=window->friendsWindowRows[item.itemID];
                 const auto tone=row.presence=="offline" ? muted : row.presence=="in a match" ? gold : Window::availableFriend(row.presence) ? green : muted;
@@ -17868,6 +17896,8 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             const bool disabled=(item.itemState&ODS_DISABLED)!=0;
             const bool filter=item.CtlID==FriendsAvailable && window->friendsAvailableOnly;
             fill(item.hDC,rect,base);
+            if (window->waveStyle()) window->xmbKey(item.hDC,rect,!disabled,selected,filter ? .7 : 0.0,false,accent);
+            else
             smoothBox(item.hDC,rect,selected || filter ? mix(raised,accent,62) : raised,
                       focused || filter ? accent : border,float(scale(6)));
             wchar_t label[96]{};GetWindowTextW(item.hwndItem,label,int(std::size(label)));
@@ -17876,7 +17906,8 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             DrawTextW(item.hDC,label,-1,&rect,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
             SelectObject(item.hDC,font);
         }
-        if (focused) DrawFocusRect(item.hDC,&rect);
+        if (focused && window->waveStyle()) {RECT ring=rect;InflateRect(&ring,-scale(2),-scale(2));window->xmbFocus(item.hDC,ring,float(scale(6)));}
+        else if (focused) DrawFocusRect(item.hDC,&rect);
         return TRUE;
     }
     case WM_PAINT: {
