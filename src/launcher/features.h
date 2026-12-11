@@ -19,6 +19,9 @@ inline constexpr FeatureSwitch feature_switches[]{
     {"continue_tile", L"CONTINUE TILE", L"continue resume last game home tile wave",
      L"Show a Continue item first in the Game column that picks up your last game.",
      {L"Shown", L"Hidden"}, 2},
+    {"game_backdrops", L"GAME BACKDROPS", L"game backdrop sky tint colour color per game home wave",
+     L"Tint the home sky with each game's own colour while it is selected.",
+     {L"Tinted", L"Off"}, 2},
 };
 
 inline constexpr std::size_t feature_count = sizeof(feature_switches) / sizeof(feature_switches[0]);

@@ -2353,6 +2353,53 @@ struct Window {
     static constexpr int gameplayPlayIds[]={PlayBudokai2,PlayBudokai25,PlayBudokai1,PlayBudokai3Original,PlayBudokai15};
     static constexpr const wchar_t* gameplayNames[]={L"Budokai 2",L"Budokai 2.5",L"Budokai 1",L"Budokai 3",L"Budokai 1.5"};
     bool continueShown() const {return settings.feature("continue_tile")==0 && settings.lastPlayed>0;}
+    // How strongly each game's own colour washes the home sky, indexed from PlayBudokai2.
+    std::array<double,5> gameWash{};
+    // The game selected on the home screen (counted from PlayBudokai2), or -1.
+    int washedGame() const {
+        if (page!=wavePage || signingIn || settings.feature("game_backdrops")!=0 || waveCategories.empty()) return -1;
+        const auto& category=waveCategories[size_t(std::clamp(waveCategory,0,int(waveCategories.size())-1))];
+        const int index=waveItem[size_t(category.icon-PlayTab)];
+        if (index<0 || size_t(index)>=category.items.size()) return -1;
+        const int action=category.items[size_t(index)].action==ContinueGame ?
+            gameplayPlayIds[std::min(settings.gameplay,4u)] : category.items[size_t(index)].action;
+        return action>=PlayBudokai2 && action<=PlayBudokai3Original ? action-PlayBudokai2 : -1;
+    }
+    // Turns the sky toward the selected game's colour, the way the XMB changes its background colour:
+    // the hue shifts most at the top and less toward the bottom.
+    void paintGameWash(uint32_t* pixels,int stride,int width,int height) const {
+        // Hue turns from the blue sky, counted from PlayBudokai2: Budokai 2 keeps the XMB blue, 2.5 violet,
+        // 1 sunset orange, 1.5 teal, 3 crimson.
+        static constexpr double turns[]={0.0,-48.0,-165.0,40.0,-125.0};
+        double total=0,turn=0;
+        for (size_t i=0;i<gameWash.size();++i) {total+=gameWash[i];turn+=turns[i]*gameWash[i];}
+        if (total<0.004) return;
+        turn/=total;
+        const double strength=std::min(1.0,total);
+        if (std::fabs(turn)<0.5) return;
+        const double c=std::cos(turn*3.14159265358979/180.0),sn=std::sin(turn*3.14159265358979/180.0);
+        // Hue rotation that keeps brightness.
+        const double rot[9]={
+            .299+.701*c+.168*sn, .587-.587*c+.330*sn, .114-.114*c-.497*sn,
+            .299-.299*c-.328*sn, .587+.413*c+.035*sn, .114-.114*c+.292*sn,
+            .299-.300*c+1.25*sn, .587-.588*c-1.05*sn, .114+.886*c-.203*sn};
+        for (int y=0;y<height;++y) {
+            const double fall=double(y)/std::max(1,height-1);
+            const double row=strength*(0.80-0.45*fall);
+            if (row<=0.002) continue;
+            uint32_t* line=pixels+size_t(y)*stride;
+            for (int x=0;x<width;++x) {
+                const uint32_t v=line[x];
+                const double pr=v>>16&255,pg=v>>8&255,pb=v&255;
+                // Only the blue sky turns: the Dragon Ball's red stars and warm light keep their colour.
+                const double a=row*std::clamp((pb-pr+12.0)/40.0,0.0,1.0);
+                if (a<=0.002) continue;
+                const double nr=rot[0]*pr+rot[1]*pg+rot[2]*pb,ng=rot[3]*pr+rot[4]*pg+rot[5]*pb,nb=rot[6]*pr+rot[7]*pg+rot[8]*pb;
+                const auto out=[&](double was,double now){return uint32_t(std::clamp(was+(now-was)*a,0.0,255.0)+.5);};
+                line[x]=out(pr,nr)<<16|out(pg,ng)<<8|out(pb,nb);
+            }
+        }
+    }
     bool continueResumesState() const {
         return settings.gameplay==0 && !settings.speedrun && stateAge().has_value() && controls.count(LoadState) && IsWindowEnabled(controls.at(LoadState));
     }
@@ -2370,6 +2417,7 @@ struct Window {
     void applyFeatureSwitch(std::size_t index) {
         const auto key=feature_switches[index].key;
         if (key=="continue_tile") refreshWaveCategories();
+        if (key=="game_backdrops") gameWash={};
         status=L"Launcher feature updated.";
         error=false;
         (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
@@ -2844,6 +2892,8 @@ struct Window {
             waveEnter=1.0;
             waveCategoryAt=waveCategory;
             for (size_t i=0;i<waveItem.size();++i) waveItemAt[i]=waveItem[i];
+            const int game=washedGame();
+            for (size_t i=0;i<gameWash.size();++i) gameWash[i]=int(i)==game ? 1.0 : 0.0;
             setWaveInterval(0);
         } else {
             if (!waveInterval || interactive) waveTick=motionTicks();
@@ -2874,6 +2924,16 @@ struct Window {
         approach(waveCategoryAt,waveCategory);
         approach(signInAt,signInChoice);
         for (size_t i=0;i<waveItem.size();++i) approach(waveItemAt[i],waveItem[i]);
+        {
+            // The sky's colour change is slower than the cursor, like the XMB's own fades.
+            const int game=washedGame();
+            const double slow=1.0-std::exp(-dt*6.0);
+            for (size_t i=0;i<gameWash.size();++i) {
+                const double target=int(i)==game ? 1.0 : 0.0;
+                gameWash[i]+=(target-gameWash[i])*slow;
+                if (std::fabs(target-gameWash[i])<0.004) gameWash[i]=target;
+            }
+        }
         waveEnter=std::min(1.0,waveEnter+dt*3.4);
         InvalidateRect(hwnd,nullptr,FALSE);
     }
@@ -3400,6 +3460,7 @@ struct Window {
                         buffer.frame.pixels+size_t(y)*buffer.frame.width);
         drawSky(buffer.frame.pixels,buffer.frame.width,buffer.frame.height,0,height,[](int,int){return true;});
         if (signingIn) {paintSignIn(dc,width,height,deep,warm);return;}
+        paintGameWash(buffer.frame.pixels,buffer.frame.width,width,height);
         const double enter=moving ? 1.0-std::pow(1.0-waveEnter,3.0) : 1.0;
         const auto backdropAt=[&](double x,double y){
             const int px=std::clamp(int(x),0,width-1),py=std::clamp(int(y),0,height-1);
