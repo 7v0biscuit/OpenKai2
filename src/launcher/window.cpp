@@ -2870,8 +2870,28 @@ struct Window {
             const double sr=ballR*(stars>=5 ? 0.105 : 0.12);
             Gdiplus::PointF points[10];
             for(int k=0;k<10;++k){const double angle=-1.5708+k*0.6283,r=k%2 ? sr*0.42 : sr;points[k]={Gdiplus::REAL(sx+std::cos(angle)*r),Gdiplus::REAL(sy+std::sin(angle)*r)};}
-            Gdiplus::SolidBrush starBrush(Gdiplus::Color(70,GetRValue(ballStars),GetGValue(ballStars),GetBValue(ballStars)));
+            // Stars sit inside the glass: a faint glow behind each one and a face lit from above.
+            Gdiplus::GraphicsPath halo;
+            halo.AddEllipse(Gdiplus::REAL(sx-sr*1.7),Gdiplus::REAL(sy-sr*1.7),Gdiplus::REAL(sr*3.4),Gdiplus::REAL(sr*3.4));
+            Gdiplus::PathGradientBrush haloFill(&halo);
+            haloFill.SetCenterColor(Gdiplus::Color(34,GetRValue(ballStars),GetGValue(ballStars),GetBValue(ballStars)));
+            Gdiplus::Color haloEdge(0,GetRValue(ballStars),GetGValue(ballStars),GetBValue(ballStars));
+            haloFill.SetSurroundColors(&haloEdge,&edges);
+            graphics.FillPath(&haloFill,&halo);
+            const COLORREF starLight=mix(ballStars,RGB(255,236,220),110);
+            Gdiplus::LinearGradientBrush starBrush(Gdiplus::PointF(0,Gdiplus::REAL(sy-sr-1)),Gdiplus::PointF(0,Gdiplus::REAL(sy+sr+1)),
+                Gdiplus::Color(96,GetRValue(starLight),GetGValue(starLight),GetBValue(starLight)),Gdiplus::Color(66,GetRValue(ballStars),GetGValue(ballStars),GetBValue(ballStars)));
             graphics.FillPolygon(&starBrush,points,10);
+            Gdiplus::Pen starRim(Gdiplus::Color(52,255,226,210),1.f);
+            graphics.DrawPolygon(&starRim,points,10);
+        }
+        {
+            // Glass rim lit at the upper left, and light gathering along the lower edge as in the XMB orbs.
+            const Gdiplus::REAL inset=Gdiplus::REAL(std::max(2,p(3)));
+            Gdiplus::Pen glint(Gdiplus::Color(70,255,255,250),float(std::max(1,p(2))));
+            graphics.DrawArc(&glint,Gdiplus::REAL(ballX-ballR)+inset,Gdiplus::REAL(ballY-ballR)+inset,Gdiplus::REAL(ballR*2)-inset*2,Gdiplus::REAL(ballR*2)-inset*2,195.f,70.f);
+            Gdiplus::Pen gather(Gdiplus::Color(44,255,226,180),float(std::max(2,p(5))));
+            graphics.DrawArc(&gather,Gdiplus::REAL(ballX-ballR)+inset*2,Gdiplus::REAL(ballY-ballR)+inset*2,Gdiplus::REAL(ballR*2)-inset*4,Gdiplus::REAL(ballR*2)-inset*4,35.f,110.f);
         }
         Gdiplus::GraphicsPath shine;
         shine.AddEllipse(Gdiplus::REAL(ballX-ballR*0.62),Gdiplus::REAL(ballY-ballR*0.78),Gdiplus::REAL(ballR*0.55),Gdiplus::REAL(ballR*0.32));
@@ -2961,11 +2981,38 @@ struct Window {
             return Color(BYTE(std::clamp(alpha*strength,0.0,255.0)),GetRValue(accent),GetGValue(accent),GetBValue(accent));
         };
         if (!angled) {
-            LinearGradientBrush glow(PointF(x,0),PointF(x+w,0),tone(105),tone(0));
-            LinearGradientBrush rim(PointF(x,0),PointF(x+w,0),tone(190),tone(0));
+            // XMB selection: a lit band that eases in at the left and fades toward the right, with a
+            // glassy upper sheen and fine rims that bloom slightly into the sky.
+            const float line=float(std::max(1,p(1)));
+            const auto band=[&](LinearGradientBrush& brush,const int (&alpha)[4]) {
+                Color stops[]{tone(alpha[0]),tone(alpha[1]),tone(alpha[2]),tone(alpha[3])};
+                REAL at[]{0.f,.05f,.5f,1.f};
+                brush.SetInterpolationColors(stops,at,4);
+            };
+            LinearGradientBrush glow(PointF(x-1,0),PointF(x+w+1,0),tone(0),tone(0));
+            band(glow,{86,150,78,0});
             g.FillRectangle(&glow,x,y,w,h);
-            g.FillRectangle(&rim,x,y,w,float(std::max(1,p(1))));
-            g.FillRectangle(&rim,x,y+h-1,w,float(std::max(1,p(1))));
+            {
+                const int strips=8;
+                const float stripHeight=h*.52f/strips;
+                for (int k=0;k<strips;++k) {
+                    const double fall=1.0-double(k)/strips;
+                    const BYTE peak=BYTE(std::clamp(58*strength*fall*fall,0.0,255.0));
+                    LinearGradientBrush sheen(PointF(x-1,0),PointF(x+w+1,0),Color(0,255,255,255),Color(0,255,255,255));
+                    Color stops[]{Color(BYTE(peak*2/3),255,255,255),Color(peak,255,255,255),Color(BYTE(peak/3),255,255,255),Color(0,255,255,255)};
+                    REAL at[]{0.f,.08f,.45f,.8f};
+                    sheen.SetInterpolationColors(stops,at,4);
+                    g.FillRectangle(&sheen,x,y+stripHeight*k,w,stripHeight+.5f);
+                }
+            }
+            LinearGradientBrush rim(PointF(x-1,0),PointF(x+w+1,0),tone(0),tone(0));
+            band(rim,{110,215,90,0});
+            LinearGradientBrush bloom(PointF(x-1,0),PointF(x+w+1,0),tone(0),tone(0));
+            band(bloom,{24,60,26,0});
+            g.FillRectangle(&bloom,x,y-line*3,w,line*3);
+            g.FillRectangle(&bloom,x,y+h,w,line*3);
+            g.FillRectangle(&rim,x,y,w,line);
+            g.FillRectangle(&rim,x,y+h-line,w,line);
         } else {
             const float cut=float(p(16));
             const PointF tile[]{{x+cut,y},{x+w,y},{x+w-cut,y+h},{x,y+h}};
@@ -5320,14 +5367,31 @@ struct Window {
             Pen rim(tone(mix(accent,RGB(255,255,255),120),200),1.f);
             g.DrawPath(&rim,&shape);
         } else {
+            if (enabled && !pressed) {
+                const auto state=g.Save();g.TranslateTransform(0,float(std::max(1,p(2))));
+                SolidBrush drop(Color(70,0,4,16));g.FillPath(&drop,&shape);g.Restore(state);
+            }
             SolidBrush settle(tone(panel,150)); // quiets whatever art sits behind the glass
             g.FillPath(&settle,&shape);
-            const int upper=!enabled ? 22 : pressed ? 16 : int(32+30*heat),lower=!enabled ? 10 : pressed ? 30 : int(10+12*heat);
-            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(upper),235,242,255),Color(BYTE(lower),235,242,255));
+            const int upper=!enabled ? 22 : pressed ? 16 : int(58+46*heat),lower=!enabled ? 10 : pressed ? 34 : int(10+18*heat);
+            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(upper),214,230,255),Color(BYTE(lower),170,200,255));
             g.FillPath(&face,&shape);
             const auto edge=mix(RGB(206,222,248),accent,int(150*heat));
-            Pen rim(tone(edge,!enabled ? 52 : int(72+90*heat)),1.f);
+            Pen rim(tone(edge,!enabled ? 52 : int(84+100*heat)),1.f);
             g.DrawPath(&rim,&shape);
+            if (enabled) {
+                // Light gathers along the lower lip of the glass, warming toward the accent on hover.
+                const auto lip=mix(RGB(150,196,255),accent,int(170*heat));
+                LinearGradientBrush gather(PointF(x,0),PointF(x+w,0),Color(0,0,0,0),Color(0,0,0,0));
+                Color stops[]{tone(lip,0),tone(lip,int(120+100*heat)),tone(lip,0)};
+                REAL at[]{0.f,.5f,1.f};
+                gather.SetInterpolationColors(stops,at,3);
+                g.FillRectangle(&gather,x+d/2,y+h-2.5f,w-d,2.f);
+                if (heat>0.02) {
+                    Pen bloom(tone(accent,int(46*heat)),float(std::max(2,p(3))));
+                    g.DrawPath(&bloom,&shape);
+                }
+            }
         }
         if (enabled && !pressed) {
             LinearGradientBrush sheen(PointF(x,0),PointF(x+w,0),Color(0,255,255,255),Color(0,255,255,255));
@@ -5336,6 +5400,21 @@ struct Window {
             sheen.SetInterpolationColors(stops,at,3);
             g.FillRectangle(&sheen,x+d/2,y+1,w-d,1.f);
         }
+    }
+    // XMB focus: a soft white outline with a faint bloom, in place of a hard coloured ring.
+    void xmbFocus(HDC dc,RECT r,float radius) {
+        using namespace Gdiplus;
+        Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
+        const float x=float(r.left)+.5f,y=float(r.top)+.5f,w=float(r.right-r.left)-1.f,h=float(r.bottom-r.top)-1.f;
+        if (w<4 || h<4) return;
+        const float d=std::min({radius*2,w,h});
+        GraphicsPath shape;
+        shape.AddArc(x,y,d,d,180,90);shape.AddArc(x+w-d,y,d,d,270,90);
+        shape.AddArc(x+w-d,y+h-d,d,d,0,90);shape.AddArc(x,y+h-d,d,d,90,90);shape.CloseFigure();
+        Pen bloom(Color(46,200,224,255),float(std::max(3,p(4))));
+        g.DrawPath(&bloom,&shape);
+        Pen ring(Color(230,240,246,255),float(std::max(1,p(1))*1.4f));
+        g.DrawPath(&ring,&shape);
     }
     void panelBox(HDC dc, int left, int top, int right, int bottom) {
         if (right<=left || bottom<=top) return;
@@ -5350,6 +5429,18 @@ struct Window {
             Gdiplus::GraphicsPath rounded;
             rounded.AddArc(x,y,r*2,r*2,180,90);rounded.AddArc(x+w-r*2,y,r*2,r*2,270,90);
             rounded.AddArc(x+w-r*2,y+h-r*2,r*2,r*2,0,90);rounded.AddArc(x,y+h-r*2,r*2,r*2,90,90);rounded.CloseFigure();
+            {
+                // Depth: a soft shadow settles under each glass panel.
+                for (int k=3;k>=1;--k) {
+                    const Gdiplus::REAL spread=Gdiplus::REAL(p(k*2));
+                    Gdiplus::GraphicsPath shade;
+                    const Gdiplus::REAL sx=x-spread*.5f,sy=y+spread,sw=w+spread,sh=h,sr=r*2+spread;
+                    shade.AddArc(sx,sy,sr,sr,180,90);shade.AddArc(sx+sw-sr,sy,sr,sr,270,90);
+                    shade.AddArc(sx+sw-sr,sy+sh-sr,sr,sr,0,90);shade.AddArc(sx,sy+sh-sr,sr,sr,90,90);shade.CloseFigure();
+                    Gdiplus::SolidBrush dark(Gdiplus::Color(BYTE(22),0,3,14));
+                    graphics.FillPath(&dark,&shade);
+                }
+            }
             const bool tinted=settings.launcherColors[2]>=0;
             const COLORREF sky=waveSkyTop();
             const COLORREF tone=tinted ? panel : mix(sky,RGB(13,34,67),170),lower=tinted ? mix(panel,RGB(0,0,0),40) : mix(sky,RGB(5,13,35),197);
@@ -5361,8 +5452,18 @@ struct Window {
             Gdiplus::LinearGradientBrush shine(Gdiplus::PointF(0,y-1),Gdiplus::PointF(0,y+Gdiplus::REAL(p(48))),Gdiplus::Color(BYTE(18+60*(1.0-rise)),255,240,220),Gdiplus::Color(0,255,240,220));
             graphics.FillRectangle(&shine,x,y,w,Gdiplus::REAL(p(48)));
             graphics.ResetClip();
-            Gdiplus::Pen edge(Gdiplus::Color(85,128,190,237),float(std::max(1,p(1))));
+            // Lit from above like the XMB glass: the rim brightens along the top and settles into a
+            // cool edge lower down, with a fine highlight line across the top.
+            Gdiplus::LinearGradientBrush rimLight(Gdiplus::PointF(0,y-1),Gdiplus::PointF(0,y+h+1),Gdiplus::Color(150,196,222,255),Gdiplus::Color(60,110,170,230));
+            Gdiplus::Pen edge(&rimLight,float(std::max(1,p(1))));
             graphics.DrawPath(&edge,&rounded);
+            {
+                Gdiplus::LinearGradientBrush top(Gdiplus::PointF(x,0),Gdiplus::PointF(x+w,0),Gdiplus::Color(0,255,255,255),Gdiplus::Color(0,255,255,255));
+                Gdiplus::Color stops[]{Gdiplus::Color(0,255,255,255),Gdiplus::Color(120,255,255,255),Gdiplus::Color(0,255,255,255)};
+                Gdiplus::REAL at[]{0.f,.5f,1.f};
+                top.SetInterpolationColors(stops,at,3);
+                graphics.FillRectangle(&top,x+r,y+1,w-r*2,1.f);
+            }
             if(rise<1.0) {
                 const Gdiplus::REAL glint=x+w*Gdiplus::REAL(rise)*1.2f-w*0.1f,span=std::max<Gdiplus::REAL>(Gdiplus::REAL(p(60)),w*0.18f);
                 Gdiplus::LinearGradientBrush sweep(Gdiplus::PointF(glint-span,0),Gdiplus::PointF(glint+span,0),Gdiplus::Color(0,255,236,200),Gdiplus::Color(0,255,236,200));
@@ -10939,7 +11040,7 @@ struct Window {
                 {
                     Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
                     const float x=float(r.left),y=float(r.top),w=float(r.right-r.left),h=float(r.bottom-r.top);
-                    const int strength=active ? 255 : int(150*glow);
+                    const int strength=active ? 255 : int(70+150*glow);
                     if (strength>2) {
                         Gdiplus::LinearGradientBrush fillTab(Gdiplus::PointF(0,y-1),Gdiplus::PointF(0,y+h+1),
                             Gdiplus::Color(BYTE(62*strength/255),220,232,255),Gdiplus::Color(BYTE(14*strength/255),220,232,255));
@@ -10958,6 +11059,11 @@ struct Window {
                         Gdiplus::REAL at[]{0.f,.5f,1.f};
                         under.SetInterpolationColors(stops,at,3);
                         g.FillRectangle(&under,x+w*.15f,y+h-float(p(3)),w*.7f,float(std::max(1,p(2))));
+                        Gdiplus::LinearGradientBrush underGlow(Gdiplus::PointF(x,0),Gdiplus::PointF(x+w,0),Gdiplus::Color(0,0,0,0),Gdiplus::Color(0,0,0,0));
+                        Gdiplus::Color glowStops[]{Gdiplus::Color(0,GetRValue(orange),GetGValue(orange),GetBValue(orange)),
+                            Gdiplus::Color(70,GetRValue(orange),GetGValue(orange),GetBValue(orange)),Gdiplus::Color(0,GetRValue(orange),GetGValue(orange),GetBValue(orange))};
+                        underGlow.SetInterpolationColors(glowStops,at,3);
+                        g.FillRectangle(&underGlow,x+w*.08f,y+h-float(p(8)),w*.84f,float(p(6)));
                     }
                 }
                 wchar_t title[96]{};
@@ -10969,7 +11075,7 @@ struct Window {
                 SelectObject(dc,prior);
                 if (item.itemState&ODS_FOCUS) {
                     RECT focus=r;InflateRect(&focus,-p(3),-p(3));
-                    smoothBox(dc,focus,panel,mix(orange,ink,60),float(p(6)),false);
+                    xmbFocus(dc,focus,float(p(6)));
                 }
                 return;
             }
@@ -11109,7 +11215,8 @@ struct Window {
             if ((item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT) && !chosen) {
                 RECT focus = r;
                 InflateRect(&focus, -p(3), -p(3));
-                smoothBox(dc,focus,panel,lit ? buttonInk : navigation ? mix(sidebar,orange,70) : orange,float(p(8)),false);
+                if (waveStyle() && !(id==Play || id==LoadState)) xmbFocus(dc,focus,float(p(8)));
+                else smoothBox(dc,focus,panel,lit ? buttonInk : navigation ? mix(sidebar,orange,70) : orange,float(p(8)),false);
             }
             return;
         }
