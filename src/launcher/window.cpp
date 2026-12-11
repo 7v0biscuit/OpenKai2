@@ -382,6 +382,7 @@ enum Id {
     LookCopy, LookPaste, LookShuffle, LookShuffleFrame, LookShuffleCard, LookUseLauncherAccent, LookUndo,
     CopyPublicProfile, SceneChoice, SceneApply, SceneShuffle, SceneNextBall, SceneUseProfileAccent, SceneUndo,
     ContinueGame = 3000,
+    ThemePackSave = 3010, ThemePackLoad,
     FeatureSwitchFirst = 3100
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
@@ -1795,7 +1796,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 680 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 724 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1060 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -6293,6 +6294,8 @@ struct Window {
                                                           {ColorCopy, L"Copy colors"},
                                                           {ColorPaste, L"Paste colors"},
                                                           {ColorSurprise, L"Surprise me"},
+                                                          {ThemePackSave, L"Save theme pack…"},
+                                                          {ThemePackLoad, L"Load theme pack…"},
                                                           {OpenHelp,L"Help & shortcuts"},{CopySetup,L"Copy setup summary"},{OpenIsoFolder,L"Open ISO folder"},
                                                           {OpenLogs, L"Open logs folder"},
                                                           {OverlayDefaults, L"Reset overlay"},
@@ -7502,6 +7505,8 @@ struct Window {
                     position(id, x, 584, button, 34);
                     x += button + gap;
                 }
+                position(ThemePackSave, contentLeft + 20, 628, button * 2 + gap, 34);
+                position(ThemePackLoad, contentLeft + 20 + (button + gap) * 2, 628, button * 2 + gap, 34);
             } else {
             position(ColorList, contentLeft + 20, 228, listWidth, std::max(120, panelBottom - 20 - 228));
             const int side = contentLeft + 20 + listWidth + 20, buttonWidth = std::min(170, right - 20 - side);
@@ -7511,6 +7516,8 @@ struct Window {
             position(ColorSurprise, side, 380, buttonWidth, 34);
             position(ColorCopy, side, 424, buttonWidth, 34);
             position(ColorPaste, side, 468, buttonWidth, 34);
+            position(ThemePackSave, side, 548, buttonWidth, 34);
+            position(ThemePackLoad, side, 592, buttonWidth, 34);
             }
         } else if (page == controlsPage) {
             const ControlsLayout grid(content,contentLeft);
@@ -10310,7 +10317,7 @@ struct Window {
             const unsigned changed = unsigned(std::count_if(settings.launcherColors.begin(), settings.launcherColors.end(), [](int32_t value) { return value >= 0; }));
             waveSection(dc, 124, 196, content, std::wstring(L"Theme ") + themes[std::min(settings.launcherTheme, theme_count - 1u)].name,
                 L"Double-click a part to recolor it. " + std::to_wstring(changed) + (changed == 1 ? L" color changed." : L" colors changed."));
-            waveSection(dc, 212, 636, content, L"Colors", L"Select a part, then choose an action below.");
+            waveSection(dc, 212, 680, content, L"Colors", L"Select a part, then choose an action below.");
             return;
         }
         panelBox(dc, contentLeft, 124, right, 196);
@@ -13580,6 +13587,12 @@ struct Window {
         return path;
     }
     std::filesystem::path chooseModPackage(bool saving, const std::wstring &suggested) {
+        static constexpr COMDLG_FILTERSPEC types[] = {{L"Mod packages (*.okmod, *.zip)", L"*.okmod;*.zip"}, {L"All files", L"*.*"}};
+        return chooseFile(saving, suggested, types, L"okmod",
+                          saving ? L"Export the mod as a package" : L"Install a mod package");
+    }
+    std::filesystem::path chooseFile(bool saving, const std::wstring &suggested, const COMDLG_FILTERSPEC (&types)[2],
+                                     const wchar_t *extension, const wchar_t *title) {
         picking = true;
         struct Reset {
             bool &flag;
@@ -13598,14 +13611,13 @@ struct Window {
         DWORD flags = 0;
         dialog->GetOptions(&flags);
         dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | (saving ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST));
-        const COMDLG_FILTERSPEC types[] = {{L"Mod packages (*.okmod, *.zip)", L"*.okmod;*.zip"}, {L"All files", L"*.*"}};
         dialog->SetFileTypes(saving ? 1 : 2, types);
         dialog->SetFileTypeIndex(1);
         if (saving) {
-            dialog->SetDefaultExtension(L"okmod");
+            dialog->SetDefaultExtension(extension);
             dialog->SetFileName(suggested.c_str());
         }
-        dialog->SetTitle(saving ? L"Export the mod as a package" : L"Install a mod package");
+        dialog->SetTitle(title);
         const auto shown = dialog->Show(hwnd);
         if (shown == HRESULT_FROM_WIN32(ERROR_CANCELLED))
             return {};
@@ -18025,6 +18037,37 @@ struct Window {
             std::error_code ignored;
             std::filesystem::create_directories(folder, ignored);
             ShellExecuteW(hwnd, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            return;
+        }
+        if ((id == ThemePackSave || id == ThemePackLoad) && notification == BN_CLICKED) {
+            static constexpr COMDLG_FILTERSPEC types[] = {{L"OpenKai2 theme packs (*.ok2theme)", L"*.ok2theme"}, {L"All files", L"*.*"}};
+            try {
+                const auto path = chooseFile(id == ThemePackSave, L"My theme.ok2theme", types, L"ok2theme",
+                                             id == ThemePackSave ? L"Save this look as a theme pack" : L"Load a theme pack");
+                if (path.empty()) return;
+                if (id == ThemePackSave) {
+                    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                    out << format_theme_pack(settings);
+                    if (!out) throw std::runtime_error("The theme pack could not be saved");
+                    status = L"Theme pack saved. Share the file, or load it later with Load theme pack.";
+                    error = false;
+                } else {
+                    std::ifstream in(path, std::ios::binary);
+                    std::string text((std::istreambuf_iterator<char>(in)), {});
+                    auto next = settings;
+                    if (!apply_theme_pack(text, next)) {
+                        status = L"That file is not an OpenKai2 theme pack, or it was made for a newer launcher.";
+                        error = true;
+                    } else {
+                        saveThemeColors(std::move(next), L"Theme pack loaded.");
+                        layout();
+                    }
+                }
+            } catch (const std::exception &problem) {
+                status = wide(problem.what());
+                error = true;
+            }
+            (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
         if ((id == ColorCopy || id == ColorPaste || id == ColorSurprise) && notification == BN_CLICKED) {

@@ -641,6 +641,18 @@ int main() {
                 require(!parse_look_code("OPENKAI2-LOOK 1 99 0", theme, accent, pasted) && !parse_look_code("hello", theme, accent, pasted) &&
                             !parse_look_code(look_code(0, 0, custom).substr(0, 30), theme, accent, pasted),
                         "A broken launcher look was accepted");
+                {
+                    Settings from, to;
+                    from.launcherTheme = 4; from.launcherAccent = 9; from.launcherColors = custom; from.waveSky = 2; from.waveEmblem = false;
+                    const auto pack = format_theme_pack(from);
+                    require(apply_theme_pack(pack, to) && to.launcherTheme == 4 && to.launcherAccent == 9 && to.launcherColors == custom &&
+                                to.waveSky == 2 && !to.waveEmblem,
+                            "A theme pack did not load back the same look");
+                    Settings untouched = to;
+                    require(!apply_theme_pack("OPENKAI2-THEME 9\n", to) && !apply_theme_pack(pack.substr(0, 20), to) &&
+                                !apply_theme_pack(std::string(5000, 'x'), to) && to.launcherTheme == untouched.launcherTheme,
+                            "A broken theme pack was accepted or changed the settings");
+                }
                 require(theme_count == 21u && accent_count == 24u && rgb_accent == 10u, "Themes or accent colors are missing");
                 for (unsigned old = 0; old < 29u; ++old)
                     require(retired_accent(old) < accent_count, "A retired accent color has no replacement");

@@ -146,6 +146,44 @@ void validate_settings(const Settings &s) {
     if (!input::valid(s.controls))
         throw std::runtime_error("Invalid control bindings");
 }
+std::string format_theme_pack(const Settings &s) {
+    std::ostringstream out;
+    out << "OPENKAI2-THEME 1\nlook " << look_code(s.launcherTheme, s.launcherAccent, s.launcherColors) << "\nwave "
+        << s.waveSky << ' ' << s.waveEmblem << ' ' << s.launcherClock << ' ' << s.waveRibbons << ' ' << s.waveTemplate
+        << ' ' << s.waveBallStars << '\n';
+    return out.str();
+}
+
+bool apply_theme_pack(const std::string &text, Settings &s) {
+    if (text.size() > 4096) return false;
+    std::istringstream in(text);
+    std::string line;
+    if (!std::getline(in, line) || line.rfind("OPENKAI2-THEME 1", 0) != 0) return false;
+    Settings next = s;
+    bool look = false;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("look ", 0) == 0) {
+            unsigned theme = 0, accent = 0;
+            CustomColors colors{};
+            if (!parse_look_code(line.substr(5), theme, accent, colors)) return false;
+            next.launcherTheme = theme; next.launcherAccent = accent; next.launcherColors = colors;
+            look = true;
+        } else if (line.rfind("wave ", 0) == 0) {
+            std::istringstream row(line.substr(5));
+            unsigned sky = 0, clock = 0, ribbons = 0, layout = 0, stars = 0;
+            bool emblem = true;
+            if (!(row >> sky >> emblem >> clock >> ribbons >> layout >> stars)) return false;
+            next.waveSky = sky; next.waveEmblem = emblem; next.launcherClock = clock;
+            next.waveRibbons = ribbons; next.waveTemplate = layout; next.waveBallStars = stars;
+        }
+    }
+    if (!look) return false;
+    try { validate_settings(next); } catch (const std::exception &) { return false; }
+    s = std::move(next);
+    return true;
+}
+
 Settings read_settings(const std::filesystem::path &file) {
     Settings s;
     std::vector<std::array<std::string,3>> profileImages;

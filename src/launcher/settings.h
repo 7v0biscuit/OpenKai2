@@ -170,6 +170,12 @@ std::optional<size_t> active_profile_index(const Settings& settings);
 void create_first_profile(Settings& settings, const std::string& name);
 inline constexpr char profile_required[]="Create a profile in the OpenKai2 launcher or use --create-profile NAME before playing.";
 void validate_settings(const Settings &settings);
+// A theme pack holds the launcher's look (theme, accent, custom colours, wave sky, emblem, clock, ribbons,
+// home template and Dragon Ball stars) as a small text file that can be shared.
+std::string format_theme_pack(const Settings &settings);
+// Applies a theme pack to `settings`. Leaves `settings` unchanged and returns false if the text is not a
+// valid theme pack.
+bool apply_theme_pack(const std::string &text, Settings &settings);
 Settings profile_recovery(const Settings& settings, size_t index, const std::string& id);
 void restore_profile(Settings& settings, const Settings& recovery);
 std::wstring quote_argument(const std::wstring &value);
