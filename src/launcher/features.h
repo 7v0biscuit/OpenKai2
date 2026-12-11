@@ -34,6 +34,9 @@ inline constexpr FeatureSwitch feature_switches[]{
     {"whats_new", L"WHAT'S NEW", L"what's new whats new release notes update changelog version",
      L"After the launcher updates, show a notice once with a link to that version's notes.",
      {L"Shown", L"Hidden"}, 2},
+    {"info_bar", L"INFO BAR", L"info bar battery power friends online status header clock",
+     L"Show how many friends are online and your battery level under the clock on the home screen.",
+     {L"Shown", L"Hidden"}, 2},
 };
 
 inline constexpr std::size_t feature_count = sizeof(feature_switches) / sizeof(feature_switches[0]);

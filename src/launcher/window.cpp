@@ -2672,6 +2672,47 @@ struct Window {
         GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,format ? 0 : TIME_NOSECONDS,&now,format,clock,40);
         return clock;
     }
+    // A quiet XMB status line under the clock: friends online and the battery, each only when it applies.
+    void paintInfoBar(HDC dc,int right,int y,COLORREF ink,COLORREF accent) {
+        if (settings.feature("info_bar")!=0) return;
+        int x=right;
+        SYSTEM_POWER_STATUS power{};
+        if (GetSystemPowerStatus(&power) && power.BatteryFlag!=128 && power.BatteryFlag!=255 && power.BatteryLifePercent<=100) {
+            const int percent=power.BatteryLifePercent;
+            const std::wstring label=std::to_wstring(percent)+L"%"+(power.ACLineStatus==1 ? L" \u00b7 charging" : L"");
+            const int labelWidth=measure(dc,label,fonts.caption);
+            text(dc,label,x-labelWidth-2,y,labelWidth+4,20,fonts.caption,ink,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
+            x-=labelWidth+8;
+            const RECT body=pixels({x-22,y+5,20,11});
+            {
+                using namespace Gdiplus;
+                SmoothArt art(dc,{body.left,body.top,body.right+p(4),body.bottom},false,p(3));auto& g=art.g();
+                g.SetSmoothingMode(SmoothingModeAntiAlias);
+                const float bx=float(body.left)+.5f,by=float(body.top)+.5f,bw=float(body.right-body.left)-1.f,bh=float(body.bottom-body.top)-1.f;
+                const float r=float(p(3));
+                GraphicsPath shell;
+                shell.AddArc(bx,by,r*2,r*2,180,90);shell.AddArc(bx+bw-r*2,by,r*2,r*2,270,90);
+                shell.AddArc(bx+bw-r*2,by+bh-r*2,r*2,r*2,0,90);shell.AddArc(bx,by+bh-r*2,r*2,r*2,90,90);shell.CloseFigure();
+                Pen pen(Color(230,GetRValue(ink),GetGValue(ink),GetBValue(ink)),float(std::max(1,p(1))));
+                g.DrawPath(&pen,&shell);
+                SolidBrush nub(Color(230,GetRValue(ink),GetGValue(ink),GetBValue(ink)));
+                g.FillRectangle(&nub,bx+bw+1.f,by+bh*0.3f,float(std::max(2,p(2))),bh*0.4f);
+                const COLORREF level=percent<=15 && power.ACLineStatus!=1 ? RGB(255,120,110) : accent;
+                SolidBrush charge(Color(240,GetRValue(level),GetGValue(level),GetBValue(level)));
+                const float inset=float(std::max(2,p(2)));
+                g.FillRectangle(&charge,bx+inset,by+inset,std::max(0.f,(bw-inset*2)*float(percent)/100.f),bh-inset*2);
+            }
+            x-=36;
+        }
+        if (directory && directory->connected()) {
+            const int count=onlineFriendCount();
+            const std::wstring label=count==1 ? L"1 friend online" : std::to_wstring(count)+L" friends online";
+            const int labelWidth=measure(dc,label,fonts.caption);
+            text(dc,label,x-labelWidth-2,y,labelWidth+4,20,fonts.caption,ink,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
+            x-=labelWidth+12;
+            ellipse(dc,p(x),p(y+10),p(3),count ? RGB(80,228,150) : mix(ink,RGB(0,0,0),90));
+        }
+    }
     std::wstring dateClock(const SYSTEMTIME& now) const {
         wchar_t date[40]{};
         GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,L"d/M",date,40,nullptr);
@@ -3539,6 +3580,7 @@ struct Window {
             text(dc,level,rightEdge-36-levelWidth,71,levelWidth+4,20,fonts.caption,fade(RGB(200,210,236),enter),DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
             nameText(dc,wide(profile->name),rightEdge-360-levelWidth-12,67,320,24,fonts.display,fade(RGB(240,232,214),enter),DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,profile->id);
         }
+        paintInfoBar(dc,rightEdge,activeProfile() ? 100 : 72,fade(RGB(200,210,236),enter),accent);
         text(dc,L"OpenKai2",48,30,220,30,fonts.brand,fade(RGB(250,246,236),enter*0.9));
         const auto& categories=waveCategories;
         if (categories.empty()) return;
