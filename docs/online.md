@@ -5,9 +5,9 @@ Play versus against other players from the launcher's **Online** page (Ctrl+2).
 ## Profiles
 
 Create a local profile before your first offline or online game. The setup page
-lets you preview a starter look and choose whether to share the card. A shared
-starter card keeps your picture private. **Create offline** saves the profile
-immediately. When you started from Play, your new profile opens with a button
+lets you preview a starter look for your public card. **Create offline** saves
+the profile immediately. Its saved card appears online when you connect. When
+you started from Play, your new profile opens with a button
 to continue to the same game. Open **Profile → Users** to add another profile
 or manage one you already use. Each profile has a key created on your
 PC. Friends and stats follow that key when you rename the profile.
@@ -296,21 +296,14 @@ default** keeps the normal text color.
 
 ## Player cards
 
-While you are online, other players see your player card: your picture, accent,
-initials, name color, main fighter, tagline, **About me**, region, playstyle,
-how many online matches you have played and when you first went online. It shows next to your name in
-the Players, Friends and Rooms lists, for example "Online · Mains Goku ·
-“Kamehameha all day”". **Player card online** chooses what is shared:
+Your saved card shows other players your picture, name color and effects,
+frame, and public details such as your main fighter, tagline, bio and match
+count. Players can see your card from Players, Friends and Rooms.
 
-- **Picture and card** shares everything.
-- **Card without the picture** shares everything except the picture.
-- **Keep on this PC** shares nothing, and other players see your initials.
-
-The shared picture is a small copy, up to 96 by 96 pixels, made from the first
-frame of an animated GIF. Your original file never leaves your PC. Cards are
-signed with the profile's key, so nobody else can change yours. Cards stay on
-the service while you are offline, so friends still see your picture. Choosing
-**Keep on this PC** removes the card from the service.
+The service receives a small thumbnail of your picture and a compact animation
+for supported GIF portraits. Older versions show the still portrait. Your
+original picture stays on your PC. Cards are signed with the profile's key and
+stay available to other players while you are offline.
 
 **Card look** adds more to your card:
 
@@ -341,7 +334,7 @@ with **Card look**, **About you**, **Privacy & alerts** and the save buttons
 below. Launchers older than v0.6.2 don't show cards from v0.6.2 or later.
 
 **Preview edits** opens the current draft. **View shared profile** in Profile
-actions opens the saved public view with your sharing preferences applied.
+actions opens the saved public view.
 Online matches and the member-since date are counted automatically. **Copy
 profile ID** copies the public ID for sharing. **Use defaults** resets
 appearance without deleting the profile, its friends or its stats.
@@ -515,5 +508,6 @@ older replies.
 
 The Guide keeps each tab's search and filter when you move between tabs. Use
 Ctrl+Tab to cycle tabs, Ctrl+F to search, or Ctrl+R to reply in Messages.
-Use Ctrl+Shift+O to open Online Players or Ctrl+Shift+P to open Appearance Studio from the launcher. In Guide Notifications, **Pause pop-ups** silences on-screen alerts
+Use Ctrl+Shift+O to open Online Players or Ctrl+Shift+P to open Appearance
+Studio from the launcher. In Guide Notifications, **Pause pop-ups** silences on-screen alerts
 for the session. Inbox entries still arrive.

@@ -33,7 +33,7 @@
 
 1. Pick a package from the [Windows releases](https://github.com/7v0biscuit/OpenKai2/releases).
 2. Open OpenKai2 and select your **Budokai 2 USA ISO**. The launcher verifies the disc before launch.
-3. Select **Play**. On your first launch, create a local profile and pick a starter look and card visibility. Then return to Play. [Windows setup and controls](docs/windows.md)
+3. Select **Play**. On your first launch, create a local profile and pick a starter look for your public card. Then return to Play. [Windows setup and controls](docs/windows.md)
 
 | Package | When to use it |
 | --- | --- |
