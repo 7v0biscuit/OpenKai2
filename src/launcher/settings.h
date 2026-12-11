@@ -76,6 +76,12 @@ struct Settings {
         int64_t seen = 0;
     };
     std::vector<Friend> onlineFriends, blockedPlayers, recentPlayers;
+    // How many online matches each profile has played against each opponent.
+    struct Rival {
+        std::string owner, id;
+        unsigned matches = 0;
+    };
+    std::vector<Rival> rivals;
     struct ProfileStyle {
         std::string id, initials, tagline;
         unsigned accent = 0;

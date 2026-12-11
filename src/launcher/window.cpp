@@ -4323,6 +4323,19 @@ struct Window {
         const auto profile=activeProfile();if(!profile)return 0;
         return int(std::count_if(settings.recentPlayers.begin(),settings.recentPlayers.end(),[&](const auto& entry){return entry.owner==profile->id;}));
     }
+    unsigned matchesWith(const std::string& id) const {
+        const auto profile=activeProfile();if(!profile)return 0;
+        for(const auto& entry:settings.rivals)if(entry.owner==profile->id && entry.id==id)return entry.matches;
+        return 0;
+    }
+    // A rival is an opponent you have fought three or more times.
+    bool isRival(const std::string& id) const {return settings.feature("rivals")==0 && matchesWith(id)>=3;}
+    std::wstring rivalCaption(const std::string& id) const {
+        return L"RIVAL \u00b7 "+std::to_wstring(matchesWith(id))+L" MATCHES";
+    }
+    static std::wstring matchCount(unsigned matches) {
+        return matches==1 ? L"1 match" : std::to_wstring(matches)+L" matches";
+    }
     int64_t recentSeen(const std::string& id) const {
         const auto profile=activeProfile();if(!profile)return 0;
         for(const auto& entry:settings.recentPlayers)if(entry.owner==profile->id && entry.id==id)return entry.seen;
@@ -4371,6 +4384,9 @@ struct Window {
             auto& recent=next.recentPlayers;
             recent.erase(std::remove_if(recent.begin(),recent.end(),[&](const auto& entry){return entry.owner==profile->id && entry.id==id;}),recent.end());
             recent.insert(recent.begin(),{profile->id,id,name,stamp});
+            auto rival=std::find_if(next.rivals.begin(),next.rivals.end(),[&](const auto& entry){return entry.owner==profile->id && entry.id==id;});
+            if(rival==next.rivals.end())next.rivals.push_back({profile->id,id,1});
+            else ++rival->matches;
             int kept=0;
             recent.erase(std::remove_if(recent.begin(),recent.end(),[&](const auto& entry){return entry.owner==profile->id && ++kept>20;}),recent.end());
         }
@@ -4904,6 +4920,7 @@ struct Window {
             const int copyX=identity.copy.x,copyWidth=identity.copy.width;
             ellipse(dc,p(cx),p(cy),p(radius+8),mix(base,accent,82));
             caps(dc,playerCardPreview ? L"PROFILE PREVIEW" : isBlocked(playerCardId) ? L"BLOCKED PLAYER" :
+                 isRival(playerCardId) ? rivalCaption(playerCardId).c_str() :
                  isFriend(playerCardId) ? L"SAVED FRIEND" : recentSeen(playerCardId) ? L"RECENT OPPONENT" : L"PLAYER CARD",
                  18,18,width-178,mix(accent,ink,105));
             const int presenceCode=!live || live->impostor ? 0 : live->status.empty() || live->status=="online" ? 1 : 2;
@@ -4964,7 +4981,8 @@ struct Window {
                           live && !live->version.empty() ? wide(live->version) : L"Offline",accent,base,54);
             profileMetric(dc,other,200,col,L"PUBLIC ROOM",hosted ? wide(hosted->name.empty() ? hosted->host : hosted->name) :
                           live ? L"No listing" : L"Offline",accent,base,54);
-            profileMetric(dc,left,263,col,L"LAST MATCH TOGETHER",lastMatch ? playedText(lastMatch) : L"None yet",accent,base,54);
+            const unsigned together=settings.feature("rivals")==0 ? matchesWith(playerCardId) : 0u;
+            profileMetric(dc,left,263,col,L"LAST MATCH TOGETHER",lastMatch ? playedText(lastMatch)+(together ? L" \u00b7 "+matchCount(together) : L"") : L"None yet",accent,base,54);
             if (shared && shared->since>0)
                 profileMetric(dc,other,263,col,L"MEMBER SINCE",dateText(shared->since),accent,base,54);
         } else {
@@ -5129,7 +5147,8 @@ struct Window {
         const std::wstring presence=player && player->impostor ? L"Name not verified" :
             player ? activityLine(*player) : isFriend(viewedPlayer) ? seenText(friendSeen(viewedPlayer)) : L"Offline";
         const auto presenceTone=player && player->impostor ? red : busyPlayer ? gold : player ? green : muted;
-        const auto relation=own ? L"SAVED PUBLIC VIEW" : isBlocked(viewedPlayer) ? L"BLOCKED PLAYER" :
+        const std::wstring relation=own ? L"SAVED PUBLIC VIEW" : isBlocked(viewedPlayer) ? L"BLOCKED PLAYER" :
+            isRival(viewedPlayer) ? rivalCaption(viewedPlayer) :
             isFriend(viewedPlayer) ? L"SAVED FRIEND" : recentSeen(viewedPlayer) ? L"RECENT OPPONENT" : L"PLAYER PROFILE";
         if (!hero.centered) text(dc,relation,x,hero.copy.y-3,width,20,fonts.label,mix(trim,ink,176),
                                   DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -5167,7 +5186,8 @@ struct Window {
         const auto room=hosted ? wide(hosted->name.empty() ? hosted->host : hosted->name) : L"No public listing";
         const auto last=recentSeen(viewedPlayer);
         profileMetric(dc,left,538,leftWidth,L"PUBLIC ROOM",room,trim,base,54);
-        profileMetric(dc,left,602,leftWidth,L"LAST MATCH TOGETHER",own ? L"—" : last ? playedText(last) : L"None yet",trim,base,54);
+        const unsigned together=settings.feature("rivals")==0 ? matchesWith(viewedPlayer) : 0u;
+        profileMetric(dc,left,602,leftWidth,L"LAST MATCH TOGETHER",own ? L"—" : last ? playedText(last)+(together ? L" \u00b7 "+matchCount(together) : L"") : L"None yet",trim,base,54);
         if (shown.shared) paintLevel(dc,shown,left,681,leftWidth);
 
         const int side=g.detailsLeft(),detailWidth=g.detailsWidth();
@@ -11829,6 +11849,8 @@ struct Window {
             }
             if(isBlocked(player.id)) {
                 tag(dc,right,cy,L"BLOCKED",red);right-=tagWidth(dc,L"BLOCKED")+p(6);titleColor=muted;
+            } else if(isRival(player.id)) {
+                tag(dc,right,cy,L"RIVAL",orange);right-=tagWidth(dc,L"RIVAL")+p(6);
             } else if(recentSeen(player.id)) {
                 tag(dc,right,cy,L"PLAYED",sky);right-=tagWidth(dc,L"PLAYED")+p(6);
             }

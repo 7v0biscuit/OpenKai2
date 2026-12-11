@@ -22,6 +22,9 @@ inline constexpr FeatureSwitch feature_switches[]{
     {"game_backdrops", L"GAME BACKDROPS", L"game backdrop sky tint colour color per game home wave",
      L"Tint the home sky with each game's own colour while it is selected.",
      {L"Tinted", L"Off"}, 2},
+    {"rivals", L"RIVALS", L"rival rivals opponent head to head matches together",
+     L"Mark players you have fought three or more times as rivals, with your match count.",
+     {L"Shown", L"Hidden"}, 2},
 };
 
 inline constexpr std::size_t feature_count = sizeof(feature_switches) / sizeof(feature_switches[0]);

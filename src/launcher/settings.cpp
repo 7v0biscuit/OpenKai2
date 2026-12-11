@@ -452,6 +452,12 @@ Settings read_settings(const std::filesystem::path &file) {
             if(!row.fail() && (row >> std::ws, !row.eof()))row >> look[3] >> look[4];
             if(row.fail() || !profileLooks.emplace(id,look).second)throw std::runtime_error("Duplicate profile look");
         }
+        else if (key == "online_rival") {
+            Settings::Rival entry;
+            row >> entry.owner >> entry.id >> entry.matches;
+            if (!row.fail() && entry.matches && s.rivals.size() < 2000)
+                s.rivals.push_back(entry);
+        }
         else if (key == "online_blocked" || key == "online_recent") {
             Settings::Friend entry;
             if (key == "online_recent")
@@ -659,6 +665,8 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         out << "online_blocked " << entry.owner << ' ' << entry.id << ' ' << std::quoted(entry.name) << '\n';
     for (const auto &entry : s.recentPlayers)
         out << "online_recent " << entry.owner << ' ' << entry.id << ' ' << entry.seen << ' ' << std::quoted(entry.name) << '\n';
+    for (const auto &entry : s.rivals)
+        out << "online_rival " << entry.owner << ' ' << entry.id << ' ' << entry.matches << '\n';
     for (const auto &entry : s.onlineFriends)
         if (entry.seen > 0)
             out << "online_friend_seen " << entry.owner << ' ' << entry.id << ' ' << entry.seen << '\n';
