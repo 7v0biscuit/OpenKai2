@@ -31,6 +31,9 @@ inline constexpr FeatureSwitch feature_switches[]{
     {"menu_sounds", L"MENU SOUNDS", L"menu sounds sound effects click navigation audio beep",
      L"Play soft sounds as you move, choose and go back in the launcher.",
      {L"On", L"Off"}, 2},
+    {"whats_new", L"WHAT'S NEW", L"what's new whats new release notes update changelog version",
+     L"After the launcher updates, show a notice once with a link to that version's notes.",
+     {L"Shown", L"Hidden"}, 2},
 };
 
 inline constexpr std::size_t feature_count = sizeof(feature_switches) / sizeof(feature_switches[0]);

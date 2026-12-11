@@ -416,6 +416,10 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> s.hudLayout;
         else if (key == "brightness")
             row >> s.brightness;
+        else if (key == "seen_version") {
+            row >> s.seenVersion;
+            if (s.seenVersion.size() > 32 || s.seenVersion.find_first_not_of("0123456789.") != std::string::npos) s.seenVersion.clear();
+        }
         else if (key == "display_game") {
             row >> s.displayGame;
             if (row.fail() || s.displayGame > 4) s.displayGame = 0;
@@ -696,6 +700,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
     out << "\nspeedrun " << s.speedrun << ' ' << s.permadeath
         << "\nrandomizer " << s.randomizer << "\ngameplay " << s.gameplay << "\nps2_load_times " << s.ps2LoadTimes << "\nrun_ahead " << s.runAhead << "\nhigh_frame_rate " << s.highFrameRate << "\nimage_effect " << s.imageEffect << "\ncolor_correction " << s.colorCorrection << "\nhud_layout " << s.hudLayout << "\nbrightness " << s.brightness;
     if (s.displayGame) out << "\ndisplay_game " << s.displayGame;
+    if (!s.seenVersion.empty()) out << "\nseen_version " << s.seenVersion;
     for (size_t game = 0; game < s.gamePresets.size(); ++game)
         if (const auto &p = s.gamePresets[game]; p.saved)
             out << "\ngame_preset " << game << ' ' << p.fps << ' ' << p.width << ' ' << p.height << ' ' << p.windowMode << ' '

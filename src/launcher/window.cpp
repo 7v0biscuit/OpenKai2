@@ -1188,7 +1188,7 @@ struct Window {
     std::optional<DiscMount> disc;
     std::optional<UpdateRelease> release;
     std::optional<StagedUpdate> staged;
-    bool updatePending = true;
+    bool updatePending = true, whatsNewPending = true;
     std::wstring updateStatus = L"Checked automatically between game sessions.";
     bool updateChecked=false;
     std::map<int, HWND> controls;
@@ -13310,9 +13310,13 @@ struct Window {
             }
         }
     }
+    // When frames keep the message queue busy, Windows never gets round to the 75 ms WM_TIMER,
+    // so the animation message runs the slow tick itself once it is overdue.
+    ULONGLONG slowTick = 0;
     void timer() {
         SYSTEMTIME local{};GetLocalTime(&local);const unsigned minute=local.wHour*60u+local.wMinute;
         if(minute!=displayedMinute) {if(waveStyle() && settings.waveSky==0 && minute%60==0 && displayedMinute!=~0u)restyle();displayedMinute=minute;RECT header{};GetClientRect(hwnd,&header);header.bottom=p(shellHeader);(pageDirty=true),InvalidateRect(hwnd,&header,FALSE);}
+        slowTick = GetTickCount64();
         onlineTick();
         pollGuide();
         if (guideGameProcess) {
@@ -13452,6 +13456,10 @@ struct Window {
         syncDiscordPresence();
         if (closing && !child && !busy() && !updating()) { DestroyWindow(hwnd); return; }
         if (!closing && !picking && !dropdownOpen()) {
+            if (whatsNewPending) {
+                whatsNewPending = false;
+                showWhatsNew();
+            }
             if (updatePending && !updating()) {
                 updatePending = false;
                 if (settings.autoUpdates) start(Job::checkUpdate);
@@ -14979,7 +14987,7 @@ struct Window {
         }
         return view;
     }
-    enum class ToastKind { info, online, friendship, invite, game, achievement, update, mods, message };
+    enum class ToastKind { info, online, friendship, invite, game, achievement, update, mods, message, whatsNew };
     struct Toast { ToastKind kind; std::wstring title,text; UINT_PTR id; double age=0,closeFrom=-1,y=-1; ULONGLONG shown=0; bool preview=false; };
     struct ToastRecord {
         ToastKind kind;
@@ -15102,18 +15110,19 @@ struct Window {
     static constexpr ULONGLONG toastLife=10000;
     static COLORREF toastAccent(ToastKind kind) {
         switch(kind){case ToastKind::online:return RGB(80,228,150);case ToastKind::friendship:return RGB(120,180,255);case ToastKind::invite:return RGB(255,200,90);
-            case ToastKind::game:return RGB(170,140,255);case ToastKind::achievement:return RGB(255,206,110);case ToastKind::update:return RGB(110,220,255);case ToastKind::mods:return RGB(255,150,200);default:return RGB(200,212,240);}
+            case ToastKind::game:return RGB(170,140,255);case ToastKind::achievement:return RGB(255,206,110);case ToastKind::update:case ToastKind::whatsNew:return RGB(110,220,255);case ToastKind::mods:return RGB(255,150,200);default:return RGB(200,212,240);}
     }
     static int toastIcon(ToastKind kind) {
         switch(kind){case ToastKind::online:return OnlineTab;case ToastKind::friendship:return HomeProfile;case ToastKind::invite:case ToastKind::game:return PlayTab;
             case ToastKind::message:return OpenGuide;
-            case ToastKind::achievement:return OpenAchievements;case ToastKind::update:return UpdatesTab;case ToastKind::mods:return ModsTab;default:return OpenNotifications;}
+            case ToastKind::achievement:return OpenAchievements;case ToastKind::update:case ToastKind::whatsNew:return UpdatesTab;case ToastKind::mods:return ModsTab;default:return OpenNotifications;}
     }
     static int toastAction(ToastKind kind) {
         switch (kind) {
         case ToastKind::online: return OpenOnlineFriends;
         case ToastKind::message: return OpenGuide;
         case ToastKind::update: return UpdatesTab;
+        case ToastKind::whatsNew: return ReleaseNotes;
         case ToastKind::achievement: return OpenAchievements;
         case ToastKind::mods: return ModsTab;
         default: return OpenNotifications;
@@ -15124,6 +15133,7 @@ struct Window {
         case ToastKind::online: return L"Friends  ›";
         case ToastKind::message: return L"Messages  ›";
         case ToastKind::update: return L"Updates  ›";
+        case ToastKind::whatsNew: return L"What's new  ›";
         case ToastKind::achievement: return L"Achievements  ›";
         case ToastKind::mods: return L"Mods  ›";
         default: return L"Inbox  ›";
@@ -15200,6 +15210,16 @@ struct Window {
         toastHot=-1;
         toastCadence(0);
         for (auto popup : toastWindows) if (popup) hideToastWindow(popup);
+    }
+    // Once per update: a fresh install only records the version, an upgrade shows a notice that opens its notes.
+    void showWhatsNew() {
+        if (settings.seenVersion == application_version) return;
+        const bool upgraded = !settings.seenVersion.empty();
+        auto next = settings;
+        next.seenVersion = application_version;
+        try { commitPreferences(std::move(next)); } catch (...) { return; }
+        if (upgraded && settings.feature("whats_new") == 0)
+            showToast(L"Updated to version " + wide(application_version), L"See what changed in this version's notes.", ToastKind::whatsNew);
     }
     bool showToast(const std::wstring& title,const std::wstring& message,ToastKind kind=ToastKind::info,bool popup=true,const std::string &peer={}) {
         const auto now=std::chrono::steady_clock::now();
@@ -19570,6 +19590,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             return 0;
         case animationFrameMessage: {
             self->runAnimationFrame();
+            if (GetTickCount64() - self->slowTick >= 150) self->timer();
             return 0;
         }
         case WM_VSCROLL: {

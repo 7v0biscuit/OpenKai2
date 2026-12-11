@@ -62,6 +62,8 @@ struct Settings {
     };
     std::array<DisplayPreset, 5> gamePresets{};
     unsigned displayGame = 0;
+    // The launcher version the player last opened, so a "what's new" notice shows once after an update.
+    std::string seenVersion;
     DisplayPreset display_preset() const {
         return {true, fps, width, height, windowMode, antialiasing, textureFilter, upscaler, aspect, internalScale,
                 hdTextures, imageEffect, colorCorrection, brightness, vsync, renderer};
