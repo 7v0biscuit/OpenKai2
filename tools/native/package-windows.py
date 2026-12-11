@@ -168,6 +168,7 @@ def main():
     parser.add_argument('--runtime-dir', action='append', default=[], type=Path)
     parser.add_argument('--budokai3-binary', type=Path, help='Budokai 3 executable for Budokai 2.5 gameplay')
     parser.add_argument('--budokai1-binary', type=Path, help='Budokai executable for Budokai 1 gameplay')
+    parser.add_argument('--lobby-binary', type=Path, help='Include the OpenKai2Lobby server utility')
     parser.add_argument('--reuse-companions', type=Path, help='Reuse the verified Budokai 1 and 3 runners from a previous bundle')
     parser.add_argument('--previous-bundle-sha256', help='Pinned SHA-256 of the bundle passed to --reuse-companions')
     parser.add_argument('--output', required=True, type=Path)
@@ -210,6 +211,16 @@ def main():
                 if not target.exists():
                     shutil.copy2(path, target)
         reused_runners = reuse_companion_runners(args.reuse_companions, args.previous_bundle_sha256, root) if args.reuse_companions else {}
+        if args.lobby_binary:
+            for name, path in dependency_files(args.lobby_binary, [args.lobby_binary.parent, *args.runtime_dir]).items():
+                target = root / ('OpenKai2Lobby.exe' if path == args.lobby_binary else path.name)
+                if target.exists() and target.read_bytes() != path.read_bytes():
+                    raise ValueError(f'The lobby utility needs a different copy of {name}')
+                if not target.exists():
+                    shutil.copy2(path, target)
+            if args.strip_tool:
+                subprocess.run([args.strip_tool, '--strip-debug', str(root / 'OpenKai2Lobby.exe')], check=True)
+            dependency_files(root / 'OpenKai2Lobby.exe', [root])
         executables = ['OpenKai2.exe', *companions, *reused_runners]
         games = {PurePosixPath(path).name for path in executables}
         for executable in executables:

@@ -71,6 +71,25 @@ void Room::stop() {
 
 void Room::release_port() { mapping_.close(); }
 
+bool Room::rotate_invite_token(std::string token) {
+    std::lock_guard lock(mutex_);
+    if (!options_.host || stopping_ || token.empty() ||
+        (status_.phase!=RoomPhase::opening && status_.phase!=RoomPhase::waiting))
+        return false;
+    options_.invite_token=std::move(token);
+    return true;
+}
+
+bool Room::request_close_waiting() {
+    std::lock_guard lock(mutex_);
+    if (!options_.host || stopping_ ||
+        (status_.phase!=RoomPhase::opening && status_.phase!=RoomPhase::waiting))
+        return false;
+    stopping_=true;
+    if (active_) active_->shutdown();
+    return true;
+}
+
 RoomStatus Room::status() const {
     std::lock_guard lock(mutex_);
     return status_;
@@ -126,19 +145,26 @@ bool Room::check_guest(Link &socket, std::string &problem) {
     };
     if (version != options_.version)
         return refuse("This room uses OpenKai2 " + options_.version + ". Both players need the same version.");
-    if (options_.invitation_required && (options_.invite_token.empty() || password!=options_.invite_token))
-        return refuse("This room requires a match invitation");
-    if (password != options_.password && (options_.invite_token.empty() || password != options_.invite_token))
-        return refuse("Wrong room password");
+    const char* rejection=nullptr;
+    {
+        std::lock_guard lock(mutex_);
+        if (stopping_) return false;
+        const bool invited=!options_.invite_token.empty() && password==options_.invite_token;
+        if (options_.invitation_required && !invited)
+            rejection="This room requires a match invitation";
+        else if (password!=options_.password && !invited)
+            rejection="Wrong room password";
+        if (rejection) ++status_.refused_admissions;
+        else {
+            status_.phase=RoomPhase::checking;
+            status_.opponent=name;
+            status_.message="Checking the connection to "+name;
+        }
+    }
+    if (rejection) return refuse(rejection);
     if (!socket.send_text("OK\t" + clean(options_.name) + "\n")) {
         problem = "connection lost";
         return false;
-    }
-    {
-        std::lock_guard lock(mutex_);
-        status_.phase = RoomPhase::checking;
-        status_.opponent = name;
-        status_.message = "Checking the connection to " + name;
     }
     std::vector<double> times;
     for (int i = 0; i < 6 && !stopping_; ++i) {

@@ -25,7 +25,8 @@ struct TagInfo {
 constexpr TagInfo tag_table[] = {{Tag::developer, "DEV", "[DEV]", "dev.key", &key},
                                  {Tag::twitch, "TTV", "[TTV]", "ttv.key", &twitch_key},
                                  {Tag::youtube, "YT", "[YT]", "yt.key", &youtube_key},
-                                 {Tag::tob, "TOB", "[ToB]", "tob.key", &tob_key}};
+                                 {Tag::tob, "TOB", "[ToB]", "tob.key", &tob_key},
+                                 {Tag::kick, "KICK", "[KICK]", "", nullptr}};
 const TagInfo &info(Tag tag) { return tag_table[size_t(tag)]; }
 
 struct Unit {
@@ -260,6 +261,7 @@ bool install_developer_key(const std::filesystem::path &source) {
 std::optional<crypto::Seed> tag_seed(Tag tag) {
     if (tag == Tag::developer)
         return developer_seed();
+    if (!info(tag).key) return std::nullopt;
     std::lock_guard lock(tagMutex);
     const size_t index = size_t(tag);
     if (!tagRead[index]) {
@@ -276,6 +278,7 @@ std::optional<Tag> install_tag_key(const std::filesystem::path &source) {
                 return Tag::developer;
             continue;
         }
+        if (!entry.key) continue;
         const auto seed = read_tag_key(source, entry.tag);
         if (!seed)
             continue;
@@ -306,7 +309,7 @@ std::string tag_message(Tag tag, const std::string &name, const std::string &con
 
 bool verify_tag_claim(Tag tag, const std::string &name, const std::string &context, const crypto::Signature &signature) {
     const auto message = tag_message(tag, name, context);
-    return crypto::verify(*info(tag).key, reinterpret_cast<const uint8_t *>(message.data()), message.size(), signature);
+    return info(tag).key && crypto::verify(*info(tag).key, reinterpret_cast<const uint8_t *>(message.data()), message.size(), signature);
 }
 
 std::string tag_proof(const std::string &name, const std::string &context) {

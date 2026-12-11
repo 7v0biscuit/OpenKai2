@@ -479,7 +479,22 @@ Foreground animations follow the display refresh rate up to 240 FPS. Hover
 hints can be turned off under **Settings → Launcher**. Ctrl+K, Ctrl+F and the
 dock shortcuts remain available.
 
-Developer Studio lets verified developer tag holders require an invitation for new rooms they host, pause incoming match invitations for ten minutes, or dismiss queued invitations. Friend requests stay in the inbox. These controls apply to the active profile.
+Verified **[DEV]** users can right-click a player in Online Players and assign
+**[TTV]**, **[YT]**, **[KICK]**, or **[ToB]** to that profile ID, or revoke an
+assigned tag. These changes replace the previous assignment for that ID. A
+verified **[ToB]** profile can open **Room moderation** from Quick Access.
+
+Room moderation applies to rooms you host and invitations you receive. It can
+close a waiting room, replace its invitation token, mute a sender for 30 minutes,
+pause incoming invitations for ten minutes, or dismiss pending match invites.
+Friend requests stay in the inbox. Developer Studio diagnostics, appearance
+tools, and role assignment require **[DEV]**.
+
+For managed roles, connect everyone to the same **OpenKai2Lobby** service from
+this release. Start it with `OpenKai2Lobby --port=1883 --roles=PATH` and keep
+the role journal across restarts. The shared public MQTT relay has its own
+retention policy. Assignments on that relay can be lost if its retained data is
+reset.
 
 Online Players and Friends show the game, activity and elapsed play time for players who share their cards. Budokai 2 reports menus, Dragon World, World Tournament, fights and speedruns. Budokai 1 and 3 and their companion variants report when a fight is in progress. Players sharing the same Versus session appear together in Online Players with their partner named.
 

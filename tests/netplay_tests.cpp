@@ -254,6 +254,22 @@ void name_rules() {
     require(on::name_topic("!!!").empty(), "names need letters or numbers");
     const auto owner = on::make_profile(on::new_seed(), "Joint");
     const auto other = on::make_profile(on::new_seed(), "Joint");
+    {
+        using openkai2::identity::Tag;
+        const auto authority=openkai2::crypto::public_key(owner.seed);
+        const auto grant=on::sign_role(owner.seed,other.id,Tag::kick,100);
+        const auto role=on::parse_role(other.id,grant,authority);
+        require(role && role->role==Tag::kick && role->revision==100,"signed Kick grant did not verify");
+        require(!on::parse_role(owner.id,grant,authority),"role signature was transferable to another profile");
+        require(!on::allow_service_publish(std::string(on::role_topic_prefix)+other.id,grant,{}),
+                "a player's signing key assigned an administrative role");
+        auto tampered=grant;
+        tampered[tampered.find('\t')+1]='3';
+        require(!on::parse_role(other.id,tampered,authority),"tampered moderation role was accepted");
+        const auto revoked=on::parse_role(other.id,on::sign_role(owner.seed,other.id,std::nullopt,101),authority);
+        require(revoked && !revoked->role && revoked->revision>role->revision,"role revocation was not a signed newer record");
+        require(on::sign_role(owner.seed,other.id,Tag::developer,102).empty(),"role grants could create a developer");
+    }
     const auto claim = on::format_name_claim(owner.seed, owner.id, "Joint");
     const std::string topic = std::string(on::prefix) + "names/" + on::name_topic("Joint");
     require(on::allow_service_publish(topic, claim, ""), "a free name can be claimed");
@@ -889,8 +905,14 @@ void room_checks_before_launch() {
         require(port!=0,"invitation-only room did not open");
         auto ordinary=join("kame","test");
         require(wait(*ordinary).message=="This room requires a match invitation","room password bypassed invitation requirement");
-        auto invited=join(restricted.invite_token,"test");
+        require(privateRoom.rotate_invite_token("replacement-invitation"),"could not revoke a waiting host's invitations");
+        auto revoked=join(restricted.invite_token,"test");
+        require(wait(*revoked).message=="This room requires a match invitation","old invitation remained usable");
+        require(privateRoom.status().refused_admissions==2,"room did not count the refused admission attempts");
+        auto invited=join("replacement-invitation","test");
         require(wait(*invited).phase==RoomPhase::ready,"invited player could not enter a restricted room");
+        require(!privateRoom.rotate_invite_token("late-rotation"),"invitation rotated during an admitted match");
+        require(!privateRoom.request_close_waiting(),"waiting-room moderation ended an admitted match");
         port=publicPort;
     }
     auto guest = join("kame", "test");

@@ -9,8 +9,8 @@ namespace openkai2::identity {
 
 inline constexpr char developer_name[] = "[DEV] Biscuit";
 
-enum class Tag { developer, twitch, youtube, tob };
-inline constexpr Tag all_tags[] = {Tag::developer, Tag::twitch, Tag::youtube, Tag::tob};
+enum class Tag { developer, twitch, youtube, tob, kick };
+inline constexpr Tag all_tags[] = {Tag::developer, Tag::twitch, Tag::youtube, Tag::tob, Tag::kick};
 std::string tag_label(Tag tag);
 std::optional<Tag> claimed_tag(const std::string &name);
 std::string without_tags(const std::string &name);

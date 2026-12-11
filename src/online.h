@@ -15,6 +15,15 @@
 namespace openkai2::online {
 
 inline constexpr char prefix[] = "openkai2/v1/";
+inline constexpr char role_topic_prefix[] = "openkai2/v1/roles/";
+struct RoleAssignment {
+    std::optional<identity::Tag> role;
+    uint64_t revision=0;
+    std::string payload;
+};
+std::string sign_role(const crypto::Seed& developer,const std::string& id,std::optional<identity::Tag> role,uint64_t revision);
+std::optional<RoleAssignment> parse_role(const std::string& id,const std::string& payload,
+                                        const crypto::PublicKey& authority=identity::developer_key());
 
 struct Room {
     std::string id, name, host, address, version;
@@ -126,6 +135,8 @@ class Directory {
     void set_flair(unsigned effect);
     unsigned flair(const std::string &id) const;
     bool tagged(const std::string &id) const;
+    std::optional<identity::Tag> assigned_role(const std::string& id) const;
+    bool assign_role(const std::string& id,std::optional<identity::Tag> role);
     void set_link(const std::string &link);
     std::string link(const std::string &id) const;
     std::vector<Room> rooms() const;
@@ -157,9 +168,11 @@ class Directory {
     uint64_t cardRevision_ = 0;
     bool cardSent_ = false;
     std::map<std::string, unsigned> flairs_;
+    std::map<std::string,RoleAssignment> roles_;
     unsigned flair_ = 0;
     bool flairSent_ = false;
     std::map<std::string, std::string> links_;
+    std::map<std::string,std::pair<uint64_t,std::string>> assignedLinks_;
     std::string link_;
     bool linkSent_ = false;
     std::map<std::string, std::pair<std::string, std::string>> names_;

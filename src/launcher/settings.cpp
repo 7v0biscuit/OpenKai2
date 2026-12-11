@@ -296,7 +296,7 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> view.players >> view.friends >> view.mods >> view.saves >> view.backupOrder >> view.notifications;
             if (!row)
                 throw std::runtime_error("Invalid settings value: " + key);
-            view.players=std::min(view.players,3u);
+            view.players=std::min(view.players,4u);
             view.friends=std::min(view.friends,1u);
             view.mods=std::min(view.mods,3u);
             view.saves=std::min(view.saves,1u);
