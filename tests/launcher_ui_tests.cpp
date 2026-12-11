@@ -834,6 +834,16 @@ int main(int argc,char** argv) {
                     SendMessageW(popup,WM_DPICHANGED,MAKEWPARAM(originalDpi,originalDpi),LPARAM(&popupBounds));
                     require(SendMessageW(popupRows,LB_GETITEMHEIGHT,0,0)==initialRowHeight &&
                             SendMessageW(popupRows,LB_GETCOUNT,0,0)==2,"Rescaling the pop-out changed its friends list");
+                    const auto narrowWidth=MulDiv(500,originalDpi,96);
+                    SetWindowPos(popup,nullptr,0,0,narrowWidth,popupBounds.bottom-popupBounds.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+                    RECT listBounds{},cardActionBounds{},copyBounds{};
+                    GetWindowRect(popupRows,&listBounds);
+                    GetWindowRect(GetDlgItem(popup,3),&cardActionBounds);
+                    GetWindowRect(GetDlgItem(popup,8),&copyBounds);
+                    require(cardActionBounds.top>=listBounds.bottom && copyBounds.top==cardActionBounds.top && copyBounds.left>cardActionBounds.right,
+                            "Narrow Friends layout did not put the actions in a row under the list");
+                    SetWindowPos(popup,nullptr,0,0,popupBounds.right-popupBounds.left,popupBounds.bottom-popupBounds.top,
+                                 SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
                     SetWindowTextW(GetDlgItem(popup,1),L"saved friend");
                     require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==1,"Pop-out search did not filter independently");
                     const auto clearPopupSearch=GetDlgItem(popup,6);
@@ -845,6 +855,9 @@ int main(int argc,char** argv) {
                     require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==0 && !IsWindowEnabled(GetDlgItem(popup,8)),
                             "Available only included offline friends or allowed copying an empty selection");
                     SendMessageW(availableFilter,BM_CLICK,0,0);
+                    require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==0,"Selecting Available twice changed the filter");
+                    SendMessageW(GetDlgItem(popup,12),BM_CLICK,0,0);
+                    require(SendMessageW(popupRows,LB_GETCOUNT,0,0)==2,"All friends did not restore the list");
                     SendMessageW(GetDlgItem(popup,3),BM_CLICK,0,0);
                     wait_until([&]{return IsWindowVisible(card()) && !IsWindowVisible(popup);},
                                "The pop-out could not hand off to a player card");

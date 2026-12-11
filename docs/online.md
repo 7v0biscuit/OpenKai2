@@ -124,13 +124,16 @@ invitation for later or decline it when another game is running. Press **Esc**
 or the same shortcut to return to play.
 
 - **Pop-out friends:** open a separate Friends window from an Online page.
-  Search by name or ID, or select **Available only** to see friends who are
-  online or hosting. Double-click a row to open its card. Closing it returns
-  to your selected friend. **Copy ID**, **Join room**, and **Invite** are
-  available from the window when they apply. Press **Ctrl+F** to search or
-  **Ctrl+C** to copy the selected profile ID. **Paste ID** fills the search
-  from your clipboard. Choose **Add by ID** to send a request. The pop-out
-  remembers its size, position, and current search when you reopen it.
+  Search by name or ID, or select **Available** to see friends who are online
+  or hosting. **All friends** also shows friends who are busy or offline.
+  Use the scroll thumb or mouse wheel to browse the list. The selected
+  friend's details and actions sit beside the list in a wide window, with
+  the actions under the list in a compact window. Double-click a row to
+  open its card. Closing it returns to your selected friend.
+  Press **Ctrl+F** to search, **Down** to move into the results,
+  **Ctrl+M** to message, or **Ctrl+C** from the list to copy the selected ID.
+  **Paste ID** fills the search from your clipboard. Choose **Add by ID**
+  to send a request. The pop-out remembers its size, position, and search.
 - **Add friend:** look up a player by name or full profile ID. Open their
   card and choose **Add friend** to send a request. A request sent while they are offline waits until they come
   online. Saved profiles are available from **Friends** and quick access on Play.
