@@ -245,6 +245,12 @@ int main() {
         s.profileStyles[1].friendAlerts=false;s.onlineFriends[0].seen=1763350000;
         s.launcherInterface=1;s.waveSky=10;s.launcherClock=2;s.waveRibbons=1;s.gameCover="cover \"one\".png";s.raUser="Goku Son";s.raToken="tok\"en";s.raHardcore=true;s.achievementsPaused=true;s.playSeconds=98765;s.lastPlayed=1790000000;s.sessions=42;s.homeCategory=3;s.homeItems={1,0,2,0,1,4};s.profileStyles[0].nameEffect=34;s.profileStyles[0].link="https://www.twitch.tv/example";s.profileStyles[1].pictureFit=2;s.profileStyles[0].frame=15;s.profileStyles[0].backdrop=14;s.profileStyles[0].title=31;s.profileStyles[0].frameColor=11;s.profileStyles[0].featured=29;
         s.profileStyles[0].about="Main \"Kid\" Buu, loves rematches";s.profileStyles[0].region=4;s.profileStyles[0].playstyle=2;
+        s.savedLooks.push_back({s.profileStyles[0].id,"Training palette",1,{15,11,14,3,0x1ffcc33u,34}});
+        const auto lookCode=profile_look_code(s.savedLooks.front().style);
+        const auto unpackedLook=parse_profile_look_code(lookCode);
+        require(unpackedLook && unpackedLook->frame==15 && unpackedLook->nameColor==0x1ffcc33u &&
+                unpackedLook->nameEffect==0 && !parse_profile_look_code(lookCode+" extra") &&
+                !parse_profile_look_code("OK2-P1 16 1 1 1 0"),"Appearance codes must share visual choices without privileged effects");
         s.profileStyles[0].matches=77;s.profileStyles[0].since=1763337600;
         s.blockedPlayers={{std::string(64,'a'),std::string(64,'e'),"Spammer"}};
         s.recentPlayers={{std::string(64,'a'),std::string(64,'f'),"Rival \"R\"",1763351000}};
@@ -276,14 +282,17 @@ int main() {
         require(read.profileStyles.size()==2 && read.profileStyles[0].id==std::string(64,'a') &&
                     read.profileStyles[0].initials=="SG" && read.profileStyles[0].tagline=="Local only" &&
                     read.profileStyles[0].accent==3 && read.profileStyles[1].accent==7,"Profile appearance did not round-trip independently");
+        require(read.savedLooks.size()==1 && read.savedLooks.front().owner==s.profileStyles[0].id &&
+                read.savedLooks.front().name=="Training palette" && read.savedLooks.front().slot==1 &&
+                read.savedLooks.front().style.nameEffect==34,"Named profile preset did not survive restarting");
         require(read.profileStyles[0].image==s.profileStyles[0].image && read.profileStyles[0].imageName==s.profileStyles[0].imageName &&
                 read.profileStyles[1].image.empty() && read.onlineRoomFilter==2 && read.onlinePlayerFilter==1,
                 "Profile pictures or online filters did not round-trip independently");
         require(!read.helpHints && read.profileStyles[0].pictureFit==1 && !read.profileStyles[0].notifications && read.profileStyles[0].availability==2 && read.profileStyles[1].notifications,
                 "Per-profile framing and quiet mode did not round-trip");
         require(read.profileStyles[0].nameColor==0x1ffcc33u && read.profileStyles[0].fighter==29 && read.profileStyles[0].sharing==0 &&
-                read.profileStyles[1].nameColor==0 && read.profileStyles[1].fighter==0 && read.profileStyles[1].sharing==2,
-                "Name colors, main fighters or card sharing did not round-trip");
+                read.profileStyles[1].nameColor==0 && read.profileStyles[1].fighter==0 && read.profileStyles[1].sharing==0,
+                "Name colors, main fighters or migration to public cards failed");
         require(read.profileStyles[0].friendAlerts && !read.profileStyles[1].friendAlerts && read.onlineFriends.size()==1 &&
                 read.onlineFriends[0].seen==1763350000,"Friend alerts or last-seen times did not round-trip");
         require(read.profileStyles[0].nameEffect==34 && read.profileStyles[1].nameEffect==0,"Name effects did not round-trip");

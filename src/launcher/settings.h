@@ -7,7 +7,7 @@
 #include <vector>
 #include "input_bindings.h"
 #include "speedrun_items.h"
-#include "launcher/theme.h"
+#include "launcher/appearance.h"
 
 namespace openkai2::launcher {
 struct Settings {
@@ -92,6 +92,13 @@ struct Settings {
         unsigned frame = 0, backdrop = 0, title = 0, frameColor = 0, featured = 0;
     };
     std::vector<ProfileStyle> profileStyles;
+    struct SavedLook {
+        std::string owner, name;
+        unsigned slot=0;
+        AppearanceLook style;
+    };
+    static constexpr unsigned profile_look_slots=3;
+    std::vector<SavedLook> savedLooks;
     std::string onlineRoom, onlinePassword, onlineLobby;
     bool onlineListed = true;
     unsigned launcherTheme = 0, launcherAccent = 0, startPage = 0, lastPage = 0, launcherInterface = 1, waveSky = 0;

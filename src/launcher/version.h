@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 namespace openkai2::launcher {
-inline constexpr char application_version[] = "0.9.3";
-inline constexpr wchar_t application_highlights[] = L"Direct card messaging, faster launcher search and developer lobby tools.";
+inline constexpr char application_version[] = "0.9.4";
+inline constexpr wchar_t application_highlights[] = L"Animated Social Guide, Appearance Studio, public cards, and dedicated moderation.";
 }

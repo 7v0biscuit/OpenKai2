@@ -245,7 +245,8 @@ std::string format_card(const Profile &profile, const Card &card) {
                              std::to_string(std::clamp<int64_t>(card.since, 0, 9999999999)) + '\t' + clean(card.about, 480) + '\t' +
                              (picture_bytes(card.picture) ? to_base64(card.picture) : std::string()) + '\t' +
                              std::to_string((card.frame % 16u) + (card.backdrop % 16u) * 16u + (card.title % 64u) * 256u) + '\t' +
-                             hex_text(card.achievements) + '\t' + hex_text((card.frame_color % 16u) + (card.featured % 64u) * 16u);
+                             hex_text(card.achievements) + '\t' + hex_text((card.frame_color % 16u) + (card.featured % 64u) * 16u +
+                                 (card.name_effect<=name_effect_count ? card.name_effect*1024u : 0u));
     return "4\t" + body + '\t' + signed_by(profile, "card4\t" + body);
 }
 
@@ -282,6 +283,7 @@ std::optional<Card> parse_card(const std::string &id, const std::string &payload
         const unsigned extra = unsigned(std::stoul(f[14], nullptr, 16));
         card.frame_color = extra % 16u;
         card.featured = (extra / 16u) % 64u;
+        card.name_effect = extra/1024u<=name_effect_count ? extra/1024u : 0u;
     }
     card.accent = unsigned(std::stoul(f[1])) % 64u;
     card.name_color = f[2].empty() ? 0u : 0x1000000u | uint32_t(std::stoul(f[2], nullptr, 16));
@@ -611,7 +613,7 @@ void Directory::set_card(const std::optional<Card> &card) {
                    a.playstyle == b.playstyle && a.matches == b.matches && a.since == b.since && a.initials == b.initials &&
                    a.tagline == b.tagline && a.about == b.about && a.picture == b.picture && a.frame == b.frame &&
                    a.backdrop == b.backdrop && a.title == b.title && a.achievements == b.achievements &&
-                   a.frame_color == b.frame_color && a.featured == b.featured;
+                   a.frame_color == b.frame_color && a.featured == b.featured && a.name_effect == b.name_effect;
         };
         if (card_.has_value() == card.has_value() && (!card || same(*card_, *card)) && cardSent_)
             return;
@@ -690,7 +692,12 @@ bool Directory::tagged(const std::string &id) const {
 unsigned Directory::flair(const std::string &id) const {
     std::lock_guard lock(mutex_);
     const auto found = flairs_.find(id);
-    return found == flairs_.end() ? 0u : found->second;
+    if (found!=flairs_.end()) return found->second;
+    const auto role=roles_.find(id);
+    const auto card=cards_.find(id);
+    if (!client_.connected() || role==roles_.end() || !role->second.role || card==cards_.end()) return 0u;
+    const auto effect=card->second.name_effect;
+    return tag_allows(*role->second.role,effect) ? effect : 0u;
 }
 
 uint64_t Directory::card_revision(const std::string &id) const {

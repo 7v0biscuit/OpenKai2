@@ -57,6 +57,15 @@ int main() {
                     require(motion.frames[i].rgba[p+c]==expected[c],"GIF frame composition changed pixels");
             }
         }
+        const auto publicPortrait=encode_profile_portrait(motion,0,0,9000);
+        const auto loop=decode_profile_portrait(publicPortrait);
+        const auto poster=decode_image_bytes(publicPortrait);
+        require(publicPortrait.size()<=9000 && loop.frames.size()==4 && loop.frames[1].delay_ms==120 &&
+                loop.frames[0].rgba!=loop.frames[1].rgba && poster.frames.size()==1 &&
+                poster.frames[0].rgba==loop.frames[0].rgba,"Animated public portrait or older-client poster failed");
+        auto malformed=publicPortrait;
+        malformed[12]=99;
+        require(decode_profile_portrait(malformed).frames.size()==1,"An invalid animation should keep the JPEG portrait");
         const auto imported=import_split_image(root/L"motion.gif",root/L"stored");
         require(valid_image_file(imported.file) && imported.name=="motion.gif" && std::filesystem::exists(root/L"motion.gif") &&
                 openkai2::sha256_file(root/L"motion.gif")==openkai2::sha256_file(root/L"stored"/imported.file),"Import changed or removed the original file");
