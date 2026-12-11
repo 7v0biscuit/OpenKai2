@@ -136,7 +136,10 @@ struct Guide::Artwork {
             return true;
         }
     };
+    // One glittering star: where it sits, how big, and the rhythm it twinkles to.
+    struct Twinkle { float x,y,size,phase,speed; int brightness; bool spark; };
     Bitmap scene, frame;
+    std::vector<Twinkle> stars;
     int width=0,height=0;
     std::vector<LONG> key;
 };
@@ -779,109 +782,18 @@ void rounded(GraphicsPath& path,float x,float y,float w,float h,float r) {
     path.CloseFigure();
 }
 
-// The XMB home's sky: a deep top fading to the horizon, a nebula glow, stars, the slow wave ribbons
-// and a faint Dragon Ball resting in the corner.
-void paint_sky(HDC dc,int width,int height,COLORREF top,COLORREF middle,COLORREF horizon,int hero) {
+// The XMB home's sky, reduced to its gradient: the glittering stars are drawn over it every frame.
+void paint_sky(HDC dc,int width,int height,COLORREF top,COLORREF middle,COLORREF horizon) {
     Graphics art(dc);
-    art.SetSmoothingMode(SmoothingModeAntiAlias);
-    const float w=float(width),h=float(height),unit=std::max(1.f,std::min(w,h)/580.f);
+    const float w=float(width),h=float(height);
     const COLORREF upper=dim(top,40),lower=dim(middle,92),floor=dim(blend(middle,horizon,110),118);
     LinearGradientBrush sky(PointF(0,-1),PointF(0,h+1),shade(upper),shade(floor));
     Color colors[]{shade(upper),shade(upper),shade(lower),shade(floor)};
     REAL stops[]{0.f,.08f,.62f,1.f};
     sky.SetInterpolationColors(colors,stops,4);
     art.FillRectangle(&sky,0.f,0.f,w,h);
-
-    const PointF heart(w*.74f,float(hero)*.7f);
-    GraphicsPath nebula;
-    nebula.AddEllipse(heart.X-w*.42f,heart.Y-h*.32f,w*.84f,h*.64f);
-    PathGradientBrush glow(&nebula);
-    glow.SetCenterPoint(heart);
-    glow.SetCenterColor(shade(blend(RGB(150,120,235),horizon,70),64));
-    const Color clear(0,GetRValue(lower),GetGValue(lower),GetBValue(lower));
-    int count=1;
-    glow.SetSurroundColors(&clear,&count);
-    art.FillPath(&glow,&nebula);
-
-    for (int star=1;star<90;++star) {
-        const float x=w*float((star*541)%997)/997.f;
-        const float y=h*.58f*float((star*157)%613)/613.f;
-        const float size=unit*(star%13==0 ? 2.6f : star%4==0 ? 1.7f : 1.1f);
-        SolidBrush dust(Color(BYTE(70+(star*37)%120),225,235,255));
-        art.FillEllipse(&dust,x,y,size,size);
-    }
-
-    // Wave ribbons, as on the XMB home: a soft band and thin filaments that cross the lower sky.
-    for (int layer=0;layer<6;++layer) {
-        const float base=h*(.64f+layer*.035f),amplitude=h*(.05f+.012f*float(layer%3));
-        const float phase=float(layer)*.9f,stretch=1.6f+.22f*float(layer);
-        std::vector<PointF> crest;
-        for (int step=0;step<=40;++step) {
-            const float t=float(step)/40.f;
-            crest.emplace_back(-w*.05f+w*1.1f*t,base+amplitude*std::sin(t*stretch*3.14159f+phase)+amplitude*.4f*std::sin(t*7.f+phase*2.f));
-        }
-        if (layer<2) {
-            GraphicsPath band;
-            band.AddCurve(crest.data(),int(crest.size()));
-            band.AddLine(crest.back(),PointF(crest.back().X,h+2));
-            band.AddLine(PointF(crest.back().X,h+2),PointF(crest.front().X,h+2));
-            band.CloseFigure();
-            LinearGradientBrush wash(PointF(0,base-amplitude),PointF(0,h),Color(BYTE(layer ? 16 : 22),255,255,255),Color(0,255,255,255));
-            art.FillPath(&wash,&band);
-        }
-        Pen filament(Color(BYTE(layer<2 ? 66 : 34),232,242,255),unit*(layer<2 ? 1.6f : 1.f));
-        art.DrawCurve(&filament,crest.data(),int(crest.size()));
-    }
-    glass_orb(art,w*.93f,h*.95f,h*.32f,blend(lower,horizon,120),45);
 }
 
-void paint_energy(HDC dc,int width,int height,COLORREF accent,double seconds) {
-    Graphics art(dc);
-    art.SetSmoothingMode(SmoothingModeAntiAlias);
-    const float w=float(width),h=float(height);
-    const float pulse=float(std::sin(seconds*.72));
-    const PointF center(w*.82f,h*.53f);
-    const float radius=h*.27f;
-    GraphicsPath orbit;
-    orbit.AddEllipse(-h*.67f,-h*.13f,h*1.34f,h*.26f);
-    Matrix transform;
-    transform.Translate(center.X,center.Y);
-    transform.Rotate(-19.f+3.f*pulse);
-    orbit.Transform(&transform);
-    Pen orbitLight(shade(accent,118),std::max(1.f,h*.010f));
-    art.DrawPath(&orbitLight,&orbit);
-
-    GraphicsPath halo;
-    halo.AddEllipse(center.X-radius*1.9f,center.Y-radius*1.9f,radius*3.8f,radius*3.8f);
-    PathGradientBrush aura(&halo);
-    aura.SetCenterPoint(center);
-    aura.SetCenterColor(shade(accent,BYTE(110+24*pulse)));
-    int count=1;
-    const Color fade=shade(accent,0);
-    aura.SetSurroundColors(&fade,&count);
-    art.FillPath(&aura,&halo);
-    glass_orb(art,center.X,center.Y,radius,blend(accent,RGB(255,255,255),60),100);
-    for (int layer=0;layer<3;++layer) {
-        const float drift=float(std::sin(seconds*1.18+layer*.82))*h*.075f;
-        GraphicsPath ribbon;
-        ribbon.AddBezier(PointF(w*.29f,h*.91f+drift),PointF(w*.52f,h*1.20f+drift),
-                         PointF(w*.57f,-h*.08f+drift),PointF(w*.76f,h*.58f+drift));
-        ribbon.AddBezier(PointF(w*.76f,h*.58f+drift),PointF(w*.87f,h*.92f-drift),
-                         PointF(w*.94f,h*.31f-drift),PointF(w*1.02f,h*.24f-drift));
-        Pen haze(shade(accent,BYTE(25-layer*6)),h*(.14f-layer*.027f));
-        Pen filament(shade(accent,BYTE(133-layer*26)),std::max(1.f,h*(.022f-layer*.005f)));
-        art.DrawPath(&haze,&ribbon);
-        art.DrawPath(&filament,&ribbon);
-    }
-    for (int spark=0;spark<7;++spark) {
-        const double angle=seconds*.34+spark*.8975979;
-        const float x=center.X+std::cos(angle)*h*.60f;
-        const float y=center.Y+std::sin(angle)*h*.19f-std::cos(angle)*h*.20f;
-        const float size=h*(spark%3==0 ? .031f : .018f);
-        SolidBrush light(shade(blend(accent,RGB(255,245,225),160),BYTE(101+int(62*std::sin(angle+spark)))));
-        art.FillEllipse(&light,x,y,size,size);
-    }
-}
 }
 
 void Guide::update_fonts() {
@@ -979,7 +891,15 @@ void Guide::animation_frame() {
     const auto now=visual_time();
     if (animationAt_) animationSeconds_+=std::min(.12,double(now-animationAt_)/1'000'000.0);
     animationAt_=now;
-    InvalidateRect(hwnd_,&hero_,FALSE);
+    // The whole sky glitters, so every frame repaints the window directly, clipped around its controls.
+    // Painting here instead of invalidating keeps the window from staying dirty, which would starve the
+    // controls' own paints at high frame rates.
+    if (const HDC dc=GetDCEx(hwnd_,nullptr,DCX_CACHE|DCX_CLIPCHILDREN)) {
+        RECT client{};
+        GetClientRect(hwnd_,&client);
+        paint(dc,client);
+        ReleaseDC(hwnd_,dc);
+    }
     if (animationStarted_) {
         const auto before=tab_marker();
         const double t=std::clamp(double(now-animationStarted_)/245000.0,0.0,1.0);
@@ -989,6 +909,43 @@ void Guide::animation_frame() {
         if (!EqualRect(&before,&after)) {
             InvalidateRect(hwnd_,&before,FALSE);
             InvalidateRect(hwnd_,&after,FALSE);
+        }
+    }
+}
+
+// Every star keeps its own rhythm; its light swells sharply near the peak so the field glitters rather
+// than pulsing together, and the brightest stars flash a four-point glint as they crest.
+void Guide::paint_stars(HDC dc,double seconds,RECT area) {
+    if (!art_ || art_->stars.empty()) return;
+    Graphics art(dc);
+    art.SetSmoothingMode(SmoothingModeAntiAlias);
+    art.SetClip(Rect(area.left,area.top,area.right-area.left,area.bottom-area.top));
+    for (const auto& star:art_->stars) {
+        const float reach=star.size*(star.spark ? 7.f : 3.f);
+        if (star.x+reach<area.left || star.x-reach>area.right || star.y+reach<area.top || star.y-reach>area.bottom) continue;
+        const double wave=.5+.5*std::sin(seconds*star.speed+star.phase);
+        const double glitter=wave*wave*wave*wave;
+        const double light=.3+.7*glitter;
+        const int alpha=int(star.brightness*light);
+        if (alpha<6) continue;
+        const float r=star.size*float(.75+.45*glitter);
+        SolidBrush halo(Color(BYTE(alpha/4),190,215,255));
+        art.FillEllipse(&halo,star.x-r*2.4f,star.y-r*2.4f,r*4.8f,r*4.8f);
+        SolidBrush core(Color(BYTE(std::min(255,alpha)),236,244,255));
+        art.FillEllipse(&core,star.x-r*.6f,star.y-r*.6f,r*1.2f,r*1.2f);
+        if (star.spark && glitter>.35) {
+            const float arm=star.size*float(1.5+5.5*glitter);
+            const BYTE beam=BYTE(std::min(255.0,alpha*glitter));
+            for (const bool across:{true,false}) {
+                const PointF from=across ? PointF(star.x-arm,star.y) : PointF(star.x,star.y-arm);
+                const PointF to=across ? PointF(star.x+arm,star.y) : PointF(star.x,star.y+arm);
+                LinearGradientBrush ray(from,to,Color(0,236,244,255),Color(0,236,244,255));
+                Color stops[]{Color(0,236,244,255),Color(beam,246,250,255),Color(0,236,244,255)};
+                REAL at[]{0.f,.5f,1.f};
+                ray.SetInterpolationColors(stops,at,3);
+                Pen line(&ray,std::max(1.f,star.size*.45f));
+                art.DrawLine(&line,from,to);
+            }
         }
     }
 }
@@ -1005,10 +962,33 @@ void Guide::build_scene(HDC reference) {
         LONG(IsWindowVisible(item(search))),LONG(IsWindowVisible(item(compose)))};
     if (art_->width==width && art_->height==height && art_->key==key) return;
     art_->width=0;
-    if (!art_->scene.make(reference,width,height) || !art_->frame.make(reference,width,hero_.bottom)) return;
+    if (!art_->scene.make(reference,width,height) || !art_->frame.make(reference,width,height)) return;
     const HDC dc=art_->scene.dc;
     const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
-    paint_sky(dc,width,height,skyTop_,skyMiddle_,skyHorizon_,hero_.bottom);
+    paint_sky(dc,width,height,skyTop_,skyMiddle_,skyHorizon_);
+    {
+        // Scatter the star field over open sky only: never under the panels, the tab strip or the footer,
+        // so no star is cut off by a control drawn on top of it.
+        std::vector<RECT> covered{rosterPanel_,detailPanel_,navigation_,footer_};
+        for (auto& r:covered) InflateRect(&r,p(6),p(6));
+        const auto open=[&](float x,float y){
+            const POINT at{LONG(x),LONG(y)};
+            for (const auto& r:covered) if (!IsRectEmpty(&r) && PtInRect(&r,at)) return false;
+            return true;
+        };
+        art_->stars.clear();
+        const float unit=std::max(1.f,float(fontDpi_)/96.f);
+        const int count=std::clamp(width*height/2600,90,640);
+        for (int i=1;i<=count*3 && int(art_->stars.size())<count;++i) {
+            const auto hash=[i](unsigned salt){unsigned v=unsigned(i)*2654435761u^salt*40503u;v^=v>>15;v*=2246822519u;v^=v>>13;return float(v&0xffff)/65535.f;};
+            const float x=hash(1)*float(width),y=hash(2)*float(height);
+            if (!open(x,y)) continue;
+            const float pick=hash(3);
+            const bool spark=pick>.9f;
+            art_->stars.push_back({x,y,unit*(spark ? 2.8f : pick>.66f ? 2.f : 1.4f),hash(4)*6.2832f,
+                .7f+hash(5)*3.f,int(160+hash(6)*95),spark});
+        }
+    }
     const auto tab=tab_;
     struct Heading { RECT bounds; const wchar_t* title; };
     std::vector<Heading> headings;
@@ -1130,14 +1110,17 @@ void Guide::paint(HDC dc,const RECT& dirty) {
     const bool ready=art_ && art_->width>0;
     const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
     RECT clip{};
+    // Compose into the frame buffer and present once, so the glittering stars never flicker.
+    const HDC screen=dc;
+    if (ready) {
+        dc=art_->frame.dc;
+        BitBlt(dc,dirty.left,dirty.top,dirty.right-dirty.left,dirty.bottom-dirty.top,art_->scene.dc,dirty.left,dirty.top,SRCCOPY);
+        paint_stars(dc,animationSeconds_,dirty);
+    }
     if (IntersectRect(&clip,&dirty,&hero_)) {
-        const int width=hero_.right,height=hero_.bottom;
+        const int width=hero_.right;
         HDC target=dc;
-        if (ready) {
-            target=art_->frame.dc;
-            BitBlt(target,0,0,width,height,art_->scene.dc,0,0,SRCCOPY);
-        } else flat(dc,hero_,field_);
-        paint_energy(target,width,height,artwork_accent(),animationSeconds_);
+        if (!ready) flat(dc,hero_,field_);
         const int textRight=std::max(p(160),width*54/100);
         const auto title=shown_.title.empty() ? std::wstring(L"OpenKai2 Guide") : shown_.title;
         label(target,title,{p(22),p(11),textRight,p(47)},displayFont_ ? displayFont_ : titleFont_,RGB(4,10,26),DT_SINGLELINE|DT_VCENTER);
@@ -1151,14 +1134,14 @@ void Guide::paint(HDC dc,const RECT& dirty) {
             if (overlay_)
                 label(target,L"In-game Guide",{p(62),p(47),textRight,p(66)},font_,RGB(190,208,236),DT_SINGLELINE|DT_VCENTER);
         }
-        if (target!=dc) BitBlt(dc,clip.left,clip.top,clip.right-clip.left,clip.bottom-clip.top,
-                               target,clip.left,clip.top,SRCCOPY);
     }
+    const auto present=[&]{
+        if (dc!=screen) BitBlt(screen,dirty.left,dirty.top,dirty.right-dirty.left,dirty.bottom-dirty.top,dc,dirty.left,dirty.top,SRCCOPY);
+    };
     RECT body=dirty;
     body.top=std::max(body.top,hero_.bottom);
-    if (IsRectEmpty(&body)) return;
-    if (ready) BitBlt(dc,body.left,body.top,body.right-body.left,body.bottom-body.top,art_->scene.dc,body.left,body.top,SRCCOPY);
-    else flat(dc,body,field_);
+    if (IsRectEmpty(&body)) {present();return;}
+    if (!ready) flat(dc,body,field_);
     if (!compact_people() && !IsRectEmpty(&rosterPanel_) && !shown_.friends.empty()) {
         const RECT number{rosterPanel_.right-p(58),rosterPanel_.top+p(7),rosterPanel_.right-p(13),rosterPanel_.top+p(33)};
         label(dc,std::to_wstring(shown_.friends.size()),number,labelFont_,RGB(186,206,236),DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
@@ -1177,6 +1160,7 @@ void Guide::paint(HDC dc,const RECT& dirty) {
         }
         paint_hints(dc,hint);
     }
+    present();
 }
 
 void Guide::paint_item(const DRAWITEMSTRUCT& item) {

@@ -75,6 +75,7 @@ private:
     void paint(HDC dc,const RECT& dirty);
     void paint_item(const DRAWITEMSTRUCT& item);
     void build_scene(HDC reference);
+    void paint_stars(HDC dc,double seconds,RECT area);
     void paint_hints(HDC dc,RECT area);
     void apply_field();
     HWND item(int id) const { return GetDlgItem(hwnd_, id); }
