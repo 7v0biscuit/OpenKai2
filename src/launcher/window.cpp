@@ -2569,6 +2569,7 @@ struct Window {
         if(page==achievementsPage)(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
     }
     ULONGLONG pageEnterAt=0,transitionAt=0;
+    bool controlsSawTransition=false; // glass controls blitted a mid-transition frame behind them
     int shownPage=-1,transitionDirection=1;
     bool navigatingBack=false;
     std::vector<uint32_t> transitionPixels;
@@ -5297,6 +5298,44 @@ struct Window {
     int cut(int radius) const { return std::max(2, p(radius) * 3 / 5); }
     void box(HDC dc,RECT rect,COLORREF color,COLORREF outline=border,int radius=10) {
         smoothBox(dc,rect,color,outline,float(p(radius)));
+    }
+    // XMB glass key: a translucent face lit from above, a fine rim and a sheen line, brightening
+    // toward the accent on hover. `lit` keys are filled with the accent instead.
+    void xmbKey(HDC dc,RECT r,bool enabled,bool pressed,double glow,bool lit,COLORREF accent) {
+        if (r.right-r.left<4 || r.bottom-r.top<4) return;
+        using namespace Gdiplus;
+        Graphics g(dc);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        const float x=float(r.left)+.5f,y=float(r.top)+.5f,w=float(r.right-r.left)-1.f,h=float(r.bottom-r.top)-1.f;
+        const float d=std::min({float(p(20)),w,h});
+        GraphicsPath shape;
+        shape.AddArc(x,y,d,d,180,90);shape.AddArc(x+w-d,y,d,d,270,90);
+        shape.AddArc(x+w-d,y+h-d,d,d,0,90);shape.AddArc(x,y+h-d,d,d,90,90);shape.CloseFigure();
+        const auto tone=[](COLORREF c,int a){return Color(BYTE(std::clamp(a,0,255)),GetRValue(c),GetGValue(c),GetBValue(c));};
+        const double heat=std::clamp(glow,0.0,1.0);
+        if (lit) {
+            const auto top=pressed ? mix(accent,RGB(0,0,0),40) : mix(accent,RGB(255,255,255),int(46+40*heat));
+            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),tone(top,255),tone(mix(accent,RGB(40,14,4),pressed ? 60 : 28),255));
+            g.FillPath(&face,&shape);
+            Pen rim(tone(mix(accent,RGB(255,255,255),120),200),1.f);
+            g.DrawPath(&rim,&shape);
+        } else {
+            SolidBrush settle(tone(panel,150)); // quiets whatever art sits behind the glass
+            g.FillPath(&settle,&shape);
+            const int upper=!enabled ? 22 : pressed ? 16 : int(32+30*heat),lower=!enabled ? 10 : pressed ? 30 : int(10+12*heat);
+            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(upper),235,242,255),Color(BYTE(lower),235,242,255));
+            g.FillPath(&face,&shape);
+            const auto edge=mix(RGB(206,222,248),accent,int(150*heat));
+            Pen rim(tone(edge,!enabled ? 52 : int(72+90*heat)),1.f);
+            g.DrawPath(&rim,&shape);
+        }
+        if (enabled && !pressed) {
+            LinearGradientBrush sheen(PointF(x,0),PointF(x+w,0),Color(0,255,255,255),Color(0,255,255,255));
+            Color stops[]{Color(0,255,255,255),Color(BYTE(lit ? 150 : 96),255,255,255),Color(0,255,255,255)};
+            REAL at[]{0.f,.5f,1.f};
+            sheen.SetInterpolationColors(stops,at,3);
+            g.FillRectangle(&sheen,x+d/2,y+1,w-d,1.f);
+        }
     }
     void panelBox(HDC dc, int left, int top, int right, int bottom) {
         if (right<=left || bottom<=top) return;
@@ -10499,6 +10538,8 @@ struct Window {
             shownPage = page;
             navigatingBack = false;
         }
+        if (!transitionAt && std::exchange(controlsSawTransition,false))
+            for (const auto& [id,control] : controls) InvalidateRect(control,nullptr,FALSE);
         if (!transitionAt && paintMotionsInPlace(update, rect)) {
             if (update.right > update.left && update.bottom > update.top)
                 BitBlt(dc, update.left, update.top, update.right - update.left, update.bottom - update.top, buffer.dc, update.left, update.top, SRCCOPY);
@@ -10520,6 +10561,7 @@ struct Window {
             for (const auto& [id,control] : controls)
                 if (shellChanged || pageControlId(id)) InvalidateRect(control,nullptr,FALSE);
         }
+        if (transitionAt) controlsSawTransition=true;
     }
     std::vector<int> renderFrame(const RECT& rect) {
         if (rect.right <= 0 || rect.bottom <= 0)
@@ -10891,6 +10933,46 @@ struct Window {
                 }
                 return;
             }
+            if (waveStyle() && std::find(onlineTabs.begin(),onlineTabs.end(),id)!=onlineTabs.end()) {
+                // Page tabs share the XMB selection: a white glow that fades out, rims and an accent underline.
+                const bool active=onlineView()<int(onlineTabs.size()) && id==onlineTabs[size_t(onlineView())];
+                {
+                    Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+                    const float x=float(r.left),y=float(r.top),w=float(r.right-r.left),h=float(r.bottom-r.top);
+                    const int strength=active ? 255 : int(150*glow);
+                    if (strength>2) {
+                        Gdiplus::LinearGradientBrush fillTab(Gdiplus::PointF(0,y-1),Gdiplus::PointF(0,y+h+1),
+                            Gdiplus::Color(BYTE(62*strength/255),220,232,255),Gdiplus::Color(BYTE(14*strength/255),220,232,255));
+                        g.FillRectangle(&fillTab,x,y,w,h);
+                        Gdiplus::LinearGradientBrush rim(Gdiplus::PointF(x,0),Gdiplus::PointF(x+w,0),Gdiplus::Color(0,255,255,255),Gdiplus::Color(0,255,255,255));
+                        Gdiplus::Color stops[]{Gdiplus::Color(0,255,255,255),Gdiplus::Color(BYTE(170*strength/255),255,255,255),Gdiplus::Color(0,255,255,255)};
+                        Gdiplus::REAL at[]{0.f,.5f,1.f};
+                        rim.SetInterpolationColors(stops,at,3);
+                        g.FillRectangle(&rim,x,y,w,1.f);
+                        g.FillRectangle(&rim,x,y+h-1,w,1.f);
+                    }
+                    if (active) {
+                        Gdiplus::LinearGradientBrush under(Gdiplus::PointF(x,0),Gdiplus::PointF(x+w,0),Gdiplus::Color(0,255,255,255),Gdiplus::Color(0,255,255,255));
+                        Gdiplus::Color stops[]{Gdiplus::Color(0,GetRValue(orange),GetGValue(orange),GetBValue(orange)),
+                            Gdiplus::Color(255,GetRValue(orange),GetGValue(orange),GetBValue(orange)),Gdiplus::Color(0,GetRValue(orange),GetGValue(orange),GetBValue(orange))};
+                        Gdiplus::REAL at[]{0.f,.5f,1.f};
+                        under.SetInterpolationColors(stops,at,3);
+                        g.FillRectangle(&under,x+w*.15f,y+h-float(p(3)),w*.7f,float(std::max(1,p(2))));
+                    }
+                }
+                wchar_t title[96]{};
+                GetWindowTextW(item.hwndItem,title,96);
+                RECT area=r;InflateRect(&area,-p(8),0);
+                const auto prior=SelectObject(dc,active ? fonts.mark : fonts.item);
+                SetBkMode(dc,TRANSPARENT);SetTextColor(dc,active ? RGB(255,255,255) : mix(muted,ink,int(170*glow)));
+                DrawTextW(dc,title,-1,&area,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
+                SelectObject(dc,prior);
+                if (item.itemState&ODS_FOCUS) {
+                    RECT focus=r;InflateRect(&focus,-p(3),-p(3));
+                    smoothBox(dc,focus,panel,mix(orange,ink,60),float(p(6)),false);
+                }
+                return;
+            }
             if (std::find(onlineTabs.begin(),onlineTabs.end(),id)!=onlineTabs.end()) {
                 const bool active=onlineView()<int(onlineTabs.size()) && id==onlineTabs[size_t(onlineView())];
                 const auto face=active ? mix(raised,orange,22) : mix(panel,hover,glowMix);
@@ -10932,6 +11014,11 @@ struct Window {
                 label = chosen || hot ? ink : muted;
             } else if (id == OpenNotifications && waveStyle()) {
                 label = ink;
+            } else if (waveStyle() && id!=Play && id!=LoadState) {
+                const auto base = settings.launcherColors[main_button_role] >= 0 ? buttonTop : orange;
+                xmbKey(dc,r,enabled,pressed,glow,lit,lit ? base : orange);
+                label = lit ? buttonInk : enabled ? ink : faint;
+                if (id == DeleteSelected && enabled) label = red;
             } else if (lit) {
                 const auto base = settings.launcherColors[main_button_role] >= 0 ? buttonTop : orange;
                 const auto accent = pressed ? mix(base,background,40) : mix(base,mix(base,ink,20),glowMix);
