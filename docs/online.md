@@ -515,6 +515,5 @@ older replies.
 
 The Guide keeps each tab's search and filter when you move between tabs. Use
 Ctrl+Tab to cycle tabs, Ctrl+F to search, or Ctrl+R to reply in Messages.
-Ctrl+Shift+M opens Messages and Ctrl+Shift+F opens the Friends pop-out from the
-launcher. In Guide Notifications, **Pause pop-ups** silences on-screen alerts
+Use Ctrl+Shift+O to open Online Players or Ctrl+Shift+P to open Appearance Studio from the launcher. In Guide Notifications, **Pause pop-ups** silences on-screen alerts
 for the session. Inbox entries still arrive.
