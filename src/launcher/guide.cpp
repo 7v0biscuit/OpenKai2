@@ -1247,7 +1247,7 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
             SolidBrush avatarFace(shade(blend(field_,avatarTone,80)));
             art.FillEllipse(&avatarFace,avatar.left,avatar.top,size,size);
             Pen ring(shade(blend(field_,avatarTone,160)),1.f);
-            art.DrawEllipse(&ring,avatar.left,avatar.top,size-1,size-1);
+            art.DrawEllipse(&ring,avatar.left+.5f,avatar.top+.5f,size-1.f,size-1.f);
         }
         if (!portrait_ || !portrait_(dc,{avatar.left+1,avatar.top+1,avatar.right-1,avatar.bottom-1},id)) {
             const auto letter=name.empty() ? L"?" : name.substr(0,1);

@@ -518,6 +518,45 @@ bool contour(HDC dc, RECT r, Distance distance, COLORREF face, COLORREF outline,
         }
     return true;
 }
+// Rounds the corners of a square picture: keeps what was under each corner of `r` before `draw` ran and
+// brings it back outside a smooth arc of `radius` afterwards. Works on the launcher's own drawing surfaces.
+template<class Draw>
+void roundedPicture(HDC dc,RECT r,int radius,bool top,bool bottom,Draw draw) {
+    const auto& list=surfaces();
+    const auto found=std::find_if(list.begin(),list.end(),[dc](const Surface& s){return s.dc==dc;});
+    const double corner=std::clamp(double(radius),0.0,std::min(r.right-r.left,r.bottom-r.top)/2.0);
+    if(found==list.end() || !found->pixels || corner<1 || (!top && !bottom)){draw();return;}
+    GdiFlush();POINT origin{};GetViewportOrgEx(dc,&origin);
+    const int c=int(std::ceil(corner))+1;
+    std::vector<RECT> squares;
+    if(top){squares.push_back({r.left,r.top,r.left+c,r.top+c});squares.push_back({r.right-c,r.top,r.right,r.top+c});}
+    if(bottom){squares.push_back({r.left,r.bottom-c,r.left+c,r.bottom});squares.push_back({r.right-c,r.bottom-c,r.right,r.bottom});}
+    const auto each=[&](auto visit){
+        size_t i=0;
+        for(const auto& q:squares)
+            for(int y=q.top;y<q.bottom;++y)for(int x=q.left;x<q.right;++x,++i){
+                const int px=x+origin.x,py=y+origin.y;
+                if(px<0 || py<0 || px>=found->width || py>=found->height)continue;
+                visit(found->pixels[size_t(py)*found->width+px],i,x+.5,y+.5);
+            }
+    };
+    size_t total=0;for(const auto& q:squares)total+=size_t(q.right-q.left)*(q.bottom-q.top);
+    std::vector<uint32_t> saved(total);
+    each([&](uint32_t pixel,size_t i,double,double){saved[i]=pixel;});
+    draw();
+    GdiFlush();
+    const double hw=(r.right-r.left)/2.0,hh=(r.bottom-r.top)/2.0;
+    each([&](uint32_t& pixel,size_t i,double x,double y){
+        const double qx=std::abs(x-r.left-hw)-hw+corner,qy=std::abs(y-r.top-hh)-hh+corner;
+        const double d=(qx>0 && qy>0 ? std::hypot(qx,qy) : std::max(qx,qy))-corner;
+        const double outside=std::clamp(.5+d,0.0,1.0);
+        if(outside<=0)return;
+        const auto now=RGB(pixel>>16&255,pixel>>8&255,pixel&255),was=RGB(saved[i]>>16&255,saved[i]>>8&255,saved[i]&255);
+        const auto out=blend(now,was,outside);
+        pixel=uint32_t(GetRValue(out))<<16|uint32_t(GetGValue(out))<<8|GetBValue(out);
+    });
+}
+void resolveSamples(HDC dc,RECT area,Gdiplus::Bitmap& source,int samples);
 template<class Draw>
 void sampledVector(HDC dc,RECT area,Draw draw) {
     const int width=area.right-area.left,height=area.bottom-area.top,samples=4;
@@ -530,6 +569,43 @@ void sampledVector(HDC dc,RECT area,Draw draw) {
         graphics.TranslateTransform(float(-area.left),float(-area.top));
         draw(graphics);
     }
+    resolveSamples(dc,area,source,samples);
+}
+// Windows draws GDI+ shapes on a window with anti-aliasing. Wine (and so Proton and Steam Deck) draws
+// them with hard stair-stepped edges, which turns circles into octagons and pills into lozenges.
+bool hardEdgedGdiplus() {
+    static const bool wine=GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"wine_get_version")!=nullptr;
+    return wine;
+}
+// Smooth GDI+ drawing for small shapes. On Windows this draws straight to `dc` as before. Where GDI+
+// edges come out hard, it draws larger and averages down instead, so circles and rounded edges stay smooth.
+// Anything drawn through `g()` has landed on `dc` once this goes out of scope.
+struct SmoothArt {
+    HDC dc;RECT area;int samples=1;
+    std::optional<Gdiplus::Bitmap> source;std::optional<Gdiplus::Graphics> graphics;
+    // `centred` keeps GDI+'s default pixel grid (whole numbers at pixel centres) for callers written for it;
+    // otherwise the high quality grid of smoothDrawing is used.
+    SmoothArt(HDC into,RECT r,bool centred,int pad=2,int fixedSamples=0):dc(into),area{r.left-pad,r.top-pad,r.right+pad,r.bottom+pad} {
+        const int width=std::max(1L,area.right-area.left),height=std::max(1L,area.bottom-area.top);
+        const auto direct=[&]{graphics.emplace(dc);
+            if(centred){GdiFlush();graphics->SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);}else smoothDrawing(*graphics);};
+        if(!hardEdgedGdiplus()){direct();return;}
+        samples=fixedSamples>0 ? fixedSamples : width*height<=6400 ? 4 : width*height<=60000 ? 2 : 1;
+        if(samples==1){direct();return;}
+        source.emplace(width*samples,height*samples,PixelFormat32bppPARGB);
+        graphics.emplace(&*source);smoothDrawing(*graphics);
+        graphics->Clear(Gdiplus::Color(0,0,0,0));
+        graphics->ScaleTransform(float(samples),float(samples));
+        const float shift=centred ? .5f : 0.f;
+        graphics->TranslateTransform(float(-area.left)+shift,float(-area.top)+shift);
+    }
+    SmoothArt(const SmoothArt&)=delete;SmoothArt& operator=(const SmoothArt&)=delete;
+    Gdiplus::Graphics& g(){return *graphics;}
+    ~SmoothArt(){graphics.reset();if(source && area.right>area.left && area.bottom>area.top)resolveSamples(dc,area,*source,samples);}
+};
+void resolveSamples(HDC dc,RECT area,Gdiplus::Bitmap& source,int samples) {
+    const int width=area.right-area.left,height=area.bottom-area.top;
+    if(width<=0 || height<=0)return;
     Gdiplus::Rect bounds(0,0,width*samples,height*samples);Gdiplus::BitmapData data{};
     if(source.LockBits(&bounds,Gdiplus::ImageLockModeRead,PixelFormat32bppPARGB,&data)!=Gdiplus::Ok)return;
     std::vector<unsigned char> pixels(size_t(width)*height*4);
@@ -537,7 +613,8 @@ void sampledVector(HDC dc,RECT area,Draw draw) {
         unsigned sum=0;
         for(int sy=0;sy<samples;++sy)for(int sx=0;sx<samples;++sx)
             sum+=static_cast<const unsigned char*>(data.Scan0)[(y*samples+sy)*data.Stride+(x*samples+sx)*4+c];
-        pixels[(size_t(y)*width+x)*4+c]=static_cast<unsigned char>((sum+8)/16);
+        const unsigned count=unsigned(samples*samples);
+        pixels[(size_t(y)*width+x)*4+c]=static_cast<unsigned char>((sum+count/2)/count);
     }
     source.UnlockBits(&data);
     Gdiplus::Bitmap result(width,height,width*4,PixelFormat32bppPARGB,pixels.data());
@@ -2932,7 +3009,11 @@ struct Window {
         if(!settings.waveEmblem)return;
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         int edges=1;
-        const double ballR=std::min(width,height)*0.30,ballX=width*0.84,ballY=height*0.80;
+        // The whole orb stays inside the window and above the footer with a small margin, so its rim
+        // always closes as a full circle and no bar cuts it off.
+        const double floor=std::max(height*0.5,double(height-p(dockReserve())));
+        const double ballR=std::min(width,int(floor))*0.27,margin=std::max<double>(p(18),ballR*0.10);
+        const double ballX=std::min(width*0.84,width-margin-ballR),ballY=std::min(height*0.80,floor-margin-ballR);
         Gdiplus::GraphicsPath ball;
         ball.AddEllipse(Gdiplus::REAL(ballX-ballR),Gdiplus::REAL(ballY-ballR),Gdiplus::REAL(ballR*2),Gdiplus::REAL(ballR*2));
         Gdiplus::PathGradientBrush ballFill(&ball);
@@ -2995,9 +3076,11 @@ struct Window {
             const int labelWidth=measure(dc,it->second,fonts.caption),keyWidth=std::max(24,measure(dc,it->first,fonts.label)+16);
             x-=labelWidth;const int labelX=x;x-=8+keyWidth;placed.push_back({x,labelX,it->first,it->second});x-=22;
         }
-        Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         const BYTE a=BYTE(std::clamp(alpha,0.0,1.0)*255.0);
-        if(!placed.empty()) {
+        if(placed.empty())return;
+        {
+        SmoothArt art(dc,{p(x+10),p(top-5),p(right+12),p(top+27)},true);auto& g=art.g();
+        {
             // A soft XMB glass plate keeps the hints readable over the bright horizon.
             const float px=float(p(x+22-12)),py=float(p(top-5)),pw=float(p(right+12))-px,ph=float(p(32)),pr=ph/2.f;
             Gdiplus::GraphicsPath plate;plate.AddArc(px,py,pr*2,pr*2,90,180);plate.AddArc(px+pw-pr*2,py,pr*2,pr*2,270,180);plate.CloseFigure();
@@ -3010,6 +3093,7 @@ struct Window {
             {const auto state=g.Save();g.TranslateTransform(0,float(p(2)));Gdiplus::SolidBrush drop(Gdiplus::Color(BYTE(int(a)*90/255),0,0,0));g.FillPath(&drop,&cap);g.Restore(state);}
             Gdiplus::LinearGradientBrush face(Gdiplus::PointF(0,ky),Gdiplus::PointF(0,ky+kh),Gdiplus::Color(BYTE(int(a)*60/255),255,255,255),Gdiplus::Color(BYTE(int(a)*22/255),255,255,255));g.FillPath(&face,&cap);
             Gdiplus::Pen edge(Gdiplus::Color(BYTE(int(a)*80/255),255,255,255),1.f);g.DrawPath(&edge,&cap);
+        }
         }
         for(const auto& [keyX,labelX,key,label]:placed) {
             text(dc,key,keyX,top+2,labelX-8-keyX,18,fonts.label,mix(RGB(30,40,70),RGB(255,255,255),int(alpha*255)),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
@@ -3432,7 +3516,7 @@ struct Window {
         std::wstring message=status;
         if(busy()){const auto current=progressText();if(!current.empty())message=current;}
         if(!message.empty() && !error) {
-            Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            SmoothArt art(dc,{p(52)-p(9),p(statusTop+10)-p(9),p(52)+p(9),p(statusTop+10)+p(9)},true);auto& g=art.g();
             const COLORREF dot=busy() ? RGB(255,200,90) : RGB(80,228,150);
             for(int i=3;i>=1;--i){Gdiplus::SolidBrush glow(Gdiplus::Color(BYTE(40*enter/i),GetRValue(dot),GetGValue(dot),GetBValue(dot)));const float r=float(p(3+i*2));g.FillEllipse(&glow,float(p(52))-r,float(p(statusTop+10))-r,r*2,r*2);}
             Gdiplus::SolidBrush core(Gdiplus::Color(BYTE(255*enter),GetRValue(dot),GetGValue(dot),GetBValue(dot)));g.FillEllipse(&core,float(p(52))-float(p(3)),float(p(statusTop+10))-float(p(3)),float(p(6)),float(p(6)));
@@ -4739,7 +4823,8 @@ struct Window {
         {
             SavedDc clip(dc);
             IntersectClipRect(dc,0,0,client.right,p(cardHeaderHeight));
-            fill(dc,client,base);
+            // The page shows through outside the card's rounded corners.
+            backdrop(dc,playerCard,client,base);
             box(dc,client,base,mix(border,accent,112),16);
             const int artWidth=std::max(1,int(client.right)-p(16)),artHeight=p(135);
             const auto artKey=std::make_tuple(design,base,accent);
@@ -4750,7 +4835,9 @@ struct Window {
                 paintProfileCover(playerCardArt.dc,art,design,accent,base);
                 playerCardArtKey=artKey;
             }
-            BitBlt(dc,p(8),p(5),artWidth,artHeight,playerCardArt.dc,0,0,SRCCOPY);
+            // The cover's top corners follow the card's rim, so no square corner shows inside it.
+            roundedPicture(dc,{p(8),p(5),p(8)+artWidth,p(5)+artHeight},p(11),true,false,[&]{
+                BitBlt(dc,p(8),p(5),artWidth,artHeight,playerCardArt.dc,0,0,SRCCOPY);});
             paintProfileRibbon(dc,{p(210),p(62),client.right-p(9),p(135)},accent,design,false);
             const int cx=identity.portraitX,cy=identity.portraitY,radius=identity.radius;
             const int copyX=identity.copy.x,copyWidth=identity.copy.width;
@@ -4788,7 +4875,12 @@ struct Window {
         if (headerOnly) return;
         RECT body=client;
         body.top=p(cardHeaderHeight);
-        fill(dc,body,base);
+        {
+            SavedDc clip(dc);
+            IntersectClipRect(dc,body.left,body.top,body.right,body.bottom);
+            backdrop(dc,playerCard,body,base);
+            box(dc,client,base,mix(border,accent,112),16);
+        }
         const auto hosted=live && !live->impostor ? roomHostedBy(live->name) : std::nullopt;
         const int left=16,inner=width-32;
         const int col=(inner-10)/2,other=left+col+10;
@@ -4937,7 +5029,8 @@ struct Window {
             colorOf(accents[accentIndex].color) : avatarTone(viewedPlayer);
         const auto trim=cardTag ? tagColor(*cardTag) : tone;
         panelBox(dc,g.left,112,g.right,354);
-        paintProfileCover(dc,{p(g.left+2),p(114),p(g.right-2),p(351)},design,trim,base);
+        roundedPicture(dc,{p(g.left+2),p(114),p(g.right-2),p(351)},p(5),true,true,[&]{
+            paintProfileCover(dc,{p(g.left+2),p(114),p(g.right-2),p(351)},design,trim,base);});
         paintProfileRibbon(dc,{p(g.left+(g.right-g.left)*55/100),p(155),p(g.right-4),p(338)},trim,design);
         const ui::ProfileIdentityLayout hero({g.left+16,117,content-32,232},ui::profileComposition(design));
         const int cx=hero.portraitX,cy=hero.portraitY,radius=hero.radius;
@@ -5367,8 +5460,9 @@ struct Window {
                     paintFrame(target,cx,cy,radius,frame,tone,tint,false);
                 });
         }
-        Gdiplus::Graphics g(dc);
-        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        const int edge=radius*3/2+p(3);
+        SmoothArt art(dc,{cx-edge,cy-edge,cx+edge+1,cy+edge+1},true,2,2);
+        auto& g=art.g();
         profile_art::paint_frame(g,float(cx),float(cy),float(radius)/64.f,frame,tone,tint,profileClock(),
                                  page!=wavePage && page!=0 && radius>=p(28));
     }
@@ -5383,8 +5477,8 @@ struct Window {
         if (radius>=p(23)) {
             const float x=float(cx-radius),y=float(cy-radius),diameter=float(radius*2);
             const auto light=mix(tone,RGB(233,245,255),65),dark=mix(tone,RGB(4,10,28),178);
-            Gdiplus::Graphics graphics(dc);
-            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            SmoothArt art(dc,{cx-radius,cy-radius,cx+radius,cy+radius},true);
+            auto& graphics=art.g();
             Gdiplus::LinearGradientBrush glaze(Gdiplus::PointF(x,y),Gdiplus::PointF(x+diameter,y+diameter),
                 drawingColor(light),drawingColor(dark));
             graphics.FillEllipse(&glaze,x,y,diameter,diameter);
@@ -5511,8 +5605,7 @@ struct Window {
     void xmbKey(HDC dc,RECT r,bool enabled,bool pressed,double glow,bool lit,COLORREF accent) {
         if (r.right-r.left<4 || r.bottom-r.top<4) return;
         using namespace Gdiplus;
-        Graphics g(dc);
-        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        SmoothArt art(dc,{r.left,r.top,r.right,r.bottom+p(3)},true,p(4));auto& g=art.g();
         const float x=float(r.left)+.5f,y=float(r.top)+.5f,w=float(r.right-r.left)-1.f,h=float(r.bottom-r.top)-1.f;
         const float d=std::min({float(p(20)),w,h});
         GraphicsPath shape;
@@ -5564,9 +5657,9 @@ struct Window {
     // XMB focus: a soft white outline with a faint bloom, in place of a hard coloured ring.
     void xmbFocus(HDC dc,RECT r,float radius) {
         using namespace Gdiplus;
-        Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
         const float x=float(r.left)+.5f,y=float(r.top)+.5f,w=float(r.right-r.left)-1.f,h=float(r.bottom-r.top)-1.f;
         if (w<4 || h<4) return;
+        SmoothArt art(dc,r,true,p(4));auto& g=art.g();
         const float d=std::min({radius*2,w,h});
         GraphicsPath shape;
         shape.AddArc(x,y,d,d,180,90);shape.AddArc(x+w-d,y,d,d,270,90);
@@ -8761,7 +8854,8 @@ struct Window {
         const auto accent=face.tag ? tagColor(*face.tag) : face.accent;
         box(dc,{p(left),p(top),p(right),p(bottom)},base,mix(base,accent,135),12);
         const int coverBottom=face.starterFrameColor ? bottom-2 : bottom-60;
-        paintProfileCover(dc,{p(left+2),p(top+2),p(right-2),p(coverBottom)},face.backdrop,accent,base);
+        roundedPicture(dc,{p(left+2),p(top+2),p(right-2),p(coverBottom)},p(10),true,face.starterFrameColor.has_value(),[&]{
+            paintProfileCover(dc,{p(left+2),p(top+2),p(right-2),p(coverBottom)},face.backdrop,accent,base);});
         paintProfileRibbon(dc,{p(left+width/2),p(top+10),p(right-3),p(coverBottom-3)},accent,face.backdrop);
         const ui::ProfileIdentityLayout hero({left+8,top+4,width-16,coverBottom-top-8},
                                              ui::profileComposition(face.backdrop));
@@ -9528,7 +9622,8 @@ struct Window {
         const unsigned design=unsigned(std::max(0,selected(ProfileBackdrop)));
         const auto accent=unsigned(std::max(0,selected(ProfileAccent)));
         const auto coverTone=accent && accent<accent_count && accent!=rgb_accent ? colorOf(accents[accent].color) : orange;
-        paintProfileCover(dc,{p(contentLeft+2),p(248),p(split-2),p(478)},design,coverTone,panel);
+        roundedPicture(dc,{p(contentLeft+2),p(248),p(split-2),p(478)},p(5),true,true,[&]{
+            paintProfileCover(dc,{p(contentLeft+2),p(248),p(split-2),p(478)},design,coverTone,panel);});
         paintProfileRibbon(dc,{p(contentLeft+18),p(254),p(split-18),p(272)},coverTone,design);
         heading(dc,L"Your player card",contentLeft+24,266,split-contentLeft-48);
         avatar(dc,p((contentLeft+split)/2),p(340),p(42),wide(profile->name),profile->id,panel,-1,false,std::max(0,selected(ProfileFrame)));
@@ -14942,16 +15037,13 @@ struct Window {
             if (raise || !IsWindowVisible(popup) || resized || old.left!=x || old.top!=y)
                 SetWindowPos(popup,HWND_TOP,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW|
                              (raise || !IsWindowVisible(popup) ? 0 : SWP_NOZORDER));
-            if (resized) {
-                const auto region=CreateRoundRectRgn(0,0,width+1,height+1,p(20),p(20));
-                if (region && !SetWindowRgn(popup,region,TRUE)) DeleteObject(region);
-            }
+
             const bool changed=reinterpret_cast<UINT_PTR>(GetPropW(popup,L"OpenKai2.ToastId"))!=toast.id;
             if (changed) {
                 SetPropW(popup,L"OpenKai2.ToastId",reinterpret_cast<HANDLE>(toast.id));
                 SetWindowTextW(popup,toast.title.c_str());
             }
-            if (repaint || resized || changed) InvalidateRect(popup,nullptr,FALSE);
+            if (repaint || resized || changed || old.left!=x || old.top!=y) InvalidateRect(popup,nullptr,FALSE);
         }
     }
     void clearVisibleToasts() {
@@ -15047,13 +15139,14 @@ struct Window {
         toastCadence(16);
         if (!dismiss && action) command(action,BN_CLICKED);
     }
-    void paintToastPopup(HDC dc,const RECT& client,int index) {
+    void paintToastPopup(HDC dc,const RECT& client,int index,HWND popup) {
         if (index<0 || size_t(index)>=toasts.size()) return;
         const auto& toast=toasts[size_t(index)];
         const auto accent=toastAccent(toast.kind);
         const int width=unscale(client.right);
         const auto base=mix(panel,background,45);
-        fill(dc,client,base);
+        // The page behind shows through the rounded corners, which are drawn smooth instead of cut by a window region.
+        backdrop(dc,popup,client,base);
         box(dc,client,base,mix(border,accent,110),10);
         const int cy=p(41);
         ellipse(dc,p(32),cy,p(20),mix(base,accent,64));
@@ -15389,7 +15482,8 @@ struct Window {
         RECT pill{right-width,cy-height/2,right,cy-height/2+height};
         if (centred) OffsetRect(&pill,width/2,0);
         using namespace Gdiplus;
-        Graphics g(dc);smoothDrawing(g);
+        {
+        SmoothArt art(dc,pill,false);auto& g=art.g();
         GraphicsPath shape;roundedShape(shape,float(pill.left)+.5f,float(pill.top)+.5f,float(width)-1.f,float(height)-1.f,float(height)-1.f);
         LinearGradientBrush face(PointF(0,float(pill.top)),PointF(0,float(pill.bottom)),
             Color(70,GetRValue(tone),GetGValue(tone),GetBValue(tone)),Color(26,GetRValue(tone),GetGValue(tone),GetBValue(tone)));
@@ -15397,6 +15491,7 @@ struct Window {
         Pen rim(Color(130,GetRValue(tone),GetGValue(tone),GetBValue(tone)),1.f);g.DrawPath(&rim,&shape);
         SolidBrush dot(Color(255,GetRValue(tone),GetGValue(tone),GetBValue(tone)));
         g.FillEllipse(&dot,float(pill.left+s(9)),float(cy)-float(s(3)),float(s(6)),float(s(6)));
+        }
         RECT text=pill;text.left+=s(19);text.right-=s(6);
         friendsText(dc,value,text,friendsFonts.label,mix(tone,RGB(255,255,255),150),DT_LEFT|DT_VCENTER|DT_SINGLELINE);
         return pill;
@@ -15617,7 +15712,7 @@ struct Window {
             const double light=friendsSelectionLight();
             paintWaveSelection(dc,false,body,RGB(226,236,255),light);
             using namespace Gdiplus;
-            Graphics g(dc);smoothDrawing(g);
+            SmoothArt art(dc,{body.left,body.top,body.left+s(10),body.bottom},false);auto& g=art.g();
             GraphicsPath bar;roundedShape(bar,float(body.left+s(3)),float(body.top+s(10)),float(s(4)),float(body.bottom-body.top-s(20)),float(s(4)));
             SolidBrush glow(Color(BYTE(70*light),GetRValue(orange),GetGValue(orange),GetBValue(orange)));
             GraphicsPath wide;roundedShape(wide,float(body.left+s(1)),float(body.top+s(7)),float(s(8)),float(body.bottom-body.top-s(14)),float(s(8)));
@@ -15780,8 +15875,9 @@ struct Window {
             const auto edit=GetDlgItem(friendsWindow,FriendsQuery);
             const bool focus=edit && GetFocus()==edit;
             using namespace Gdiplus;
-            Graphics g(dc);smoothDrawing(g);
             const RECT& r=layout.search;
+            {
+            SmoothArt art(dc,{r.left,r.top,r.right,r.bottom+s(3)},false);auto& g=art.g();
             const float x=float(r.left)+.5f,y=float(r.top)+.5f,w=float(r.right-r.left)-1.f,h=float(r.bottom-r.top)-1.f;
             GraphicsPath shape;roundedShape(shape,x,y,w,h,h);
             {
@@ -15791,6 +15887,7 @@ struct Window {
             SolidBrush face(drawingColor(friendsField()));g.FillPath(&face,&shape);
             LinearGradientBrush rim(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(focus ? 230 : 120),210,228,255),Color(BYTE(focus ? 150 : 60),120,170,230));
             Pen edge(&rim,1.f);g.DrawPath(&edge,&shape);
+            }
             friendsGlyph(dc,4,float(r.left+s(20)),float((r.top+r.bottom)/2),float(s(8)),focus ? ink : mix(muted,ink,80));
             if (focus) {RECT ring=r;xmbFocus(dc,ring,float((r.bottom-r.top)/2));}
         }
@@ -15799,8 +15896,8 @@ struct Window {
         if (const auto [start,share]=friendsScrollSpan(); !empty && share<.999) {
             // A slim XMB scroll rail: a faint track and a lit glass thumb.
             using namespace Gdiplus;
-            Graphics g(dc);smoothDrawing(g);
             const auto rail=friendsRail(layout);
+            SmoothArt art(dc,rail,false);auto& g=art.g();
             const float x=float(rail.left),w=float(rail.right-rail.left),y=float(rail.top),h=float(rail.bottom-rail.top);
             GraphicsPath track;roundedShape(track,x+w*.3f,y,w*.4f,h,w*.4f);
             SolidBrush faintTrack(Color(40,200,220,255));g.FillPath(&faintTrack,&track);
@@ -15817,8 +15914,8 @@ struct Window {
             friendsHalo(dc,cx,cy,s(64)+int(s(6)*breath),RGB(150,190,255),.35+.25*breath);
             {
                 using namespace Gdiplus;
-                Graphics g(dc);smoothDrawing(g);
                 const float r=float(s(36));
+                SmoothArt art(dc,{cx-s(62),cy-s(40),cx+s(62),cy+s(40)},false);auto& g=art.g();
                 GraphicsPath orb;orb.AddEllipse(float(cx)-r,float(cy)-r,r*2,r*2);
                 PathGradientBrush body(&orb);
                 body.SetCenterPoint(PointF(float(cx)-r*.3f,float(cy)-r*.35f));
@@ -18451,7 +18548,7 @@ LRESULT CALLBACK toast_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
         GetClientRect(hwnd,&area);
         try {
             Canvas canvas(dc,area);
-            window->paintToastPopup(canvas.bitmap ? canvas.dc : dc,area,index);
+            window->paintToastPopup(canvas.bitmap ? canvas.dc : dc,area,index,hwnd);
         }
         catch (const std::exception& failure) {std::cerr<<"[launcher:notification] "<<failure.what()<<std::endl;}
         EndPaint(hwnd,&paint);
@@ -18489,6 +18586,10 @@ LRESULT CALLBACK player_card_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM l
         catch (const std::exception& failure) {std::cerr<<"[launcher:card] "<<failure.what()<<std::endl;}
         window->drawingRow=prior;
         EndPaint(hwnd,&paint);
+        // The card repaints often while it animates. Paint its keys right after it, so a busy card
+        // never leaves them waiting as blank boxes.
+        for (HWND child=GetWindow(hwnd,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
+            if (IsWindowVisible(child) && GetUpdateRect(child,nullptr,FALSE)) UpdateWindow(child);
         return 0;
     }
     case WM_DRAWITEM: {
@@ -19045,6 +19146,10 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_PAINT:
             self->paint();
+            // The page repaints often while it animates. Paint any child still waiting right after it,
+            // so the player card and page controls never sit unpainted behind a busy page.
+            for (HWND child=GetWindow(hwnd,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
+                if (IsWindowVisible(child) && GetUpdateRect(child,nullptr,FALSE)) UpdateWindow(child);
             return 0;
         case WM_ERASEBKGND:
             return 1;
