@@ -3853,32 +3853,82 @@ struct Window {
         keyHints(dc,right,height-31,{{L"Enter",L"Open"},{L"Ctrl+K",L"Find"}},1.0);
         paintGamePeek(dc,right,height-42);
     }
+    // Which seasonal touch today has, if any. Shared by the sky and the greeting under the brand.
+    enum class Season { none, snow, fireworks, embers, petals, fireflies };
+    static Season seasonToday(const SYSTEMTIME& today) {
+        if ((today.wMonth==1 && today.wDay==1) || (today.wMonth==10 && today.wDay==20)) return Season::fireworks;
+        if (today.wMonth==12) return Season::snow;
+        if (today.wMonth==10 && today.wDay>=25) return Season::embers;
+        if (today.wMonth==4) return Season::petals;
+        if (today.wMonth==7 || today.wMonth==8) return Season::fireflies;
+        return Season::none;
+    }
+    static std::wstring seasonGreeting(const SYSTEMTIME& today) {
+        if (today.wMonth==1 && today.wDay==1) return L"Happy new year";
+        if (today.wMonth==12 && today.wDay>=24 && today.wDay<=26) return L"Happy holidays";
+        if (today.wMonth==12 && today.wDay==31) return L"Last fight of the year";
+        if (today.wMonth==10 && today.wDay==31) return L"Happy Halloween";
+        if (today.wMonth==10 && today.wDay==20) return L"Happy birthday, OpenKai2";
+        return {};
+    }
+    // Seasonal touches drawn as soft points of light, in keeping with the XMB sky.
     void paintSeasonalSky(HDC dc,int width,int height,double elapsed) {
         SYSTEMTIME today{};
         GetLocalTime(&today);
-        const bool snow=today.wMonth==12;
-        const bool fireworks=(today.wMonth==1 && today.wDay==1) || (today.wMonth==10 && today.wDay==20);
-        if (!snow && !fireworks) return;
+        const auto season=seasonToday(today);
+        if (season==Season::none) return;
         using namespace Gdiplus;
         Graphics art(dc);
         smoothDrawing(art);
-        SolidBrush snowflake(Color(106,237,246,255));
-        if (snow) for (int i=0;i<32;++i) {
-            const float x=float(width*(.06+.89*((i*53)%97)/96.0)+std::sin(elapsed*.55+i)*p(8));
-            const float y=float(height*std::fmod(((i*37)%97)/97.0+elapsed*(.016+.003*(i%4)),1.0));
-            const float r=float(1+i%3)*p(1)*.7f;
-            art.FillEllipse(&snowflake,x-r,y-r,r*2,r*2);
+        const auto unit=[](int i,int a,int b){return double((i*a)%b)/double(b);};
+        const auto glowDot=[&](float x,float y,float r,BYTE alpha,BYTE red,BYTE green,BYTE blue) {
+            SolidBrush halo(Color(BYTE(alpha/4),red,green,blue));art.FillEllipse(&halo,x-r*2.4f,y-r*2.4f,r*4.8f,r*4.8f);
+            SolidBrush core(Color(alpha,red,green,blue));art.FillEllipse(&core,x-r,y-r,r*2,r*2);
+        };
+        if (season==Season::snow) for (int i=0;i<44;++i) {
+            // Three depths: far flakes are small and slow, near ones larger, brighter and quicker.
+            const int depth=i%3;
+            const double speed=.010+.006*depth;
+            const float x=float(width*(.03+.94*unit(i,53,97))+std::sin(elapsed*(.4+.15*depth)+i)*p(6+4*depth));
+            const float y=float(height*std::fmod(unit(i,37,97)+elapsed*speed,1.0));
+            glowDot(x,y,float(p(1))*(.6f+.55f*float(depth)),BYTE(70+40*depth),237,246,255);
         }
-        if (fireworks) for (int burst=0;burst<3;++burst) {
+        if (season==Season::embers) for (int i=0;i<26;++i) {
+            const double life=std::fmod(unit(i,41,89)+elapsed*(.03+.01*(i%3)),1.0);
+            const float x=float(width*(.05+.9*unit(i,59,101))+std::sin(elapsed*.9+i*1.7)*p(10));
+            const float y=float(height*(1.0-life));
+            glowDot(x,y,float(p(1))*(.8f+.4f*float(i%3)),BYTE(150*std::sin(life*3.14159265)),255,BYTE(150-(i%3)*20),60);
+        }
+        if (season==Season::petals) for (int i=0;i<20;++i) {
+            const double fall=std::fmod(unit(i,43,97)+elapsed*(.012+.004*(i%3)),1.0);
+            const float x=float(width*std::fmod(unit(i,61,103)+fall*.18,1.0)+std::sin(elapsed*.8+i)*p(14));
+            const float y=float(height*fall);
+            const float size=float(p(3+i%3));
+            const GraphicsState state=art.Save();
+            art.TranslateTransform(x,y);art.RotateTransform(float(std::fmod(elapsed*40.0+i*37.0,360.0)));
+            SolidBrush petal(Color(BYTE(110),255,196,222));art.FillEllipse(&petal,-size,-size*.45f,size*2,size*.9f);
+            art.Restore(state);
+        }
+        if (season==Season::fireflies) for (int i=0;i<18;++i) {
+            const double blink=.5+.5*std::sin(elapsed*(1.1+.3*(i%4))+i*2.1);
+            const float x=float(width*(.08+.84*unit(i,47,89))+std::sin(elapsed*.35+i)*p(30));
+            const float y=float(height*(.45+.45*unit(i,31,79))+std::cos(elapsed*.3+i*1.3)*p(18));
+            glowDot(x,y,float(p(1))*1.3f,BYTE(40+150*blink*blink),214,255,140);
+        }
+        if (season==Season::fireworks) for (int burst=0;burst<3;++burst) {
             const double phase=elapsed>0.0 ? std::fmod(elapsed+burst*1.5,5.0)/5.0 : .48;
-            const float radius=float(p(106)*phase);
-            const float x=width*(.26f+.25f*burst),y=height*(.16f+.07f*(burst%2));
-            const BYTE alpha=BYTE(118*std::sin(phase*3.14159265));
-            SolidBrush spark(Color(alpha,burst==1 ? 155 : 255,218,burst==1 ? 255 : 160));
+            const double open=1.0-(1.0-phase)*(1.0-phase);
+            const float radius=float(p(106)*open);
+            const float x=width*(.26f+.25f*burst),y=height*(.16f+.07f*(burst%2))+float(p(14)*phase*phase);
+            const BYTE alpha=BYTE(150*std::sin(phase*3.14159265));
+            const BYTE red=burst==1 ? 155 : 255,blue=burst==1 ? 255 : 160;
             for (int i=0;i<16;++i) {
                 const double angle=i*3.14159265/8.0;
                 const float dx=radius*float(std::cos(angle)),dy=radius*float(std::sin(angle));
-                art.FillEllipse(&spark,x+dx,y+dy,float(p(3)),float(p(3)));
+                // A short trail behind each spark, fading toward the centre.
+                Pen trail(Color(BYTE(alpha/3),red,218,blue),float(p(1)));
+                art.DrawLine(&trail,x+dx*.72f,y+dy*.72f,x+dx,y+dy);
+                glowDot(x+dx,y+dy,float(p(1))*1.4f,alpha,red,218,blue);
             }
         }
     }
@@ -3987,6 +4037,11 @@ struct Window {
         }
         paintInfoBar(dc,rightEdge,activeProfile() ? 100 : 72,fade(RGB(200,210,236),enter),accent);
         text(dc,L"OpenKai2",48,30,220,30,fonts.brand,fade(RGB(250,246,236),enter*0.9));
+        if (settings.feature("seasonal_sky")) {
+            SYSTEMTIME day{};GetLocalTime(&day);
+            if (const auto greeting=seasonGreeting(day); !greeting.empty())
+                text(dc,greeting,48,62,320,20,fonts.caption,fade(RGB(255,226,170),enter*0.85),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        }
         if (startupWave && moving) paintColdboot(dc,width,height,accent,fade);
         const auto& categories=waveCategories;
         if (categories.empty()) return;
