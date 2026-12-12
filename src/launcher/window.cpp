@@ -11,6 +11,7 @@
 #include "launcher/session.h"
 #include "launcher/settings.h"
 #include "launcher/online_browser.h"
+#include "launcher/bug_report.h"
 #include "launcher/update.h"
 #include "launcher/version.h"
 #include "speedrun.h"
@@ -386,7 +387,7 @@ enum Id {
     ThemePackSave = 3010, ThemePackLoad, ResetLauncher, CoverGameChoice,
     DiscHealthScan = 3070, DiscHealthB1, DiscHealthB2, DiscHealthB3, OpenPlayStats,
     ProfileShelf2 = 3080, ProfileShelf3, ProfileSeal,
-    WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset, FriendNickname, FriendNote, FriendNoteSave, FriendNoteClear, CopyInviteCode,
+    WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset, FriendNickname, FriendNote, FriendNoteSave, FriendNoteClear, CopyInviteCode, SaveBugReport,
     FeatureSwitchFirst = 3100
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
@@ -1592,6 +1593,7 @@ struct Window {
         {DevStyleReport,L"Copy developer style report",L"developer appearance motion frame theme values"},
         {CopyCreatorCard,L"Copy creator card",L"tag channel link share profile"},
         {OpenLogs, L"Open logs folder", L"diagnostics startup launcher"},
+        {SaveBugReport, L"Save bug report", L"zip logs support diagnostics crash problem issue"},
         {OpenHelp,L"Help & shortcuts",L"guide keyboard getting started support setup"},
         {DiscHealthScan,L"Check game discs",L"iso health check missing verify original region"},
         {CopySetup,L"Copy setup summary",L"support settings report clipboard"},
@@ -7084,6 +7086,7 @@ struct Window {
         hint(HomeControls, L"Change keyboard and controller bindings.");
         hint(HomeSaves, L"Import saves and manage recovery backups.");
         hint(OpenLogs, L"Open launcher and game logs (Ctrl+L).");
+        hint(SaveBugReport, L"Save logs and settings to a zip on this computer. Keys, passwords, friends and file paths are left out, and nothing is sent.");
         hint(SplitImageChoose,L"Choose your own PNG, JPEG or GIF, up to 16 MB. Animated GIFs are supported. You can also drop an image onto this page.");
         hint(SplitNameSave,L"Save this split's name without editing recorded times.");
         hint(SplitStyleReset,L"Restore this row's default name and remove its image. Recorded times and original image files are kept.");
@@ -7260,7 +7263,7 @@ struct Window {
                                                           {OpenHelp,L"Help & shortcuts"},{CopySetup,L"Copy setup summary"},{OpenIsoFolder,L"Open ISO folder"},
                                                           {DiscHealthScan,L"Check discs"},{DiscHealthB1,L"Choose Budokai 1 ISO"},
                                                           {DiscHealthB2,L"Choose Budokai 2 ISO"},{DiscHealthB3,L"Choose Budokai 3 ISO"},
-                                                          {OpenLogs, L"Open logs folder"},
+                                                          {OpenLogs, L"Open logs folder"},{SaveBugReport, L"Save bug report"},
                                                           {OverlayDefaults, L"Reset overlay"},
                                                           {SplitStyleAdd, L"Add split row"},
                                                           {SplitStyleReset, L"Use default"},
@@ -8016,9 +8019,9 @@ struct Window {
                 row({ModResetPolicy,ModCopyAudit,ModOpenBlocked},940);
             }
         } else if(page==helpPage) {
-            const int diagnostics[]={CopySetup,OpenLogs,OpenIsoFolder};
+            const int diagnostics[]={CopySetup,SaveBugReport,OpenLogs,OpenIsoFolder};
             for (int i=0;i<int(std::size(diagnostics));++i) {
-                const auto cell=ui::actionCell(contentLeft+24,std::min(content-48,550),866,i,
+                const auto cell=ui::actionCell(contentLeft+24,std::min(content-48,760),866,i,
                                                int(std::size(diagnostics)),40);
                 position(diagnostics[i],cell.x,cell.y,cell.width,cell.height);
             }
@@ -8500,12 +8503,14 @@ struct Window {
                 position(CheckUpdates, valueLeft, rows + 2 * waveOptionRow + 8, split, 34);
                 position(InstallUpdate, valueLeft + split + 10, rows + 2 * waveOptionRow + 8, valueWidth - split - 10, 34);
                 position(OpenLogs, contentLeft + 24, 590, 170, 34);
+                position(SaveBugReport, contentLeft + 24 + 180, 590, 170, 34);
             } else {
             position(UpdateChannel, grid.x(0), Grid::field(236, 0), grid.column, 34);
             position(AutomaticUpdates, grid.x(1), Grid::field(236, 0), grid.column, 34);
             position(CheckUpdates, grid.x(2), Grid::field(236, 0), half, 34);
             position(InstallUpdate, grid.x(2) + half + 10, Grid::field(236, 0), grid.column - half - 10, 34);
             position(OpenLogs, contentLeft + 20, 470, 170, 34);
+            position(SaveBugReport, contentLeft + 20 + 180, 470, 170, 34);
             }
         } else if (page == colorsPage) {
             const int panelBottom = h - 64, listWidth = std::min(560, content - 40 - 200);
@@ -8974,7 +8979,7 @@ struct Window {
              contentLeft+24,684,content-48,52,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
         panelBox(dc,contentLeft,770,right,910);
         heading(dc,L"Diagnostics",contentLeft+24,786,content-48);
-        text(dc,L"Copy version and launcher settings for a support report, or open the relevant files. Profile names, keys and file paths are excluded from the summary.",
+        text(dc,L"Copy a setup summary, or save a bug report zip with logs and settings on this computer. Keys, passwords, friends, notes and file paths are left out, and nothing is sent.",
              contentLeft+24,824,content-48,38,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
         panelBox(dc,contentLeft,930,right,1190);
         heading(dc,L"Game discs",contentLeft+24,946,content-228);
@@ -9027,14 +9032,84 @@ struct Window {
         CloseClipboard();
         return value;
     }
-    void copySetup() {
+    std::wstring setupSummary() {
         std::wostringstream summary;summary<<L"OpenKai2 v"<<wide(application_version)<<L"\r\n";
         const std::pair<const wchar_t*,int> fields[]={{L"Renderer",Renderer},{L"Presentation limit",Fps},{L"Window mode",WindowMode},
             {L"Aspect ratio",Aspect},{L"Internal resolution",InternalScale},{L"Anti-aliasing",Antialiasing},{L"Filtering",Filtering},
             {L"Upscaling",Upscaler},{L"Audio",Audio},{L"Music",Music},{L"Theme",LauncherTheme}};
         for(const auto& [label,id]:fields)summary<<label<<L": "<<textOf(id)<<L"\r\n";
         summary<<L"Window resolution: "<<settings.width<<L" x "<<settings.height<<L"\r\nGame simulation: 60 FPS\r\nDisc verified: "<<(disc?L"Yes":L"No")<<L"\r\n";
-        const bool copied=copyText(summary.str());status=copied?L"Setup summary copied.":L"Could not access the clipboard.";error=!copied;
+        return summary.str();
+    }
+    void copySetup() {
+        const bool copied=copyText(setupSummary());status=copied?L"Setup summary copied.":L"Could not access the clipboard.";error=!copied;
+    }
+    // Writes a zip of recent logs, the setup summary and a cleaned copy of settings to the
+    // reports folder, then shows it in Explorer. Nothing is uploaded.
+    void saveBugReport() {
+        namespace report=openkai2::launcher::report;
+        std::vector<std::pair<std::string,std::string>> folders;
+        for (const wchar_t* name:{L"USERPROFILE",L"LOCALAPPDATA",L"APPDATA"})
+            if (const wchar_t* value=_wgetenv(name); value && *value) folders.push_back({utf8(value),std::string("%")+utf8(name)+"%"});
+        std::sort(folders.begin(),folders.end(),[](const auto& a,const auto& b){return a.first.size()>b.first.size();});
+        const auto bytes=[](const std::string& text){return std::vector<uint8_t>(text.begin(),text.end());};
+        const auto readText=[](const std::filesystem::path& path,size_t limit){
+            std::ifstream in(path,std::ios::binary);
+            std::string text((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+            return report::tail(std::move(text),limit);
+        };
+        SaveFiles files;
+        const auto stamp=[]{
+            SYSTEMTIME now{};GetLocalTime(&now);
+            wchar_t buffer[32];
+            swprintf(buffer,std::size(buffer),L"%04u%02u%02u-%02u%02u%02u",now.wYear,now.wMonth,now.wDay,now.wHour,now.wMinute,now.wSecond);
+            return std::wstring(buffer);
+        }();
+        files.push_back({"README.txt",bytes("OpenKai2 bug report, made on this computer at "+utf8(stamp)+".\r\n"
+            "It holds the setup summary, recent launcher logs and your settings with keys, passwords, sign-in details, "
+            "friends, notes, profile details and file paths removed. Nothing was sent anywhere; share it only with people you choose.\r\n")});
+        files.push_back({"setup.txt",bytes(report::scrub_folders(utf8(setupSummary()),folders))});
+        std::error_code ignored;
+        if (std::filesystem::is_regular_file(settings_path(),ignored))
+            files.push_back({"settings.txt",bytes(report::scrub_folders(report::redact_settings(readText(settings_path(),512*1024)),folders))});
+        std::vector<std::filesystem::path> logs;
+        std::error_code scanError;
+        for (std::filesystem::directory_iterator file(data_directory()/"logs",scanError),end; !scanError && file!=end; file.increment(scanError)) {
+            std::error_code typeError;
+            const auto extension=file->path().extension().wstring();
+            const auto name=file->path().filename().wstring();
+            if (file->is_regular_file(typeError) && (extension==L".log" || extension==L".txt") &&
+                std::all_of(name.begin(),name.end(),[](wchar_t c){return c>32 && c<127;}))
+                logs.push_back(file->path());
+        }
+        std::sort(logs.begin(),logs.end(),[](const auto& a,const auto& b){
+            std::error_code e1,e2;return std::filesystem::last_write_time(a,e1)>std::filesystem::last_write_time(b,e2);});
+        if (logs.size()>10) logs.resize(10);
+        for (const auto& log:logs)
+            files.push_back({"logs/"+utf8(log.filename().wstring()),bytes(report::scrub_folders(readText(log,256*1024),folders))});
+        const auto folder=data_directory()/"reports";
+        const auto path=folder/(L"openkai2-report-"+stamp+L".zip");
+        try {
+            std::filesystem::create_directories(folder);
+            write_archive(path,files);
+        } catch (const std::exception&) {
+            status=L"The bug report could not be saved.";
+            error=true;
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
+        bool revealed=false;
+        if (const auto item=ILCreateFromPathW(path.c_str())) {
+            revealed=SUCCEEDED(SHOpenFolderAndSelectItems(item,0,nullptr,0));
+            ILFree(item);
+        }
+        if (!revealed) ShellExecuteW(hwnd,L"open",folder.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+        error=false;
+        status=L"Bug report saved with "+std::to_wstring(logs.size())+(logs.size()==1 ? L" log" : L" logs")+
+               L". Private details were left out and nothing was sent.";
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
     }
     void copyTagTool(int action) {
         const auto profile=activeProfile();
@@ -18903,7 +18978,7 @@ struct Window {
                              {RevealSave,L"Show selected save in folder"},{OpenBackups,L"Open saves folder"},
                              {RefreshCurrentPage,L"Refresh saves and backups"}});break;
         case updatesPage: add({{CheckUpdates,L"Check for updates"},{ReleasePage,L"Open release page"},
-                               {CopySetup,L"Copy setup summary"},{OpenLogs,L"Open logs folder"}});break;
+                               {CopySetup,L"Copy setup summary"},{SaveBugReport,L"Save bug report"},{OpenLogs,L"Open logs folder"}});break;
         case controlsPage: add({{SettingsGame,L"Gameplay settings"},{OpenHelp,L"Keyboard shortcuts"}});break;
         case importPage: add({{SourceIso,L"Choose a source disc…"},{SaveReport,L"Save import report"}});break;
         case overlayPage: add({{SplitImageChoose,L"Choose a split image…"}});break;
@@ -18921,7 +18996,7 @@ struct Window {
         case notificationsPage: add({{OpenHistoryAlert,L"Open selected alert"},{CopySelectedAlert,L"Copy selected alert"},{UndoAlertClear,L"Undo cleared alerts"},
                                      {SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
         case helpPage: add({{DiscHealthScan,L"Check all game discs"},{CopySetup,L"Copy setup summary"},
-                            {OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
+                            {SaveBugReport,L"Save bug report"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
         case playStatsPage: add({{OpenAchievements,L"Open achievements"},{OpenOnlinePeople,L"Online players"}});break;
         case achievementsPage: add({{OpenPlayStats,L"Open play history"},{RaRefresh,L"Refresh RetroAchievements"},{RaOpenSet,L"Open achievement set"},
                                     {RaCopyHash,L"Copy verified disc hash"}});break;
@@ -19104,6 +19179,7 @@ struct Window {
             return;
         }
         if(id==CopySetup && notification==BN_CLICKED) {copySetup();return;}
+        if(id==SaveBugReport && notification==BN_CLICKED) {saveBugReport();return;}
         if(id==OpenIsoFolder && notification==BN_CLICKED) {
             if(!settings.iso.empty()) {
                 const auto result=reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",settings.iso.parent_path().c_str(),nullptr,nullptr,SW_SHOWNORMAL));

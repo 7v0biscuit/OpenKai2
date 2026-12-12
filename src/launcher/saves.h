@@ -25,6 +25,8 @@ void delete_card_saves(const std::filesystem::path &card, const std::filesystem:
                        const std::vector<std::string> &names);
 void delete_backup_files(const std::filesystem::path &backups,
                          const std::vector<std::filesystem::path> &files);
+// Writes files to a plain zip at path, checking it reads back the same (used for bug reports).
+void write_archive(const std::filesystem::path &path, const SaveFiles &files);
 void import_save(const std::filesystem::path &card, const std::filesystem::path &source,
                  const std::filesystem::path &backups, bool restore = false);
 bool unlock_card_content(const std::filesystem::path& card,

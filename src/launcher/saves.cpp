@@ -363,6 +363,10 @@ fs::path create_backup(const fs::path &card, const fs::path &backups, const char
     return path;
 }
 }
+void write_archive(const fs::path &path, const SaveFiles &files) {
+    safe_parents(path);
+    write_zip(path, files);
+}
 fs::path backup_card(const fs::path &card, const fs::path &backups) {
     SessionLock session;
     return create_backup(card, backups, "save-");

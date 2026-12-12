@@ -6,6 +6,7 @@
 #include "launcher/controller_navigation.h"
 #include "launcher/frame_trace.h"
 #include "launcher/online_browser.h"
+#include "launcher/bug_report.h"
 #include "speedrun.h"
 #include "launcher/update.h"
 #include "profile_choices.h"
@@ -182,6 +183,28 @@ int main() {
         } cleanup{root};
         fs::create_directories(root);
         put(root/"empty",{});put(root/"abc",{'a','b','c'});
+        {
+            namespace report=openkai2::launcher::report;
+            const std::string ini="version 3\r\niso \"C:/Users/Goku/Games/dbz.iso\"\nimport_iso \"\"\nrenderer \"vulkan\"\n"
+                "retroachievements \"goku\" \"abc123token\" 1\nonline \"Goku\" \"203.0.113.9\" 7000 2\n"
+                "online_room \"Room\" \"hunter2\" 1 \"\"\nonline_keys 0123abcd\nonline_friend_note p f \"Baldy\" \"secret note\"\n"
+                "profile_style \"id9\" 3 4\ngame_tile_cover 2 \"C:/Users/Goku/cover.png\"\n"
+                "overlay_custom 6 1 \"My run\" \"\"\nfeature coldboot 1\n";
+            const auto clean=report::redact_settings(ini);
+            for (const char* leak:{"abc123token","203.0.113.9","hunter2","0123abcd","Baldy","secret note","Goku","id9","My run"})
+                require(clean.find(leak)==std::string::npos,(std::string("A bug report kept a private value: ")+leak).c_str());
+            for (const char* kept:{"version 3\n","iso [set]\n","import_iso [empty]\n","renderer \"vulkan\"\n","online [removed]\n",
+                                   "game_tile_cover 2 [set]\n","overlay_custom 6 1 \"[text]\" \"\"\n","feature coldboot 1\n"})
+                require(clean.find(kept)!=std::string::npos,(std::string("A bug report lost a useful setting: ")+kept).c_str());
+            require(report::scrub_folders("open C:\\USERS\\goku\\AppData\\x.log and c:/users/goku/a",{{"C:/Users/Goku","%USERPROFILE%"}})==
+                        "open %USERPROFILE%\\AppData\\x.log and %USERPROFILE%/a","A bug report kept the Windows user folder");
+            require(report::tail("one\ntwo\nthree\n",8)=="[earlier lines left out]\nthree\n","A long log was not cut on a whole line");
+            const auto zipPath=root/"report.zip";
+            openkai2::launcher::write_archive(zipPath,{{"settings.txt",{'o','k'}},{"logs/startup.log",{'h','i'}}});
+            const auto back=openkai2::launcher::read_save(zipPath);
+            require(back.size()==2 && back[1].name=="logs/startup.log" && back[1].data==std::vector<uint8_t>{'h','i'},
+                    "The bug report zip did not read back");
+        }
         require(openkai2::sha256_file(root/"empty")=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","Empty SHA-256 oracle mismatch");
         require(openkai2::sha256_file(root/"abc")=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","SHA-256 oracle mismatch");
         Settings s;
