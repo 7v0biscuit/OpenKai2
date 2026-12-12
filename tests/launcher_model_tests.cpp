@@ -339,6 +339,12 @@ int main() {
         require(read.gameCovers[2]==s.gameCovers[2] && read.gameCovers[1].empty(),
                 "Independent tile art did not round-trip");
         require(!read.autoBackups && read.backupInterval==2,"The backup interval and enabled flag did not round-trip independently");
+        {
+            std::ifstream settingsFile(root / "settings.ini");
+            const std::string contents((std::istreambuf_iterator<char>(settingsFile)), {});
+            require(contents.find("\nauto_backups 0\nbackup_interval 2\n")!=std::string::npos,
+                    "Scheduled backups changed the legacy auto_backups row used by companion games");
+        }
         require(read.continue_game()==2 && read.gameTime[2].seconds==125 && read.gameTime[2].sessions==1,
                 "The last game and per-game play time did not round-trip");
         auto perGame=read;

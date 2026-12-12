@@ -338,10 +338,12 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> s.volume;
         else if (key == "auto_backups") {
             row >> s.autoBackups;
-            unsigned interval = 0;
-            if (row >> interval && interval <= 2)
-                s.backupInterval = interval;
+            // Accept autosave settings written by earlier development builds.
+            if (row && !row.eof() && (row >> std::ws, !row.eof()))
+                row >> s.backupInterval;
         }
+        else if (key == "backup_interval")
+            row >> s.backupInterval;
         else if (key == "auto_updates")
             row >> s.autoUpdates;
         else if (key == "discord_presence")
@@ -702,7 +704,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         << "\nantialiasing " << s.antialiasing << "\ntexture_filter " << s.textureFilter
         << "\nupscaler " << s.upscaler << "\naspect " << s.aspect << "\ninternal_scale " << s.internalScale << "\ngraphics_profile 2" << "\nhd_textures " << s.hdTextures << "\nmusic " << s.music << "\nvsync " << s.vsync
         << "\naudio " << s.audio << "\nvolume " << s.volume << "\ncpu_difficulty " << s.cpuDifficulty
-        << "\nauto_backups " << s.autoBackups << ' ' << s.backupInterval << "\nauto_updates " << s.autoUpdates
+        << "\nauto_backups " << s.autoBackups << "\nbackup_interval " << s.backupInterval << "\nauto_updates " << s.autoUpdates
         << "\nupdate_channel " << s.updateChannel << "\nrenderer " << std::quoted(s.renderer)
         << "\ndiscord_presence " << s.discordPresence
         << "\ndiscord_launcher_activity " << s.discordLauncherActivity
