@@ -394,7 +394,8 @@ enum Id {
     FeatureSwitchFirst = 3100,
     // Ids after the feature switch block, so the two ranges never meet.
     OpenGettingStarted = 3200, StartStep1, StartStep2, StartStep3, StartStep4, StartStep5, HideGettingStarted,
-    MarkMatchWon, MarkMatchLost, OpenTournament, TournamentNames, TournamentStart, TournamentShuffle, TournamentClear
+    MarkMatchWon, MarkMatchLost, OpenTournament, TournamentNames, TournamentStart, TournamentShuffle, TournamentClear,
+    OpenSettingsHistory, HistoryOpenSetting, HistoryShowAll, HistoryClear
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
 constexpr bool isFeatureSwitch(int id) {return id>=FeatureSwitchFirst && id<FeatureSwitchFirst+int(feature_count);}
@@ -403,7 +404,7 @@ constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, sav
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
               profilePage = 12, finderPage = 13, notificationsPage=14, helpPage=15, playerPage=16, wavePage=17, achievementsPage=18, playersPage=19, hostPage=20, friendsPage=21,
               displaySettingsPage=22, graphicsSettingsPage=23, gameSettingsPage=24, launcherSettingsPage=25,
-              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30, profileSetupPage=31, profileGalleryPage=32, moderationPage=33, appearancePage=34, playStatsPage=35, screenshotsPage=36, gettingStartedPage=37, tournamentPage=38;
+              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30, profileSetupPage=31, profileGalleryPage=32, moderationPage=33, appearancePage=34, playStatsPage=35, screenshotsPage=36, gettingStartedPage=37, tournamentPage=38, settingsHistoryPage=39;
 constexpr std::array settingsDestinations{settingsPage,displaySettingsPage,graphicsSettingsPage,gameSettingsPage,launcherSettingsPage};
 constexpr std::array profileDestinations{profilePage,profilePicturePage,profileAboutPage,profilePrivacyPage,profileUsersPage};
 bool isSettingsPage(int value) {return value==settingsPage || (value>=displaySettingsPage && value<=launcherSettingsPage);}
@@ -1410,7 +1411,7 @@ struct Window {
     unsigned launchState = 0;
     int pageScroll=0, laidOutPage=-1, wheelRemainder=0;
     int contentLeft=defaultContentInset, margin=defaultContentInset, shellHeader=defaultHeader;
-    std::array<int,tournamentPage+1> pageScrollPositions{};
+    std::array<int,settingsHistoryPage+1> pageScrollPositions{};
     std::array<int,moderationPage+1> pageFocusPositions{};
     ULONGLONG scrollActiveAt=0;
     int scrollDragOffset=0;
@@ -1610,6 +1611,7 @@ struct Window {
         {OpenPlayStats,L"Play history",L"game stats playtime hours sessions last played"},
         {ShareMatchCard,L"Share match card",L"match card image share rival opponent picture vs"},
         {OpenScreenshots,L"Screenshots",L"gallery pictures captures images photos in game quick menu"},
+        {OpenSettingsHistory,L"Settings history",L"changelog changes undo what changed before after log options"},
         {OpenTournament,L"Local tournament",L"bracket knockout couch party friends local cup elimination"},
         {OpenGettingStarted,L"Getting started",L"first launch setup guide steps new tutorial begin"},
         {OpenWaveHome,L"Wave home",L"home menu ps3 wave bar categories"}
@@ -1909,7 +1911,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == screenshotsPage ? screenshotsHeight() : page == gettingStartedPage ? 760 : page == tournamentPage ? tournamentHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == screenshotsPage ? screenshotsHeight() : page == gettingStartedPage ? 760 : page == tournamentPage ? tournamentHeight() : page == settingsHistoryPage ? settingsHistoryHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236+(friendNotesShown() ? friendNotesBlock : 0)+(headToHeadShown() ? headToHeadBlock : 0) : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -2498,7 +2500,7 @@ struct Window {
     int p(int n) const { return MulDiv(n, int(dpi), 96); }
     int unscale(int n) const { return MulDiv(n, 96, int(dpi)); }
     int navigationPage() const {
-        return page == wavePage || page == achievementsPage || page == playStatsPage || page == screenshotsPage || page == gettingStartedPage || page == tournamentPage ? 0 : page == helpPage ? helpOrigin : (page==developerPage || page==moderationPage) ? developerOrigin : page==appearancePage ? appearanceOrigin : page==profileSetupPage ? setupOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
+        return page == wavePage || page == achievementsPage || page == playStatsPage || page == screenshotsPage || page == gettingStartedPage || page == tournamentPage ? 0 : page == settingsHistoryPage ? settingsPage : page == helpPage ? helpOrigin : (page==developerPage || page==moderationPage) ? developerOrigin : page==appearancePage ? appearanceOrigin : page==profileSetupPage ? setupOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
                isProfilePage(page) || page==profileGalleryPage ? profileNavigation : page == playerPage ? playerNavigation : page == importPage ? modsPage : page == overlayPage ? speedrunPage : page == tabsPage || page == colorsPage || isSettingsPage(page) ? settingsPage : page;
     }
     std::vector<int> visibleTabs() const {
@@ -2664,6 +2666,7 @@ struct Window {
                                       {SettingsGraphics,L"Graphics",L"Renderer, upscaling and image effects.",SettingsTab},
                                       {SettingsGame,L"Game",L"Difficulty, textures and music.",SettingsTab},
                                       {SettingsLauncher,L"Launcher",L"Layouts, theme, colors and tab order.",SettingsTab},
+                                      {OpenSettingsHistory,L"Settings history",L"What changed and when, setting by setting.",SettingsTab},
                                       {OpenHelp,L"Help & shortcuts",L"Controls, setup and support tools.",OpenHelp}}},
             {UpdatesTab,L"Updates",{{UpdatesTab,L"System update",L"Channel, checks and installs.",UpdatesTab},
                                     {ReleaseNotes,L"Release notes",L"Open this version's notes in your browser.",UpdatesTab},
@@ -2850,8 +2853,8 @@ struct Window {
     static constexpr const wchar_t* pageTitles[]={L"Play",L"Online",L"Speedrun",L"Mods",L"Saves & backups",L"Settings",
         L"Updates",L"Controls",L"Import tool",L"Speedrun overlay",L"Arrange tabs",L"Theme colors",L"Profile",L"Find an action",L"Notifications",L"Help & shortcuts",L"Player profile",L"Home",L"Achievements",L"Online Players",L"Host & Direct Join",L"Friends",
         L"Display settings",L"Graphics settings",L"Game settings",L"Launcher settings",
-        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio",L"Create a profile",L"Card design gallery",L"Moderation",L"Appearance Studio",L"Play history",L"Screenshots",L"Getting started",L"Local tournament"};
-    static_assert(std::size(pageTitles)==tournamentPage+1);
+        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio",L"Create a profile",L"Card design gallery",L"Moderation",L"Appearance Studio",L"Play history",L"Screenshots",L"Getting started",L"Local tournament",L"Settings history"};
+    static_assert(std::size(pageTitles)==settingsHistoryPage+1);
     const wchar_t* pageTitle(int index) const {
         if (index==onlinePage && waveStyle()) return L"Rooms";
         if (index==finderPage && contextualFinder) return L"Page actions";
@@ -2966,7 +2969,7 @@ struct Window {
     void waveBack() {
         if (networkPage(page) && room) {
             closeRoom(roomHost ? L"Room closed." : L"Stopped joining.");
-        } else if (page==playStatsPage || page==screenshotsPage || page==gettingStartedPage || page==tournamentPage || page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage || page==moderationPage || page==appearancePage || page==profileSetupPage || page==profileGalleryPage ||
+        } else if (page==playStatsPage || page==screenshotsPage || page==gettingStartedPage || page==tournamentPage || page==settingsHistoryPage || page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage || page==moderationPage || page==appearancePage || page==profileSetupPage || page==profileGalleryPage ||
                    isProfilePage(page) || page==importPage || page==overlayPage || page==tabsPage) navigateBack();
         else if(page==colorsPage)command(CloseColors,BN_CLICKED);
         else openWaveHome();
@@ -7200,7 +7203,7 @@ struct Window {
         if (page < pageCount && page != savesPage && page != controlsPage)
             return false;
         navigatingBack = true;
-        page=page==playStatsPage || page==screenshotsPage ? playStatsReturn : page==gettingStartedPage ? startReturn : page==tournamentPage ? tournamentReturn : page==helpPage ? helpReturnPage : (page==developerPage || page==moderationPage) ? developerReturnPage : page==appearancePage ? appearanceReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage :
+        page=page==playStatsPage || page==screenshotsPage ? playStatsReturn : page==gettingStartedPage ? startReturn : page==tournamentPage ? tournamentReturn : page==settingsHistoryPage ? settingHistoryReturn : page==helpPage ? helpReturnPage : (page==developerPage || page==moderationPage) ? developerReturnPage : page==appearancePage ? appearanceReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage :
              isProfilePage(page) ? profileReturnPage : page==playerPage ? playerReturnPage :
              page==notificationsPage ? notificationsReturnPage : navigationPage();
         if (waveStyle() && page == 0) { page = wavePage; waveEnter = 0.0; }
@@ -7368,6 +7371,7 @@ struct Window {
                                                           {StartStep5, L"Play"},{HideGettingStarted, L"Hide getting started"},
                                                           {MarkMatchWon, L"I won the last"},{MarkMatchLost, L"I lost the last"},
                                                           {TournamentStart, L"Start bracket"},{TournamentShuffle, L"Shuffle"},{TournamentClear, L"Clear"},
+                                                          {HistoryOpenSetting, L"Go to setting"},{HistoryShowAll, L"Show all"},{HistoryClear, L"Clear history"},
                                                           {OverlayDefaults, L"Reset overlay"},
                                                           {SplitStyleAdd, L"Add split row"},
                                                           {SplitStyleReset, L"Use default"},
@@ -8125,6 +8129,14 @@ struct Window {
                 row({DevRoomAdmission,DevRotateRoomInvites,DevCloseWaitingRoom},894);
                 row({ModResetPolicy,ModCopyAudit,ModOpenBlocked},940);
             }
+        } else if(page==settingsHistoryPage) {
+            const int inner=content-48;
+            const bool filtered=settingHistoryFilter!=0;
+            if (filtered) {
+                position(HistoryOpenSetting,contentLeft+24+inner-3*132-12,historyTop+12,132,32);
+                position(HistoryShowAll,contentLeft+24+inner-2*132-6,historyTop+12,132,32);
+            }
+            position(HistoryClear,contentLeft+24+inner-132,historyTop+12,132,32);
         } else if(page==tournamentPage) {
             const int inner=content-48;
             position(TournamentNames,contentLeft+34,166,inner-3*130-30,38);
@@ -9016,6 +9028,7 @@ struct Window {
         case helpPage: return {L"F1 · Help",muted};
         case playStatsPage: return {L"Local history",muted};
         case screenshotsPage: return {counted(screenshots.size(),L"picture",L"pictures"),muted};
+        case settingsHistoryPage: return {counted(shownSettingChanges().size(),L"change",L"changes"),muted};
         case tournamentPage: {
             const auto champion=tournament.champion();
             if (!champion.empty()) return {L"Champion: "+wide(champion),gold};
@@ -9063,10 +9076,11 @@ struct Window {
             L"Compare playtime and sessions across all five titles.",
             L"Pictures from the in-game quick menu and match cards, newest first.",
             L"Five short steps to set OpenKai2 up the way you like.",
-            L"A knockout bracket for couch nights. Everything stays on this PC."};
+            L"A knockout bracket for couch nights. Everything stays on this PC.",
+            L"What you changed in Settings and when. Click a change to see that setting's history."};
         static_assert(std::size(subtitles)==std::size(pageTitles));
         const RECT tile{p(contentLeft),p(28),p(contentLeft+40),p(68)};
-        const int icon=page==achievementsPage ? OpenAchievements : page==playStatsPage ? HistoryIcon : page==screenshotsPage ? CameraIcon : page==gettingStartedPage ? OpenHelp : page==tournamentPage ? OpenAchievements : page==appearancePage ? PaletteIcon : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
+        const int icon=page==achievementsPage ? OpenAchievements : page==playStatsPage ? HistoryIcon : page==screenshotsPage ? CameraIcon : page==gettingStartedPage ? OpenHelp : page==tournamentPage ? OpenAchievements : page==settingsHistoryPage ? HistoryIcon : page==appearancePage ? PaletteIcon : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
             PlayTab+(page==controlsPage || page==savesPage ? page : navigationPage());
         const double enter=waveStyle() ? pageEnter() : 1.0,later=waveStyle() ? pageEnter(90.0) : 1.0;
         if(waveStyle()) {
@@ -10298,6 +10312,195 @@ struct Window {
             GraphicsPath bar;roundedShape(bar,x+float(p(6)),y+inset,edge,h-2*inset,edge);
             SolidBrush accent(Color(BYTE(240*amount),GetRValue(orange),GetGValue(orange),GetBValue(orange)));
             g.FillPath(&accent,&bar);
+        }
+    }
+    // Settings history: what each setting showed before and after a change, newest first, kept on this PC.
+    struct SettingChange { int64_t at=0; int id=0; std::wstring label,before,after; };
+    std::vector<SettingChange> settingChanges;
+    std::map<int,std::wstring> settingShown;
+    bool settingChangesLoaded=false;
+    int settingHistoryFilter=0,settingHistoryReturn=wavePage;
+    unsigned settingWatchTick=0;
+    static constexpr size_t settingChangeLimit=200;
+    static constexpr int historyTop=124,historyRow=70;
+    std::filesystem::path settingHistoryPath() const {return data_directory()/"settings-history.txt";}
+    std::wstring fieldShown(int id) const {
+        const auto found=controls.find(id);
+        if (found==controls.end() || !found->second) return {};
+        const HWND control=found->second;
+        wchar_t kind[32]{};GetClassNameW(control,kind,32);
+        if (_wcsicmp(kind,L"COMBOBOX")==0) {
+            const auto index=SendMessageW(control,CB_GETCURSEL,0,0);
+            if (index<0) return {};
+            const auto length=SendMessageW(control,CB_GETLBTEXTLEN,index,0);
+            if (length<=0 || length>200) return {};
+            std::wstring value(size_t(length)+1,L'\0');
+            SendMessageW(control,CB_GETLBTEXT,index,reinterpret_cast<LPARAM>(value.data()));
+            value.resize(size_t(length));
+            return value;
+        }
+        if (_wcsicmp(kind,TRACKBAR_CLASSW)==0) return std::to_wstring(SendMessageW(control,TBM_GETPOS,0,0));
+        return {};
+    }
+    static int settingSection(int id) {
+        for (size_t section=0;section<settingsFields.size();++section)
+            if (std::find(settingsFields[section].begin(),settingsFields[section].end(),id)!=settingsFields[section].end()) return int(section);
+        return -1;
+    }
+    std::wstring settingLabel(int id) const {
+        for (const auto& action:actions) if (action.id==id && action.settingsPage) return sentenceCase(action.name);
+        return {};
+    }
+    void loadSettingChanges() {
+        if (settingChangesLoaded) return;
+        settingChangesLoaded=true;
+        std::ifstream in(settingHistoryPath(),std::ios::binary);
+        std::string line;
+        while (std::getline(in,line) && settingChanges.size()<settingChangeLimit) {
+            if (!line.empty() && line.back()=='\r') line.pop_back();
+            std::vector<std::string> parts;
+            size_t start=0;
+            for (size_t tab=line.find('\t');;tab=line.find('\t',start)) {
+                parts.push_back(line.substr(start,tab==std::string::npos ? std::string::npos : tab-start));
+                if (tab==std::string::npos) break;
+                start=tab+1;
+            }
+            if (parts.size()!=5) continue;
+            SettingChange change;
+            try {change.at=std::stoll(parts[0]);change.id=std::stoi(parts[1]);} catch (...) {continue;}
+            if (settingSection(change.id)<0) continue;
+            change.label=wide(parts[2]);change.before=wide(parts[3]);change.after=wide(parts[4]);
+            settingChanges.push_back(std::move(change));
+        }
+    }
+    void saveSettingChanges() {
+        std::error_code ignored;
+        if (settingChanges.empty()) {std::filesystem::remove(settingHistoryPath(),ignored);return;}
+        std::filesystem::create_directories(settingHistoryPath().parent_path(),ignored);
+        std::ofstream out(settingHistoryPath(),std::ios::binary|std::ios::trunc);
+        const auto clean=[](const std::wstring& value){auto text=utf8(value);std::replace(text.begin(),text.end(),'\t',' ');std::replace(text.begin(),text.end(),'\n',' ');return text;};
+        for (const auto& change:settingChanges)
+            out<<change.at<<'\t'<<change.id<<'\t'<<clean(change.label)<<'\t'<<clean(change.before)<<'\t'<<clean(change.after)<<'\n';
+    }
+    // Compares what each setting shows now with the last look. Only changes made on a settings page are written down.
+    void watchSettings() {
+        if (controls.empty() || ++settingWatchTick%8) return;
+        const bool record=isSettingsPage(page) || page==colorsPage;
+        bool changed=false;
+        for (const auto& fields:settingsFields)
+            for (const int id:fields) {
+                auto now=fieldShown(id);
+                if (now.empty()) continue;
+                auto& last=settingShown[id];
+                if (last==now) continue;
+                if (record && !last.empty()) {
+                    loadSettingChanges();
+                    settingChanges.insert(settingChanges.begin(),{int64_t(std::time(nullptr)),id,settingLabel(id),last,now});
+                    if (settingChanges.size()>settingChangeLimit) settingChanges.resize(settingChangeLimit);
+                    changed=true;
+                }
+                last=std::move(now);
+            }
+        if (changed) {
+            saveSettingChanges();
+            if (page==settingsHistoryPage) {layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);}
+        }
+    }
+    std::vector<const SettingChange*> shownSettingChanges() const {
+        std::vector<const SettingChange*> rows;
+        for (const auto& change:settingChanges)
+            if (!settingHistoryFilter || change.id==settingHistoryFilter) rows.push_back(&change);
+        return rows;
+    }
+    void openSettingsHistory(int filter=0) {
+        loadSettingChanges();
+        settingHistoryFilter=filter;
+        if (page!=settingsHistoryPage) {
+            settingHistoryReturn=page==finderPage ? finderReturnPage : page;
+            page=settingsHistoryPage;
+        }
+        pageScroll=0;
+        layout();
+        refreshEnabled();
+        (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+    }
+    int settingsHistoryHeight() const {
+        const auto count=int(shownSettingChanges().size());
+        return historyTop+(count ? 56+count*historyRow+8 : 200)+24;
+    }
+    bool settingsHistoryClick(int x,int y) {
+        RECT client{};GetClientRect(hwnd,&client);
+        const int content=unscale(client.right)-contentLeft-margin;
+        const int cx=unscale(x),cy=unscale(y)-shellHeader+pageScroll;
+        if (unscale(y)<shellHeader || cx<contentLeft+16 || cx>contentLeft+content-16) return false;
+        const auto rows=shownSettingChanges();
+        for (size_t i=0;i<rows.size();++i) {
+            const int top=historyTop+56+int(i)*historyRow;
+            if (cy<top || cy>=top+historyRow-8) continue;
+            openSettingsHistory(settingHistoryFilter ? 0 : rows[i]->id);
+            return true;
+        }
+        return false;
+    }
+    void settingsHistoryAction(int id) {
+        if (id==HistoryClear) {
+            if (settingHistoryFilter)
+                settingChanges.erase(std::remove_if(settingChanges.begin(),settingChanges.end(),[&](const auto& change){return change.id==settingHistoryFilter;}),settingChanges.end());
+            else settingChanges.clear();
+            saveSettingChanges();
+            status=L"Settings history cleared.";error=false;
+            openSettingsHistory(0);
+        } else if (id==HistoryShowAll) openSettingsHistory(0);
+        else if (id==HistoryOpenSetting && settingHistoryFilter) {
+            for (size_t i=0;i<actions.size();++i)
+                if (actions[i].id==settingHistoryFilter && actions[i].settingsPage) {
+                    const auto query=searchText(actions[i].name);
+                    page=actions[i].settingsPage;
+                    restoringSettingsQuery=true;
+                    SetWindowTextW(controls[SettingsSearch],query.c_str());
+                    restoringSettingsQuery=false;
+                    layout();
+                    focusControl(IsWindowEnabled(controls[settingHistoryFilter]) ? settingHistoryFilter : int(SettingsSearch));
+                    return;
+                }
+        }
+    }
+    void paintSettingsHistory(HDC dc,int content) {
+        const int left=contentLeft+24,width=content-48,right=contentLeft+content-24;
+        static constexpr const wchar_t* sections[]{L"Display",L"Graphics",L"Game",L"Launcher"};
+        static constexpr COLORREF tones[]{RGB(96,170,255),RGB(176,140,255),RGB(255,150,80),RGB(80,214,200)};
+        const auto rows=shownSettingChanges();
+        const int bottom=historyTop+(rows.empty() ? 200 : 56+int(rows.size())*historyRow+8);
+        panelBox(dc,contentLeft,historyTop,contentLeft+content,bottom);
+        auto heading=settingHistoryFilter ? L"Changes to "+settingLabel(settingHistoryFilter) : std::wstring(L"All changes");
+        std::transform(heading.begin(),heading.end(),heading.begin(),[](wchar_t c){return wchar_t(std::towupper(c));});
+        caps(dc,heading,left,historyTop+18,width-400);
+        if (rows.empty()) {
+            waveEmpty(dc,contentLeft,contentLeft+content,historyTop+30,bottom,L"No changes yet",
+                      L"Changes you make in Settings show up here with the time and the old value.",int(SettingsTab));
+            return;
+        }
+        for (size_t i=0;i<rows.size();++i) {
+            const auto& change=*rows[i];
+            const int y=historyTop+56+int(i)*historyRow;
+            const double rise=waveStyle() ? pageEnter(std::min(400.0,30.0*double(i))) : 1.0;
+            const int lift=int(std::lround(8.0*(1.0-rise)));
+            xmbRowGlass(dc,pixels({left-8,y+lift,width+16,historyRow-8}),(i==0 ? 0.85 : 0.4)*rise,i==0);
+            const int section=std::max(0,settingSection(change.id));
+            const COLORREF tone=tones[section];
+            xmbStatusDisc(dc,left+14,y+lift+(historyRow-8)/2,6,true,tone);
+            const int textLeft=left+36,textWidth=width-36-260;
+            const auto label=settingLabel(change.id);
+            text(dc,!label.empty() ? label : change.label.empty() ? std::wstring(L"Setting") : change.label,textLeft,y+lift+8,textWidth,28,fonts.display,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const int beforeWidth=std::min(textWidth/2-20,measure(dc,change.before,fonts.caption)+4);
+            text(dc,change.before,textLeft,y+lift+38,beforeWidth,20,fonts.caption,faint,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            text(dc,L"→",textLeft+beforeWidth+6,y+lift+37,24,20,fonts.caption,tone,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
+            text(dc,change.after,textLeft+beforeWidth+34,y+lift+38,textWidth-beforeWidth-34,20,fonts.body,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const auto pill=xmbPill(dc,p(right),p(y+lift+22),sections[section],tone);
+            auto when=playedText(change.at);
+            if (when.rfind(L"Played ",0)==0) when=when.substr(7);
+            text(dc,when,right-240,y+lift+38,240,20,fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+            (void)pill;
         }
     }
     // Local tournament: a knockout bracket saved beside the settings, never sent anywhere.
@@ -13743,6 +13946,8 @@ struct Window {
                 paintGettingStarted(memory,content);
             } else if(page==tournamentPage) {
                 paintTournament(memory,content);
+            } else if(page==settingsHistoryPage) {
+                paintSettingsHistory(memory,content);
             } else if (page == 0) {
                 paintPlay(memory, content);
                 paintHeader(memory, w, content);
@@ -15947,6 +16152,7 @@ struct Window {
         if (settings.cardAccent && shownAccent()!=appliedAccent) restyle();
         if (sessionRecap && page==wavePage && !animateAmbient() && motionTicks()-sessionRecap->shown>=sessionRecapLife) InvalidateRect(hwnd,nullptr,FALSE);
         if (page==screenshotsPage && screenshotsPending) {pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);}
+        watchSettings();
         if(minute!=displayedMinute) {if(waveStyle() && settings.waveSky==0 && minute%60==0 && displayedMinute!=~0u)restyle();displayedMinute=minute;RECT header{};GetClientRect(hwnd,&header);header.bottom=p(shellHeader);(pageDirty=true),InvalidateRect(hwnd,&header,FALSE);}
         slowTick = GetTickCount64();
         onlineTick();
@@ -19899,6 +20105,7 @@ struct Window {
                                      {SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
         case helpPage: add({{DiscHealthScan,L"Check all game discs"},{CopySetup,L"Copy setup summary"},
                             {SaveBugReport,L"Save bug report"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
+        case settingsHistoryPage: add({{HistoryShowAll,L"Show every change"},{HistoryClear,L"Clear settings history"},{SettingsDisplay,L"Display settings"}});break;
         case tournamentPage: add({{TournamentStart,L"Start the bracket in this order"},{TournamentShuffle,L"Shuffle players and start"},{TournamentClear,L"Clear the bracket"}});break;
         case gettingStartedPage: add({{StartStep1,L"Create or open your profile"},{StartStep2,L"Choose a disc image"},{StartStep3,L"Check your controls"},
                                       {StartStep4,L"Pick a graphics look"},{StartStep5,L"Play your first match"},{HideGettingStarted,L"Hide getting started"}});break;
@@ -19917,7 +20124,7 @@ struct Window {
                                             {DevMuteInviteSender,L"Mute next invite sender"},{DevClearInviteMutes,L"Clear sender mutes"}});
             break;
         default:
-            if (isSettingsPage(page)) add({{OpenAppearance,L"Appearance Studio"},{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"},{RedoSettings,L"Redo settings change"}});
+            if (isSettingsPage(page)) add({{OpenSettingsHistory,L"Settings history"},{OpenAppearance,L"Appearance Studio"},{FocusOnlineSearch,L"Find settings on this page"},{UndoSettings,L"Undo last settings change"},{RedoSettings,L"Redo settings change"}});
             break;
         }
         if (networkPage(page) || page==notificationsPage) add({{OpenGuide,L"Messages"},{OpenModeration,L"Moderation"}});
@@ -20172,6 +20379,8 @@ struct Window {
         }
         if (id==OpenGettingStarted && notification==BN_CLICKED) {openGettingStarted();return;}
         if (id==OpenTournament && notification==BN_CLICKED) {openTournament();return;}
+        if (id==OpenSettingsHistory && notification==BN_CLICKED) {openSettingsHistory();return;}
+        if ((id==HistoryOpenSetting || id==HistoryShowAll || id==HistoryClear) && notification==BN_CLICKED) {settingsHistoryAction(id);return;}
         if ((id==TournamentStart || id==TournamentShuffle || id==TournamentClear) && notification==BN_CLICKED) {tournamentAction(id);return;}
         if ((id==MarkMatchWon || id==MarkMatchLost) && notification==BN_CLICKED) {markLastMatch(id==MarkMatchWon ? 1u : 2u);return;}
         if (id>=StartStep1 && id<=StartStep5 && notification==BN_CLICKED) {startStep(id-StartStep1);return;}
@@ -22855,6 +23064,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             if (self->signingIn) { self->signInClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0; }
             if (self->page == wavePage) { self->waveClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0; }
             if (self->page == screenshotsPage && self->screenshotClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
+            if (self->page == settingsHistoryPage && self->settingsHistoryClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
             if (self->page == tournamentPage && self->tournamentClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
             if (self->page == playStatsPage && self->matchListClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
             if (self->waveStyle() && GET_Y_LPARAM(lp) < self->p(std::min(62,self->shellHeader)) &&
