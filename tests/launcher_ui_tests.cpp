@@ -1463,11 +1463,14 @@ int main(int argc,char** argv) {
                     choose(fps,3);
                     require(saved().fps==120 && saved().volume==67,"Changing FPS rewrote a custom volume");
                     choose(gamePicker,3);
-                    auto game=saved();
-                    require(game.gameplay==3 && game.displayGame==3 && game.fps==117 && game.width==1440 &&
+                    wait_until([&] {
+                        const auto game=saved();
+                        return game.gameplay==3 && game.displayGame==3 && game.fps==117 && game.width==1440 &&
                             game.highFrameRate==3 && SendMessageW(ctl(fps),CB_GETCURSEL,0,0)!=CB_ERR &&
                             SendMessageW(ctl(resolution),CB_GETCURSEL,0,0)!=CB_ERR &&
-                            SendMessageW(ctl(highRate),CB_GETCURSEL,0,0)==2,"Custom display preset was not applied");
+                            SendMessageW(ctl(highRate),CB_GETCURSEL,0,0)==2;
+                    },"Custom display preset was not applied");
+                    auto game=saved();
                     command(1202);
                     choose(aa,1);
                     require(saved().antialiasing==1 && saved().fps==117,"A custom preset prevented a graphics edit");
@@ -1519,6 +1522,18 @@ int main(int argc,char** argv) {
                     command(undo);
                     require(saved().feature("wave_speed")==0 && SendMessageW(slider,TBM_GETPOS,0,0)==2,
                             "Undo did not restore Wave speed and its slider");
+                    const auto beforeScan=saved();
+                    command(3070);
+                    wait_until([&] {
+                        SendMessageW(window,WM_VSCROLL,SB_BOTTOM,0);
+                        return IsWindowVisible(ctl(3071)) && IsWindowVisible(ctl(3072)) && IsWindowVisible(ctl(3073));
+                    },"Disc health did not expose a picker for each title");
+                    const auto afterScan=saved();
+                    require(afterScan.iso==beforeScan.iso && afterScan.budokai1Iso==beforeScan.budokai1Iso &&
+                            afterScan.importIso==beforeScan.importIso,"Checking disc health changed saved ISO paths");
+                    command(3074);
+                    wait_until([&]{return !IsWindowVisible(ctl(3071));},
+                               "Play history did not open its own launcher page");
                 } catch (...) {failure=std::current_exception();}
                 if (window) PostMessageW(window,WM_CLOSE,0,0);
             });

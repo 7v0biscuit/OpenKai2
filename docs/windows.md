@@ -678,7 +678,8 @@ Each notification filter remembers your selected alert and list position for the
 current launcher session.
 
 - Hold **F2** or the **right stick button** on an XMB game tile to see its play
-  time, last session and trophies.
+  time, last session and trophies. Open **Game → Play history** for a comparison
+  of playtime across titles.
 - **Ctrl+Page Up / Page Down:** move between visible dock tabs in your chosen order.
 - **Ctrl+Home / End:** scroll to the top or bottom; text fields keep their normal caret shortcuts.
 - **Ctrl+R** refreshes Saves, Mods, Online, or Achievements. On Updates, it checks for a new release.
@@ -691,6 +692,10 @@ current launcher session.
 - **Ctrl+Shift+Z:** redo a preference change. Up to 16 changes are remembered per launcher session.
 - **F11:** fullscreen the launcher, or return to a window. The window keeps its size and position.
 - **Escape:** cancel a control binding without changing it.
+
+In **Help → Game discs**, choose **Check discs** to check your Budokai 1, 2
+and 3 disc images. Each game has its own button for selecting a replacement
+USA ISO.
 
 Help includes **Copy setup summary**, **Open logs folder** and **Open ISO folder**.
 The copied summary contains the app version and launcher settings. It excludes

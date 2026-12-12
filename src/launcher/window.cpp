@@ -384,6 +384,7 @@ enum Id {
     CopyPublicProfile, SceneChoice, SceneApply, SceneShuffle, SceneNextBall, SceneUseProfileAccent, SceneUndo, GalleryFrame,
     ContinueGame = 3000,
     ThemePackSave = 3010, ThemePackLoad, ResetLauncher, CoverGameChoice,
+    DiscHealthScan = 3070, DiscHealthB1, DiscHealthB2, DiscHealthB3, OpenPlayStats,
     FeatureSwitchFirst = 3100
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
@@ -392,7 +393,7 @@ constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, sav
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
               profilePage = 12, finderPage = 13, notificationsPage=14, helpPage=15, playerPage=16, wavePage=17, achievementsPage=18, playersPage=19, hostPage=20, friendsPage=21,
               displaySettingsPage=22, graphicsSettingsPage=23, gameSettingsPage=24, launcherSettingsPage=25,
-              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30, profileSetupPage=31, profileGalleryPage=32, moderationPage=33, appearancePage=34;
+              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30, profileSetupPage=31, profileGalleryPage=32, moderationPage=33, appearancePage=34, playStatsPage=35;
 constexpr std::array settingsDestinations{settingsPage,displaySettingsPage,graphicsSettingsPage,gameSettingsPage,launcherSettingsPage};
 constexpr std::array profileDestinations{profilePage,profilePicturePage,profileAboutPage,profilePrivacyPage,profileUsersPage};
 bool isSettingsPage(int value) {return value==settingsPage || (value>=displaySettingsPage && value<=launcherSettingsPage);}
@@ -421,6 +422,16 @@ RECT fitWindowToMonitor(RECT target) {
     return target;
 }
 
+struct DiscSelection {
+    const wchar_t* title;
+    const char* serial;
+    std::filesystem::path Settings::*path;
+};
+constexpr DiscSelection discSelections[]{
+    {L"Budokai 1","SLUS_205.91",&Settings::budokai1Iso},
+    {L"Budokai 2","SLUS_207.79",&Settings::iso},
+    {L"Budokai 3","SLUS_209.98",&Settings::importIso}
+};
 std::wstring disc_problem(const std::filesystem::path &image, const char *executable, const wchar_t *game) {
     const std::wstring wanted = std::wstring(L"your ") + game + L" USA ISO";
     std::error_code missing;
@@ -960,9 +971,9 @@ struct Progress {
 };
 enum class Job {
     verify, launch, backup, importSave, restore, afterExit, checkUpdate, downloadUpdate, unlock,
-    deleteSaves, deleteBackups, readGame, readSource, importMod, saveReport
+    deleteSaves, deleteBackups, readGame, readSource, importMod, saveReport, discHealth
 };
-bool modJob(Job kind) { return kind >= Job::readGame; }
+bool modJob(Job kind) { return kind >= Job::readGame && kind <= Job::saveReport; }
 struct Result {
     Job kind;
     std::optional<DiscMount> disc;
@@ -974,6 +985,11 @@ struct Result {
     std::optional<mods::DiscRoster> roster;
     mods::DiscIdentity identity;
     std::vector<std::optional<std::string>> stageProblems;
+    struct DiscHealth {
+        std::filesystem::path image;
+        std::wstring problem;
+    };
+    std::optional<std::array<DiscHealth,std::size(discSelections)>> discHealth;
 };
 struct Grid {
     int column, left;
@@ -1520,10 +1536,12 @@ struct Window {
         {CopyCreatorCard,L"Copy creator card",L"tag channel link share profile"},
         {OpenLogs, L"Open logs folder", L"diagnostics startup launcher"},
         {OpenHelp,L"Help & shortcuts",L"guide keyboard getting started support setup"},
+        {DiscHealthScan,L"Check game discs",L"iso health check missing verify original region"},
         {CopySetup,L"Copy setup summary",L"support settings report clipboard"},
         {OpenIsoFolder,L"Open ISO folder",L"disc location explorer"},
         {OpenNotifications,L"Notifications",L"friend requests invitations online"},
         {OpenAchievements,L"Achievements",L"trophies retroachievements points unlocks hardcore"},
+        {OpenPlayStats,L"Play history",L"game stats playtime hours sessions last played"},
         {OpenWaveHome,L"Wave home",L"home menu ps3 wave bar categories"}
         };
         for (size_t section=0;section<settingsFields.size();++section) {
@@ -1821,7 +1839,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == helpPage ? 1100 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 724 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? 806 : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 724 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1060 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -2398,7 +2416,7 @@ struct Window {
     int p(int n) const { return MulDiv(n, int(dpi), 96); }
     int unscale(int n) const { return MulDiv(n, 96, int(dpi)); }
     int navigationPage() const {
-        return page == wavePage || page == achievementsPage ? 0 : page == helpPage ? helpOrigin : (page==developerPage || page==moderationPage) ? developerOrigin : page==appearancePage ? appearanceOrigin : page==profileSetupPage ? setupOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
+        return page == wavePage || page == achievementsPage || page == playStatsPage ? 0 : page == helpPage ? helpOrigin : (page==developerPage || page==moderationPage) ? developerOrigin : page==appearancePage ? appearanceOrigin : page==profileSetupPage ? setupOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
                isProfilePage(page) || page==profileGalleryPage ? profileNavigation : page == playerPage ? playerNavigation : page == importPage ? modsPage : page == overlayPage ? speedrunPage : page == tabsPage || page == colorsPage || isSettingsPage(page) ? settingsPage : page;
     }
     std::vector<int> visibleTabs() const {
@@ -2547,6 +2565,7 @@ struct Window {
                               {HomeSaves,L"Saves & backups",L"Memory card, imports and recovery copies.",SavesTab},
                               {HomeControls,L"Controls",L"Keyboard and controller bindings.",ControlsTab},
                               {OpenAchievements,L"Achievements",L"Built-in trophies and RetroAchievements.",OpenAchievements},
+                              {OpenPlayStats,L"Play history",L"Compare the time spent in each game.",OpenAchievements},
                               {ChooseIso,L"Choose ISO",L"Pick the Budokai 2 disc image.",UpdatesTab},
                               {VerifyIso,L"Verify ISO",L"Check the disc against the USA retail release.",FindAction}}},
             {OnlineTab,L"Network",{{OnlineTab,L"Online lobby",L"Find public rooms and join a match.",OnlineTab},
@@ -2734,8 +2753,8 @@ struct Window {
     static constexpr const wchar_t* pageTitles[]={L"Play",L"Online",L"Speedrun",L"Mods",L"Saves & backups",L"Settings",
         L"Updates",L"Controls",L"Import tool",L"Speedrun overlay",L"Arrange tabs",L"Theme colors",L"Profile",L"Find an action",L"Notifications",L"Help & shortcuts",L"Player profile",L"Home",L"Achievements",L"Online Players",L"Host & Direct Join",L"Friends",
         L"Display settings",L"Graphics settings",L"Game settings",L"Launcher settings",
-        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio",L"Create a profile",L"Card design gallery",L"Moderation",L"Appearance Studio"};
-    static_assert(std::size(pageTitles)==appearancePage+1);
+        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio",L"Create a profile",L"Card design gallery",L"Moderation",L"Appearance Studio",L"Play history"};
+    static_assert(std::size(pageTitles)==playStatsPage+1);
     const wchar_t* pageTitle(int index) const {
         if (index==onlinePage && waveStyle()) return L"Rooms";
         if (index==finderPage && contextualFinder) return L"Page actions";
@@ -2850,7 +2869,7 @@ struct Window {
     void waveBack() {
         if (networkPage(page) && room) {
             closeRoom(roomHost ? L"Room closed." : L"Stopped joining.");
-        } else if (page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage || page==moderationPage || page==appearancePage || page==profileSetupPage || page==profileGalleryPage ||
+        } else if (page==playStatsPage || page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage || page==moderationPage || page==appearancePage || page==profileSetupPage || page==profileGalleryPage ||
                    isProfilePage(page) || page==importPage || page==overlayPage || page==tabsPage) navigateBack();
         else if(page==colorsPage)command(CloseColors,BN_CLICKED);
         else openWaveHome();
@@ -5139,6 +5158,12 @@ struct Window {
         const int valueHeight=std::clamp(fontHeight(dc,fonts.strong)+2,22,std::max(22,height-22));
         text(dc,value,left+12,y+21,width-24,valueHeight,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
+    static unsigned companionTrophyCount(const achievements::CompanionProgress& progress) {
+        return unsigned(std::count_if(std::begin(achievements::companion_definitions),
+            std::end(achievements::companion_definitions),[&](const auto& entry) {
+                return progress.value(entry)>=entry.goal;
+            }));
+    }
     unsigned careerXp=0;
     std::array<unsigned,5> companionTrophies{};
     std::wstring ownCareerLabel(const std::string &id) const {
@@ -5152,10 +5177,7 @@ struct Window {
         for (size_t i=0;i<companionTrophies.size();++i) {
             const auto progress=achievements::load_companion(achievements::companion_path(inboxOwner,achievements::Game(i)));
             careerXp+=progress.xp;
-            companionTrophies[i]=unsigned(std::count_if(std::begin(achievements::companion_definitions),
-                std::end(achievements::companion_definitions),[&](const auto& entry) {
-                    return progress.value(entry)>=entry.goal;
-                }));
+            companionTrophies[i]=companionTrophyCount(progress);
         }
     }
     void paintPlayerCard(HDC dc,const RECT& client,bool headerOnly) {
@@ -6373,12 +6395,13 @@ struct Window {
         for (int id : {CloseImporter, CloseOverlay, CloseTabs, CloseColors})
             hint(id, L"Back (Alt+Left or Esc).");
     }
+    int playStatsReturn=wavePage;
     bool navigateBack() {
         if (page==finderPage) {returnFromFinder();return true;}
         if (page < pageCount && page != savesPage && page != controlsPage)
             return false;
         navigatingBack = true;
-        page=page==helpPage ? helpReturnPage : (page==developerPage || page==moderationPage) ? developerReturnPage : page==appearancePage ? appearanceReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage :
+        page=page==playStatsPage ? playStatsReturn : page==helpPage ? helpReturnPage : (page==developerPage || page==moderationPage) ? developerReturnPage : page==appearancePage ? appearanceReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage :
              isProfilePage(page) ? profileReturnPage : page==playerPage ? playerReturnPage :
              page==notificationsPage ? notificationsReturnPage : navigationPage();
         if (waveStyle() && page == 0) { page = wavePage; waveEnter = 0.0; }
@@ -6535,6 +6558,8 @@ struct Window {
                                                           {ThemePackSave, L"Save theme pack…"},
                                                           {ThemePackLoad, L"Load theme pack…"},
                                                           {OpenHelp,L"Help & shortcuts"},{CopySetup,L"Copy setup summary"},{OpenIsoFolder,L"Open ISO folder"},
+                                                          {DiscHealthScan,L"Check discs"},{DiscHealthB1,L"Choose Budokai 1 ISO"},
+                                                          {DiscHealthB2,L"Choose Budokai 2 ISO"},{DiscHealthB3,L"Choose Budokai 3 ISO"},
                                                           {OpenLogs, L"Open logs folder"},
                                                           {OverlayDefaults, L"Reset overlay"},
                                                           {SplitStyleAdd, L"Add split row"},
@@ -7286,6 +7311,9 @@ struct Window {
                                                int(std::size(diagnostics)),40);
                 position(diagnostics[i],cell.x,cell.y,cell.width,cell.height);
             }
+            position(DiscHealthScan,right-190,944,166,38);
+            for (size_t game=0;game<std::size(discSelections);++game)
+                position(DiscHealthB1+int(game),right-228,993+int(game)*57,204,40);
         } else if (page == finderPage) {
             const ui::FinderLayout finder(h);
             position(ActionSearch,contentLeft+30,finder.search+5,content-144,24);
@@ -8104,6 +8132,7 @@ struct Window {
         case profileSetupPage: return {L"Required to play",gold};
         case profileGalleryPage: return {L"16 card designs",muted};
         case helpPage: return {L"F1 · Help",muted};
+        case playStatsPage: return {L"Local history",muted};
         case achievementsPage: return {counted(achievementProgress.unlocked.size(),L"trophy earned",L"trophies earned"),gold};
         case launcherSettingsPage: return {L"Preview changes live",muted};
         case settingsPage: return {L"Changes save automatically",muted};
@@ -8141,7 +8170,8 @@ struct Window {
             L"Choose the name and player card you’ll use across OpenKai2.",
             L"Compare a banner and frame with your current draft.",
             L"Review invitations, manage sender filters and protect rooms you host.",
-            L"Save your favorite card looks and try new launcher palettes."};
+            L"Save your favorite card looks and try new launcher palettes.",
+            L"Compare playtime and sessions across all five titles."};
         static_assert(std::size(subtitles)==std::size(pageTitles));
         const RECT tile{p(contentLeft),p(28),p(contentLeft+40),p(68)};
         const int icon=page==achievementsPage ? OpenAchievements : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
@@ -8169,6 +8199,7 @@ struct Window {
             text(dc,label,left,79,labelWidth+2,20,fonts.caption,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
     }
+    std::optional<std::array<Result::DiscHealth,std::size(discSelections)>> discHealth;
     void paintHelp(HDC dc,int h,int content) {
         const int right=contentLeft+content;
         panelBox(dc,contentLeft,124,right,610);
@@ -8199,12 +8230,30 @@ struct Window {
         heading(dc,L"Diagnostics",contentLeft+24,786,content-48);
         text(dc,L"Copy version and launcher settings for a support report, or open the relevant files. Profile names, keys and file paths are excluded from the summary.",
              contentLeft+24,824,content-48,38,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
-        panelBox(dc,contentLeft,930,right,h-28);
-        heading(dc,L"Controller navigation",contentLeft+24,948,content-48);
+        panelBox(dc,contentLeft,930,right,1190);
+        heading(dc,L"Game discs",contentLeft+24,946,content-228);
+        for (size_t game=0;game<std::size(discSelections);++game) {
+            const auto& selection=discSelections[game];
+            const auto& image=settings.*selection.path;
+            const auto check=discHealth && (*discHealth)[game].image==image ? &(*discHealth)[game] : nullptr;
+            const bool mounted=game==1 && disc && !image.empty() && (!check || check->problem.empty());
+            const auto label=image.empty() ? std::wstring(L"No ISO selected")
+                : mounted ? L"USA disc verified · "+image.filename().wstring()
+                : check ? check->problem.empty() ? L"USA disc detected · "+image.filename().wstring() : check->problem
+                : L"Ready to check · "+image.filename().wstring();
+            const int top=995+int(game)*57;
+            text(dc,selection.title,contentLeft+24,top,content-274,22,fonts.strong,ink,
+                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            text(dc,label,contentLeft+24,top+24,content-274,22,fonts.caption,
+                 mounted || (check && !image.empty() && check->problem.empty()) ? green : muted,
+                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        }
+        panelBox(dc,contentLeft,1210,right,h-28);
+        heading(dc,L"Controller navigation",contentLeft+24,1228,content-48);
         text(dc,L"D-pad or left stick moves focus. A selects and B goes back. The bumpers switch tabs.",
-             contentLeft+24,982,content-48,23,fonts.body,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+             contentLeft+24,1262,content-48,23,fonts.body,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         text(dc,L"View opens page actions. X opens Find. Y opens Notifications.",
-             contentLeft+24,1012,content-48,23,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+             contentLeft+24,1292,content-48,23,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     bool copyText(const std::wstring& value) {
         if(!OpenClipboard(hwnd))return false;
@@ -9148,6 +9197,41 @@ struct Window {
                 pixel=uint32_t(GetRValue(color))<<16|uint32_t(GetGValue(color))<<8|GetBValue(color);
             }
         }
+    }
+    void paintPlayStats(HDC dc,int content) {
+        const int left=contentLeft+24,right=contentLeft+content-24,width=content-48;
+        panelBox(dc,contentLeft,124,contentLeft+content,739);
+        heading(dc,L"Time played",left,145,width);
+        const auto total=settings.sessions ? durationText(settings.playSeconds)+L" across "+
+            std::to_wstring(settings.sessions)+(settings.sessions==1 ? L" session" : L" sessions")
+            : std::wstring(L"Play a game to start building your history.");
+        text(dc,total,left,186,width,28,fonts.body,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        int64_t longest=1;
+        for (const auto& time:settings.gameTime) longest=std::max(longest,time.seconds);
+        constexpr size_t order[]{2,4,0,1,3};
+        for (size_t index=0;index<std::size(order);++index) {
+            const auto game=order[index];
+            const auto& time=settings.gameTime[game];
+            const int y=234+int(index)*96;
+            box(dc,pixels({left,y,width,80}),raised,border,8);
+            text(dc,gameplayNames[game],left+16,y+11,width/2-20,25,fonts.strong,ink,
+                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const auto playtime=time.sessions ? durationText(time.seconds)+L" · "+
+                std::to_wstring(time.sessions)+(time.sessions==1 ? L" session" : L" sessions")
+                : std::wstring(L"No recorded sessions");
+            text(dc,playtime,left+width/2,y+11,width/2-16,25,fonts.caption,muted,
+                 DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const int track=width-32;
+            box(dc,pixels({left+16,y+50,track,10}),panel,border,5);
+            if (time.seconds>0) {
+                const int span=std::max(4,int(double(track-2)*double(time.seconds)/double(longest)));
+                box(dc,pixels({left+17,y+51,span,8}),orange,orange,4);
+            }
+        }
+        if (settings.sessions && std::none_of(settings.gameTime.begin(),settings.gameTime.end(),
+                 [](const Settings::GameTime& time){return time.sessions>0;}))
+            text(dc,L"Title totals start with your next session.",left,753,right-left,24,fonts.caption,muted,
+                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     void paintPlay(HDC dc,int content) {
         const LoungeLayout g(content,pageCanvasHeight(),contentLeft);
@@ -13473,7 +13557,8 @@ struct Window {
         auto updates = background ? updateProgress : progress;
         {
             std::lock_guard lock(updates->mutex);
-            updates->text = kind == Job::verify || kind == Job::launch ? L"Verifying your disc…"
+            updates->text = kind == Job::discHealth ? L"Checking game discs…"
+                            : kind == Job::verify || kind == Job::launch ? L"Verifying your disc…"
                             : background                             ? L"Checking for updates…"
                                                                      : L"Working on your saves…";
         }
@@ -13495,6 +13580,14 @@ struct Window {
                                          L" is downloaded and verified. Ready to install.";
                     }
                 } else result.message = L"You're on the latest version.";
+            } else if (kind == Job::discHealth) {
+                auto& reports=result.discHealth.emplace();
+                for (size_t game=0;game<reports.size();++game) {
+                    const auto& selection=discSelections[game];
+                    const auto& image=prefs.*selection.path;
+                    reports[game]={image,disc_problem(image,selection.serial,selection.title)};
+                }
+                result.message=L"Disc check complete.";
             } else if (kind == Job::verify || kind == Job::launch) {
                 result.image = source.empty() ? prefs.iso : source;
                 DiscOptions options;
@@ -13591,16 +13684,24 @@ struct Window {
         STARTUPINFOW startup{};
         startup.cb = sizeof(startup);
         PROCESS_INFORMATION process{};
+        childGame=achievements::Game(companion ? settings.gameplay : 0u);
+        childCompanionProgress.clear();
+        childCompanionBefore.reset();
+        try {
+            if (const auto profile=activeProfile(); profile && childGame!=achievements::Game::budokai2) {
+                childCompanionProgress=achievements::companion_path(profile->id,childGame);
+                childCompanionBefore=achievements::load_companion(childCompanionProgress);
+            } else achievementProgress=achievements::load(achievements::progress_path());
+        } catch (const std::exception &) {}
         presence.enable(false);
         if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
                             install.c_str(), &startup, &process))
             throw std::runtime_error("Cannot start the game process");
         CloseHandle(process.hThread);
         child = process.hProcess;
-        gameGuideGame=achievements::Game(companion ? settings.gameplay : 0u);
+        gameGuideGame=childGame;
         childStarted = std::chrono::steady_clock::now();
         sessionStarted=std::time(nullptr);
-        try { achievementProgress = achievements::load(achievements::progress_path()); } catch (const std::exception &) {}
         status = online ? L"Online game running. Save tools unlock when you close it."
                         : L"Game running. Save tools unlock when you close it.";
         ShowWindow(hwnd, SW_MINIMIZE);
@@ -13704,6 +13805,7 @@ struct Window {
                         settings.achievementsPaused = false;
                         saveAchievementState();
                     }
+                    if (result.discHealth) discHealth=std::move(result.discHealth);
                     if (result.disc) {
                         disc = std::move(result.disc);
                         settings.iso = result.image;
@@ -13771,28 +13873,38 @@ struct Window {
             error = code != 0;
             summarizeGameLog(code);
             const auto played=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-childStarted).count();
-            const auto playedGame=unsigned(gameGuideGame);
+            const auto playedGame=unsigned(childGame);
             if (played >= 5) {
                 settings.record_session(playedGame,played,int64_t(std::time(nullptr)));
                 refreshWaveCategories();
                 try { write_settings(settings_path(), settings); } catch (const std::exception &e) { std::cerr << "[launcher:error] " << e.what() << std::endl; }
             }
-            unsigned trophies=0;
+            unsigned trophies=0,wins=0;
+            const auto gain=[](unsigned before,unsigned after) {return after>before ? after-before : 0u;};
             try {
-                auto fresh = achievements::load(achievements::progress_path());
-                for (const auto &[id, when] : fresh.unlocked)
-                    if (!achievementProgress.has(id))
-                        if (const auto *definition = achievements::find(id)) {
-                            ++trophies;
-                            showToast(L"Trophy unlocked", wide(definition->title) + L" \u00b7 " + std::to_wstring(definition->points) + (definition->points == 1 ? L" pt" : L" pts"), ToastKind::achievement);
-                        }
-                achievementProgress = std::move(fresh);
+                if (childCompanionBefore) {
+                    const auto fresh=achievements::load_companion(childCompanionProgress);
+                    wins=gain(childCompanionBefore->wins,fresh.wins);
+                    trophies=gain(companionTrophyCount(*childCompanionBefore),companionTrophyCount(fresh));
+                } else if (childGame==achievements::Game::budokai2) {
+                    auto fresh = achievements::load(achievements::progress_path());
+                    wins=gain(achievementProgress.wins,fresh.wins);
+                    for (const auto &[id, when] : fresh.unlocked)
+                        if (!achievementProgress.has(id))
+                            if (const auto *definition = achievements::find(id)) {
+                                ++trophies;
+                                showToast(L"Trophy unlocked", wide(definition->title) + L" \u00b7 " + std::to_wstring(definition->points) + (definition->points == 1 ? L" pt" : L" pts"), ToastKind::achievement);
+                            }
+                    achievementProgress = std::move(fresh);
+                }
             } catch (const std::exception &) {}
             if (code) showToast(L"The game closed with an error",L"Details are in startup.log.",ToastKind::game);
             else if (played >= 5) {
                 const auto& time=settings.gameTime[playedGame];
-                auto detail=L"Played "+durationText(played)+L" · "+durationText(time.seconds)+L" title total";
+                auto detail=L"Played "+durationText(played);
+                if (wins) detail+=L" · "+std::to_wstring(wins)+(wins==1 ? L" win" : L" wins");
                 if (trophies) detail+=L" · "+std::to_wstring(trophies)+(trophies==1 ? L" trophy" : L" trophies");
+                if (!wins && !trophies) detail+=L" · "+durationText(time.seconds)+L" title total";
                 showToast(std::wstring(gameplayNames[playedGame])+L" session",detail,ToastKind::game);
             }
             refreshCareer();
@@ -15305,6 +15417,9 @@ struct Window {
         std::wstring actionHint;
     };
     std::chrono::steady_clock::time_point childStarted{};
+    achievements::Game childGame=achievements::Game::budokai2;
+    std::filesystem::path childCompanionProgress;
+    std::optional<achievements::CompanionProgress> childCompanionBefore;
     int64_t sessionStarted=0;
     std::map<std::string,std::vector<std::pair<std::string,std::string>>> matchPlayers;
     static std::wstring durationText(int64_t seconds) {
@@ -15590,7 +15705,7 @@ struct Window {
         next.seenVersion = application_version;
         try { commitPreferences(std::move(next)); } catch (...) { return; }
         if (upgraded && settings.feature("whats_new") == 0)
-            showToast(L"Updated to version " + wide(application_version), L"See what changed in this version's notes.", ToastKind::whatsNew);
+            showToast(L"Updated to version " + wide(application_version), application_highlights, ToastKind::whatsNew);
     }
     bool showToast(const std::wstring& title,const std::wstring& message,ToastKind kind=ToastKind::info,bool popup=true,const std::string &peer={}) {
         const auto now=std::chrono::steady_clock::now();
@@ -17387,8 +17502,10 @@ struct Window {
         case playerPage: add({{PlayerCopyId,L"Copy player ID"},{CopyPlayerSummary,L"Copy player summary"},{OpenOnlineFriends,L"Friends"}});break;
         case notificationsPage: add({{OpenHistoryAlert,L"Open selected alert"},{CopySelectedAlert,L"Copy selected alert"},{UndoAlertClear,L"Undo cleared alerts"},
                                      {SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
-        case helpPage: add({{CopySetup,L"Copy setup summary"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
-        case achievementsPage: add({{RaRefresh,L"Refresh RetroAchievements"},{RaOpenSet,L"Open achievement set"},
+        case helpPage: add({{DiscHealthScan,L"Check all game discs"},{CopySetup,L"Copy setup summary"},
+                            {OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
+        case playStatsPage: add({{OpenAchievements,L"Open achievements"}});break;
+        case achievementsPage: add({{OpenPlayStats,L"Open play history"},{RaRefresh,L"Refresh RetroAchievements"},{RaOpenSet,L"Open achievement set"},
                                     {RaCopyHash,L"Copy verified disc hash"}});break;
         case developerPage:
             add({{OpenModeration,L"Moderation"}});
@@ -17444,6 +17561,36 @@ struct Window {
         if(id==SocialGuide && notification==BN_CLICKED) {openGuide(GuideTab::friends);return;}
         if(id==OpenGuide && notification==BN_CLICKED) {openGuide(GuideTab::messages);return;}
         if(id==OpenHelp && notification==BN_CLICKED) {openHelp();return;}
+        if (notification==BN_CLICKED && id>=DiscHealthScan && id<=DiscHealthB3) {
+            if (busy() || running()) return;
+            if (id==DiscHealthScan) {
+                if (page!=helpPage) openHelp();
+                start(Job::discHealth);
+                focusControl(DiscHealthScan);
+                return;
+            }
+            const auto& selection=discSelections[size_t(id-DiscHealthB1)];
+            const auto caption=L"Choose your "+std::wstring(selection.title)+L" USA ISO";
+            const auto chosen=choose(false,true,caption.c_str());
+            if (chosen.empty()) return;
+            if (const auto problem=disc_problem(chosen,selection.serial,selection.title); !problem.empty()) {
+                status=problem;
+                error=true;
+                (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+                return;
+            }
+            if (id==DiscHealthB2) {
+                nextBackupCheck={};
+                start(Job::verify,chosen);
+                return;
+            }
+            auto next=settings;
+            next.*selection.path=chosen;
+            write_settings(settings_path(),next);
+            settings=std::move(next);
+            start(Job::discHealth);
+            return;
+        }
         if(id==OpenBlockedPlayers && notification==BN_CLICKED) {
             if (!activeProfile()) return;
             openOnlineSection(1,OnlinePeopleSearch);
@@ -17605,6 +17752,14 @@ struct Window {
             return;
         }
         if(id==OpenAchievements && notification==BN_CLICKED) {openAchievements();return;}
+        if (id==OpenPlayStats && notification==BN_CLICKED) {
+            if (page!=playStatsPage) {
+                playStatsReturn=page;
+                page=playStatsPage;
+                layout();
+            }
+            return;
+        }
         if(id==RaGame && notification==CBN_SELCHANGE && page==achievementsPage) {
             achievementGame=achievements::Game(std::clamp(selected(RaGame),0,4));
             retroSet={};retroHash.clear();retroGame=0;retroChecked=false;retroLookupFailed=false;

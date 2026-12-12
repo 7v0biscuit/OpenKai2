@@ -33,7 +33,7 @@ inline constexpr FeatureSwitch feature_switches[]{
      L"Play soft sounds as you move, choose and go back in the launcher.",
      {L"On", L"Off"}, 2},
     {"whats_new", L"WHAT'S NEW", L"what's new whats new release notes update changelog version",
-     L"After the launcher updates, show a notice once with a link to that version's notes.",
+     L"After the launcher updates, show a summary once and link to the full release notes.",
      {L"Shown", L"Hidden"}, 2},
     {"info_bar", L"INFO BAR", L"info bar battery power friends online status header clock",
      L"Show online friends and the connected controller’s battery status under the home clock.",
