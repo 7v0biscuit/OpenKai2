@@ -18,7 +18,7 @@
 namespace openkai2::launcher {
 namespace {
 constexpr wchar_t window_class[] = L"OpenKai2.Guide";
-constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116, search = 117, clear_search = 118, latest = 119, roster_toggle = 120, unread = 121, filter_button = 122, alert_button = 123;
+constexpr int first_tab = 100, list = 110, details = 111, compose = 112, send = 113, primary = 114, secondary = 115, next = 116, search = 117, clear_search = 118, latest = 119, roster_toggle = 120, unread = 121, filter_button = 122, alert_button = 123, quick_shot = 124, quick_launcher = 125, quick_quit = 126;
 constexpr COLORREF ink = RGB(235, 242, 255);
 
 COLORREF blend(COLORREF base,COLORREF accent,int weight) {
@@ -53,7 +53,7 @@ void borderless(HWND hwnd) {
         extend(hwnd,&shadow);
     }
 }
-constexpr UINT_PTR clock_timer=41, fade_timer=42;
+constexpr UINT_PTR clock_timer=41, fade_timer=42, quit_timer=43;
 constexpr ULONGLONG fade_length=170;
 bool people_tab(GuideTab tab) {
     return tab==GuideTab::friends || tab==GuideTab::players || tab==GuideTab::messages;
@@ -588,6 +588,18 @@ void Guide::build() {
     make(unread,L"BUTTON",L"Next unread",BS_OWNERDRAW|WS_TABSTOP);
     make(filter_button,L"BUTTON",L"All",BS_OWNERDRAW|WS_TABSTOP);
     make(alert_button,L"BUTTON",L"Pause pop-ups",BS_OWNERDRAW|WS_TABSTOP);
+    make(quick_shot,L"BUTTON",L"Screenshot",BS_OWNERDRAW|WS_TABSTOP);
+    make(quick_launcher,L"BUTTON",L"Launcher",BS_OWNERDRAW|WS_TABSTOP);
+    make(quick_quit,L"BUTTON",L"Quit game",BS_OWNERDRAW|WS_TABSTOP);
+}
+
+void Guide::arm_quit(bool armed) {
+    if (!hwnd_) return;
+    quitArmed_=armed;
+    SetWindowTextW(item(quick_quit),armed ? L"Confirm quit" : L"Quit game");
+    if (armed) SetTimer(hwnd_,quit_timer,4000,nullptr);
+    else KillTimer(hwnd_,quit_timer);
+    InvalidateRect(item(quick_quit),nullptr,FALSE);
 }
 
 bool Guide::compact_people() const {
@@ -625,7 +637,8 @@ void Guide::layout() {
                      SWP_NOZORDER | SWP_NOACTIVATE | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
     const bool rail=w>=p(900);
-    hero_={0,0,w,p(rail ? 88 : 70)};
+    const bool quick=overlay_ && quickMenu_;
+    hero_={0,0,w,p((rail ? 88 : 70)+(quick ? 14 : 0))};
     navigation_={margin,hero_.bottom+gap,0,0};
     const int railWidth=rail ? p(164) : 0;
     const int tabHeight=p(rail ? 43 : 38);
@@ -640,6 +653,14 @@ void Guide::layout() {
         else place(first_tab+i,margin+i*(tabWidth+gap),tabY,tabWidth,tabHeight);
     }
     footer_={margin,h-p(38),w-margin,h-p(8)};
+    {
+        // The quick menu keys sit on the header's second line, right-aligned under the clock and close key.
+        const int keyGap=p(8),keyRight=w-p(16),keyWidth=std::clamp((keyRight-std::max(p(240),w*42/100))/3-keyGap,p(74),p(112));
+        quickLeft_=quick ? keyRight-3*keyWidth-2*keyGap : 0;
+        for (int i=0;i<3;++i)
+            place(quick_shot+i,quickLeft_+i*(keyWidth+keyGap),hero_.bottom-p(37),keyWidth,p(29),quick);
+        if (!quick && quitArmed_) arm_quit(false);
+    }
     const bool messages=tab_==GuideTab::messages, people=people_tab(tab_);
     const bool trophySearch=tab_==GuideTab::achievements;
     const bool compact=compact_people(), roster=people && (!compact || showRoster_);
@@ -1741,17 +1762,18 @@ void Guide::paint(HDC dc,const RECT& dirty) {
         HDC target=dc;
         if (!ready) flat(dc,hero_,field_);
         const int textRight=std::max(p(160),width*54/100);
+        const int lineRight=quickLeft_>0 ? std::min(textRight,quickLeft_-p(10)) : textRight;
         const auto title=shown_.title.empty() ? std::wstring(L"OpenKai2 Guide") : shown_.title;
         label(target,title,{p(22),p(11),textRight,p(47)},displayFont_ ? displayFont_ : titleFont_,RGB(4,10,26),DT_SINGLELINE|DT_VCENTER);
         label(target,title,{p(20),p(9),textRight,p(45)},displayFont_ ? displayFont_ : titleFont_,RGB(250,246,236),DT_SINGLELINE|DT_VCENTER);
         if (shown_.unreadCount) {
             const auto unreadLabel=std::to_wstring(shown_.unreadCount)+L" unread";
-            label(target,unreadLabel,{p(22),p(47),textRight,p(66)},labelFont_,
+            label(target,unreadLabel,{p(22),p(47),lineRight,p(66)},labelFont_,
                   blend(RGB(220,235,255),accent_,105),DT_SINGLELINE|DT_VCENTER);
         } else {
             flat(target,{p(22),p(53),p(51),p(55)},artwork_accent());
             if (overlay_)
-                label(target,L"In-game Guide",{p(62),p(47),textRight,p(66)},font_,RGB(190,208,236),DT_SINGLELINE|DT_VCENTER);
+                label(target,L"In-game Guide",{p(62),p(47),lineRight,p(66)},font_,RGB(190,208,236),DT_SINGLELINE|DT_VCENTER);
         }
         paint_caption(target);
     }
@@ -1791,12 +1813,13 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
     const bool active=roster ? (item.itemState&ODS_SELECTED)!=0 :
         tabButton && int(item.CtlID)==first_tab+int(tab_);
     const bool focused=(item.itemState&ODS_FOCUS)!=0,disabled=(item.itemState&ODS_DISABLED)!=0;
-    const bool confirm=item.CtlID==send && !disabled;
+    const bool confirm=(item.CtlID==send || (item.CtlID==quick_quit && quitArmed_)) && !disabled;
     const bool pressed=(item.itemState&ODS_SELECTED)!=0 && !roster;
     const bool hot=!roster && int(item.CtlID)==hotItem_ && !disabled;
     const auto dc=item.hDC;
     const RECT row=item.rcItem;
-    const auto tone=tabButton ? blend(tab_color(GuideTab(item.CtlID-first_tab)),accent_,90) : accent_;
+    const auto tone=tabButton ? blend(tab_color(GuideTab(item.CtlID-first_tab)),accent_,90) :
+                    item.CtlID==quick_quit && quitArmed_ ? RGB(255,128,104) : accent_;
     const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
     // Controls sit on the scene behind them, so the sky and glass show through like on the XMB.
     if (!roster && art_ && art_->width>0) {
@@ -2031,6 +2054,7 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         break;
     case WM_TIMER:
         if (wp==fade_timer) {self->fade_step();return 0;}
+        if (wp==quit_timer) {self->arm_quit(false);return 0;}
         if (wp==clock_timer) {
             const auto area=self->clock_area();
             InvalidateRect(handle,&area,FALSE);
@@ -2083,6 +2107,16 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         else if (id==alert_button && event==BN_CLICKED) {
             self->action_(GuideAction::toggle_alerts,self->tab_,{},L"");
             self->refresh();
+        }
+        else if (id==quick_shot && event==BN_CLICKED) self->action_(GuideAction::quick_screenshot,self->tab_,{},L"");
+        else if (id==quick_launcher && event==BN_CLICKED) self->action_(GuideAction::quick_launcher,self->tab_,{},L"");
+        else if (id==quick_quit && event==BN_CLICKED) {
+            // Quitting ends the fight, so the key asks for a second press within four seconds.
+            if (!self->quitArmed_) self->arm_quit(true);
+            else {
+                self->arm_quit(false);
+                self->action_(GuideAction::quick_quit,self->tab_,{},L"");
+            }
         }
         else if (id==clear_search && event==BN_CLICKED) {
             SetWindowTextW(self->item(search),L"");

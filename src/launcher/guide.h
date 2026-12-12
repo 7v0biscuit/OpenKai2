@@ -17,7 +17,7 @@ void save_messages(const std::string &profile, const std::vector<online::DirectM
 
 enum class GuideTab { notifications, friends, messages, achievements, players, count };
 inline constexpr int guide_tab_count = int(GuideTab::count);
-enum class GuideAction { select, send, primary, secondary, next, toggle_alerts };
+enum class GuideAction { select, send, primary, secondary, next, toggle_alerts, quick_screenshot, quick_launcher, quick_quit };
 
 struct GuideView {
     std::wstring title, hint, detail, primary, secondary, next, alertControl;
@@ -47,12 +47,15 @@ public:
     void set_motion(bool enabled);
     // The launcher's clock style: 0 system, 1 12-hour, 2 24-hour, 3 hidden.
     void set_clock(int style) { clockStyle_=style; }
+    // The in-game quick menu: Screenshot, Launcher and Quit game keys in the header while a game is open.
+    void set_quick_menu(bool enabled) { quickMenu_=enabled; }
     void open_conversation(std::string peer);
     void cycle(int direction) { switch_to(GuideTab((int(tab_)+direction+guide_tab_count)%guide_tab_count)); SetFocus(item(100+int(tab_))); }
     void activate_row();
     void sent();
     bool contains(HWND handle) const;
     bool visible() const { return hwnd_ != nullptr; }
+    HWND window() const { return hwnd_; }
     bool route(MSG &message);
 
 private:
@@ -99,6 +102,9 @@ private:
     void paint_empty_roster(HDC dc, const RECT &area);
     void roster_moved();
     int hotItem_=0, railGrab_=-1, wheelRemainder_=0;
+    bool quickMenu_=false, quitArmed_=false;
+    int quickLeft_=0;
+    void arm_quit(bool armed);
     bool railHot_=false;
     LONG_PTR railKey_=-1;
     // The detail pane keeps its scroll bar hidden behind a window region and shows the same rail beside it.

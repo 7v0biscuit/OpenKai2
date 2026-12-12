@@ -9107,7 +9107,7 @@ struct Window {
         if (!revealed) ShellExecuteW(hwnd,L"open",folder.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
         error=false;
         status=L"Bug report saved with "+std::to_wstring(logs.size())+(logs.size()==1 ? L" log" : L" logs")+
-               L". Private details were left out and nothing was sent.";
+               L". Nothing was sent.";
         pageDirty=true;
         InvalidateRect(hwnd,nullptr,FALSE);
     }
@@ -16413,8 +16413,95 @@ struct Window {
         if (text.size()==headingLength) text+=L"No trophies or challenges match your search.";
         return text;
     }
+    HWND guideGameWindow=nullptr;
+    static bool savePng(HBITMAP bitmap,const std::filesystem::path& path) {
+        UINT count=0,size=0;
+        if (Gdiplus::GetImageEncodersSize(&count,&size)!=Gdiplus::Ok || !size) return false;
+        std::vector<BYTE> buffer(size);
+        auto* codecs=reinterpret_cast<Gdiplus::ImageCodecInfo*>(buffer.data());
+        if (Gdiplus::GetImageEncoders(count,size,codecs)!=Gdiplus::Ok) return false;
+        for (UINT i=0;i<count;++i)
+            if (wcscmp(codecs[i].MimeType,L"image/png")==0) {
+                Gdiplus::Bitmap image(bitmap,nullptr);
+                return image.Save(path.c_str(),&codecs[i].Clsid,nullptr)==Gdiplus::Ok;
+            }
+        return false;
+    }
+    static std::filesystem::path screenshotFolder() {
+        std::filesystem::path folder;
+        PWSTR pictures=nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Pictures,0,nullptr,&pictures)) && pictures) folder=std::filesystem::path(pictures)/L"OpenKai2";
+        CoTaskMemFree(pictures);
+        return folder.empty() ? data_directory()/"screenshots" : folder;
+    }
+    // Saves the game window's picture as a PNG in Pictures\OpenKai2. The Guide is left out of it.
+    std::optional<std::filesystem::path> captureGame(HWND game) {
+        RECT client{};
+        if (!game || !IsWindow(game) || !GetClientRect(game,&client) || client.right<=0 || client.bottom<=0) return std::nullopt;
+        const int width=client.right,height=client.bottom;
+        // The Guide steps aside for a moment so the picture is only the game.
+        const HWND overlay=guide.window();
+        const bool hide=overlay && IsWindowVisible(overlay);
+        if (hide) {ShowWindow(overlay,SW_HIDE);Sleep(60);}
+        const HDC screen=GetDC(nullptr);
+        const HDC memory=CreateCompatibleDC(screen);
+        const HBITMAP picture=CreateCompatibleBitmap(screen,width,height);
+        const auto previous=SelectObject(memory,picture);
+        bool captured=PrintWindow(game,memory,PW_CLIENTONLY|0x2)!=FALSE;
+        if (captured) {
+            // A window that draws with the GPU can come back black; check a grid of points first.
+            bool blank=true;
+            for (int y=1;y<8 && blank;++y)
+                for (int x=1;x<8 && blank;++x)
+                    blank=(GetPixel(memory,width*x/8,height*y/8)&0xFFFFFF)==0;
+            captured=!blank;
+        }
+        if (!captured) {
+            POINT origin{0,0};
+            ClientToScreen(game,&origin);
+            captured=BitBlt(memory,0,0,width,height,screen,origin.x,origin.y,SRCCOPY|CAPTUREBLT)!=FALSE;
+        }
+        if (hide) ShowWindow(overlay,SW_SHOWNA);
+        SelectObject(memory,previous);
+        DeleteDC(memory);
+        ReleaseDC(nullptr,screen);
+        std::optional<std::filesystem::path> saved;
+        if (captured) {
+            SYSTEMTIME now{};GetLocalTime(&now);
+            wchar_t name[64];
+            swprintf(name,std::size(name),L"OpenKai2 %04u-%02u-%02u %02u-%02u-%02u.png",now.wYear,now.wMonth,now.wDay,now.wHour,now.wMinute,now.wSecond);
+            std::error_code ignored;
+            const auto folder=screenshotFolder();
+            std::filesystem::create_directories(folder,ignored);
+            auto path=folder/name;
+            for (int copy=2;std::filesystem::exists(path,ignored) && copy<100;++copy)
+                path=folder/(std::wstring(name).substr(0,wcslen(name)-4)+L" ("+std::to_wstring(copy)+L").png");
+            if (savePng(picture,path)) saved=path;
+        }
+        DeleteObject(picture);
+        return saved;
+    }
     void guideAction(GuideAction action,GuideTab tab,const std::string &peer,const std::wstring &text) {
         try {
+            if (action==GuideAction::quick_screenshot) {
+                const auto saved=captureGame(guideGameWindow);
+                guideStatus=saved ? L"Screenshot saved to Pictures\\OpenKai2." : L"The screenshot could not be saved.";
+                guide.refresh();
+                return;
+            }
+            if (action==GuideAction::quick_launcher) {
+                guide.close();
+                if (IsIconic(hwnd)) ShowWindow(hwnd,SW_RESTORE);
+                else ShowWindow(hwnd,SW_SHOW);
+                SetForegroundWindow(hwnd);
+                return;
+            }
+            if (action==GuideAction::quick_quit) {
+                const HWND game=guideGameWindow;
+                guide.close();
+                if (game && IsWindow(game)) PostMessageW(game,WM_CLOSE,0,0);
+                return;
+            }
             if (action==GuideAction::select) {
                 if (tab==GuideTab::messages && !peer.empty() && unreadMessages(peer)) {
                     for (auto &entry:messages) if (entry.peer==peer) entry.unread=false;
@@ -16477,6 +16564,8 @@ struct Window {
     void openGuide(GuideTab tab,HWND game=nullptr,HWND sourceWindow=nullptr) {
         syncProfileInbox();
         gameGuideOpen=game!=nullptr;
+        guideGameWindow=game;
+        guide.set_quick_menu(settings.feature("quick_menu"));
         if (game) {
             const auto mode=reinterpret_cast<uintptr_t>(GetPropW(game,L"OpenKai2.GameMode"));
             if (mode && mode<=5) gameGuideGame=achievements::Game(mode-1);
