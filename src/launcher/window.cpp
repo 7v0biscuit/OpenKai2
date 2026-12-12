@@ -386,7 +386,7 @@ enum Id {
     ThemePackSave = 3010, ThemePackLoad, ResetLauncher, CoverGameChoice,
     DiscHealthScan = 3070, DiscHealthB1, DiscHealthB2, DiscHealthB3, OpenPlayStats,
     ProfileShelf2 = 3080, ProfileShelf3, ProfileSeal,
-    WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset, FriendNickname, FriendNote, FriendNoteSave, FriendNoteClear,
+    WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset, FriendNickname, FriendNote, FriendNoteSave, FriendNoteClear, CopyInviteCode,
     FeatureSwitchFirst = 3100
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
@@ -5919,7 +5919,7 @@ struct Window {
         const auto player=directory && !playerId.empty() ? directory->player(playerId) : std::nullopt;
         const auto hosted=player && !roomChoice ? roomHostedBy(player->name) : std::nullopt;
         enum {ViewProfile=1,InviteOrJoin,FriendToggle,CopyName,CopyId,BlockToggle,OpenChannel,CopyChannel,QuickCard,
-              AssignTwitch,AssignYoutube,AssignKick,AssignTob,RevokeRole};
+              AssignTwitch,AssignYoutube,AssignKick,AssignTob,RevokeRole,CopyRoomCode};
         const auto channel=playerId.empty() ? std::string() : channelOf(playerId);
         menuEntries.clear();menuPlayer=playerId;
         std::wstring presence=L"Offline";
@@ -5945,6 +5945,7 @@ struct Window {
         }
         menuEntries.push_back({0,{},{},menuSeparator});
         menuEntries.push_back({CopyName,L"Copy name",{},menuCopy});
+        if(roomChoice && !invite_code(roomChoice->id).empty())menuEntries.push_back({CopyRoomCode,L"Copy invite code",{},menuId});
         if(!playerId.empty())menuEntries.push_back({CopyId,L"Copy profile ID",{},menuId});
         if(online::valid_channel_link(channel))menuEntries.push_back({CopyChannel,L"Copy channel link",{},menuCopy});
         if(!playerId.empty() && !own) {
@@ -5971,6 +5972,12 @@ struct Window {
             break;
         case FriendToggle:toggleFriend(playerId);break;
         case CopyName:status=copyText(wide(name)) ? L"Name copied." : L"Could not access the clipboard.";error=false;break;
+        case CopyRoomCode: {
+            const auto code=roomChoice ? wide(invite_code(roomChoice->id)) : std::wstring();
+            error=code.empty() || !copyText(code);
+            status=error ? L"Could not access the clipboard." : L"Invite code "+code+L" copied.";
+            break;
+        }
         case CopyId:status=copyText(wide(playerId)) ? L"Profile ID copied." : L"Could not access the clipboard.";error=false;break;
         case BlockToggle:setBlocked(playerId,name,!isBlocked(playerId));break;
         case OpenChannel: {
@@ -6940,7 +6947,7 @@ struct Window {
         hint(PlayerBlock,L"Blocked players cannot send you invites or friend requests, and are listed last.");
         hint(ProfileFriendAlerts,L"Show a desktop alert when a friend comes online. Quiet mode and Do not disturb silence it.");
         hint(RefreshRooms,L"Refresh rooms and ping, or reconnect to the service (Ctrl+R).");
-        hint(OnlineSearch,L"Search room names, hosts and player names. Clear restores the full lists.");
+        hint(OnlineSearch,L"Search room names, hosts and player names, or type a room's invite code to find it. Clear restores the full lists.");
         hint(RoomFilter,L"Show matching versions by default, all versions, or rooms without a password.");
         hint(PlayerFilter,L"Show everyone or only your friends who are online.");
         hint(HomeControls, L"Change keyboard and controller bindings.");
@@ -7230,7 +7237,7 @@ struct Window {
         homeScope=int(std::min(settings.homeFriendScope,3u));
         combo(RoomFilter,{L"Same version",L"All versions",L"No password"},int(settings.onlineRoomFilter));
         combo(PlayerFilter,{L"All players",L"Friends online",L"All friends",L"Recent players"},int(settings.onlinePlayerFilter));
-        edit(OnlineSearch,waveStyle() ? L"Search rooms or hosts" : L"Search rooms or players");
+        edit(OnlineSearch,waveStyle() ? L"Search rooms or hosts, or type an invite code" : L"Search rooms or players, or type an invite code");
         combo(OnlinePlayerScope,{L"Online players",L"Recent opponents",L"Playing now",L"In online matches",L"Blocked players"},int(settings.views.players));
         combo(OnlineFriendScope,{L"All friends",L"Online friends"},int(settings.views.friends));
         edit(OnlinePeopleSearch,L"Search by player name");
@@ -13412,6 +13419,7 @@ struct Window {
                     right -= tagWidth(dc, L"FRIEND") + p(6);
                 }
                 line += L" \u00b7 " + access;
+                if (room.id == hostingRoom && !invite_code(room.id).empty()) line += L" \u00b7 Code " + wide(invite_code(room.id));
             } else if (!same) {
                 const auto value = room.version.empty() ? std::wstring(L"OTHER VERSION") : L"V" + wide(room.version);
                 tag(dc, right, cy, value, red);
@@ -16335,6 +16343,13 @@ struct Window {
         const auto playerQuery=utf8(trimmed(textOf(listPage==friendsPage || listPage==playersPage ? OnlinePeopleSearch : OnlineSearch)));
         availableRooms=directory ? directory->rooms() : std::vector<online::Room>{};
         roomRows = browse_rooms(availableRooms,application_version,settings.onlineRoomFilter,query);
+        // An invite code typed in the search finds its room, even a hidden one, so a friend can join from the code alone.
+        if (directory) if (const auto invited=find_invite(directory->all_rooms(),query)) {
+            roomRows.erase(std::remove_if(roomRows.begin(),roomRows.end(),[&](const auto& room){return room.id==invited->id;}),roomRows.end());
+            roomRows.insert(roomRows.begin(),*invited);
+            if (std::none_of(availableRooms.begin(),availableRooms.end(),[&](const auto& room){return room.id==invited->id;}))
+                availableRooms.push_back(*invited);
+        }
         std::map<std::string, int> pings;
         {
             std::lock_guard lock(onlineShared->mutex);
@@ -18662,6 +18677,7 @@ struct Window {
         if (id==UnblockSelectedPlayer) return page==playersPage && isBlocked(selectedPlayerId());
         if (id==CopyPlayerSummary) return (peoplePage() || page==playerPage) && !selectedPlayerId().empty();
         if (id==JoinRoom && room) return false;
+        if (id==CopyInviteCode) return !hostingRoom.empty() && !invite_code(hostingRoom).empty();
         if (id==OpenHistoryAlert || id==CopySelectedAlert)
             return SendMessageW(controls.at(NotificationHistory),LB_GETCURSEL,0,0)>=0;
         if (id==UndoAlertClear) return !clearedAlerts.empty();
@@ -18694,8 +18710,8 @@ struct Window {
             break;
         case onlinePage: add({{FocusOnlineSearch,L"Focus room search"},{RefreshRooms,L"Refresh rooms"},
                               {JoinRoom,L"Join selected room"},{RoomCopyDetails,L"Copy selected room details"},
-                              {ResetOnlineView,L"Reset room filters"},{FriendsPopout,L"Pop-out friends"}});break;
-        case hostPage: add({{FocusOnlineSearch,L"Focus direct address"},{PasteOnlineAddress,L"Paste direct address"},{FriendsPopout,L"Pop-out friends"}});break;
+                              {ResetOnlineView,L"Reset room filters"},{FriendsPopout,L"Pop-out friends"},{CopyInviteCode,L"Copy my room's invite code"}});break;
+        case hostPage: add({{FocusOnlineSearch,L"Focus direct address"},{PasteOnlineAddress,L"Paste direct address"},{FriendsPopout,L"Pop-out friends"},{CopyInviteCode,L"Copy my room's invite code"}});break;
         case playersPage: case friendsPage:
             add({{FocusOnlineSearch,L"Focus player search"},{OpenSelectedCard,L"Open selected player card"},
                  {CopyPlayerSummary,L"Copy selected player summary"},{UnblockSelectedPlayer,L"Unblock selected player"},
@@ -19695,13 +19711,25 @@ struct Window {
             refreshPlayerButtons();refreshEnabled();(pageDirty = true), InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
+        if (id==CopyInviteCode && notification==BN_CLICKED) {
+            const auto code=invite_code(hostingRoom);
+            if (code.empty()) {status=L"Host a room first to get an invite code.";error=true;}
+            else {
+                error=!copyText(wide(code));
+                status=error ? L"Could not access the clipboard." :
+                    L"Invite code "+wide(code)+L" copied. Friends type it in the room search to find your room.";
+            }
+            pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
         if (id==RoomCopyDetails && notification==BN_CLICKED) {
             const auto row=SendMessageW(controls[RoomList],LB_GETCURSEL,0,0);
             if (row<0 || size_t(row)>=roomRows.size()) return;
             const auto& chosen=roomRows[size_t(row)];
             const auto title=chosen.name.empty() ? wide(chosen.host)+L"'s room" : wide(chosen.name);
+            const auto code=invite_code(chosen.id);
             const auto details=title+L" · Hosted by "+wide(chosen.host)+L" · OpenKai2 "+wide(chosen.version)+
-                (chosen.locked ? L" · Password required" : L" · Open room");
+                (chosen.locked ? L" · Password required" : L" · Open room")+(code.empty() ? std::wstring() : L" · Invite code "+wide(code));
             error=!copyText(details);
             status=error ? L"Could not access the clipboard." : L"Room details copied.";
             pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);

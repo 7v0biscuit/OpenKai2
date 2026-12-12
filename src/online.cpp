@@ -893,6 +893,13 @@ std::vector<Room> Directory::rooms() const {
     return out;
 }
 
+std::vector<Room> Directory::all_rooms() const {
+    std::lock_guard lock(mutex_);
+    std::vector<Room> out;
+    for (const auto &[id, room] : rooms_) out.push_back(room);
+    return out;
+}
+
 std::vector<Player> Directory::players() const {
     std::lock_guard lock(mutex_);
     std::vector<Player> out;

@@ -144,6 +144,8 @@ class Directory {
     void set_link(const std::string &link);
     std::string link(const std::string &id) const;
     std::vector<Room> rooms() const;
+    // Every room the directory knows, hidden ones included, for looking up an invite code.
+    std::vector<Room> all_rooms() const;
     std::vector<Player> players() const;
     std::optional<Room> room(const std::string &id) const;
     std::optional<Player> player(const std::string &id) const;

@@ -510,6 +510,21 @@ int main() {
                 browse_rooms(browserRooms,"current",0,"vegeta snow").size()==1 &&
                 browse_rooms(browserRooms,"current",0,"missing").empty() && browserRooms.size()==3,
                 "Room search failed or changed the directory's room list");
+        {
+            // The first ten hex digits, 0x0123456789, read five bits at a time.
+            const std::string id="0123456789abcdef0123456789abcdef";
+            const auto code=invite_code(id);
+            require(code.size()==9 && code[4]=='-' && code=="04HM-ASW9","Invite codes are not eight letters with a dash");
+            require(read_invite_code("04hmasw9")==code && read_invite_code(" 04HM - ASW9 ")==code && read_invite_code("O4HM-ASW9")==code,
+                    "Typed invite codes are not read in any case or spacing");
+            require(read_invite_code("04HM-ASW").empty() && read_invite_code("04HM-ASWU").empty() && read_invite_code("Kame House").empty(),
+                    "Text that is not an invite code was read as one");
+            const std::vector<openkai2::online::Room> invited={{"ffff000000","Open","Goku","127.0.0.1","current",7350,false,false},
+                                                               {id,"Secret","Vegeta","127.0.0.1","current",7350,false,true}};
+            const auto found=find_invite(invited,"04hm asw9");
+            require(found && found->id==id && !find_invite(invited,"ZZZZ-ZZZZ") && invite_code("short").empty(),
+                    "An invite code did not find its hidden room");
+        }
         for (int width : {450,720,1280}) {
             const ui::OnlineLayout hub(width);
             int right=hub.left+20;
