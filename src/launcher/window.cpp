@@ -12,6 +12,7 @@
 #include "launcher/settings.h"
 #include "launcher/online_browser.h"
 #include "launcher/bug_report.h"
+#include "launcher/tournament.h"
 #include "launcher/update.h"
 #include "launcher/version.h"
 #include "speedrun.h"
@@ -78,6 +79,7 @@
 #include <thread>
 #include <optional>
 #include <set>
+#include <random>
 #include <ctime>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -392,7 +394,7 @@ enum Id {
     FeatureSwitchFirst = 3100,
     // Ids after the feature switch block, so the two ranges never meet.
     OpenGettingStarted = 3200, StartStep1, StartStep2, StartStep3, StartStep4, StartStep5, HideGettingStarted,
-    MarkMatchWon, MarkMatchLost
+    MarkMatchWon, MarkMatchLost, OpenTournament, TournamentNames, TournamentStart, TournamentShuffle, TournamentClear
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
 constexpr bool isFeatureSwitch(int id) {return id>=FeatureSwitchFirst && id<FeatureSwitchFirst+int(feature_count);}
@@ -401,7 +403,7 @@ constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, sav
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
               profilePage = 12, finderPage = 13, notificationsPage=14, helpPage=15, playerPage=16, wavePage=17, achievementsPage=18, playersPage=19, hostPage=20, friendsPage=21,
               displaySettingsPage=22, graphicsSettingsPage=23, gameSettingsPage=24, launcherSettingsPage=25,
-              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30, profileSetupPage=31, profileGalleryPage=32, moderationPage=33, appearancePage=34, playStatsPage=35, screenshotsPage=36, gettingStartedPage=37;
+              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30, profileSetupPage=31, profileGalleryPage=32, moderationPage=33, appearancePage=34, playStatsPage=35, screenshotsPage=36, gettingStartedPage=37, tournamentPage=38;
 constexpr std::array settingsDestinations{settingsPage,displaySettingsPage,graphicsSettingsPage,gameSettingsPage,launcherSettingsPage};
 constexpr std::array profileDestinations{profilePage,profilePicturePage,profileAboutPage,profilePrivacyPage,profileUsersPage};
 bool isSettingsPage(int value) {return value==settingsPage || (value>=displaySettingsPage && value<=launcherSettingsPage);}
@@ -1408,7 +1410,7 @@ struct Window {
     unsigned launchState = 0;
     int pageScroll=0, laidOutPage=-1, wheelRemainder=0;
     int contentLeft=defaultContentInset, margin=defaultContentInset, shellHeader=defaultHeader;
-    std::array<int,gettingStartedPage+1> pageScrollPositions{};
+    std::array<int,tournamentPage+1> pageScrollPositions{};
     std::array<int,moderationPage+1> pageFocusPositions{};
     ULONGLONG scrollActiveAt=0;
     int scrollDragOffset=0;
@@ -1608,6 +1610,7 @@ struct Window {
         {OpenPlayStats,L"Play history",L"game stats playtime hours sessions last played"},
         {ShareMatchCard,L"Share match card",L"match card image share rival opponent picture vs"},
         {OpenScreenshots,L"Screenshots",L"gallery pictures captures images photos in game quick menu"},
+        {OpenTournament,L"Local tournament",L"bracket knockout couch party friends local cup elimination"},
         {OpenGettingStarted,L"Getting started",L"first launch setup guide steps new tutorial begin"},
         {OpenWaveHome,L"Wave home",L"home menu ps3 wave bar categories"}
         };
@@ -1906,7 +1909,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == screenshotsPage ? screenshotsHeight() : page == gettingStartedPage ? 760 : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == screenshotsPage ? screenshotsHeight() : page == gettingStartedPage ? 760 : page == tournamentPage ? tournamentHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236+(friendNotesShown() ? friendNotesBlock : 0)+(headToHeadShown() ? headToHeadBlock : 0) : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -2495,7 +2498,7 @@ struct Window {
     int p(int n) const { return MulDiv(n, int(dpi), 96); }
     int unscale(int n) const { return MulDiv(n, 96, int(dpi)); }
     int navigationPage() const {
-        return page == wavePage || page == achievementsPage || page == playStatsPage || page == screenshotsPage || page == gettingStartedPage ? 0 : page == helpPage ? helpOrigin : (page==developerPage || page==moderationPage) ? developerOrigin : page==appearancePage ? appearanceOrigin : page==profileSetupPage ? setupOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
+        return page == wavePage || page == achievementsPage || page == playStatsPage || page == screenshotsPage || page == gettingStartedPage || page == tournamentPage ? 0 : page == helpPage ? helpOrigin : (page==developerPage || page==moderationPage) ? developerOrigin : page==appearancePage ? appearanceOrigin : page==profileSetupPage ? setupOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
                isProfilePage(page) || page==profileGalleryPage ? profileNavigation : page == playerPage ? playerNavigation : page == importPage ? modsPage : page == overlayPage ? speedrunPage : page == tabsPage || page == colorsPage || isSettingsPage(page) ? settingsPage : page;
     }
     std::vector<int> visibleTabs() const {
@@ -2646,6 +2649,7 @@ struct Window {
                               {OpenAchievements,L"Achievements",L"Built-in trophies and RetroAchievements.",OpenAchievements},
                               {OpenPlayStats,L"Play history",L"Compare the time spent in each game.",OpenAchievements},
                               {OpenScreenshots,L"Screenshots",L"Pictures you took from the in-game quick menu.",OpenAchievements},
+                              {OpenTournament,L"Local tournament",L"A knockout bracket for up to 16 players on one PC.",OpenAchievements},
                               {ChooseIso,L"Choose ISO",L"Pick the Budokai 2 disc image.",UpdatesTab},
                               {VerifyIso,L"Verify ISO",L"Check the disc against the USA retail release.",FindAction}}},
             {OnlineTab,L"Network",{{OnlineTab,L"Online lobby",L"Find public rooms and join a match.",OnlineTab},
@@ -2846,8 +2850,8 @@ struct Window {
     static constexpr const wchar_t* pageTitles[]={L"Play",L"Online",L"Speedrun",L"Mods",L"Saves & backups",L"Settings",
         L"Updates",L"Controls",L"Import tool",L"Speedrun overlay",L"Arrange tabs",L"Theme colors",L"Profile",L"Find an action",L"Notifications",L"Help & shortcuts",L"Player profile",L"Home",L"Achievements",L"Online Players",L"Host & Direct Join",L"Friends",
         L"Display settings",L"Graphics settings",L"Game settings",L"Launcher settings",
-        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio",L"Create a profile",L"Card design gallery",L"Moderation",L"Appearance Studio",L"Play history",L"Screenshots",L"Getting started"};
-    static_assert(std::size(pageTitles)==gettingStartedPage+1);
+        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio",L"Create a profile",L"Card design gallery",L"Moderation",L"Appearance Studio",L"Play history",L"Screenshots",L"Getting started",L"Local tournament"};
+    static_assert(std::size(pageTitles)==tournamentPage+1);
     const wchar_t* pageTitle(int index) const {
         if (index==onlinePage && waveStyle()) return L"Rooms";
         if (index==finderPage && contextualFinder) return L"Page actions";
@@ -2962,7 +2966,7 @@ struct Window {
     void waveBack() {
         if (networkPage(page) && room) {
             closeRoom(roomHost ? L"Room closed." : L"Stopped joining.");
-        } else if (page==playStatsPage || page==screenshotsPage || page==gettingStartedPage || page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage || page==moderationPage || page==appearancePage || page==profileSetupPage || page==profileGalleryPage ||
+        } else if (page==playStatsPage || page==screenshotsPage || page==gettingStartedPage || page==tournamentPage || page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage || page==moderationPage || page==appearancePage || page==profileSetupPage || page==profileGalleryPage ||
                    isProfilePage(page) || page==importPage || page==overlayPage || page==tabsPage) navigateBack();
         else if(page==colorsPage)command(CloseColors,BN_CLICKED);
         else openWaveHome();
@@ -7196,7 +7200,7 @@ struct Window {
         if (page < pageCount && page != savesPage && page != controlsPage)
             return false;
         navigatingBack = true;
-        page=page==playStatsPage || page==screenshotsPage ? playStatsReturn : page==gettingStartedPage ? startReturn : page==helpPage ? helpReturnPage : (page==developerPage || page==moderationPage) ? developerReturnPage : page==appearancePage ? appearanceReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage :
+        page=page==playStatsPage || page==screenshotsPage ? playStatsReturn : page==gettingStartedPage ? startReturn : page==tournamentPage ? tournamentReturn : page==helpPage ? helpReturnPage : (page==developerPage || page==moderationPage) ? developerReturnPage : page==appearancePage ? appearanceReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage :
              isProfilePage(page) ? profileReturnPage : page==playerPage ? playerReturnPage :
              page==notificationsPage ? notificationsReturnPage : navigationPage();
         if (waveStyle() && page == 0) { page = wavePage; waveEnter = 0.0; }
@@ -7363,6 +7367,7 @@ struct Window {
                                                           {StartStep1, L"Create profile"},{StartStep2, L"Choose ISO"},{StartStep3, L"Controls"},{StartStep4, L"Graphics"},
                                                           {StartStep5, L"Play"},{HideGettingStarted, L"Hide getting started"},
                                                           {MarkMatchWon, L"I won the last"},{MarkMatchLost, L"I lost the last"},
+                                                          {TournamentStart, L"Start bracket"},{TournamentShuffle, L"Shuffle"},{TournamentClear, L"Clear"},
                                                           {OverlayDefaults, L"Reset overlay"},
                                                           {SplitStyleAdd, L"Add split row"},
                                                           {SplitStyleReset, L"Use default"},
@@ -7572,6 +7577,8 @@ struct Window {
         edit(ProfileInitials,L"Up to two letters");edit(ProfileTagline,L"A short tagline");
         SendMessageW(controls[ProfileInitials],EM_SETLIMITTEXT,2,0);
         SendMessageW(controls[ProfileTagline],EM_SETLIMITTEXT,60,0);
+        edit(TournamentNames,L"Player names, separated by commas");
+        SendMessageW(controls[TournamentNames],EM_SETLIMITTEXT,420,0);
         edit(FriendNickname,L"A nickname only you see");edit(FriendNote,L"A private note, like where you met");
         SendMessageW(controls[FriendNickname],EM_SETLIMITTEXT,24,0);
         SendMessageW(controls[FriendNote],EM_SETLIMITTEXT,120,0);
@@ -8118,6 +8125,12 @@ struct Window {
                 row({DevRoomAdmission,DevRotateRoomInvites,DevCloseWaitingRoom},894);
                 row({ModResetPolicy,ModCopyAudit,ModOpenBlocked},940);
             }
+        } else if(page==tournamentPage) {
+            const int inner=content-48;
+            position(TournamentNames,contentLeft+34,166,inner-3*130-30,38);
+            position(TournamentStart,contentLeft+24+inner-3*130+10,168,130,34);
+            position(TournamentShuffle,contentLeft+24+inner-2*130+20,168,110,34);
+            position(TournamentClear,contentLeft+24+inner-110,168,110,34);
         } else if(page==gettingStartedPage) {
             static constexpr const wchar_t* todo[]{L"Create profile",L"Choose ISO",L"Controls",L"Graphics",L"Play"};
             static constexpr const wchar_t* again[]{L"Open profile",L"Change ISO",L"Controls",L"Graphics",L"Play again"};
@@ -9003,6 +9016,11 @@ struct Window {
         case helpPage: return {L"F1 · Help",muted};
         case playStatsPage: return {L"Local history",muted};
         case screenshotsPage: return {counted(screenshots.size(),L"picture",L"pictures"),muted};
+        case tournamentPage: {
+            const auto champion=tournament.champion();
+            if (!champion.empty()) return {L"Champion: "+wide(champion),gold};
+            return {tournament.slots.empty() ? std::wstring(L"No bracket yet") : counted(tournament.entrants(),L"player",L"players"),muted};
+        }
         case gettingStartedPage: {const auto done=startStepsDone();return {std::to_wstring(done)+L" of 5 done",done==5 ? green : muted};}
         case achievementsPage: return {counted(achievementProgress.unlocked.size(),L"trophy earned",L"trophies earned"),gold};
         case launcherSettingsPage: return {L"Preview changes live",muted};
@@ -9044,10 +9062,11 @@ struct Window {
             L"Save your favorite card looks and try new launcher palettes.",
             L"Compare playtime and sessions across all five titles.",
             L"Pictures from the in-game quick menu and match cards, newest first.",
-            L"Five short steps to set OpenKai2 up the way you like."};
+            L"Five short steps to set OpenKai2 up the way you like.",
+            L"A knockout bracket for couch nights. Everything stays on this PC."};
         static_assert(std::size(subtitles)==std::size(pageTitles));
         const RECT tile{p(contentLeft),p(28),p(contentLeft+40),p(68)};
-        const int icon=page==achievementsPage ? OpenAchievements : page==playStatsPage ? HistoryIcon : page==screenshotsPage ? CameraIcon : page==gettingStartedPage ? OpenHelp : page==appearancePage ? PaletteIcon : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
+        const int icon=page==achievementsPage ? OpenAchievements : page==playStatsPage ? HistoryIcon : page==screenshotsPage ? CameraIcon : page==gettingStartedPage ? OpenHelp : page==tournamentPage ? OpenAchievements : page==appearancePage ? PaletteIcon : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
             PlayTab+(page==controlsPage || page==savesPage ? page : navigationPage());
         const double enter=waveStyle() ? pageEnter() : 1.0,later=waveStyle() ? pageEnter(90.0) : 1.0;
         if(waveStyle()) {
@@ -10280,6 +10299,169 @@ struct Window {
             SolidBrush accent(Color(BYTE(240*amount),GetRValue(orange),GetGValue(orange),GetBValue(orange)));
             g.FillPath(&accent,&bar);
         }
+    }
+    // Local tournament: a knockout bracket saved beside the settings, never sent anywhere.
+    bracket::Bracket tournament;
+    bool tournamentLoaded=false;
+    int tournamentReturn=wavePage;
+    static constexpr int bracketTop=262,bracketUnit=76,bracketHeight=60;
+    std::filesystem::path tournamentPath() const {return data_directory()/"tournament.txt";}
+    void openTournament() {
+        if (!tournamentLoaded) {
+            tournamentLoaded=true;
+            std::ifstream in(tournamentPath(),std::ios::binary);
+            tournament=bracket::load(std::string(std::istreambuf_iterator<char>(in),{}));
+            std::wstring names;
+            for (const auto& slot:tournament.slots) if (!slot.empty()) names+=(names.empty() ? L"" : L", ")+wide(slot);
+            if (!controls.empty()) SetWindowTextW(controls[TournamentNames],names.c_str());
+        }
+        if (page!=tournamentPage) {
+            tournamentReturn=page==finderPage ? finderReturnPage : page;
+            page=tournamentPage;
+        }
+        layout();
+    }
+    void saveTournament() {
+        std::error_code ignored;
+        if (tournament.slots.empty()) {std::filesystem::remove(tournamentPath(),ignored);return;}
+        std::filesystem::create_directories(tournamentPath().parent_path(),ignored);
+        std::ofstream out(tournamentPath(),std::ios::binary|std::ios::trunc);
+        out<<bracket::save(tournament);
+    }
+    void tournamentAction(int id) {
+        if (id==TournamentClear) {
+            tournament={};
+            SetWindowTextW(controls[TournamentNames],L"");
+            status=L"Bracket cleared.";error=false;
+        } else {
+            auto names=bracket::parse_names(utf8(textOf(TournamentNames)));
+            if (names.size()<bracket::min_players) {
+                status=L"Add at least two player names, separated by commas.";error=true;
+                (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+                return;
+            }
+            if (id==TournamentShuffle) {
+                std::mt19937 order{std::random_device{}()};
+                std::shuffle(names.begin(),names.end(),order);
+            }
+            tournament=bracket::make(names);
+            std::wstring shown;
+            for (const auto& name:names) shown+=(shown.empty() ? L"" : L", ")+wide(name);
+            SetWindowTextW(controls[TournamentNames],shown.c_str());
+            status=L"Bracket ready. Click a name to win.";error=false;
+        }
+        saveTournament();
+        layout();
+        (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+    }
+    int tournamentHeight() const {
+        const size_t first=tournament.slots.size()/2;
+        return bracketTop+(first ? 56+int(first)*bracketUnit+8 : 200)+24;
+    }
+    // The box for one match, in page units. Later rounds sit midway between the two matches that feed them.
+    RECT bracketBox(size_t round,size_t match,int content) const {
+        const int left=contentLeft+24,width=content-48,rounds=int(tournament.rounds());
+        const int champion=200,column=(width-champion)/std::max(1,rounds);
+        const int span=1<<round;
+        const int centre=bracketTop+56+int(std::lround((double(match)*span+(span-1)/2.0)*bracketUnit))+bracketHeight/2;
+        const int x=left+int(round)*column;
+        return {x,centre-bracketHeight/2,x+column-36,centre+bracketHeight/2};
+    }
+    bool tournamentClick(int x,int y) {
+        if (tournament.slots.empty()) return false;
+        RECT client{};GetClientRect(hwnd,&client);
+        const int content=unscale(client.right)-contentLeft-margin;
+        const int cx=unscale(x),cy=unscale(y)-shellHeader+pageScroll;
+        if (unscale(y)<shellHeader) return false;
+        for (size_t round=0;round<tournament.rounds();++round)
+            for (size_t match=0;match<tournament.matches(round);++match) {
+                const auto box=bracketBox(round,match,content);
+                if (cx<box.left || cx>=box.right || cy<box.top || cy>=box.bottom) continue;
+                const int side=cy<(box.top+box.bottom)/2 ? 0 : 1;
+                if (!tournament.choose(round,match,side)) return true;
+                saveTournament();
+                const auto champion=tournament.champion();
+                status=!champion.empty() ? wide(champion)+L" wins the tournament." : L"Bracket updated.";
+                error=false;
+                menuSound(MenuSounds::confirm);
+                (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+                return true;
+            }
+        return false;
+    }
+    void paintTournament(HDC dc,int content) {
+        const int left=contentLeft+24,width=content-48,right=contentLeft+content-24;
+        panelBox(dc,contentLeft,124,contentLeft+content,244);
+        caps(dc,L"PLAYERS",left,140,width/2);
+        text(dc,L"2 to 16 names. Start keeps your order and gives byes to the first names. Shuffle mixes them up.",left,212,width,20,
+             fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        if (tournament.slots.empty()) {
+            panelBox(dc,contentLeft,bracketTop,contentLeft+content,bracketTop+200);
+            waveEmpty(dc,contentLeft,contentLeft+content,bracketTop+20,bracketTop+200,L"No bracket yet",
+                      L"Type the player names above, then start the bracket.",int(OpenAchievements));
+            return;
+        }
+        const size_t rounds=tournament.rounds();
+        const int bottom=bracketTop+56+int(tournament.slots.size()/2)*bracketUnit+8;
+        panelBox(dc,contentLeft,bracketTop,contentLeft+content,bottom);
+        for (size_t round=0;round<rounds;++round) {
+            const size_t remaining=rounds-round;
+            const std::wstring name=remaining==1 ? L"FINAL" : remaining==2 ? L"SEMI-FINALS" : remaining==3 ? L"QUARTER-FINALS" : L"ROUND "+std::to_wstring(round+1);
+            const auto box=bracketBox(round,0,content);
+            caps(dc,name,box.left,bracketTop+18,box.right-box.left);
+        }
+        caps(dc,L"CHAMPION",right-176,bracketTop+18,176);
+        const auto champion=tournament.champion();
+        // Elbow lines from each match to the one it feeds, lit once a winner goes through.
+        {
+            using namespace Gdiplus;
+            SmoothArt art(dc,pixels({contentLeft,bracketTop,content,bottom-bracketTop}),false);auto& g=art.g();
+            for (size_t round=0;round<rounds;++round)
+                for (size_t match=0;match<tournament.matches(round);++match) {
+                    const auto from=bracketBox(round,match,content);
+                    const bool through=!tournament.winner(round,match).empty();
+                    const COLORREF tone=through ? orange : mix(panel,ink,70);
+                    const Color shade(BYTE(through ? 220 : 140),GetRValue(tone),GetGValue(tone),GetBValue(tone));
+                    Pen line(shade,float(p(through ? 2 : 1)));
+                    const float startX=float(p(from.right)),startY=float(p((from.top+from.bottom)/2));
+                    float endX=float(p(right-176)),endY=startY;
+                    if (round+1<rounds) {
+                        const auto to=bracketBox(round+1,match/2,content);
+                        endX=float(p(to.left));
+                        endY=float(p((to.top+to.bottom)/2));
+                    }
+                    const float turn=(startX+endX)/2;
+                    const PointF elbow[]{PointF(startX,startY),PointF(turn,startY),PointF(turn,endY),PointF(endX,endY)};
+                    g.DrawLines(&line,elbow,4);
+                }
+        }
+        for (size_t round=0;round<rounds;++round)
+            for (size_t match=0;match<tournament.matches(round);++match) {
+                const auto box=bracketBox(round,match,content);
+                const double rise=waveStyle() ? pageEnter(50.0*double(round)+12.0*double(match)) : 1.0;
+                const bool open=tournament.open(round,match);
+                const auto won=tournament.winner(round,match);
+                const bool live=open && won.empty();
+                xmbRowGlass(dc,pixels({box.left,box.top,box.right-box.left,bracketHeight}),(live ? 0.9 : 0.4)*rise,live);
+                fill(dc,pixels({box.left+10,box.top+bracketHeight/2,box.right-box.left-20,1}),mix(panel,border,140));
+                for (int side=0;side<2;++side) {
+                    const auto name=tournament.player(round,match,side);
+                    const int y=box.top+side*(bracketHeight/2);
+                    const bool winner=open && !name.empty() && name==won;
+                    const bool loser=open && !won.empty() && !winner && !name.empty();
+                    const bool bye=name.empty() && round==0;
+                    xmbStatusDisc(dc,box.left+16,y+bracketHeight/4,5,winner,winner ? gold : mix(panel,ink,90));
+                    text(dc,bye ? std::wstring(L"Bye") : name.empty() ? std::wstring(L"Waiting") : wide(name),box.left+30,y+5,box.right-box.left-40,20,
+                         winner ? fonts.strong : fonts.body,name.empty() ? faint : winner ? gold : loser ? faint : ink,
+                         DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                }
+            }
+        // The champion's spot at the end of the final.
+        const auto finalBox=bracketBox(rounds-1,0,content);
+        const int cx=right-88,cy=(finalBox.top+finalBox.bottom)/2;
+        trophyMedal(dc,cx,cy-12,26,!champion.empty(),gold,waveStyle() ? pageEnter(220.0) : 1.0);
+        text(dc,champion.empty() ? std::wstring(L"To be decided") : wide(champion),right-176,cy+24,176,28,
+             champion.empty() ? fonts.caption : fonts.display,champion.empty() ? faint : gold,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     // Getting started: five steps for a new player, each done by what is already set up.
     static constexpr int startTop=124,startRow=96;
@@ -13559,6 +13741,8 @@ struct Window {
                 paintScreenshots(memory,content);
             } else if(page==gettingStartedPage) {
                 paintGettingStarted(memory,content);
+            } else if(page==tournamentPage) {
+                paintTournament(memory,content);
             } else if (page == 0) {
                 paintPlay(memory, content);
                 paintHeader(memory, w, content);
@@ -19715,6 +19899,7 @@ struct Window {
                                      {SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
         case helpPage: add({{DiscHealthScan,L"Check all game discs"},{CopySetup,L"Copy setup summary"},
                             {SaveBugReport,L"Save bug report"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
+        case tournamentPage: add({{TournamentStart,L"Start the bracket in this order"},{TournamentShuffle,L"Shuffle players and start"},{TournamentClear,L"Clear the bracket"}});break;
         case gettingStartedPage: add({{StartStep1,L"Create or open your profile"},{StartStep2,L"Choose a disc image"},{StartStep3,L"Check your controls"},
                                       {StartStep4,L"Pick a graphics look"},{StartStep5,L"Play your first match"},{HideGettingStarted,L"Hide getting started"}});break;
         case playStatsPage: add({{ShareMatchCard,L"Share latest match card"},{OpenAchievements,L"Open achievements"},{OpenScreenshots,L"Screenshots"},{OpenOnlinePeople,L"Online players"}});break;
@@ -19986,6 +20171,8 @@ struct Window {
             return;
         }
         if (id==OpenGettingStarted && notification==BN_CLICKED) {openGettingStarted();return;}
+        if (id==OpenTournament && notification==BN_CLICKED) {openTournament();return;}
+        if ((id==TournamentStart || id==TournamentShuffle || id==TournamentClear) && notification==BN_CLICKED) {tournamentAction(id);return;}
         if ((id==MarkMatchWon || id==MarkMatchLost) && notification==BN_CLICKED) {markLastMatch(id==MarkMatchWon ? 1u : 2u);return;}
         if (id>=StartStep1 && id<=StartStep5 && notification==BN_CLICKED) {startStep(id-StartStep1);return;}
         if (id==HideGettingStarted && notification==BN_CLICKED) {
@@ -22668,6 +22855,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             if (self->signingIn) { self->signInClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0; }
             if (self->page == wavePage) { self->waveClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0; }
             if (self->page == screenshotsPage && self->screenshotClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
+            if (self->page == tournamentPage && self->tournamentClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
             if (self->page == playStatsPage && self->matchListClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
             if (self->waveStyle() && GET_Y_LPARAM(lp) < self->p(std::min(62,self->shellHeader)) &&
                 GET_X_LPARAM(lp) < self->p(self->launcherLayout() ? self->contentLeft+180 : 260)) { self->openWaveHome(); return 0; }

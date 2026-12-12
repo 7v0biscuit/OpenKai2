@@ -7,6 +7,7 @@
 #include "launcher/frame_trace.h"
 #include "launcher/online_browser.h"
 #include "launcher/bug_report.h"
+#include "launcher/tournament.h"
 #include "speedrun.h"
 #include "launcher/update.h"
 #include "profile_choices.h"
@@ -204,6 +205,26 @@ int main() {
             const auto back=openkai2::launcher::read_save(zipPath);
             require(back.size()==2 && back[1].name=="logs/startup.log" && back[1].data==std::vector<uint8_t>{'h','i'},
                     "The bug report zip did not read back");
+        }
+        {
+            namespace bracket=openkai2::launcher::bracket;
+            const auto names=bracket::parse_names(" Goku, Vegeta ,,Piccolo\nKrillin,Gohan ");
+            require(names==std::vector<std::string>{"Goku","Vegeta","Piccolo","Krillin","Gohan"},"Bracket names did not parse");
+            auto b=bracket::make(names);
+            require(b.slots.size()==8 && b.rounds()==3 && b.entrants()==5,"A five player bracket is not eight slots in three rounds");
+            for (std::size_t m=0;m<4;++m) require(!(b.player(0,m,0).empty() && b.player(0,m,1).empty()),"A bracket match had two byes");
+            require(b.winner(0,0)=="Goku" && b.winner(0,1)=="Vegeta" && b.winner(0,2)=="Piccolo","Byes did not send the first names through");
+            require(b.slots[6]=="Krillin" && b.slots[7]=="Gohan" && !b.choose(0,0,1),"A bye match could be picked");
+            require(b.choose(0,3,1) && b.winner(0,3)=="Gohan","Picking a winner failed");
+            require(b.choose(1,0,0) && b.choose(1,1,1) && b.choose(2,0,0) && b.champion()=="Goku","The champion did not come through");
+            require(b.choose(0,3,0) && b.picks[1][1]==-1 && b.picks[2][0]==-1 && b.champion().empty(),"Changing an early pick kept later picks");
+            require(b.choose(0,3,0) && b.picks[0][3]==-1,"Picking the same winner again did not clear it");
+            b.choose(0,3,1);b.choose(1,0,0);
+            const auto back=bracket::load(bracket::save(b));
+            require(back.slots==b.slots && back.picks==b.picks,"A bracket did not save and load");
+            require(bracket::load("openkai2_bracket 1\nslot +A\nslot +B\nslot -\n").slots.empty(),"A broken bracket file loaded");
+            require(bracket::make({"Solo"}).slots.empty() && bracket::parse_names(std::string(40,'x')+",b")[0].size()==bracket::name_limit,
+                    "Bracket limits were not kept");
         }
         require(openkai2::sha256_file(root/"empty")=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","Empty SHA-256 oracle mismatch");
         require(openkai2::sha256_file(root/"abc")=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","SHA-256 oracle mismatch");
