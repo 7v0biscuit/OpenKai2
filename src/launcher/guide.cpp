@@ -522,6 +522,11 @@ void Guide::build() {
         const auto control = CreateWindowExW(0, kind, title, WS_CHILD | style, 0, 0, 0, 0,
                                              hwnd_, HMENU(INT_PTR(id)), GetModuleHandleW(nullptr), nullptr);
         SendMessageW(control, WM_SETFONT, WPARAM(font_), TRUE);
+        WNDPROC replacement=wcscmp(kind,L"BUTTON")==0 ? key_procedure : wcscmp(kind,L"LISTBOX")==0 ? roster_procedure : nullptr;
+        if (replacement) {
+            const auto original=SetWindowLongPtrW(control,GWLP_WNDPROC,LONG_PTR(replacement));
+            SetPropW(control,L"OpenKai2.GuideProcedure",HANDLE(original));
+        }
     };
     const wchar_t *tabs[]{L"Notifications", L"Friends", L"Messages", L"Achievements", L"Players"};
     for (int i = 0; i < guide_tab_count; ++i) make(first_tab + i, L"BUTTON", tabs[i], BS_OWNERDRAW | WS_TABSTOP);
@@ -529,7 +534,7 @@ void Guide::build() {
     SendMessageW(item(search), EM_SETLIMITTEXT, 127, 0);
     SendMessageW(item(search), EM_SETCUEBANNER, TRUE, LPARAM(L"Search name or profile ID"));
     make(clear_search,L"BUTTON",L"×",BS_OWNERDRAW | WS_TABSTOP);
-    make(list, L"LISTBOX", L"Friends", WS_TABSTOP | WS_VSCROLL | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT);
+    make(list, L"LISTBOX", L"Friends", WS_TABSTOP | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT);
     SendMessageW(item(list), LB_SETITEMHEIGHT, 0, MulDiv(46,window_dpi(hwnd_),96));
     static const auto rich=LoadLibraryW(L"Msftedit.dll");
     make(details, rich ? L"RICHEDIT50W" : L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL);
@@ -1314,6 +1319,242 @@ void Guide::paint_caption(HDC dc) {
     }
 }
 
+Guide::Rail Guide::roster_rail() const {
+    Rail rail;
+    const auto roster=item(list);
+    if (!roster) return rail;
+    RECT client{};
+    GetClientRect(roster,&client);
+    const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
+    const int count=int(SendMessageW(roster,LB_GETCOUNT,0,0)),row=int(SendMessageW(roster,LB_GETITEMHEIGHT,0,0));
+    if (count<=0 || row<=0 || int64_t(count)*row<=client.bottom || client.bottom<p(40)) return rail;
+    rail.visible=std::max(1,int(client.bottom)/row);
+    rail.limit=std::max(1,count-rail.visible);
+    rail.top=std::clamp(int(SendMessageW(roster,LB_GETTOPINDEX,0,0)),0,rail.limit);
+    rail.track={client.right-p(10),p(6),client.right-p(4),client.bottom-p(6)};
+    const int length=rail.track.bottom-rail.track.top;
+    rail.thumbLength=std::clamp(int(int64_t(length)*client.bottom/(int64_t(count)*row)),std::min(length,p(26)),length);
+    if (rail.thumbLength>=length) return rail;
+    rail.thumbTop=rail.track.top+int(int64_t(length-rail.thumbLength)*rail.top/rail.limit);
+    rail.usable=true;
+    return rail;
+}
+
+// The Friends window's rail: a faint track and a lit glass thumb that widens under the pointer.
+void Guide::paint_rail(HDC dc,const RECT& clip) {
+    const auto rail=roster_rail();
+    if (!rail.usable) return;
+    const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
+    RECT padded=rail.track,area{};
+    InflateRect(&padded,p(3),p(3));
+    if (!IntersectRect(&area,&padded,&clip)) return;
+    const bool grabbed=railGrab_>=0,lit=grabbed || railHot_;
+    Graphics art(dc);
+    art.SetSmoothingMode(SmoothingModeAntiAlias);
+    art.SetClip(Rect(area.left,area.top,area.right-area.left,area.bottom-area.top));
+    const float x=float(rail.track.left),w=float(rail.track.right-rail.track.left);
+    const float y=float(rail.track.top),h=float(rail.track.bottom-rail.track.top);
+    GraphicsPath track;
+    rounded(track,x+w*.35f,y,w*.3f,h,w*.15f);
+    SolidBrush faint(Color(BYTE(lit ? 64 : 34),200,220,255));
+    art.FillPath(&faint,&track);
+    const float thumbX=lit ? x : x+w*.15f,thumbW=lit ? w : w*.7f;
+    const float top=float(rail.thumbTop),length=float(rail.thumbLength);
+    if (lit) {
+        GraphicsPath bloom;
+        rounded(bloom,thumbX-2.f,top-2.f,thumbW+4.f,length+4.f,thumbW*.5f+2.f);
+        SolidBrush glow(Color(BYTE(grabbed ? 70 : 46),170,210,255));
+        art.FillPath(&glow,&bloom);
+    }
+    GraphicsPath thumb;
+    rounded(thumb,thumbX,top,thumbW,length,thumbW*.5f);
+    LinearGradientBrush light(PointF(thumbX-1,0),PointF(thumbX+thumbW+1,0),
+        Color(BYTE(lit ? 200 : 135),200,222,255),Color(BYTE(lit ? 250 : 210),244,250,255));
+    art.FillPath(&light,&thumb);
+}
+
+void Guide::roster_moved() {
+    const auto roster=item(list);
+    if (!roster) return;
+    RECT client{};
+    GetClientRect(roster,&client);
+    const auto top=SendMessageW(roster,LB_GETTOPINDEX,0,0),count=SendMessageW(roster,LB_GETCOUNT,0,0);
+    const LONG_PTR key=LONG_PTR(((top&0xFFFF)<<16)|(count&0xFFFF))^(LONG_PTR(client.bottom)<<32);
+    if (key==railKey_) return;
+    railKey_=key;
+    RECT strip{client.right-MulDiv(14,fontDpi_,96),0,client.right,client.bottom};
+    InvalidateRect(roster,count ? &strip : nullptr,FALSE);
+}
+
+// An empty roster shows the tab's own icon on a lit glass disc with a line on what would fill it.
+void Guide::paint_empty_roster(HDC dc,const RECT& area) {
+    flat(dc,area,field_);
+    const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
+    const int cx=(area.left+area.right)/2,cy=area.top+std::min(p(78),int(area.bottom-area.top)/3);
+    const float r=float(p(26));
+    const auto tone=artwork_accent();
+    {
+        Graphics art(dc);
+        art.SetSmoothingMode(SmoothingModeAntiAlias);
+        for (int ring=4;ring>=1;--ring) {
+            const float spread=r+float(p(ring*4));
+            SolidBrush halo(shade(tone,BYTE(10+4*(4-ring))));
+            art.FillEllipse(&halo,float(cx)-spread,float(cy)-spread,spread*2,spread*2);
+        }
+        GraphicsPath disc;
+        disc.AddEllipse(float(cx)-r,float(cy)-r,r*2,r*2);
+        PathGradientBrush body(&disc);
+        body.SetCenterPoint(PointF(float(cx)-r*.3f,float(cy)-r*.35f));
+        body.SetCenterColor(Color(120,200,222,255));
+        Color edge(60,30,60,120);
+        int one=1;
+        body.SetSurroundColors(&edge,&one);
+        art.FillPath(&body,&disc);
+        Pen rim(Color(150,214,232,255),1.2f);
+        art.DrawEllipse(&rim,float(cx)-r,float(cy)-r,r*2,r*2);
+        Pen gloss(Color(110,255,255,255),1.f);
+        art.DrawArc(&gloss,float(cx)-r*.7f,float(cy)-r*.78f,r*1.4f,r*1.1f,200.f,140.f);
+        const float icon=r*1.05f;
+        guide_icon(art,tab_,float(cx)-icon/2,float(cy)-icon/2,icon,RGB(246,250,255));
+    }
+    const bool searching=!query_.empty();
+    const wchar_t* title=searching ? L"No one matches" : tab_==GuideTab::messages ? L"No conversations yet" :
+        tab_==GuideTab::friends ? L"No friends yet" : L"No players listed";
+    const wchar_t* line=searching ? L"Try another name or profile ID." : tab_==GuideTab::messages ? L"Messages from friends appear here." :
+        tab_==GuideTab::friends ? L"Add friends on Online to see them here." : L"Players appear here once you're online.";
+    const int textTop=cy+int(r)+p(16);
+    label(dc,title,{area.left+p(10),textTop,area.right-p(10),textTop+p(22)},labelFont_,ink,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+    label(dc,line,{area.left+p(10),textTop+p(22),area.right-p(10),textTop+p(62)},font_,RGB(176,196,228),DT_CENTER|DT_WORDBREAK);
+}
+
+LRESULT CALLBACK Guide::key_procedure(HWND handle, UINT message, WPARAM wp, LPARAM lp) {
+    const auto original=reinterpret_cast<WNDPROC>(GetPropW(handle,L"OpenKai2.GuideProcedure"));
+    auto *self=reinterpret_cast<Guide *>(GetWindowLongPtrW(GetParent(handle),GWLP_USERDATA));
+    const int id=GetDlgCtrlID(handle);
+    if (self && message==WM_MOUSEMOVE && self->hotItem_!=id) {
+        const auto previous=self->hotItem_ ? self->item(self->hotItem_) : nullptr;
+        self->hotItem_=id;
+        TRACKMOUSEEVENT leave{sizeof(leave),TME_LEAVE,handle,0};
+        TrackMouseEvent(&leave);
+        if (previous) InvalidateRect(previous,nullptr,FALSE);
+        InvalidateRect(handle,nullptr,FALSE);
+    } else if (self && message==WM_MOUSELEAVE && self->hotItem_==id) {
+        self->hotItem_=0;
+        InvalidateRect(handle,nullptr,FALSE);
+    } else if (message==WM_SETCURSOR && IsWindowEnabled(handle)) {
+        SetCursor(LoadCursorW(nullptr,MAKEINTRESOURCEW(32649)));
+        return TRUE;
+    } else if (message==WM_NCDESTROY) {
+        if (self && self->hotItem_==id) self->hotItem_=0;
+        RemovePropW(handle,L"OpenKai2.GuideProcedure");
+    }
+    return original ? CallWindowProcW(original,handle,message,wp,lp) : DefWindowProcW(handle,message,wp,lp);
+}
+
+LRESULT CALLBACK Guide::roster_procedure(HWND handle, UINT message, WPARAM wp, LPARAM lp) {
+    const auto original=reinterpret_cast<WNDPROC>(GetPropW(handle,L"OpenKai2.GuideProcedure"));
+    auto *self=reinterpret_cast<Guide *>(GetWindowLongPtrW(GetParent(handle),GWLP_USERDATA));
+    const auto call=[&]{return original ? CallWindowProcW(original,handle,message,wp,lp) : DefWindowProcW(handle,message,wp,lp);};
+    if (!self || message==WM_NCDESTROY) {
+        if (message==WM_NCDESTROY) RemovePropW(handle,L"OpenKai2.GuideProcedure");
+        return call();
+    }
+    const int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
+    const auto p=[dpi=self->fontDpi_](int n){return MulDiv(n,dpi,96);};
+    const auto strip=[&]{
+        RECT client{};
+        GetClientRect(handle,&client);
+        RECT area{client.right-p(14),0,client.right,client.bottom};
+        InvalidateRect(handle,&area,FALSE);
+    };
+    const auto rowAt=[](const Rail& rail,int at,int grab){
+        const int travel=(rail.track.bottom-rail.track.top)-rail.thumbLength;
+        if (travel<=0) return rail.top;
+        return int(std::lround(double(std::clamp(at-grab-int(rail.track.top),0,travel))*rail.limit/travel));
+    };
+    switch (message) {
+    case WM_PAINT:
+        if (SendMessageW(handle,LB_GETCOUNT,0,0)==0) {
+            PAINTSTRUCT ps{};
+            const auto dc=BeginPaint(handle,&ps);
+            RECT client{};
+            GetClientRect(handle,&client);
+            self->paint_empty_roster(dc,client);
+            EndPaint(handle,&ps);
+            return 0;
+        }
+        break;
+    case WM_ERASEBKGND:
+        if (SendMessageW(handle,LB_GETCOUNT,0,0)==0) return 1;
+        break;
+    case WM_MOUSEWHEEL: {
+        const auto rail=self->roster_rail();
+        if (!rail.usable) return 0;
+        self->wheelRemainder_+=GET_WHEEL_DELTA_WPARAM(wp);
+        const int steps=self->wheelRemainder_/WHEEL_DELTA;
+        self->wheelRemainder_%=WHEEL_DELTA;
+        if (steps) {
+            UINT lines=3;
+            SystemParametersInfoW(SPI_GETWHEELSCROLLLINES,0,&lines,0);
+            const int stride=lines==WHEEL_PAGESCROLL ? rail.visible : std::max(1,int(std::min(UINT(rail.visible),lines)));
+            const int target=std::clamp(rail.top-steps*stride,0,rail.limit);
+            if (target!=rail.top) SendMessageW(handle,LB_SETTOPINDEX,WPARAM(target),0);
+            self->roster_moved();
+        }
+        return 0;
+    }
+    case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: {
+        const auto rail=self->roster_rail();
+        if (!rail.usable || x<rail.track.left-p(4)) break;
+        const bool onThumb=y>=rail.thumbTop && y<rail.thumbTop+rail.thumbLength;
+        self->railGrab_=onThumb ? y-rail.thumbTop : rail.thumbLength/2;
+        SetCapture(handle);
+        const int target=rowAt(rail,y,self->railGrab_);
+        if (target!=rail.top) SendMessageW(handle,LB_SETTOPINDEX,WPARAM(target),0);
+        self->roster_moved();
+        strip();
+        return 0;
+    }
+    case WM_MOUSEMOVE: {
+        const auto rail=self->roster_rail();
+        if (self->railGrab_>=0 && GetCapture()==handle) {
+            const int target=rowAt(rail,y,self->railGrab_);
+            if (rail.usable && target!=rail.top) SendMessageW(handle,LB_SETTOPINDEX,WPARAM(target),0);
+            self->roster_moved();
+            return 0;
+        }
+        const bool lit=rail.usable && x>=rail.track.left-p(4);
+        if (lit!=self->railHot_) {
+            self->railHot_=lit;
+            if (lit) {
+                TRACKMOUSEEVENT leave{sizeof(leave),TME_LEAVE,handle,0};
+                TrackMouseEvent(&leave);
+            }
+            strip();
+        }
+        if (lit) return 0;
+        break;
+    }
+    case WM_MOUSELEAVE:
+        if (self->railHot_) {self->railHot_=false;strip();}
+        break;
+    case WM_LBUTTONUP:
+        if (self->railGrab_>=0) {
+            self->railGrab_=-1;
+            if (GetCapture()==handle) ReleaseCapture();
+            strip();
+            return 0;
+        }
+        break;
+    case WM_CAPTURECHANGED:
+        if (self->railGrab_>=0) {self->railGrab_=-1;strip();}
+        break;
+    }
+    const auto result=call();
+    if (message!=LB_GETCOUNT && message!=LB_GETTOPINDEX && message!=LB_GETITEMHEIGHT) self->roster_moved();
+    return result;
+}
+
 void Guide::paint(HDC dc,const RECT& dirty) {
     build_scene(dc);
     const bool ready=art_ && art_->width>0;
@@ -1382,6 +1623,7 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
     const bool focused=(item.itemState&ODS_FOCUS)!=0,disabled=(item.itemState&ODS_DISABLED)!=0;
     const bool confirm=item.CtlID==send && !disabled;
     const bool pressed=(item.itemState&ODS_SELECTED)!=0 && !roster;
+    const bool hot=!roster && int(item.CtlID)==hotItem_ && !disabled;
     const auto dc=item.hDC;
     const RECT row=item.rcItem;
     const auto tone=tabButton ? blend(tab_color(GuideTab(item.CtlID-first_tab)),accent_,90) : accent_;
@@ -1459,12 +1701,13 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
             if (detail.rfind(L"· ",0)==0) detail.remove_prefix(2);
             label(dc,detail,textRect,font_,RGB(184,204,234),DT_SINGLELINE);
         }
+        paint_rail(dc,row);
         return;
     }
     wchar_t text[96]{};
     GetWindowTextW(item.hwndItem,text,int(std::size(text)));
     if (tabButton) {
-        if (active || focused || pressed) band(pressed ? 1.2 : active ? 1.0 : .5);
+        if (active || focused || pressed || hot) band(pressed ? 1.2 : active ? 1.0 : focused ? .5 : .32);
         const auto tab=GuideTab(item.CtlID-first_tab);
         const int icon=p(16);
         textRect.left+=p(4);
@@ -1490,7 +1733,7 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
         art.SetSmoothingMode(SmoothingModeAntiAlias);
         GraphicsPath shape;
         rounded(shape,float(row.left)+.5f,float(row.top)+.5f,float(row.right-row.left)-1,float(row.bottom-row.top)-1,float(p(7)));
-        const int lift=pressed ? 150 : focused ? 112 : confirm ? 96 : 0;
+        const int lift=pressed ? 150 : focused ? 112 : confirm ? (hot ? 128 : 96) : hot ? 64 : 0;
         if (lift) {
             LinearGradientBrush face(PointF(0,float(row.top)),PointF(0,float(row.bottom)),shade_of(blend(tone,RGB(255,255,255),40),BYTE(lift)),shade_of(tone,BYTE(lift*2/3)));
             art.FillPath(&face,&shape);

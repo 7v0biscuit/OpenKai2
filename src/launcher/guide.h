@@ -90,6 +90,17 @@ private:
     void set_caption_hot(CaptionButton which);
     CaptionButton captionHot_=caption_none, captionDown_=caption_none;
     HFONT clockFont_{};
+    // Pointer light on keys and tabs, and the roster's slim scroll rail.
+    static LRESULT CALLBACK key_procedure(HWND, UINT, WPARAM, LPARAM);
+    static LRESULT CALLBACK roster_procedure(HWND, UINT, WPARAM, LPARAM);
+    struct Rail { bool usable=false; RECT track{}; int thumbTop=0, thumbLength=0, top=0, limit=0, visible=1; };
+    Rail roster_rail() const;
+    void paint_rail(HDC dc, const RECT &clip);
+    void paint_empty_roster(HDC dc, const RECT &area);
+    void roster_moved();
+    int hotItem_=0, railGrab_=-1, wheelRemainder_=0;
+    bool railHot_=false;
+    LONG_PTR railKey_=-1;
     int clockStyle_=0;
     // Filling the screen is the Guide's own, so it behaves the same everywhere; the bounds to return to.
     bool filled_=false;
