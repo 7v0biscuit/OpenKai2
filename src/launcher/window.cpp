@@ -2657,6 +2657,10 @@ struct Window {
     int waveCategory=0;
     std::array<int,tab_count> waveItem{};
     double waveCategoryAt=0.0,waveEnter=0.0;
+    // The card the home shows for a while after a game closes: what that session came to.
+    struct SessionRecap { unsigned game=0; int64_t played=0; unsigned wins=0,trophies=0,battles=0,xp=0,streak=0; ULONGLONG shown=0; };
+    std::optional<SessionRecap> sessionRecap;
+    static constexpr ULONGLONG sessionRecapLife=16000;
     bool startupWave=false;
     // Coldboot clock: 0 to 1 over the whole intro, so the wordmark, the sweep and the menu reveal share one timeline.
     double startupAt=1.0;
@@ -4068,6 +4072,7 @@ struct Window {
         if (compact) keyHints(dc,logicalWidth-28,bottom-40,{{L"Enter",L"Select"},{L"Ctrl+K",L"Find"},{L"F1",L"Help"}},enter);
         else keyHints(dc,logicalWidth-48,bottom-46,{{L"Enter",L"Select"},{L"\u2190 \u2192",L"Category"},{L"\u2191 \u2193",L"Item"},{L"Ctrl+K",L"Find"},{L"F1",L"Help"}},enter);
         paintGamePeek(dc,logicalWidth-48,bottom-80);
+        paintSessionRecap(dc,logicalWidth-48,bottom-(compact ? 64 : 82),accent);
         const int statusTop=bottom-(compact ? 70 : 46);
         std::wstring message=status;
         if(busy()){const auto current=progressText();if(!current.empty())message=current;}
@@ -4078,6 +4083,49 @@ struct Window {
             Gdiplus::SolidBrush core(Gdiplus::Color(BYTE(255*enter),GetRValue(dot),GetGValue(dot),GetBValue(dot)));g.FillEllipse(&core,float(p(52))-float(p(3)),float(p(statusTop+10))-float(p(3)),float(p(6)),float(p(6)));
         }
         text(dc,message,error ? 48 : 64,statusTop,logicalWidth-(compact ? 96 : 748),20,fonts.caption,error ? RGB(255,150,138) : fadeAt(RGB(220,228,246),enter,p(120),p(statusTop+10)),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+    }
+    // A glass card with what the last session came to, rising in after the game closes and fading out on its own.
+    void paintSessionRecap(HDC dc,int right,int bottom,COLORREF accent) {
+        if (!sessionRecap) return;
+        const ULONGLONG age=motionTicks()-sessionRecap->shown;
+        if (age>=sessionRecapLife || !waveStyle()) {sessionRecap.reset();return;}
+        const auto smooth=[](double x){x=std::clamp(x,0.0,1.0);return x*x*(3.0-2.0*x);};
+        const double in=animateAmbient() ? smooth(double(age)/450.0) : 1.0;
+        const double out=animateAmbient() ? 1.0-smooth((double(age)-double(sessionRecapLife-700))/700.0) : 1.0;
+        const double show=in*out;
+        if (show<0.02) return;
+        const auto& recap=*sessionRecap;
+        std::vector<std::pair<std::wstring,std::wstring>> tiles{{durationText(recap.played),L"Played"}};
+        if (recap.battles) tiles.push_back({std::to_wstring(recap.battles),recap.battles==1 ? L"Battle" : L"Battles"});
+        tiles.push_back({std::to_wstring(recap.wins),recap.wins==1 ? L"Win" : L"Wins"});
+        tiles.push_back({std::to_wstring(recap.trophies),recap.trophies==1 ? L"Trophy" : L"Trophies"});
+        if (recap.streak) tiles.push_back({std::to_wstring(recap.streak),recap.streak==1 ? L"Day streak" : L"Days streak"});
+        else if (recap.xp) tiles.push_back({L"+"+std::to_wstring(recap.xp),L"XP"});
+        if (tiles.size()>4) tiles.resize(4);
+        const int width=std::min(440,right-48),height=118,left=right-width,lift=int(14.0*(1.0-in));
+        const int top=bottom-height+lift;
+        {
+            // A dark settle under the glass keeps the figures readable over the brightest part of the sky.
+            SmoothArt art(dc,pixels({left,top,width,height}),false);auto& g=art.g();
+            Gdiplus::GraphicsPath shape;roundedShape(shape,float(p(left))+.5f,float(p(top))+.5f,float(p(width))-1.f,float(p(height))-1.f,float(p(14)));
+            Gdiplus::SolidBrush settle(Gdiplus::Color(BYTE(120*show),12,20,44));g.FillPath(&settle,&shape);
+        }
+        xmbRowGlass(dc,pixels({left,top,width,height}),.95*show,true);
+        const auto under=RGB(40,52,86);
+        caps(dc,L"SESSION RECAP",left+20,top+14,width/2,mix(under,mix(accent,RGB(255,255,255),110),int(255*show)));
+        text(dc,gameplayNames[recap.game],left+width/2,top+12,width/2-20,20,fonts.caption,mix(under,RGB(214,224,246),int(255*show)),DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        const int cell=(width-40)/int(tiles.size());
+        for (size_t i=0;i<tiles.size();++i) {
+            const int x=left+20+int(i)*cell;
+            const double rise=animateAmbient() ? smooth((double(age)-120.0-90.0*double(i))/380.0) : 1.0;
+            const int drop=int(8.0*(1.0-rise));
+            if (i) fill(dc,{p(x),p(top+48),p(x)+std::max(1,p(1)),p(top+96)},mix(under,RGB(150,170,210),int(150*show)));
+            text(dc,tiles[i].first,x+(i ? 12 : 0),top+44+drop,cell-14,34,fonts.title,mix(under,RGB(255,250,240),int(255*show*rise)),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            text(dc,tiles[i].second,x+(i ? 12 : 0),top+80+drop,cell-14,18,fonts.caption,mix(under,RGB(214,224,246),int(255*show*rise)),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        }
+        // A thin line that drains as the card's time runs out.
+        const double left_=1.0-double(age)/double(sessionRecapLife);
+        xmbProgress(dc,left+20,top+height-10,int((width-40)*show),2,left_,accent,1.0);
     }
     static uint64_t achievementMask() {
         const auto progress=achievements::load(achievements::progress_path());
@@ -14925,6 +14973,7 @@ struct Window {
     void timer() {
         SYSTEMTIME local{};GetLocalTime(&local);const unsigned minute=local.wHour*60u+local.wMinute;
         if (settings.cardAccent && shownAccent()!=appliedAccent) restyle();
+        if (sessionRecap && page==wavePage && !animateAmbient() && motionTicks()-sessionRecap->shown>=sessionRecapLife) InvalidateRect(hwnd,nullptr,FALSE);
         if(minute!=displayedMinute) {if(waveStyle() && settings.waveSky==0 && minute%60==0 && displayedMinute!=~0u)restyle();displayedMinute=minute;RECT header{};GetClientRect(hwnd,&header);header.bottom=p(shellHeader);(pageDirty=true),InvalidateRect(hwnd,&header,FALSE);}
         slowTick = GetTickCount64();
         onlineTick();
@@ -15044,13 +15093,16 @@ struct Window {
                 refreshWaveCategories();
                 try { write_settings(settings_path(), settings); } catch (const std::exception &e) { std::cerr << "[launcher:error] " << e.what() << std::endl; }
             }
-            unsigned trophies=0,wins=0;
+            unsigned trophies=0,wins=0,battles=0,xp=0,streak=0;
             const auto gain=[](unsigned before,unsigned after) {return after>before ? after-before : 0u;};
             try {
                 if (childCompanionBefore) {
                     const auto fresh=achievements::load_companion(childCompanionProgress);
                     wins=gain(childCompanionBefore->wins,fresh.wins);
                     trophies=gain(companionTrophyCount(*childCompanionBefore),companionTrophyCount(fresh));
+                    battles=gain(childCompanionBefore->battles,fresh.battles);
+                    xp=gain(childCompanionBefore->xp,fresh.xp);
+                    streak=achievements::current_streak(fresh,achievements::challenge_day(int64_t(std::time(nullptr))));
                 } else if (childGame==achievements::Game::budokai2) {
                     auto fresh = achievements::load(achievements::progress_path());
                     wins=gain(achievementProgress.wins,fresh.wins);
@@ -15071,6 +15123,10 @@ struct Window {
                 if (trophies) detail+=L" · "+std::to_wstring(trophies)+(trophies==1 ? L" trophy" : L" trophies");
                 if (!wins && !trophies) detail+=L" · "+durationText(time.seconds)+L" title total";
                 showToast(std::wstring(gameplayNames[playedGame])+L" session",detail,ToastKind::game);
+                if (waveStyle()) {
+                    sessionRecap=SessionRecap{playedGame,played,wins,trophies,battles,xp,streak,motionTicks()};
+                    if (page==wavePage) startWave();
+                }
             }
             refreshCareer();
             if (gameGuideOpen) guide.close();
