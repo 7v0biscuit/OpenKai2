@@ -287,7 +287,7 @@ int main() {
             Settings::DisplayPreset preset=s.display_preset();
             preset.width=1920;preset.height=1080;preset.renderer="vulkan";preset.vsync=false;preset.highFrameRate=3;
             s.gamePresets[1]=preset;s.gamePresets[1].highFrameRate=0;
-            s.gamePresets[2]=preset;s.displayGame=3;s.seenVersion="0.9.4";
+            s.gamePresets[2]=preset;s.displayGame=3;s.seenVersion="0.9.4";s.gettingStarted=6;
             s.backupInterval=2;
         }
         s.controlPresets[2]=s.controls;
@@ -370,7 +370,7 @@ int main() {
                 "Fighter mastery ranks are wrong");
         require(clip_utf8("\xc3\xa9\xc3\xa9",3)=="\xc3\xa9","Clipping split a UTF-8 character");
         require(read.profileStyles[0].nameEffect==34 && read.profileStyles[1].nameEffect==0,"Name effects did not round-trip");
-        require(read.displayGame==3 && read.seenVersion=="0.9.4" && read.gamePresets[2].saved && read.gamePresets[2].width==1920 && read.gamePresets[2].height==1080 &&
+        require(read.displayGame==3 && read.seenVersion=="0.9.4" && read.gettingStarted==6 && read.gamePresets[2].saved && read.gamePresets[2].width==1920 && read.gamePresets[2].height==1080 &&
                 read.gamePresets[2].renderer=="vulkan" && !read.gamePresets[2].vsync && !read.gamePresets[0].saved &&
                 read.gamePresets[2].highFrameRate==3,"Per-game display presets did not round-trip");
         require(read.controlPresets[2] && read.controlPresets[2]->keys[0]==70 && !read.controlPresets[1],

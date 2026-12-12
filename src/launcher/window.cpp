@@ -389,15 +389,18 @@ enum Id {
     ProfileShelf2 = 3080, ProfileShelf3, ProfileSeal,
     WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset, FriendNickname, FriendNote, FriendNoteSave, FriendNoteClear, CopyInviteCode, SaveBugReport,
     OpenScreenshots, ScreenshotOpen, ScreenshotReveal, ScreenshotCopy, ScreenshotFolder, ShareMatchCard,
-    FeatureSwitchFirst = 3100
+    FeatureSwitchFirst = 3100,
+    // Ids after the feature switch block, so the two ranges never meet.
+    OpenGettingStarted = 3200, StartStep1, StartStep2, StartStep3, StartStep4, StartStep5, HideGettingStarted
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
 constexpr bool isFeatureSwitch(int id) {return id>=FeatureSwitchFirst && id<FeatureSwitchFirst+int(feature_count);}
+static_assert(ShareMatchCard<FeatureSwitchFirst && FeatureSwitchFirst+int(feature_count)<=OpenGettingStarted,"launcher control ids overlap");
 constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, savesPage = 4, settingsPage = 5, updatesPage = 6,
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
               profilePage = 12, finderPage = 13, notificationsPage=14, helpPage=15, playerPage=16, wavePage=17, achievementsPage=18, playersPage=19, hostPage=20, friendsPage=21,
               displaySettingsPage=22, graphicsSettingsPage=23, gameSettingsPage=24, launcherSettingsPage=25,
-              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30, profileSetupPage=31, profileGalleryPage=32, moderationPage=33, appearancePage=34, playStatsPage=35, screenshotsPage=36;
+              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30, profileSetupPage=31, profileGalleryPage=32, moderationPage=33, appearancePage=34, playStatsPage=35, screenshotsPage=36, gettingStartedPage=37;
 constexpr std::array settingsDestinations{settingsPage,displaySettingsPage,graphicsSettingsPage,gameSettingsPage,launcherSettingsPage};
 constexpr std::array profileDestinations{profilePage,profilePicturePage,profileAboutPage,profilePrivacyPage,profileUsersPage};
 bool isSettingsPage(int value) {return value==settingsPage || (value>=displaySettingsPage && value<=launcherSettingsPage);}
@@ -1404,7 +1407,7 @@ struct Window {
     unsigned launchState = 0;
     int pageScroll=0, laidOutPage=-1, wheelRemainder=0;
     int contentLeft=defaultContentInset, margin=defaultContentInset, shellHeader=defaultHeader;
-    std::array<int,screenshotsPage+1> pageScrollPositions{};
+    std::array<int,gettingStartedPage+1> pageScrollPositions{};
     std::array<int,moderationPage+1> pageFocusPositions{};
     ULONGLONG scrollActiveAt=0;
     int scrollDragOffset=0;
@@ -1604,6 +1607,7 @@ struct Window {
         {OpenPlayStats,L"Play history",L"game stats playtime hours sessions last played"},
         {ShareMatchCard,L"Share match card",L"match card image share rival opponent picture vs"},
         {OpenScreenshots,L"Screenshots",L"gallery pictures captures images photos in game quick menu"},
+        {OpenGettingStarted,L"Getting started",L"first launch setup guide steps new tutorial begin"},
         {OpenWaveHome,L"Wave home",L"home menu ps3 wave bar categories"}
         };
         for (size_t section=0;section<settingsFields.size();++section) {
@@ -1901,7 +1905,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == screenshotsPage ? screenshotsHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == screenshotsPage ? screenshotsHeight() : page == gettingStartedPage ? 760 : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236+(friendNotesShown() ? friendNotesBlock : 0) : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -2490,7 +2494,7 @@ struct Window {
     int p(int n) const { return MulDiv(n, int(dpi), 96); }
     int unscale(int n) const { return MulDiv(n, 96, int(dpi)); }
     int navigationPage() const {
-        return page == wavePage || page == achievementsPage || page == playStatsPage || page == screenshotsPage ? 0 : page == helpPage ? helpOrigin : (page==developerPage || page==moderationPage) ? developerOrigin : page==appearancePage ? appearanceOrigin : page==profileSetupPage ? setupOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
+        return page == wavePage || page == achievementsPage || page == playStatsPage || page == screenshotsPage || page == gettingStartedPage ? 0 : page == helpPage ? helpOrigin : (page==developerPage || page==moderationPage) ? developerOrigin : page==appearancePage ? appearanceOrigin : page==profileSetupPage ? setupOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
                isProfilePage(page) || page==profileGalleryPage ? profileNavigation : page == playerPage ? playerNavigation : page == importPage ? modsPage : page == overlayPage ? speedrunPage : page == tabsPage || page == colorsPage || isSettingsPage(page) ? settingsPage : page;
     }
     std::vector<int> visibleTabs() const {
@@ -2538,7 +2542,7 @@ struct Window {
     struct WaveItem { int action; const wchar_t* title; const wchar_t* detail; int icon; };
     struct WaveCategory { int icon; const wchar_t* name; std::vector<WaveItem> items; };
     std::vector<WaveCategory> waveCategories;
-    std::wstring continueTitle;
+    std::wstring continueTitle,startDetail;
     static constexpr int gameplayPlayIds[]={PlayBudokai2,PlayBudokai25,PlayBudokai1,PlayBudokai3Original,PlayBudokai15};
     static constexpr const wchar_t* gameplayNames[]={L"Budokai 2",L"Budokai 2.5",L"Budokai 1",L"Budokai 3",L"Budokai 1.5"};
     const speedrun::SplitImage* tileCover(int action) {
@@ -2821,6 +2825,10 @@ struct Window {
         if (continueShown())
             for (auto& category:waveCategories)
                 if (category.icon==PlayTab) category.items.insert(category.items.begin(),{ContinueGame,continueTitle.c_str(),L"",PlayTab});
+        startDetail=std::to_wstring(startStepsDone())+L" of 5 steps done. Set up OpenKai2 your way.";
+        if (gettingStartedShown())
+            for (auto& category:waveCategories)
+                if (category.icon==PlayTab) category.items.insert(category.items.begin(),{OpenGettingStarted,L"Getting started",startDetail.c_str(),OpenHelp});
         const auto current=std::find_if(waveCategories.begin(),waveCategories.end(),
             [selected](const WaveCategory& category){return category.icon==selected;});
         waveCategory=current!=waveCategories.end() ? int(current-waveCategories.begin()) : 0;
@@ -2837,8 +2845,8 @@ struct Window {
     static constexpr const wchar_t* pageTitles[]={L"Play",L"Online",L"Speedrun",L"Mods",L"Saves & backups",L"Settings",
         L"Updates",L"Controls",L"Import tool",L"Speedrun overlay",L"Arrange tabs",L"Theme colors",L"Profile",L"Find an action",L"Notifications",L"Help & shortcuts",L"Player profile",L"Home",L"Achievements",L"Online Players",L"Host & Direct Join",L"Friends",
         L"Display settings",L"Graphics settings",L"Game settings",L"Launcher settings",
-        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio",L"Create a profile",L"Card design gallery",L"Moderation",L"Appearance Studio",L"Play history",L"Screenshots"};
-    static_assert(std::size(pageTitles)==screenshotsPage+1);
+        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio",L"Create a profile",L"Card design gallery",L"Moderation",L"Appearance Studio",L"Play history",L"Screenshots",L"Getting started"};
+    static_assert(std::size(pageTitles)==gettingStartedPage+1);
     const wchar_t* pageTitle(int index) const {
         if (index==onlinePage && waveStyle()) return L"Rooms";
         if (index==finderPage && contextualFinder) return L"Page actions";
@@ -2953,7 +2961,7 @@ struct Window {
     void waveBack() {
         if (networkPage(page) && room) {
             closeRoom(roomHost ? L"Room closed." : L"Stopped joining.");
-        } else if (page==playStatsPage || page==screenshotsPage || page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage || page==moderationPage || page==appearancePage || page==profileSetupPage || page==profileGalleryPage ||
+        } else if (page==playStatsPage || page==screenshotsPage || page==gettingStartedPage || page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage || page==moderationPage || page==appearancePage || page==profileSetupPage || page==profileGalleryPage ||
                    isProfilePage(page) || page==importPage || page==overlayPage || page==tabsPage) navigateBack();
         else if(page==colorsPage)command(CloseColors,BN_CLICKED);
         else openWaveHome();
@@ -7105,7 +7113,7 @@ struct Window {
         if (page < pageCount && page != savesPage && page != controlsPage)
             return false;
         navigatingBack = true;
-        page=page==playStatsPage || page==screenshotsPage ? playStatsReturn : page==helpPage ? helpReturnPage : (page==developerPage || page==moderationPage) ? developerReturnPage : page==appearancePage ? appearanceReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage :
+        page=page==playStatsPage || page==screenshotsPage ? playStatsReturn : page==gettingStartedPage ? startReturn : page==helpPage ? helpReturnPage : (page==developerPage || page==moderationPage) ? developerReturnPage : page==appearancePage ? appearanceReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage :
              isProfilePage(page) ? profileReturnPage : page==playerPage ? playerReturnPage :
              page==notificationsPage ? notificationsReturnPage : navigationPage();
         if (waveStyle() && page == 0) { page = wavePage; waveEnter = 0.0; }
@@ -7269,6 +7277,8 @@ struct Window {
                                                           {DiscHealthB2,L"Choose Budokai 2 ISO"},{DiscHealthB3,L"Choose Budokai 3 ISO"},
                                                           {OpenLogs, L"Open logs folder"},{SaveBugReport, L"Save bug report"},
                                                           {ScreenshotOpen, L"Open"},{ScreenshotReveal, L"Show in folder"},{ScreenshotCopy, L"Copy"},{ScreenshotFolder, L"Open folder"},{ShareMatchCard, L"Share card"},
+                                                          {StartStep1, L"Create profile"},{StartStep2, L"Choose ISO"},{StartStep3, L"Controls"},{StartStep4, L"Graphics"},
+                                                          {StartStep5, L"Play"},{HideGettingStarted, L"Hide getting started"},
                                                           {OverlayDefaults, L"Reset overlay"},
                                                           {SplitStyleAdd, L"Add split row"},
                                                           {SplitStyleReset, L"Use default"},
@@ -8024,6 +8034,16 @@ struct Window {
                 row({DevRoomAdmission,DevRotateRoomInvites,DevCloseWaitingRoom},894);
                 row({ModResetPolicy,ModCopyAudit,ModOpenBlocked},940);
             }
+        } else if(page==gettingStartedPage) {
+            static constexpr const wchar_t* todo[]{L"Create profile",L"Choose ISO",L"Controls",L"Graphics",L"Play"};
+            static constexpr const wchar_t* again[]{L"Open profile",L"Change ISO",L"Controls",L"Graphics",L"Play again"};
+            for (int i=0;i<5;++i) {
+                const wchar_t* label=startStepDone(i) ? again[i] : todo[i];
+                wchar_t shown[40]{};GetWindowTextW(controls[StartStep1+i],shown,40);
+                if (wcscmp(shown,label)!=0) SetWindowTextW(controls[StartStep1+i],label);
+                position(StartStep1+i,right-24-150,startTop+40+i*startRow+(startRow-8-34)/2,150,34);
+            }
+            position(HideGettingStarted,right-24-200,startTop+40+5*startRow+22,200,34);
         } else if(page==playStatsPage) {
             if (!matchOpponents().empty()) position(ShareMatchCard,right-24-140,matchListTop+10,140,32);
         } else if(page==screenshotsPage) {
@@ -8894,6 +8914,7 @@ struct Window {
         case helpPage: return {L"F1 · Help",muted};
         case playStatsPage: return {L"Local history",muted};
         case screenshotsPage: return {counted(screenshots.size(),L"picture",L"pictures"),muted};
+        case gettingStartedPage: {const auto done=startStepsDone();return {std::to_wstring(done)+L" of 5 done",done==5 ? green : muted};}
         case achievementsPage: return {counted(achievementProgress.unlocked.size(),L"trophy earned",L"trophies earned"),gold};
         case launcherSettingsPage: return {L"Preview changes live",muted};
         case settingsPage: return {L"Changes save automatically",muted};
@@ -8933,10 +8954,11 @@ struct Window {
             L"Review invitations, manage sender filters and protect rooms you host.",
             L"Save your favorite card looks and try new launcher palettes.",
             L"Compare playtime and sessions across all five titles.",
-            L"Pictures from the in-game quick menu and match cards, newest first."};
+            L"Pictures from the in-game quick menu and match cards, newest first.",
+            L"Five short steps to set OpenKai2 up the way you like."};
         static_assert(std::size(subtitles)==std::size(pageTitles));
         const RECT tile{p(contentLeft),p(28),p(contentLeft+40),p(68)};
-        const int icon=page==achievementsPage ? OpenAchievements : page==playStatsPage ? HistoryIcon : page==screenshotsPage ? CameraIcon : page==appearancePage ? PaletteIcon : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
+        const int icon=page==achievementsPage ? OpenAchievements : page==playStatsPage ? HistoryIcon : page==screenshotsPage ? CameraIcon : page==gettingStartedPage ? OpenHelp : page==appearancePage ? PaletteIcon : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
             PlayTab+(page==controlsPage || page==savesPage ? page : navigationPage());
         const double enter=waveStyle() ? pageEnter() : 1.0,later=waveStyle() ? pageEnter(90.0) : 1.0;
         if(waveStyle()) {
@@ -10169,6 +10191,105 @@ struct Window {
             SolidBrush accent(Color(BYTE(240*amount),GetRValue(orange),GetGValue(orange),GetBValue(orange)));
             g.FillPath(&accent,&bar);
         }
+    }
+    // Getting started: five steps for a new player, each done by what is already set up.
+    static constexpr int startTop=124,startRow=96;
+    int startReturn=wavePage;
+    bool startStepDone(int step) const {
+        switch (step) {
+        case 0: return active_profile_index(settings).has_value();
+        case 1: return !settings.iso.empty() || !settings.importIso.empty() || !settings.budokai1Iso.empty();
+        case 2: return (settings.gettingStarted & 2u)!=0;
+        case 3: return (settings.gettingStarted & 4u)!=0;
+        default: return settings.sessions>0;
+        }
+    }
+    int startStepsDone() const {int done=0;for (int i=0;i<5;++i) done+=startStepDone(i);return done;}
+    bool gettingStartedShown() const {return !(settings.gettingStarted & 8u) && startStepsDone()<5;}
+    void openGettingStarted() {
+        if (page==gettingStartedPage) return;
+        startReturn=page==finderPage ? finderReturnPage : page;
+        if (!(settings.gettingStarted & 1u)) {
+            auto next=settings;next.gettingStarted|=1u;
+            try {commitPreferences(std::move(next));} catch (...) {}
+        }
+        page=gettingStartedPage;
+        layout();
+    }
+    void startStep(int step) {
+        if (step==2 || step==3) {
+            auto next=settings;next.gettingStarted|=step==2 ? 2u : 4u;
+            try {commitPreferences(std::move(next));} catch (...) {}
+            refreshWaveCategories();
+        }
+        switch (step) {
+        case 0: if (profileReady()) openProfile(profilePage); break;
+        case 1: command(ChooseIso,BN_CLICKED); break;
+        case 2: command(HomeControls,BN_CLICKED); break;
+        case 3: command(SettingsGraphics,BN_CLICKED); break;
+        default: command(gameplayPlayIds[settings.continue_game()],BN_CLICKED); break;
+        }
+    }
+    void paintGettingStarted(HDC dc,int content) {
+        const int left=contentLeft+24,width=content-48;
+        static constexpr const wchar_t* titles[]{L"Create your profile",L"Choose your disc image",L"Check your controls",L"Pick a graphics look",L"Play your first match"};
+        static constexpr const wchar_t* details[]{
+            L"Your name and player card for online rooms and friends.",
+            L"Point OpenKai2 at your own Budokai disc image. No game data comes with it.",
+            L"Keyboard and controller bindings, ready before the first fight.",
+            L"Renderer, upscaling and image effects for your screen.",
+            L"Start a game. Your history and trophies begin here."};
+        static constexpr COLORREF tones[]{RGB(255,150,80),RGB(96,170,255),RGB(80,214,200),RGB(176,140,255),RGB(255,204,96)};
+        const int done=startStepsDone();
+        int next=5;
+        for (int i=0;i<5;++i) if (!startStepDone(i)) {next=i;break;}
+        const double enter=waveStyle() ? pageEnter() : 1.0;
+        panelBox(dc,contentLeft,startTop,contentLeft+content,startTop+40+5*startRow+80);
+        caps(dc,done==5 ? L"ALL SET" : L"YOUR FIRST STEPS",left,startTop+16,width/2);
+        for (int i=0;i<5;++i) {
+            const int y=startTop+40+i*startRow;
+            const bool complete=startStepDone(i),current=i==next;
+            const double grow=waveStyle() ? pageEnter(55.0*double(i)) : 1.0;
+            const RECT row=pixels({left-8,y,width+16,startRow-8});
+            xmbRowGlass(dc,row,current ? 1.0 : complete ? 0.5 : 0.35,current);
+            const COLORREF tone=complete ? green : tones[i];
+            const int cx=left+30,cy=y+(startRow-8)/2;
+            {
+                using namespace Gdiplus;
+                const float r=float(p(22))*float(0.7+0.3*grow);
+                SmoothArt art(dc,{p(cx)-p(30),p(cy)-p(30),p(cx)+p(30),p(cy)+p(30)},false);auto& g=art.g();
+                const float x=float(p(cx)),yy=float(p(cy));
+                if (current) {
+                    GraphicsPath halo;halo.AddEllipse(x-r-p(7),yy-r-p(7),(r+p(7))*2,(r+p(7))*2);
+                    PathGradientBrush glow(&halo);glow.SetCenterColor(Color(BYTE(110*grow),GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+                    int edges=1;Color clear(0,GetRValue(tone),GetGValue(tone),GetBValue(tone));glow.SetSurroundColors(&clear,&edges);
+                    g.FillPath(&glow,&halo);
+                }
+                GraphicsPath disc;disc.AddEllipse(x-r,yy-r,r*2,r*2);
+                PathGradientBrush face(&disc);
+                face.SetCenterPoint(PointF(x-r*0.35f,yy-r*0.4f));
+                const COLORREF light=mix(tone,RGB(255,255,255),110);
+                const BYTE alpha=complete || current ? 235 : 120;
+                face.SetCenterColor(Color(alpha,GetRValue(light),GetGValue(light),GetBValue(light)));
+                int edges=1;Color edge(alpha,GetRValue(tone)/2,GetGValue(tone)/2,GetBValue(tone)/2);
+                face.SetSurroundColors(&edge,&edges);
+                g.FillPath(&face,&disc);
+                Pen rim(Color(150,255,255,255),1.f);g.DrawEllipse(&rim,x-r+.5f,yy-r+.5f,r*2-1.f,r*2-1.f);
+                if (complete) {
+                    Pen tick(Color(255,255,255,255),float(p(3)));
+                    tick.SetStartCap(LineCapRound);tick.SetEndCap(LineCapRound);tick.SetLineJoin(LineJoinRound);
+                    const PointF mark[]{{x-r*.42f,yy+r*.02f},{x-r*.1f,yy+r*.34f},{x+r*.44f,yy-r*.3f}};
+                    g.DrawLines(&tick,mark,3);
+                }
+            }
+            if (!complete) text(dc,std::to_wstring(i+1),cx-24,cy-14,48,28,fonts.strong,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+            const int textLeft=left+68,textWidth=width-68-190;
+            text(dc,titles[i],textLeft,y+18,textWidth,30,fonts.display,complete ? muted : ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            text(dc,complete ? std::wstring(L"Done") : std::wstring(details[i]),textLeft,y+48,textWidth,20,fonts.caption,complete ? green : muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        }
+        const int barTop=startTop+40+5*startRow+14;
+        xmbProgress(dc,left,barTop+26,width-230,6,double(done)/5.0,done==5 ? green : orange,enter);
+        text(dc,done==5 ? L"You're ready. Have fun out there." : L"Steps tick off as you go. You can do them in any order.",left,barTop,width-230,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     // The opponent a match card is about: the player being viewed, or else the latest opponent.
     std::string matchCardOpponent() const {
@@ -13332,6 +13453,8 @@ struct Window {
                 paintPlayStats(memory,content);
             } else if(page==screenshotsPage) {
                 paintScreenshots(memory,content);
+            } else if(page==gettingStartedPage) {
+                paintGettingStarted(memory,content);
             } else if (page == 0) {
                 paintPlay(memory, content);
                 paintHeader(memory, w, content);
@@ -16038,6 +16161,14 @@ struct Window {
         if (page!=profileSetupPage) return;
         profileContinueAction=std::exchange(setupPlayAction,0);
         page=setupReturnPage;
+        if (!profileContinueAction && !(settings.gettingStarted & 9u) && settings.onlineProfiles.size()==1) {
+            const int back=page;
+            openGettingStarted();
+            startReturn=back==profileSetupPage ? wavePage : back;
+            status=L"Profile created. Here is what comes next.";
+            error=false;
+            return;
+        }
         openProfile(profilePage);
         if (profileContinueAction) focusControl(ContinueProfilePlay);
     }
@@ -19480,6 +19611,8 @@ struct Window {
                                      {SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
         case helpPage: add({{DiscHealthScan,L"Check all game discs"},{CopySetup,L"Copy setup summary"},
                             {SaveBugReport,L"Save bug report"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
+        case gettingStartedPage: add({{StartStep1,L"Create or open your profile"},{StartStep2,L"Choose a disc image"},{StartStep3,L"Check your controls"},
+                                      {StartStep4,L"Pick a graphics look"},{StartStep5,L"Play your first match"},{HideGettingStarted,L"Hide getting started"}});break;
         case playStatsPage: add({{ShareMatchCard,L"Share latest match card"},{OpenAchievements,L"Open achievements"},{OpenScreenshots,L"Screenshots"},{OpenOnlinePeople,L"Online players"}});break;
         case screenshotsPage: add({{ScreenshotOpen,L"Open selected picture"},{ScreenshotReveal,L"Show selected picture in folder"},
                                    {ScreenshotCopy,L"Copy selected picture"},{ScreenshotFolder,L"Open screenshots folder"},{OpenPlayStats,L"Play history"}});break;
@@ -19746,6 +19879,15 @@ struct Window {
                 loadScreenshots();
                 layout();
             }
+            return;
+        }
+        if (id==OpenGettingStarted && notification==BN_CLICKED) {openGettingStarted();return;}
+        if (id>=StartStep1 && id<=StartStep5 && notification==BN_CLICKED) {startStep(id-StartStep1);return;}
+        if (id==HideGettingStarted && notification==BN_CLICKED) {
+            auto next=settings;next.gettingStarted|=9u;
+            try {commitPreferences(std::move(next),L"Getting started hidden. Find it again with Ctrl+K.");} catch (...) {}
+            refreshWaveCategories();
+            navigateBack();
             return;
         }
         if (id==ShareMatchCard && notification==BN_CLICKED) {
