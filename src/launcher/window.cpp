@@ -1895,7 +1895,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 724 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 724 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -11957,6 +11957,74 @@ struct Window {
                      hub.left+33,hub.detail+24,textWidth,20,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             } else text(dc,room ? L"Your room session is active." : L"Select a room to join.",
                         hub.left+33,hub.detail+12,hub.inner-26,20,fonts.caption,muted);
+        }
+        if (page==friendsPage) paintFriendFeed(dc,content,hub.height(onlineView()));
+    }
+    // What friends are up to, gathered from the presence their cards already share: fights first, then rooms,
+    // then who is online, then when the rest were last seen.
+    struct FeedEntry {std::string id;std::wstring name,line,badge;int64_t when=0;int presence=0,rank=0;COLORREF tone=0;};
+    std::vector<FeedEntry> friendFeed() const {
+        std::vector<FeedEntry> feed;
+        const auto profile=activeProfile();
+        if (!profile || !waveStyle()) return feed;
+        const auto now=int64_t(std::time(nullptr));
+        for (const auto& entry:settings.onlineFriends) {
+            if (entry.owner!=profile->id || isBlocked(entry.id)) continue;
+            FeedEntry item;item.id=entry.id;
+            item.name=wide(knownName(entry.id).empty() ? entry.name : knownName(entry.id));
+            const auto live=directory ? directory->player(entry.id) : std::nullopt;
+            if (live && !live->impostor) {
+                const bool fighting=live->activity.game && live->activity.updated>=now-90;
+                const auto hosted=hostingLine(live->name);
+                const bool away=live->status=="away" || live->status=="do not disturb";
+                item.presence=fighting || away || !hosted.empty() ? 2 : 1;
+                item.line=!fighting && !hosted.empty() ? hosted : activityLine(*live);
+                item.when=fighting && live->activity.started ? live->activity.started : now;
+                if (fighting) {item.rank=0;item.badge=live->activity.scene==2 || live->activity.scene==6 ? L"Fighting" : L"Playing";item.tone=orange;}
+                else if (!hosted.empty()) {item.rank=1;item.badge=L"Hosting";item.tone=gold;}
+                else {
+                    item.rank=2;item.badge=away ? L"Away" : L"Online";item.tone=away ? gold : green;
+                    if (const auto card=const_cast<Window*>(this)->cardLine(entry.id); !card.empty()) item.line=card;
+                }
+            } else {
+                if (!entry.seen) continue;
+                item.rank=3;item.when=entry.seen;item.line=seenText(entry.seen);item.tone=faint;
+            }
+            feed.push_back(std::move(item));
+        }
+        std::stable_sort(feed.begin(),feed.end(),[](const FeedEntry& a,const FeedEntry& b){
+            return a.rank!=b.rank ? a.rank<b.rank : a.when>b.when;});
+        if (feed.size()>friendFeedRows) feed.resize(friendFeedRows);
+        return feed;
+    }
+    static constexpr size_t friendFeedRows=8;
+    int friendFeedHeight() const {
+        if (page!=friendsPage || !waveStyle()) return 0;
+        const auto rows=friendFeed().size();
+        return rows ? 62+int(rows)*60+28 : 0;
+    }
+    void paintFriendFeed(HDC dc,int content,int top) {
+        const auto feed=friendFeed();
+        if (feed.empty()) return;
+        const int bottom=top+62+int(feed.size())*60+10;
+        const size_t live=size_t(std::count_if(feed.begin(),feed.end(),[](const FeedEntry& item){return item.rank<3;}));
+        waveSection(dc,top,bottom,content,L"Friend activity",
+            live ? std::to_wstring(live)+(live==1 ? L" friend online now" : L" friends online now") : std::wstring(L"Nobody is online right now"));
+        const int left=contentLeft+24,right=contentLeft+content-24,width=content-48;
+        for (size_t index=0;index<feed.size();++index) {
+            const auto& item=feed[index];
+            const int y=top+58+int(index)*60;
+            const double rise=pageEnter(40.0*double(index)+80.0);
+            const int lift=int(std::lround(8.0*(1.0-rise)));
+            xmbRowGlass(dc,pixels({left-8,y+lift,width+16,52}),(item.rank==0 ? .85 : item.rank<3 ? .45 : .22)*rise,item.rank==0);
+            const int cy=y+26+lift;
+            avatar(dc,p(left+30),p(cy),p(17),item.name,item.id,panel,item.presence,item.rank==3);
+            int edge=right;
+            if (!item.badge.empty()) edge=unscale(xmbPill(dc,edge,cy,item.badge,item.tone).left)-10;
+            const int textLeft=left+62;
+            nameText(dc,item.name,textLeft,y+6+lift,edge-textLeft,24,fonts.strong,item.rank==3 ? muted : nameInk(item.id,ink),
+                     DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,item.id);
+            text(dc,item.line,textLeft,y+29+lift,edge-textLeft,18,fonts.caption,item.rank<3 ? muted : faint,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
     }
     void paintOnline(HDC dc, int h, int content) {
