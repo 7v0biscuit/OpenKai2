@@ -11186,14 +11186,43 @@ struct Window {
                 message = updateProgress->text;
         }
         panelBox(dc, contentLeft, 124, right, 212);
-        heading(dc, L"OpenKai2 v" + wide(application_version), contentLeft + 20, 136, content - 200);
         const std::wstring state=updating() ? L"Checking for an update..." : updateError ? L"Update check needs attention" :
             staged ? L"Update ready to install" : release ? L"Version "+wide(release->version)+L" is available" :
             updateChecked ? L"You're up to date" : L"Check for a newer version";
-        text(dc,state,contentLeft+20,162,content-200,18,fonts.caption,
+        int textLeft=contentLeft+20;
+        if (waveStyle()) {
+            // A lit glass disc: a tick when current, the download glyph tinted by what the check found.
+            const COLORREF tone=updateError ? red : (release || staged) ? gold : updateChecked ? green : sky;
+            const int cx=contentLeft+52,cy=168;
+            const bool current=updateChecked && !updateError && !release && !staged && !updating();
+            if (current) xmbStatusDisc(dc,cx,cy,20,true,tone);
+            else {
+                using namespace Gdiplus;
+                const double enter=pageEnter(60);
+                SmoothArt art(dc,{p(cx-40),p(cy-40),p(cx+40),p(cy+40)},false);auto& g=art.g();
+                const float x=float(p(cx)),y=float(p(cy)),r=float(p(20));
+                GraphicsPath halo;halo.AddEllipse(x-r*1.7f,y-r*1.7f,r*3.4f,r*3.4f);
+                PathGradientBrush light(&halo);light.SetCenterColor(Color(BYTE(54*enter),GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+                Color clear(0,GetRValue(tone),GetGValue(tone),GetBValue(tone));int one=1;light.SetSurroundColors(&clear,&one);
+                g.FillPath(&light,&halo);
+                LinearGradientBrush disc(PointF(0,y-r),PointF(0,y+r),Color(BYTE(64*enter),220,236,255),Color(BYTE(16*enter),220,236,255));
+                g.FillEllipse(&disc,x-r,y-r,r*2,r*2);
+                LinearGradientBrush rimLight(PointF(0,y-r-1),PointF(0,y+r+1),Color(BYTE(160*enter),220,236,255),Color(BYTE(40*enter),120,170,230));
+                Pen rim(&rimLight,1.f);g.DrawEllipse(&rim,x-r+.5f,y-r+.5f,r*2-1.f,r*2-1.f);
+            }
+            if (!current) navigationIcon(dc,UpdatesTab,{p(cx-11),p(cy-11),p(cx+11),p(cy+11)},mix(tone,ink,150),p(18));
+            textLeft=contentLeft+88;
+        }
+        heading(dc, L"OpenKai2 v" + wide(application_version), textLeft, 136, right-200-textLeft);
+        text(dc,state,textLeft,162,right-200-textLeft,18,fonts.caption,
              updateError ? red : release ? gold : muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        text(dc, message, contentLeft + 20, 184, content - 200, 18, fonts.caption, updateError ? red : muted,
+        text(dc, message, textLeft, 184, right-200-textLeft, 18, fonts.caption, updateError ? red : muted,
              DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        if (waveStyle() && updating()) {
+            uint64_t done=0,total=0;
+            {std::lock_guard lock(updateProgress->mutex);done=updateProgress->done;total=updateProgress->total;}
+            if (total>0) xmbProgress(dc,textLeft,204,right-220-textLeft,4,double(done)/double(total),sky);
+        }
         const Grid grid(content,contentLeft);
         if (waveStyle()) {
             waveSection(dc, 224, 224 + 64 + 3 * waveOptionRow + 12, content, L"Preferences",
