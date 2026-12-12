@@ -3278,7 +3278,7 @@ struct Window {
     COLORREF waveSkyMid() const {return settings.feature("high_contrast") ? RGB(11,22,44) : waveSkyColors()[1];}
     COLORREF waveSkyLow() const {return settings.feature("high_contrast") ? RGB(20,36,61) : waveSkyColors()[2];}
     unsigned waveBackdropKey() const {return (waveSkyChoice()*8u+(settings.waveEmblem ? settings.waveBallStars : 0u)+unsigned(orange)*128u+galaxyTemplate()*977u)^(unsigned(ballColor)*2654435761u)^(unsigned(ballStars)*40503u);}
-    void buildWaveBackdrop(HDC dc,int width,int height) {
+    void buildWaveBackdrop(HDC dc,int width,int height,int shift=0) {
         Gdiplus::Graphics graphics(dc);
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         const int split=int(height*0.58);
@@ -3309,9 +3309,11 @@ struct Window {
             Gdiplus::SolidBrush light(Gdiplus::Color(BYTE(60+120*fx*(1.0-fy)),255,244,230));
             graphics.FillEllipse(&light,Gdiplus::REAL(width*fx),Gdiplus::REAL(height*fy*0.5),Gdiplus::REAL(size),Gdiplus::REAL(size));
         }
-        paintWaveBall(graphics,width,height);
+        paintWaveBall(graphics,width,height,shift);
     }
-    void paintWaveBall(Gdiplus::Graphics& graphics,int width,int height) {
+    // `shift` moves the orb up by the page header height, so pages drawn below the header show it
+    // exactly where the home screen does instead of sinking it under the footer.
+    void paintWaveBall(Gdiplus::Graphics& graphics,int width,int height,int shift=0) {
         if(!settings.waveEmblem)return;
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         int edges=1;
@@ -3319,7 +3321,7 @@ struct Window {
         // always closes as a full circle and no bar cuts it off.
         const double floor=std::max(height*0.5,double(height-p(dockReserve())));
         const double ballR=std::min(width,int(floor))*0.27,margin=std::max<double>(p(18),ballR*0.10);
-        const double ballX=std::min(width*0.84,width-margin-ballR),ballY=std::min(height*0.80,floor-margin-ballR);
+        const double ballX=std::min(width*0.84,width-margin-ballR),ballY=std::min(height*0.80,floor-margin-ballR)-shift;
         Gdiplus::GraphicsPath ball;
         ball.AddEllipse(Gdiplus::REAL(ballX-ballR),Gdiplus::REAL(ballY-ballR),Gdiplus::REAL(ballR*2),Gdiplus::REAL(ballR*2));
         Gdiplus::PathGradientBrush ballFill(&ball);
@@ -3361,11 +3363,20 @@ struct Window {
         }
         {
             // Glass rim lit at the upper left, and light gathering along the lower edge as in the XMB orbs.
+            // Each arc fades in and out along its length, so it reads as light on the glass, not a break in the rim.
             const Gdiplus::REAL inset=Gdiplus::REAL(std::max(2,p(3)));
-            Gdiplus::Pen glint(Gdiplus::Color(70,255,255,250),float(std::max(1,p(2))));
-            graphics.DrawArc(&glint,Gdiplus::REAL(ballX-ballR)+inset,Gdiplus::REAL(ballY-ballR)+inset,Gdiplus::REAL(ballR*2)-inset*2,Gdiplus::REAL(ballR*2)-inset*2,195.f,70.f);
-            Gdiplus::Pen gather(Gdiplus::Color(44,255,226,180),float(std::max(2,p(5))));
-            graphics.DrawArc(&gather,Gdiplus::REAL(ballX-ballR)+inset*2,Gdiplus::REAL(ballY-ballR)+inset*2,Gdiplus::REAL(ballR*2)-inset*4,Gdiplus::REAL(ballR*2)-inset*4,35.f,110.f);
+            const auto taper=[&](Gdiplus::REAL pad,float start,float sweep,BYTE peak,BYTE r,BYTE gr,BYTE b,float widthPx){
+                constexpr int steps=64;
+                for(int i=0;i<steps;++i) {
+                    const double t=(i+0.5)/steps,fade=std::pow(std::sin(3.14159265*t),1.6);
+                    Gdiplus::Pen pen(Gdiplus::Color(BYTE(peak*fade),r,gr,b),widthPx);
+                    pen.SetStartCap(Gdiplus::LineCapFlat);pen.SetEndCap(Gdiplus::LineCapFlat);
+                    graphics.DrawArc(&pen,Gdiplus::REAL(ballX-ballR)+pad,Gdiplus::REAL(ballY-ballR)+pad,Gdiplus::REAL(ballR*2)-pad*2,Gdiplus::REAL(ballR*2)-pad*2,
+                                     start+sweep*float(i)/steps,sweep/steps);
+                }
+            };
+            taper(inset,180.f,100.f,78,255,255,250,float(std::max(1,p(2))));
+            taper(inset*2,25.f,130.f,48,255,226,180,float(std::max(2,p(5))));
         }
         Gdiplus::GraphicsPath shine;
         shine.AddEllipse(Gdiplus::REAL(ballX-ballR*0.62),Gdiplus::REAL(ballY-ballR*0.78),Gdiplus::REAL(ballR*0.55),Gdiplus::REAL(ballR*0.32));
@@ -11565,7 +11576,7 @@ struct Window {
                     paintLayoutBackdrop(memory,rect.right,buffer.frame.height,*design);
                     ambientBase.clear();subGalaxy.clear();subGalaxyRows=0;
                 } else if (waveStyle()) {
-                    buildWaveBackdrop(memory, rect.right, rect.bottom);
+                    buildWaveBackdrop(memory, rect.right, rect.bottom, p(shellHeader));
                     if (buffer.frame.height > rect.bottom) {
                         Gdiplus::Graphics graphics(memory);
                         graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
@@ -11629,6 +11640,8 @@ struct Window {
                 paintNotifications(memory,pageHeight,content);
             } else if(page==achievementsPage) {
                 paintAchievements(memory,pageHeight,content);
+            } else if(page==playStatsPage) {
+                paintPlayStats(memory,content);
             } else if (page == 0) {
                 paintPlay(memory, content);
                 paintHeader(memory, w, content);
