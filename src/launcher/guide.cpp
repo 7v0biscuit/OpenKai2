@@ -371,6 +371,11 @@ void Guide::jump_to_latest() {
     refresh();
 }
 
+// The filter button cycles through these three scopes on each tab that has one.
+constexpr const wchar_t* filter_labels[guide_tab_count][3]{
+    {L"",L"",L""},{L"All",L"Online",L"In a game"},{L"All",L"Unread",L"Can reply"},
+    {L"All",L"In progress",L"Completed"},{L"All",L"In a game",L"Friends"}
+};
 void Guide::cycle_filter() {
     if (tab_==GuideTab::notifications) return;
     auto& scope=filters_[int(tab_)];
@@ -381,11 +386,7 @@ void Guide::refresh() {
     if (!hwnd_ || !view_) return;
     EnableWindow(item(clear_search),!query_.empty());
     const auto filter=filters_[int(tab_)];
-    static constexpr const wchar_t* labels[guide_tab_count][3]{
-        {L"",L"",L""},{L"All friends",L"Online",L"In a game"},{L"All chats",L"Unread",L"Can reply"},
-        {L"All progress",L"In progress",L"Completed"},{L"All players",L"In a game",L"Friends"}
-    };
-    const auto label=labels[int(tab_)][filter];
+    const auto label=filter_labels[int(tab_)][filter];
     wchar_t previous[40]{};
     GetWindowTextW(item(filter_button),previous,int(std::size(previous)));
     if (std::wstring_view(previous)!=label) SetWindowTextW(item(filter_button),label);
@@ -567,7 +568,7 @@ void Guide::layout() {
         if (rail) place(first_tab+i,margin,tabY+i*(tabHeight+gap),railWidth-gap,tabHeight);
         else place(first_tab+i,margin+i*(tabWidth+gap),tabY,tabWidth,tabHeight);
     }
-    footer_={margin,h-p(26),w-margin,h};
+    footer_={margin,h-p(32),w-margin,h-p(2)};
     const bool messages=tab_==GuideTab::messages, people=people_tab(tab_);
     const bool trophySearch=tab_==GuideTab::achievements;
     const bool compact=compact_people(), roster=people && (!compact || showRoster_);
@@ -587,7 +588,19 @@ void Guide::layout() {
     const int searchLeft=trophySearch ? detailLeft : rosterLeft;
     const int searchRight=trophySearch ? detailRight : rosterRight;
     SendMessageW(item(search),EM_SETCUEBANNER,TRUE,LPARAM(trophySearch ? L"Search trophies and challenges" : L"Search name or profile ID"));
-    const int scopeWidth=p(trophySearch ? 112 : 78);
+    // Wide enough for the longest scope on this tab, so the button never cuts its own label short.
+    int scopeWidth=p(trophySearch ? 112 : 78);
+    if (const HDC measure=GetDC(hwnd_)) {
+        const auto previous=SelectObject(measure,labelFont_ ? labelFont_ : font_);
+        for (const auto* scope:filter_labels[int(tab_)]) {
+            SIZE size{};
+            GetTextExtentPoint32W(measure,scope,int(wcslen(scope)),&size);
+            scopeWidth=std::max(scopeWidth,int(size.cx)+p(30));
+        }
+        SelectObject(measure,previous);
+        ReleaseDC(hwnd_,measure);
+    }
+    scopeWidth=std::min(scopeWidth,std::max(p(78),(searchRight-searchLeft)*2/5));
     const int searchEnd=searchRight-scopeWidth-p(7);
     // Text fields sit inset in rounded wells painted behind them (see build_scene).
     place(search,searchLeft+p(8),contentTop+p(5),searchEnd-searchLeft-p(31)-p(16),p(20),roster || trophySearch);
@@ -1039,6 +1052,19 @@ void Guide::build_scene(HDC reference) {
             Pen rim(Color(70,225,236,255),1.f);
             canvas.DrawPath(&rim,&well);
         }
+        if (!IsRectEmpty(&footer_)) {
+            // The key hints sit on a strip of dark glass so they stay readable over the bright horizon of the sky.
+            const float x=float(footer_.left)+.5f,y=float(footer_.top+p(3))+.5f,w=float(footer_.right-footer_.left)-1.f,h=float(footer_.bottom-footer_.top-p(6))-1.f;
+            if (w>4 && h>4) {
+                GraphicsPath strip;
+                rounded(strip,x,y,w,h,h*.5f);
+                SolidBrush tint(Color(120,4,10,30));
+                canvas.FillPath(&tint,&strip);
+                LinearGradientBrush edge(PointF(0,y-1),PointF(0,y+h+1),Color(80,214,230,255),Color(24,120,170,230));
+                Pen rim(&edge,1.f);
+                canvas.DrawPath(&rim,&strip);
+            }
+        }
         for (const auto& heading:headings)
             guide_icon(canvas,tab,float(heading.bounds.left+p(13)),float(heading.bounds.top+p(10)),float(p(17)),artwork_accent());
     }
@@ -1142,7 +1168,7 @@ void Guide::paint(HDC dc,const RECT& dirty) {
     flat(dc,tab_marker(),artwork_accent());
     if (IntersectRect(&clip,&body,&footer_)) {
         auto hint=footer_;
-        hint.top+=p(2);
+        hint.left+=p(8);hint.right-=p(12);
         if (tab_==GuideTab::messages && !IsRectEmpty(&detailPanel_)) {
             auto counter=hint;
             counter.left=std::max(hint.left,hint.right-p(130));
