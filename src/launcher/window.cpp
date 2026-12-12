@@ -3453,6 +3453,52 @@ struct Window {
         shineFill.SetSurroundColors(&shineEdge,&edges);
         graphics.FillPath(&shineFill,&shine);
     }
+    // A shortcut written as "Ctrl + Shift + K" or "Page Up / Page Down", drawn as glass keycaps with faint joiners.
+    // Logical coordinates; returns the width used.
+    int keyCaps(HDC dc,int left,int top,int height,int maximum,const std::wstring& combo) {
+        struct Piece {std::wstring textValue;bool key;int width;};
+        std::vector<Piece> pieces;
+        size_t start=0;
+        const auto push=[&](std::wstring value,bool key){
+            while (!value.empty() && value.front()==L' ') value.erase(value.begin());
+            while (!value.empty() && value.back()==L' ') value.pop_back();
+            if (value.empty()) return;
+            pieces.push_back({value,key,key ? std::max(height,measure(dc,value,fonts.label)+16) : measure(dc,value,fonts.caption)+10});
+        };
+        while (start<combo.size()) {
+            const auto plus=combo.find(L" + ",start),slash=combo.find(L" / ",start);
+            const auto cut=std::min(plus,slash);
+            push(combo.substr(start,cut==std::wstring::npos ? std::wstring::npos : cut-start),true);
+            if (cut==std::wstring::npos) break;
+            push(cut==plus ? L"+" : L"/",false);
+            start=cut+3;
+        }
+        int x=left;
+        std::vector<std::pair<int,const Piece*>> placed;
+        for (const auto& piece:pieces) {
+            if (x+piece.width-left>maximum) break;
+            placed.push_back({x,&piece});
+            x+=piece.width+4;
+        }
+        {
+            using namespace Gdiplus;
+            SmoothArt art(dc,{p(left-2),p(top-2),p(x+2),p(top+height+4)},true);auto& g=art.g();
+            for (const auto& [at,piece]:placed) {
+                if (!piece->key) continue;
+                const float kx=float(p(at)),ky=float(p(top)),kw=float(p(piece->width)),kh=float(p(height)),r=float(p(6));
+                GraphicsPath cap;roundedShape(cap,kx,ky,kw,kh,r*2);
+                {const auto state=g.Save();g.TranslateTransform(0,float(p(2)));SolidBrush drop(Color(80,0,0,0));g.FillPath(&drop,&cap);g.Restore(state);}
+                LinearGradientBrush face(PointF(0,ky),PointF(0,ky+kh),Color(64,255,255,255),Color(22,255,255,255));g.FillPath(&face,&cap);
+                LinearGradientBrush rimLight(PointF(0,ky-1),PointF(0,ky+kh+1),Color(150,255,255,255),Color(46,200,220,255));
+                Pen edge(&rimLight,1.f);g.DrawPath(&edge,&cap);
+                Pen sheen(Color(70,255,255,255),1.f);g.DrawLine(&sheen,kx+r,ky+1.5f,kx+kw-r,ky+1.5f);
+            }
+        }
+        for (const auto& [at,piece]:placed)
+            text(dc,piece->textValue,at,top+(piece->key ? 1 : 0),piece->width,height-2,piece->key ? fonts.label : fonts.caption,
+                 piece->key ? RGB(250,252,255) : muted,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+        return x-left;
+    }
     void keyHints(HDC dc,int right,int top,std::initializer_list<std::pair<const wchar_t*,const wchar_t*>> hints,double alpha) {
         int x=right;
         std::vector<std::tuple<int,int,const wchar_t*,const wchar_t*>> placed;
@@ -8523,9 +8569,15 @@ struct Window {
         for (size_t i=0;i<std::size(shortcuts);++i) {
             const auto cell=ui::actionCell(contentLeft+24,content-48,185+(int(i)%rows)*rowHeight,int(i)/rows,columns,rowHeight-5,16);
             const int keyWidth=std::clamp(cell.width*48/100,150,275);
-            box(dc,pixels(cell),mix(panel,raised,columns>1 ? 130 : 66),mix(border,panel,92),7);
-            text(dc,shortcuts[i].first,cell.x+10,cell.y+3,keyWidth-14,cell.height-5,fonts.strong,orange,
-                 DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            if (waveStyle()) {
+                xmbRowGlass(dc,pixels(cell),.55,false);
+                const int capHeight=std::min(24,cell.height-8);
+                keyCaps(dc,cell.x+10,cell.y+(cell.height-capHeight)/2,capHeight,keyWidth-16,shortcuts[i].first);
+            } else {
+                box(dc,pixels(cell),mix(panel,raised,columns>1 ? 130 : 66),mix(border,panel,92),7);
+                text(dc,shortcuts[i].first,cell.x+10,cell.y+3,keyWidth-14,cell.height-5,fonts.strong,orange,
+                     DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            }
             text(dc,shortcuts[i].second,cell.x+keyWidth,cell.y+3,cell.width-keyWidth-8,cell.height-5,fonts.body,ink,
                  DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
