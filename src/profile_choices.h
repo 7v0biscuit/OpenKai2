@@ -10,6 +10,21 @@ inline constexpr std::array<const char *, 36> fighter_names = {
     "Android 19", "Cell", "Hercule", "Saibaman", "Cell Jr.", "Great Saiyaman", "Dr. Gero", "Goten", "Kid Trunks",
     "Gohan", "Majin Buu", "Super Buu", "Kid Buu", "Dabura", "Videl", "Majin Vegeta", "Supreme Kai"};
 inline constexpr unsigned fighter_count = unsigned(fighter_names.size());
+// Fighter mastery: online matches played while a fighter is your main, in five ranks.
+inline constexpr std::array<unsigned, 5> mastery_steps = {5, 15, 40, 100, 250};
+inline constexpr std::array<const char *, 6> mastery_names = {"Novice", "Adept", "Expert", "Veteran", "Master", "Grandmaster"};
+inline constexpr unsigned mastery_rank(unsigned matches) {
+    unsigned rank = 0;
+    for (const unsigned step : mastery_steps) if (matches >= step) ++rank;
+    return rank;
+}
+// How far you are from the last rank to the next, from 0 to 1; 1 at Grandmaster.
+inline constexpr double mastery_progress(unsigned matches) {
+    const unsigned rank = mastery_rank(matches);
+    if (rank >= mastery_steps.size()) return 1.0;
+    const unsigned from = rank ? mastery_steps[rank - 1] : 0u, to = mastery_steps[rank];
+    return double(matches - from) / double(to - from);
+}
 inline constexpr std::array<const char *, 8> region_names = {"North America East", "North America West", "South America", "Europe",
                                                             "Africa", "Middle East", "Asia", "Oceania"};
 inline constexpr unsigned region_count = unsigned(region_names.size());

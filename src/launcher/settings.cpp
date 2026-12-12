@@ -221,6 +221,7 @@ Settings read_settings(const std::filesystem::path &file) {
     std::map<std::string,unsigned> profileEffects;
     std::map<std::string,std::string> profileLinks;
     std::map<std::string,std::tuple<unsigned,unsigned,uint32_t,int64_t,std::string>> profileMore;
+    std::map<std::string,std::map<unsigned,uint32_t>> profileMastery;
     std::map<std::string,std::array<unsigned,8>> profileLooks;
     bool tabLayout = false, graphicsProfile = false, waveDefault = false;
     std::ifstream in(file);
@@ -567,6 +568,13 @@ Settings read_settings(const std::filesystem::path &file) {
             std::string owner,id;int64_t seen=0;row >> owner >> id >> seen;
             if(!row.fail() && seen>0)friendSeen[owner+' '+id]=seen;
         }
+        else if (key == "profile_mastery") {
+            std::string id;row >> std::quoted(id);
+            auto& counts=profileMastery[id];
+            unsigned fighter=0;uint32_t matches=0;
+            while (row >> fighter >> matches) if (fighter && fighter<=fighter_count && matches) counts[fighter]=matches;
+            row.clear();
+        }
         else if (key == "profile_more") {
             std::string id;std::tuple<unsigned,unsigned,uint32_t,int64_t,std::string> more;
             row >> std::quoted(id) >> std::get<0>(more) >> std::get<1>(more) >> std::get<2>(more) >> std::get<3>(more) >> std::quoted(std::get<4>(more));
@@ -691,6 +699,10 @@ Settings read_settings(const std::filesystem::path &file) {
         auto found=std::find_if(s.profileStyles.begin(),s.profileStyles.end(),[&](const auto& style){return style.id==id;});
         if(found==s.profileStyles.end()) {s.profileStyles.push_back({id,{},{},0,{},{}});found=std::prev(s.profileStyles.end());}
         std::tie(found->region,found->playstyle,found->matches,found->since,found->about)=more;
+    }
+    for(auto& [id,counts]:profileMastery) {
+        auto found=std::find_if(s.profileStyles.begin(),s.profileStyles.end(),[&](const auto& style){return style.id==id;});
+        if(found!=s.profileStyles.end())found->fighterMatches=std::move(counts);
     }
     for(const auto& [id,look]:profileLooks) {
         auto found=std::find_if(s.profileStyles.begin(),s.profileStyles.end(),[&](const auto& style){return style.id==id;});
@@ -850,6 +862,11 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
             out << "profile_link " << std::quoted(style.id) << ' ' << std::quoted(style.link) << '\n';
         out << "profile_more " << std::quoted(style.id) << ' ' << style.region << ' ' << style.playstyle << ' ' << style.matches << ' ' << style.since << ' ' << std::quoted(style.about) << '\n';
         out << "profile_card " << std::quoted(style.id) << ' ' << style.nameColor << ' ' << style.fighter << " 0\n";
+        if (!style.fighterMatches.empty()) {
+            out << "profile_mastery " << std::quoted(style.id);
+            for (const auto& [fighter,matches] : style.fighterMatches) out << ' ' << fighter << ' ' << matches;
+            out << '\n';
+        }
         if (style.frame || style.backdrop || style.title || style.frameColor || style.featured || style.shelf[0] || style.shelf[1] || style.seal)
             out << "profile_look " << std::quoted(style.id) << ' ' << style.frame << ' ' << style.backdrop << ' ' << style.title << ' '
                 << style.frameColor << ' ' << style.featured << ' ' << style.shelf[0] << ' ' << style.shelf[1] << ' ' << style.seal << '\n';

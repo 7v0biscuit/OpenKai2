@@ -4891,6 +4891,7 @@ struct Window {
         auto found=std::find_if(next.profileStyles.begin(),next.profileStyles.end(),[&](const auto& style){return style.id==profile->id;});
         if(found==next.profileStyles.end()){next.profileStyles.push_back({profile->id,{},{},0,{},{}});found=std::prev(next.profileStyles.end());}
         ++found->matches;if(!found->since)found->since=stamp;
+        if(found->fighter && found->fighter<=fighter_count)++found->fighterMatches[found->fighter];
         if(!id.empty() && id!=profile->id) {
             auto& recent=next.recentPlayers;
             recent.erase(std::remove_if(recent.begin(),recent.end(),[&](const auto& entry){return entry.owner==profile->id && entry.id==id;}),recent.end());
@@ -4981,6 +4982,32 @@ struct Window {
             start=end;y+=24;
         }
         return y;
+    }
+    // Fighter mastery for your main fighter: five pips that light as you rank up, with the rank and matches beside them.
+    void paintMastery(HDC dc,int left,int y,int width,COLORREF accent,COLORREF base,int height=54) {
+        const auto profile=activeProfile();
+        const auto* style=profile ? profileStyle(profile->id) : nullptr;
+        const unsigned fighter=style ? style->fighter : 0u;
+        const uint32_t matches=style && fighter ? [&]{const auto f=style->fighterMatches.find(fighter);return f==style->fighterMatches.end() ? 0u : f->second;}() : 0u;
+        if (!fighter || fighter>fighter_count) {
+            profileMetric(dc,left,y,width,L"FIGHTER MASTERY",L"Choose a main fighter to start",accent,base,height);
+            return;
+        }
+        const unsigned rank=mastery_rank(matches);
+        const auto value=wide(mastery_names[rank])+L" \u00b7 "+wide(fighter_names[fighter-1u]);
+        profileMetric(dc,left,y,width,L"FIGHTER MASTERY",value,accent,base,height);
+        const double rise=waveStyle() ? pageEnter(140.0) : 1.0;
+        const int pips=int(mastery_steps.size()),gap=18,right=left+width-20,cy=y+16;
+        for (int i=0;i<pips;++i) {
+            const int cx=right-(pips-1-i)*gap;
+            const bool lit=i<int(rank);
+            if (lit && waveStyle()) buffer.frame.halo({p(cx),p(cy),p(cx)+1,p(cy)+1},0,p(10),gold,int(46*rise));
+            xmbStatusDisc(dc,cx,cy,6,lit,lit ? gold : mix(base,accent,120));
+        }
+        const std::wstring next=rank>=mastery_steps.size() ? std::wstring(L"Top rank") :
+            std::to_wstring(mastery_steps[rank]-matches)+(mastery_steps[rank]-matches==1 ? L" match to " : L" matches to ")+wide(mastery_names[rank+1]);
+        text(dc,next,left+width/2,y+26,width/2-14,18,fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        if (waveStyle()) xmbProgress(dc,left+14,y+height-6,int((width-28)*rise),2,mastery_progress(matches),gold,rise);
     }
     void paintLevel(HDC dc,const ShownCard& shown,int left,int y,int width) {
         if(!shown.shared)return;
@@ -5700,7 +5727,8 @@ struct Window {
         const auto last=recentSeen(viewedPlayer);
         profileMetric(dc,left,538,leftWidth,L"PUBLIC ROOM",room,trim,base,54);
         const unsigned together=settings.feature("rivals")==0 ? matchesWith(viewedPlayer) : 0u;
-        profileMetric(dc,left,602,leftWidth,L"LAST MATCH TOGETHER",own ? L"—" : last ? playedText(last)+(together ? L" \u00b7 "+matchCount(together) : L"") : L"None yet",trim,base,54);
+        if (own) paintMastery(dc,left,602,leftWidth,trim,base);
+        else profileMetric(dc,left,602,leftWidth,L"LAST MATCH TOGETHER",own ? L"—" : last ? playedText(last)+(together ? L" \u00b7 "+matchCount(together) : L"") : L"None yet",trim,base,54);
         if (shown.shared) paintLevel(dc,shown,left,681,leftWidth);
 
         const int side=g.detailsLeft(),detailWidth=g.detailsWidth();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <array>
+#include <map>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -153,6 +154,8 @@ struct Settings {
         unsigned frame = 0, backdrop = 0, title = 0, frameColor = 0, featured = 0;
         std::array<unsigned,2> shelf{};
         unsigned seal = 0;
+        // Online matches played while each fighter was your main (fighter number to matches). Kept on this PC.
+        std::map<unsigned,uint32_t> fighterMatches;
     };
     std::vector<ProfileStyle> profileStyles;
     struct SavedLook {

@@ -257,6 +257,7 @@ int main() {
         s.profileStyles[0].imageName="My \"portrait\".gif";
         s.profileStyles[0].nameColor=0x1ffcc33u;s.profileStyles[0].fighter=29;s.profileStyles[1].sharing=2;
         s.profileStyles[1].friendAlerts=false;s.onlineFriends[0].seen=1763350000;
+        s.profileStyles[0].fighterMatches={{1u,23u},{4u,2u}};
         s.onlineFriends[0].nickname="Baldy \"K\"";s.onlineFriends[0].note="Met online\nplays Krillin";
         s.rivals={{std::string(64,'a'),std::string(64,'c'),4}};
         {
@@ -339,6 +340,11 @@ int main() {
                 read.onlineFriends[0].seen==1763350000,"Friend alerts or last-seen times did not round-trip");
         require(read.onlineFriends[0].nickname=="Baldy \"K\"" && read.onlineFriends[0].note=="Met onlineplays Krillin",
                 "A friend's private nickname and note did not round-trip on one line");
+        require(read.profileStyles[0].fighterMatches==s.profileStyles[0].fighterMatches && read.profileStyles[1].fighterMatches.empty(),
+                "Fighter mastery counts did not round-trip");
+        require(openkai2::mastery_rank(0)==0 && openkai2::mastery_rank(5)==1 && openkai2::mastery_rank(23)==2 && openkai2::mastery_rank(250)==5 &&
+                openkai2::mastery_progress(23)>0.31 && openkai2::mastery_progress(23)<0.33 && openkai2::mastery_progress(900)==1.0,
+                "Fighter mastery ranks are wrong");
         require(clip_utf8("\xc3\xa9\xc3\xa9",3)=="\xc3\xa9","Clipping split a UTF-8 character");
         require(read.profileStyles[0].nameEffect==34 && read.profileStyles[1].nameEffect==0,"Name effects did not round-trip");
         require(read.displayGame==3 && read.seenVersion=="0.9.4" && read.gamePresets[2].saved && read.gamePresets[2].width==1920 && read.gamePresets[2].height==1080 &&
