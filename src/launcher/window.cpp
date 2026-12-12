@@ -15902,22 +15902,72 @@ struct Window {
         if (index<0 || size_t(index)>=toasts.size()) return;
         const auto& toast=toasts[size_t(index)];
         const auto accent=toastAccent(toast.kind);
+        const bool hot=index==toastHot;
         const int width=unscale(client.right);
-        const auto base=mix(panel,background,45);
+        const auto fillTone=friendsFill();
         // The page behind shows through the rounded corners, which are drawn smooth instead of cut by a window region.
-        backdrop(dc,popup,client,base);
-        box(dc,client,base,mix(border,accent,110),10);
-        const int cy=p(41);
-        ellipse(dc,p(32),cy,p(20),mix(base,accent,64));
-        navigationIcon(dc,toastIcon(toast.kind),{p(19),cy-p(13),p(45),cy+p(13)},accent,p(20));
-        text(dc,toast.title,63,11,width-104,22,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        text(dc,toast.text,63,36,width-82,33,fonts.caption,muted,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
-        text(dc,toast.preview ? L"Dismiss preview" : toastActionLabel(toast.kind),63,67,width-82,17,fonts.label,index==toastHot ? accent : muted,
-             DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        const int x=int(client.right)-p(20),y=p(18),inset=p(4);
-        smoothLines(dc,{{float(x-inset),float(y-inset)},{float(x+inset),float(y+inset)}},muted,float(std::max(1,p(1))));
-        smoothLines(dc,{{float(x-inset),float(y+inset)},{float(x+inset),float(y-inset)}},muted,float(std::max(1,p(1))));
-        fill(dc,{p(12),client.bottom-p(4),client.right-p(12),client.bottom-p(2)},mix(base,accent,142));
+        backdrop(dc,popup,client,mix(panel,background,45));
+        using namespace Gdiplus;
+        {
+            SmoothArt art(dc,client,false);auto& g=art.g();
+            const float x=float(client.left)+.5f,y=float(client.top)+.5f,w=float(client.right-client.left)-1.f,h=float(client.bottom-client.top)-1.f;
+            const float radius=float(p(14));
+            GraphicsPath shape;roundedShape(shape,x,y,w,h,radius*2);
+            const auto top=mix(fillTone,RGB(120,160,230),46),low=mix(fillTone,RGB(0,0,0),34);
+            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(246),GetRValue(top),GetGValue(top),GetBValue(top)),
+                                     Color(BYTE(246),GetRValue(low),GetGValue(low),GetBValue(low)));
+            g.FillPath(&face,&shape);
+            g.SetClip(&shape);
+            // A wash of the notice's colour from the icon side, like the light a lit XMB tile throws.
+            GraphicsPath wash;wash.AddEllipse(x-float(p(70)),y-float(p(60)),float(p(210)),float(p(200)));
+            PathGradientBrush glow(&wash);
+            Color centre(BYTE(hot ? 70 : 48),GetRValue(accent),GetGValue(accent),GetBValue(accent)),edge(0,GetRValue(accent),GetGValue(accent),GetBValue(accent));
+            int count=1;glow.SetCenterColor(centre);glow.SetSurroundColors(&edge,&count);
+            g.FillPath(&glow,&wash);
+            const float shine=std::min(h,float(p(42)));
+            LinearGradientBrush gloss(PointF(0,y-1),PointF(0,y+shine),Color(BYTE(38),220,236,255),Color(0,220,236,255));
+            g.FillRectangle(&gloss,x,y,w,shine);
+            // The accent line along the foot fades out at both ends.
+            LinearGradientBrush foot(PointF(x,0),PointF(x+w,0),Color(0,0,0,0),Color(0,0,0,0));
+            Color stops[]{Color(0,GetRValue(accent),GetGValue(accent),GetBValue(accent)),Color(BYTE(hot ? 230 : 170),GetRValue(accent),GetGValue(accent),GetBValue(accent)),
+                          Color(0,GetRValue(accent),GetGValue(accent),GetBValue(accent))};
+            REAL at[]{0.f,.32f,1.f};foot.SetInterpolationColors(stops,at,3);
+            g.FillRectangle(&foot,x,y+h-float(p(3)),w,float(p(2)));
+            g.ResetClip();
+            const auto rimTone=hot ? mix(RGB(200,224,255),accent,120) : RGB(200,224,255);
+            LinearGradientBrush rimLight(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(hot ? 210 : 160),GetRValue(rimTone),GetGValue(rimTone),GetBValue(rimTone)),
+                                         Color(BYTE(60),110,170,230));
+            Pen rim(&rimLight,1.f);g.DrawPath(&rim,&shape);
+            LinearGradientBrush sheen(PointF(x,0),PointF(x+w,0),Color(0,255,255,255),Color(0,255,255,255));
+            Color sheenStops[]{Color(0,255,255,255),Color(BYTE(140),255,255,255),Color(0,255,255,255)};
+            REAL sheenAt[]{0.f,.5f,1.f};sheen.SetInterpolationColors(sheenStops,sheenAt,3);
+            g.FillRectangle(&sheen,x+radius,y+1,w-radius*2,1.f);
+            // The icon sits on a lit disc with a soft halo, the same disc the Play history rows use.
+            const float cx=float(p(34)),cy=float(p(40)),r=float(p(19));
+            for (int k=3;k>=1;--k) {
+                const float spread=float(p(k*3));
+                SolidBrush halo(Color(BYTE(hot ? 26 : 18),GetRValue(accent),GetGValue(accent),GetBValue(accent)));
+                g.FillEllipse(&halo,cx-r-spread,cy-r-spread,(r+spread)*2,(r+spread)*2);
+            }
+            const auto discTop=mix(accent,RGB(255,255,255),70),discLow=mix(accent,RGB(6,12,30),150);
+            LinearGradientBrush disc(PointF(0,cy-r),PointF(0,cy+r),Color(BYTE(235),GetRValue(discTop),GetGValue(discTop),GetBValue(discTop)),
+                                     Color(BYTE(235),GetRValue(discLow),GetGValue(discLow),GetBValue(discLow)));
+            g.FillEllipse(&disc,cx-r,cy-r,r*2,r*2);
+            Pen discRim(Color(BYTE(150),255,255,255),1.f);g.DrawEllipse(&discRim,cx-r+.5f,cy-r+.5f,r*2-1.f,r*2-1.f);
+            if (hot) {
+                SolidBrush close(Color(BYTE(34),220,236,255));
+                const float closeX=float(client.right-p(21)),closeY=float(p(19)),closeR=float(p(11));
+                g.FillEllipse(&close,closeX-closeR,closeY-closeR,closeR*2,closeR*2);
+            }
+        }
+        navigationIcon(dc,toastIcon(toast.kind),{p(21),p(27),p(47),p(53)},RGB(255,255,255),p(20));
+        text(dc,toast.title,66,12,width-108,22,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,toast.text,66,35,width-84,38,fonts.caption,mix(muted,ink,70),DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX|DT_EDITCONTROL);
+        xmbPill(dc,width-14,83,toast.preview ? L"Dismiss preview" : toastActionLabel(toast.kind),hot ? accent : mix(accent,RGB(160,176,210),110));
+        const int x=int(client.right)-p(21),y=p(19),inset=p(4);
+        const auto closeTone=hot ? ink : muted;
+        smoothLines(dc,{{float(x-inset),float(y-inset)},{float(x+inset),float(y+inset)}},closeTone,float(std::max(1,p(1))));
+        smoothLines(dc,{{float(x-inset),float(y+inset)},{float(x+inset),float(y-inset)}},closeTone,float(std::max(1,p(1))));
     }
     static ToastKind toastKindFor(const std::wstring& title) {
         if(title==L"New message")return ToastKind::message;

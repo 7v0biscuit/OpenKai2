@@ -128,7 +128,7 @@ struct OnlineLayout {
 };
 
 struct ToastLayout {
-    static constexpr int height=88, gap=10, margin=16, preferredWidth=392, maxVisible=3;
+    static constexpr int height=100, gap=10, margin=16, preferredWidth=392, maxVisible=3;
     int right, width, top, visible;
 
     ToastLayout(int clientWidth,int start,int bottom,const Cell& card={})
