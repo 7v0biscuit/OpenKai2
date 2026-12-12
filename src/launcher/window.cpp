@@ -1120,6 +1120,10 @@ struct Window {
     std::map<int,double> hoverLevels;
     ULONGLONG hoverTick = 0;
     int headerToolsLeft = 0;
+    // A setting's value slides in from the side it was stepped toward; previous holds the value sliding out.
+    struct ValueSlide {LRESULT shown=-1;int direction=0;ULONGLONG start=0;std::wstring previous,current;};
+    std::map<HWND,ValueSlide> valueSlides;
+    static constexpr double valueSlideTime=210.0;
     // Where the highlight of each tab row sits, in tab positions, so it can glide from one tab to the next.
     std::array<double,2> tabSlide{-1.0,-1.0};
     void startHover() {
@@ -1148,6 +1152,12 @@ struct Window {
             if (level != target) moving = true;
             if (level == 0.0 && target == 0.0) it = hoverLevels.erase(it); else ++it;
         }
+        for (auto& [control,slide] : valueSlides)
+            if (slide.direction) {
+                if (double(now-slide.start)>=valueSlideTime) slide.direction=0;
+                else moving=true;
+                InvalidateRect(control,nullptr,FALSE);
+            }
         for (int group=0;group<int(tabSlide.size());++group) {
             const int target=tabTarget(group);
             double& slide=tabSlide[size_t(group)];
@@ -20147,9 +20157,10 @@ LRESULT CALLBACK combo_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
         const bool dropped = SendMessageW(hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0;
         const bool hot = enabled && GetPropW(hwnd, L"OpenKai2.Hot") != nullptr;
         owner->backdrop(dc, hwnd, rect, panel);
-        if (owner->waveStyle() && (focused || dropped || hot)) {
-            // The chosen setting lights like an XMB row: a white glass band with a sheen and rims.
-            owner->paintWaveSelection(dc,false,rect,RGB(226,236,255),focused || dropped ? .85 : .4);
+        const double glow = enabled ? owner->hoverOf(GetDlgCtrlID(hwnd), hot) : 0.0;
+        if (owner->waveStyle() && (focused || dropped || glow>0.01)) {
+            // The chosen setting lights like an XMB row: a white glass band with a sheen and rims, fading in under the pointer.
+            owner->paintWaveSelection(dc,false,rect,RGB(226,236,255),focused || dropped ? .85 : .4*glow);
         } else if (focused || dropped || hot) {
             Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
             const float w=float(rect.right),h=float(rect.bottom),rr=float(owner->p(8));
@@ -20169,11 +20180,38 @@ LRESULT CALLBACK combo_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
         }
         auto old = SelectObject(dc, owner->fonts.body);
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, enabled ? ink : faint);
         RECT text = rect;
         text.left += owner->p(44);
         text.right -= owner->p(44);
-        DrawTextW(dc, label.c_str(), int(label.size()), &text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        auto& slide = owner->valueSlides[hwnd];
+        const ULONGLONG now = motionTicks();
+        if (slide.shown != index) {
+            // A step to the next or previous value slides the new one in from that side, like the XMB's columns.
+            if (slide.shown >= 0 && index >= 0 && owner->motionEnabled() && IsWindowVisible(hwnd)) {
+                slide.previous = slide.current;
+                slide.direction = index > slide.shown ? 1 : -1;
+                slide.start = now;
+                owner->startHover();
+            } else slide.direction = 0;
+            slide.shown = index;
+        }
+        slide.current = label;
+        const COLORREF tone = enabled ? ink : faint;
+        const auto rowFace = owner->waveStyle() ? mix(panel, RGB(226,236,255), focused || dropped ? 40 : int(20*glow)) : panel;
+        const double progress = slide.direction ? std::clamp(double(now - slide.start) / owner->valueSlideTime, 0.0, 1.0) : 1.0;
+        const double eased = 1.0 - std::pow(1.0 - progress, 3.0);
+        const int travel = owner->p(28);
+        const int clip = SaveDC(dc);
+        IntersectClipRect(dc, text.left, text.top, text.right, text.bottom);
+        if (progress < 1.0 && !slide.previous.empty()) {
+            RECT out = text;OffsetRect(&out, -slide.direction * int(std::lround(travel * eased)), 0);
+            SetTextColor(dc, mix(tone, rowFace, int(255 * eased)));
+            DrawTextW(dc, slide.previous.c_str(), int(slide.previous.size()), &out, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        }
+        RECT in = text;OffsetRect(&in, slide.direction * int(std::lround(travel * (1.0 - eased))), 0);
+        SetTextColor(dc, mix(rowFace, tone, int(255 * eased)));
+        DrawTextW(dc, label.c_str(), int(label.size()), &in, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        RestoreDC(dc, clip);
         SelectObject(dc, old);
         {
             Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -20255,13 +20293,17 @@ LRESULT CALLBACK combo_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
         TRACKMOUSEEVENT track{sizeof track, TME_LEAVE, hwnd, 0};
         TrackMouseEvent(&track);
         InvalidateRect(hwnd, nullptr, FALSE);
+        if (owner) {owner->hotButton=GetDlgCtrlID(hwnd);owner->startHover();}
     }
     if (message == WM_MOUSELEAVE) {
         RemovePropW(hwnd, L"OpenKai2.Hot");
         InvalidateRect(hwnd, nullptr, FALSE);
+        if (owner && owner->hotButton==GetDlgCtrlID(hwnd)) {owner->hotButton=0;owner->startHover();}
     }
-    if (message == WM_NCDESTROY)
+    if (message == WM_NCDESTROY) {
         RemovePropW(hwnd, L"OpenKai2.Hot");
+        if (owner) owner->valueSlides.erase(hwnd);
+    }
     const auto result = original ? CallWindowProcW(original, hwnd, message, wp, lp)
                                  : DefWindowProcW(hwnd, message, wp, lp);
     if(cancelling)owner->closingDropdowns=false;
