@@ -1839,7 +1839,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? 806 : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 724 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? 820 : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 724 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1060 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -9209,40 +9209,133 @@ struct Window {
             }
         }
     }
+    // A tinted glass capsule with a status dot, matching the Friends window's presence pills.
+    // `right` and `cy` are page units like the rest of the page code; the pill returned is in pixels.
+    RECT xmbPill(HDC dc,int right,int cy,const std::wstring& value,COLORREF tone) {
+        const int width=p(measure(dc,value,fonts.label)+26),height=p(22);
+        right=p(right);cy=p(cy);
+        RECT pill{right-width,cy-height/2,right,cy-height/2+height};
+        using namespace Gdiplus;
+        {
+            SmoothArt art(dc,pill,false);auto& g=art.g();
+            GraphicsPath shape;roundedShape(shape,float(pill.left)+.5f,float(pill.top)+.5f,float(width)-1.f,float(height)-1.f,float(height)-1.f);
+            LinearGradientBrush face(PointF(0,float(pill.top)),PointF(0,float(pill.bottom)),
+                Color(70,GetRValue(tone),GetGValue(tone),GetBValue(tone)),Color(26,GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+            g.FillPath(&face,&shape);
+            Pen rim(Color(130,GetRValue(tone),GetGValue(tone),GetBValue(tone)),1.f);g.DrawPath(&rim,&shape);
+            SolidBrush dot(Color(255,GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+            g.FillEllipse(&dot,float(pill.left+p(9)),float(cy)-float(p(3)),float(p(6)),float(p(6)));
+        }
+        RECT area=pill;area.left+=p(19);area.right-=p(6);
+        SetBkMode(dc,TRANSPARENT);
+        const auto old=SelectObject(dc,fonts.label);SetTextColor(dc,mix(tone,RGB(255,255,255),150));
+        DrawTextW(dc,value.c_str(),-1,&area,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+        SelectObject(dc,old);
+        return pill;
+    }
+    // Soft glass behind a list row, brighter for the row that matters most, with the accent bar.
+    void xmbRowGlass(HDC dc,RECT row,double amount,bool marked) {
+        using namespace Gdiplus;
+        const float x=float(row.left)+.5f,y=float(row.top)+.5f,w=float(row.right-row.left)-1.f,h=float(row.bottom-row.top)-1.f;
+        if (w<2.f || h<2.f || amount<=0.0) return;
+        SmoothArt art(dc,row,false);auto& g=art.g();
+        GraphicsPath shape;roundedShape(shape,x,y,w,h,float(p(14)));
+        LinearGradientBrush glass(PointF(x-1,0),PointF(x+w+1,0),Color(BYTE(70*amount),215,233,255),Color(BYTE(8*amount),182,215,255));
+        g.FillPath(&glass,&shape);
+        Pen rim(Color(BYTE(120*amount),218,239,255),1.f);g.DrawPath(&rim,&shape);
+        if (marked) {
+            const float inset=float(p(10)),edge=float(p(3));
+            GraphicsPath bar;roundedShape(bar,x+float(p(6)),y+inset,edge,h-2*inset,edge);
+            SolidBrush accent(Color(BYTE(240*amount),GetRValue(orange),GetGValue(orange),GetBValue(orange)));
+            g.FillPath(&accent,&bar);
+        }
+    }
     void paintPlayStats(HDC dc,int content) {
         const int left=contentLeft+24,right=contentLeft+content-24,width=content-48;
-        panelBox(dc,contentLeft,124,contentLeft+content,739);
-        heading(dc,L"Time played",left,145,width);
-        const auto total=settings.sessions ? durationText(settings.playSeconds)+L" across "+
-            std::to_wstring(settings.sessions)+(settings.sessions==1 ? L" session" : L" sessions")
-            : std::wstring(L"Play a game to start building your history.");
-        text(dc,total,left,186,width,28,fonts.body,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        int64_t longest=1;
-        for (const auto& time:settings.gameTime) longest=std::max(longest,time.seconds);
+        const auto ago=[](int64_t at)->std::wstring{
+            if(at<=0)return L"";
+            const auto gap=std::max<int64_t>(0,int64_t(std::time(nullptr))-at);
+            return gap<120 ? L"just now" : gap<3600 ? std::to_wstring(gap/60)+L" min ago" : gap<86400 ? std::to_wstring(gap/3600)+L" h ago" :
+                   gap<172800 ? L"yesterday" : std::to_wstring(gap/86400)+L" days ago";
+        };
         constexpr size_t order[]{2,4,0,1,3};
+        static constexpr const wchar_t* marks[]{L"2",L"2.5",L"1",L"3",L"1.5"};
+        static constexpr COLORREF tones[]{RGB(96,170,255),RGB(80,214,200),RGB(255,150,80),RGB(176,140,255),RGB(255,204,96)};
+        int64_t longest=0,tracked=0;size_t top=5;
+        for (size_t g=0;g<settings.gameTime.size();++g) {
+            tracked+=settings.gameTime[g].seconds;
+            if (settings.gameTime[g].seconds>longest) {longest=settings.gameTime[g].seconds;top=g;}
+        }
+        // Summary: the total in large type, then sessions and the most played title.
+        panelBox(dc,contentLeft,124,contentLeft+content,262);
+        caps(dc,L"TIME PLAYED",left,142,width/2);
+        const double enter=waveStyle() ? pageEnter() : 1.0;
+        text(dc,settings.sessions ? durationText(settings.playSeconds) : std::wstring(L"Nothing yet"),left,162,width/2,44,fonts.title,ink,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
+        const auto summary=settings.sessions ? std::to_wstring(settings.sessions)+(settings.sessions==1 ? L" session" : L" sessions")+
+            (settings.lastPlayed>0 ? L"  \u00b7  last played "+ago(settings.lastPlayed) : std::wstring())
+            : std::wstring(L"Play a game to start building your history.");
+        text(dc,summary,left,212,width,22,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        if (top<5) {
+            caps(dc,L"MOST PLAYED",left+width/2,142,width/2,muted);
+            text(dc,gameplayNames[top],left+width/2,162,width/2,44,fonts.title,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            xmbPill(dc,left+width/2+measure(dc,durationText(longest),fonts.label)+p(26),222,durationText(longest),tones[top]);
+        }
+        // One glass row per title in release order, with a bar that grows in as the page opens.
+        panelBox(dc,contentLeft,278,contentLeft+content,278+40+5*92);
+        caps(dc,L"BY TITLE",left,294,width/2);
+        if (settings.sessions && !tracked)
+            text(dc,L"Title totals start with your next session.",left+width/2,292,width/2,20,fonts.caption,faint,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         for (size_t index=0;index<std::size(order);++index) {
             const auto game=order[index];
             const auto& time=settings.gameTime[game];
-            const int y=234+int(index)*96;
-            box(dc,pixels({left,y,width,80}),raised,border,8);
-            text(dc,gameplayNames[game],left+16,y+11,width/2-20,25,fonts.strong,ink,
-                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            const auto playtime=time.sessions ? durationText(time.seconds)+L" · "+
-                std::to_wstring(time.sessions)+(time.sessions==1 ? L" session" : L" sessions")
-                : std::wstring(L"No recorded sessions");
-            text(dc,playtime,left+width/2,y+11,width/2-16,25,fonts.caption,muted,
-                 DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            const int track=width-32;
-            box(dc,pixels({left+16,y+50,track,10}),panel,border,5);
-            if (time.seconds>0) {
-                const int span=std::max(4,int(double(track-2)*double(time.seconds)/double(longest)));
-                box(dc,pixels({left+17,y+51,span,8}),orange,orange,4);
+            const int y=318+int(index)*92;
+            const RECT row=pixels({left-8,y,width+16,84});
+            const bool best=game==top;
+            xmbRowGlass(dc,row,best ? 1.0 : 0.45,best);
+            const COLORREF tone=tones[game];
+            const int cx=left+30,cy=y+42;
+            {
+                using namespace Gdiplus;
+                const float r=float(p(22));
+                SmoothArt art(dc,{p(cx)-p(24),p(cy)-p(24),p(cx)+p(24),p(cy)+p(24)},false);auto& g=art.g();
+                GraphicsPath disc;disc.AddEllipse(float(p(cx))-r,float(p(cy))-r,r*2,r*2);
+                PathGradientBrush face(&disc);
+                face.SetCenterPoint(PointF(float(p(cx))-r*0.35f,float(p(cy))-r*0.4f));
+                const COLORREF light=mix(tone,RGB(255,255,255),110);
+                face.SetCenterColor(Color(time.sessions ? 235 : 110,GetRValue(light),GetGValue(light),GetBValue(light)));
+                int edges=1;Color edge(time.sessions ? 235 : 110,GetRValue(tone)/2,GetGValue(tone)/2,GetBValue(tone)/2);
+                face.SetSurroundColors(&edge,&edges);
+                g.FillPath(&face,&disc);
+                Pen rim(Color(150,255,255,255),1.f);g.DrawEllipse(&rim,float(p(cx))-r+.5f,float(p(cy))-r+.5f,r*2-1.f,r*2-1.f);
+            }
+            text(dc,marks[game],cx-24,cy-14,48,28,fonts.strong,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+            const int textLeft=left+68,textWidth=width-68-160;
+            text(dc,gameplayNames[game],textLeft,y+10,textWidth,30,fonts.display,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const auto detail=time.sessions ? std::to_wstring(time.sessions)+(time.sessions==1 ? L" session" : L" sessions")+
+                (time.lastPlayed>0 ? L"  \u00b7  last played "+ago(time.lastPlayed) : std::wstring()) : std::wstring(L"Not played yet");
+            text(dc,detail,textLeft,y+38,textWidth,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            if (time.seconds) text(dc,durationText(time.seconds),right-150,y+10,150,30,fonts.strong,ink,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+            if (tracked>0 && time.seconds>0)
+                text(dc,std::to_wstring(int(std::lround(100.0*double(time.seconds)/double(tracked))))+L"% of your time",right-200,y+38,200,20,fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+            const int track=width-68,barY=y+64;
+            box(dc,pixels({textLeft,barY,track,6}),mix(panel,RGB(0,0,0),70),mix(panel,border,60),3);
+            if (time.seconds>0 && longest>0) {
+                const double grow=waveStyle() ? pageEnter(60.0*double(index)) : enter;
+                const int span=std::max(6,int(double(track)*double(time.seconds)/double(longest)*grow));
+                using namespace Gdiplus;
+                SmoothArt art(dc,pixels({textLeft,barY-4,span,14}),false,p(6));auto& g=art.g();
+                const RECT bar=pixels({textLeft,barY,span,6});
+                GraphicsPath shape;roundedShape(shape,float(bar.left),float(bar.top),float(bar.right-bar.left),float(bar.bottom-bar.top),float(bar.bottom-bar.top));
+                const COLORREF light=mix(tone,RGB(255,255,255),120);
+                LinearGradientBrush fillBrush(PointF(float(bar.left)-1,0),PointF(float(bar.right)+1,0),
+                    Color(230,GetRValue(tone),GetGValue(tone),GetBValue(tone)),Color(255,GetRValue(light),GetGValue(light),GetBValue(light)));
+                g.FillPath(&fillBrush,&shape);
+                GraphicsPath glow;glow.AddEllipse(float(bar.right)-float(p(10)),float(bar.top)-float(p(5)),float(p(14)),float(p(16)));
+                PathGradientBrush halo(&glow);halo.SetCenterColor(Color(150,GetRValue(light),GetGValue(light),GetBValue(light)));
+                int edges=1;Color clear(0,GetRValue(light),GetGValue(light),GetBValue(light));halo.SetSurroundColors(&clear,&edges);
+                g.FillPath(&halo,&glow);
             }
         }
-        if (settings.sessions && std::none_of(settings.gameTime.begin(),settings.gameTime.end(),
-                 [](const Settings::GameTime& time){return time.sessions>0;}))
-            text(dc,L"Title totals start with your next session.",left,753,right-left,24,fonts.caption,muted,
-                 DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     void paintPlay(HDC dc,int content) {
         const LoungeLayout g(content,pageCanvasHeight(),contentLeft);
