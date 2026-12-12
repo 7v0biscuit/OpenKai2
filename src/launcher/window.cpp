@@ -1119,6 +1119,8 @@ struct Window {
     int page = 0, hotButton = 0;
     std::map<int,double> hoverLevels;
     ULONGLONG hoverTick = 0;
+    // Where the highlight of each tab row sits, in tab positions, so it can glide from one tab to the next.
+    std::array<double,2> tabSlide{-1.0,-1.0};
     void startHover() {
         if (!hwnd) return;
         if (!(frameTasks & (1u << 13))) { hoverTick = motionTicks(); frames(13); }
@@ -1144,6 +1146,18 @@ struct Window {
             if (level != before) InvalidateRect(control->second, nullptr, FALSE);
             if (level != target) moving = true;
             if (level == 0.0 && target == 0.0) it = hoverLevels.erase(it); else ++it;
+        }
+        for (int group=0;group<int(tabSlide.size());++group) {
+            const int target=tabTarget(group);
+            double& slide=tabSlide[size_t(group)];
+            if (target<0 || slide<0 || !motionEnabled()) {slide=target;continue;}
+            const double before=slide;
+            slide+=(target-slide)*(1.0-std::exp(-dt/70.0));
+            if (std::fabs(target-slide)<0.004) slide=target;
+            if (slide!=before)
+                for (const int id : tabGroup(group))
+                    if (const auto control=controls.find(id);control!=controls.end()) InvalidateRect(control->second,nullptr,FALSE);
+            if (slide!=target) moving=true;
         }
         if (!moving) endFrames(13);
     }
@@ -1300,6 +1314,35 @@ struct Window {
     int onlineView() const {
         const auto found=std::find(onlineDestinations.begin(),onlineDestinations.end(),page);
         return found==onlineDestinations.end() ? 0 : int(found-onlineDestinations.begin());
+    }
+    // Tab rows whose highlight glides: 0 is the Network page tabs, 1 the Settings page tabs.
+    static std::vector<int> tabGroup(int group) {
+        std::vector<int> ids;
+        if (group==0) ids.assign(onlineTabs.begin(),onlineTabs.end());
+        else for (int id=SettingsAll;id<=SettingsLauncher;++id) ids.push_back(id);
+        return ids;
+    }
+    int tabTarget(int group) const {
+        if (group==0) {
+            const auto found=std::find(onlineDestinations.begin(),onlineDestinations.end(),page);
+            return found==onlineDestinations.end() || size_t(found-onlineDestinations.begin())>=onlineTabs.size() ? -1 : int(found-onlineDestinations.begin());
+        }
+        const auto found=std::find(settingsDestinations.begin(),settingsDestinations.end(),page);
+        return found==settingsDestinations.end() ? -1 : int(found-settingsDestinations.begin());
+    }
+    // How much of the gliding highlight covers tab index, and where its underline crosses that tab (0..1 across it).
+    struct TabLight {double lit=0;float lineFrom=0,lineTo=0;};
+    TabLight tabLight(int group,int index) {
+        const int target=tabTarget(group);
+        double& slide=tabSlide[size_t(group)];
+        if (target<0) return {};
+        if (slide<0) slide=target;
+        if (slide!=target) startHover();
+        TabLight light;
+        light.lit=std::clamp(1.0-std::fabs(slide-index),0.0,1.0);
+        light.lineFrom=float(std::clamp(slide+.15-index,0.0,1.0));
+        light.lineTo=float(std::clamp(slide+.85-index,0.0,1.0));
+        return light;
     }
     static bool networkPage(int value) {
         return std::find(onlineDestinations.begin(),onlineDestinations.end(),value)!=onlineDestinations.end();
@@ -6074,26 +6117,53 @@ struct Window {
         Pen ring(Color(230,240,246,255),float(std::max(1,p(1))*1.4f));
         g.DrawPath(&ring,&shape);
     }
-    // XMB tab: faint glass that brightens to a white glow with an accent underline when chosen.
+    // XMB tab: faint rounded glass that brightens to a white glow with an accent underline when chosen.
     void xmbTab(HDC dc,RECT r,bool active,double glow,COLORREF accent) {
+        xmbTabFace(dc,r,active ? 1.0 : 0.0,glow,accent,active ? .15f : 0.f,active ? .85f : 0.f,false);
+    }
+    // lit is how much of the selection covers this tab; the underline runs from lineFrom to lineTo across it.
+    void xmbTabFace(HDC dc,RECT r,double lit,double glow,COLORREF accent,float lineFrom,float lineTo,bool focused) {
         using namespace Gdiplus;
-        Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
-        const float x=float(r.left),y=float(r.top),w=float(r.right-r.left),h=float(r.bottom-r.top);
-        const int strength=active ? 255 : int(70+150*std::clamp(glow,0.0,1.0));
-        LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(62*strength/255),220,232,255),Color(BYTE(14*strength/255),220,232,255));
-        g.FillRectangle(&face,x,y,w,h);
+        const float x=float(r.left)+.5f,y=float(r.top)+.5f,w=float(r.right-r.left)-1.f,h=float(r.bottom-r.top)-1.f;
+        if (w<4 || h<4) return;
+        Graphics g(dc);smoothDrawing(g);
+        const float radius=std::min(float(p(11)),h*.5f);
+        GraphicsPath shape;roundedShape(shape,x,y,w,h,radius*2);
+        lit=std::clamp(lit,0.0,1.0);glow=std::clamp(glow,0.0,1.0);
+        const double rest=.16+.42*glow;
+        const double strength=std::max(lit,rest);
+        LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(66*strength),220,232,255),Color(BYTE(12*strength),220,232,255));
+        g.FillPath(&face,&shape);
+        if (lit>0.01) {
+            g.SetClip(&shape);
+            // The chosen tab carries the Friends window's glass: a gloss on the top half and a soft accent wash below.
+            LinearGradientBrush gloss(PointF(0,y-1),PointF(0,y+h*.55f),Color(BYTE(40*lit),235,244,255),Color(0,235,244,255));
+            g.FillRectangle(&gloss,x,y,w,h*.55f);
+            LinearGradientBrush wash(PointF(0,y+h*.4f),PointF(0,y+h+1),Color(0,GetRValue(accent),GetGValue(accent),GetBValue(accent)),
+                                     Color(BYTE(40*lit),GetRValue(accent),GetGValue(accent),GetBValue(accent)));
+            g.FillRectangle(&wash,x,y+h*.4f,w,h*.6f+1.f);
+            g.ResetClip();
+        }
+        LinearGradientBrush rim(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(std::min(255.0,(focused ? 210 : 150)*strength+(focused ? 40 : 0))),210,230,255),
+                                Color(BYTE(40*strength),120,170,235));
+        Pen edge(&rim,1.f);g.DrawPath(&edge,&shape);
         const auto fadeLine=[&](float ly,COLORREF c,int alpha,float lx,float lw,float lh){
+            if (lw<1.f || alpha<=0) return;
             LinearGradientBrush line(PointF(lx-1,0),PointF(lx+lw+1,0),Color(0,0,0,0),Color(0,0,0,0));
-            Color stops[]{Color(0,GetRValue(c),GetGValue(c),GetBValue(c)),Color(BYTE(alpha),GetRValue(c),GetGValue(c),GetBValue(c)),Color(0,GetRValue(c),GetGValue(c),GetBValue(c))};
+            Color stops[]{Color(0,GetRValue(c),GetGValue(c),GetBValue(c)),Color(BYTE(std::min(alpha,255)),GetRValue(c),GetGValue(c),GetBValue(c)),Color(0,GetRValue(c),GetGValue(c),GetBValue(c))};
             REAL at[]{0.f,.5f,1.f};
             line.SetInterpolationColors(stops,at,3);
             g.FillRectangle(&line,lx,ly,lw,lh);
         };
-        fadeLine(y,RGB(255,255,255),170*strength/255,x,w,1.f);
-        fadeLine(y+h-1,RGB(255,255,255),170*strength/255,x,w,1.f);
-        if (active) {
-            fadeLine(y+h-float(p(8)),accent,70,x+w*.08f,w*.84f,float(p(6)));
-            fadeLine(y+h-float(p(3)),accent,255,x+w*.15f,w*.7f,float(std::max(1,p(2))));
+        fadeLine(y+1,RGB(255,255,255),int(150*strength),x+radius,w-radius*2,1.f);
+        if (lineTo>lineFrom) {
+            // The underline keeps one length as it glides, so where it crosses into the next tab only its own part is drawn here.
+            const float full=.7f,from=x+w*lineFrom,to=x+w*lineTo;
+            const float start=lineFrom>0.f ? from : to-w*full,length=w*full;
+            g.SetClip(RectF(from,y,to-from,h));
+            fadeLine(y+h-float(p(9)),accent,80,start-w*.06f,length+w*.12f,float(p(7)));
+            fadeLine(y+h-float(p(4)),accent,255,start,length,float(std::max(1,p(2))));
+            g.ResetClip();
         }
     }
     void panelBox(HDC dc, int left, int top, int right, int bottom) {
@@ -11984,49 +12054,23 @@ struct Window {
                 }
                 return;
             }
-            if (waveStyle() && std::find(onlineTabs.begin(),onlineTabs.end(),id)!=onlineTabs.end()) {
-                // Page tabs share the XMB selection: a white glow that fades out, rims and an accent underline.
-                const bool active=onlineView()<int(onlineTabs.size()) && id==onlineTabs[size_t(onlineView())];
-                {
-                    Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-                    const float x=float(r.left),y=float(r.top),w=float(r.right-r.left),h=float(r.bottom-r.top);
-                    const int strength=active ? 255 : int(70+150*glow);
-                    if (strength>2) {
-                        Gdiplus::LinearGradientBrush fillTab(Gdiplus::PointF(0,y-1),Gdiplus::PointF(0,y+h+1),
-                            Gdiplus::Color(BYTE(62*strength/255),220,232,255),Gdiplus::Color(BYTE(14*strength/255),220,232,255));
-                        g.FillRectangle(&fillTab,x,y,w,h);
-                        Gdiplus::LinearGradientBrush rim(Gdiplus::PointF(x,0),Gdiplus::PointF(x+w,0),Gdiplus::Color(0,255,255,255),Gdiplus::Color(0,255,255,255));
-                        Gdiplus::Color stops[]{Gdiplus::Color(0,255,255,255),Gdiplus::Color(BYTE(170*strength/255),255,255,255),Gdiplus::Color(0,255,255,255)};
-                        Gdiplus::REAL at[]{0.f,.5f,1.f};
-                        rim.SetInterpolationColors(stops,at,3);
-                        g.FillRectangle(&rim,x,y,w,1.f);
-                        g.FillRectangle(&rim,x,y+h-1,w,1.f);
-                    }
-                    if (active) {
-                        Gdiplus::LinearGradientBrush under(Gdiplus::PointF(x,0),Gdiplus::PointF(x+w,0),Gdiplus::Color(0,255,255,255),Gdiplus::Color(0,255,255,255));
-                        Gdiplus::Color stops[]{Gdiplus::Color(0,GetRValue(orange),GetGValue(orange),GetBValue(orange)),
-                            Gdiplus::Color(255,GetRValue(orange),GetGValue(orange),GetBValue(orange)),Gdiplus::Color(0,GetRValue(orange),GetGValue(orange),GetBValue(orange))};
-                        Gdiplus::REAL at[]{0.f,.5f,1.f};
-                        under.SetInterpolationColors(stops,at,3);
-                        g.FillRectangle(&under,x+w*.15f,y+h-float(p(3)),w*.7f,float(std::max(1,p(2))));
-                        Gdiplus::LinearGradientBrush underGlow(Gdiplus::PointF(x,0),Gdiplus::PointF(x+w,0),Gdiplus::Color(0,0,0,0),Gdiplus::Color(0,0,0,0));
-                        Gdiplus::Color glowStops[]{Gdiplus::Color(0,GetRValue(orange),GetGValue(orange),GetBValue(orange)),
-                            Gdiplus::Color(70,GetRValue(orange),GetGValue(orange),GetBValue(orange)),Gdiplus::Color(0,GetRValue(orange),GetGValue(orange),GetBValue(orange))};
-                        underGlow.SetInterpolationColors(glowStops,at,3);
-                        g.FillRectangle(&underGlow,x+w*.08f,y+h-float(p(8)),w*.84f,float(p(6)));
-                    }
-                }
+            const bool settingsTab=id>=SettingsAll && id<=SettingsLauncher;
+            if (waveStyle() && (settingsTab || std::find(onlineTabs.begin(),onlineTabs.end(),id)!=onlineTabs.end())) {
+                // Page tabs share the XMB selection: rounded glass, rims and an accent underline that glides to the chosen tab.
+                const int group=settingsTab ? 1 : 0;
+                const int position=settingsTab ? id-SettingsAll : int(std::find(onlineTabs.begin(),onlineTabs.end(),id)-onlineTabs.begin());
+                const auto light=tabLight(group,position);
+                const bool active=light.lit>=.5;
+                RECT face=r;InflateRect(&face,-p(2),-p(2));
+                xmbTabFace(dc,face,light.lit,glow,orange,light.lineFrom,light.lineTo,(item.itemState&ODS_FOCUS)!=0);
                 wchar_t title[96]{};
                 GetWindowTextW(item.hwndItem,title,96);
-                RECT area=r;InflateRect(&area,-p(8),0);
+                RECT area=r;InflateRect(&area,-p(10),0);
                 const auto prior=SelectObject(dc,active ? fonts.mark : fonts.item);
-                SetBkMode(dc,TRANSPARENT);SetTextColor(dc,active ? RGB(255,255,255) : mix(muted,ink,int(170*glow)));
+                SetBkMode(dc,TRANSPARENT);
+                SetTextColor(dc,mix(mix(muted,ink,int(170*glow)),RGB(255,255,255),int(255*light.lit)));
                 DrawTextW(dc,title,-1,&area,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
                 SelectObject(dc,prior);
-                if (item.itemState&ODS_FOCUS) {
-                    RECT focus=r;InflateRect(&focus,-p(3),-p(3));
-                    xmbFocus(dc,focus,float(p(6)));
-                }
                 return;
             }
             if (std::find(onlineTabs.begin(),onlineTabs.end(),id)!=onlineTabs.end()) {
@@ -12046,8 +12090,8 @@ struct Window {
                 SelectObject(dc,prior);
                 return;
             }
-            if (waveStyle() && ((id>=SettingsAll && id<=SettingsLauncher) || sectionChip)) {
-                const bool taskChoice=sectionChip ? unsigned(id-ProfileSectionCard)==profileView() : (page==settingsDestinations[size_t(id-SettingsAll)]);
+            if (waveStyle() && sectionChip) {
+                const bool taskChoice=unsigned(id-ProfileSectionCard)==profileView();
                 if (taskChoice || glow > 0.01) {
                     Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
                     const float w=float(r.right-r.left),h=float(r.bottom-r.top),rr=float(p(10));
