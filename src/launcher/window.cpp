@@ -1119,6 +1119,7 @@ struct Window {
     int page = 0, hotButton = 0;
     std::map<int,double> hoverLevels;
     ULONGLONG hoverTick = 0;
+    int headerToolsLeft = 0;
     // Where the highlight of each tab row sits, in tab positions, so it can glide from one tab to the next.
     std::array<double,2> tabSlide{-1.0,-1.0};
     void startHover() {
@@ -7291,8 +7292,11 @@ struct Window {
             actionLeft-=72;
             position(FindAction,actionLeft,22,64,34);
         }
-        if (!pageHistory.empty() || waveStyle() || page>=pageCount || page==savesPage || page==controlsPage)
+        headerToolsLeft=actionLeft;
+        if (!pageHistory.empty() || waveStyle() || page>=pageCount || page==savesPage || page==controlsPage) {
             position(PageBackAction,actionLeft-74,22,66,34);
+            headerToolsLeft=actionLeft-74;
+        }
         if (page==notificationsPage) {
             position(PausePopups,right-180,126,156,34);
             if (const auto notice=noticeView()) {
@@ -8146,8 +8150,14 @@ struct Window {
             text(dc,L"OpenKai2",margin,19,180,28,fonts.brand,ink);
             const std::wstring trail=L"Home  \u203a  "+((waveTrailPage==page || waveTrailPending) && !waveTrail.empty() ? waveTrail : std::wstring(pageTitle(page)));
             text(dc,trail,margin,46,std::max(230,w/2-margin-80),18,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            // The clock reads like the home menu's, in the display face, just left of the header buttons wherever it fits.
             SYSTEMTIME now{};GetLocalTime(&now);
-            if (w>=1080 && !networkPage(page)) text(dc,dateClock(now),w-margin-540,19,220,30,fonts.strong,ink,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+            const auto stamp=dateClock(now);
+            const int clockRight=(headerToolsLeft>0 ? headerToolsLeft : w-margin-320)-18;
+            const int trailRight=margin+std::min(measure(dc,trail,fonts.caption),std::max(230,w/2-margin-80));
+            const int clockWidth=measure(dc,stamp,fonts.mark)+8;
+            if (clockRight-clockWidth>std::max(trailRight,margin+190)+24)
+                text(dc,stamp,clockRight-clockWidth,22,clockWidth,34,fonts.mark,mix(ink,RGB(250,246,236),160),DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
             keyHints(dc,w/2+170,h-28,{{L"Esc",L"Back"},{L"F1",L"Help"},{L"Ctrl+K",L"Find"}},1.0);
             return;
         }
