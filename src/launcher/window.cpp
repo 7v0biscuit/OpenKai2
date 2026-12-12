@@ -9388,7 +9388,24 @@ struct Window {
     }
     void achievementRowPaint(HDC dc,int top,int content,bool unlocked,const std::wstring& title,const std::wstring& detail,unsigned points,const std::wstring& state,COLORREF tone) {
         const int right=contentLeft+content,cy=top+achievementRow/2;
-        if(unlocked) {
+        if(unlocked && waveStyle()) {
+            // A lit glass medal: soft halo, a gradient face with a fine rim, the trophy pressed into it.
+            using namespace Gdiplus;
+            const int cx=contentLeft+44;
+            {
+                SmoothArt art(dc,{p(cx-26),p(cy-26),p(cx+26),p(cy+26)},false);auto& g=art.g();
+                const float x=float(p(cx)),y=float(p(cy)),r=float(p(16));
+                for (int k=3;k>=1;--k) {
+                    const float spread=float(p(k*2));
+                    SolidBrush halo(Color(22,GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+                    g.FillEllipse(&halo,x-r-spread,y-r-spread,(r+spread)*2,(r+spread)*2);
+                }
+                LinearGradientBrush disc(PointF(0,y-r),PointF(0,y+r),drawingColor(mix(tone,RGB(255,255,255),80)),drawingColor(mix(tone,RGB(10,8,24),110)));
+                g.FillEllipse(&disc,x-r,y-r,r*2,r*2);
+                Pen rim(Color(150,255,255,255),1.f);g.DrawEllipse(&rim,x-r+.5f,y-r+.5f,r*2-1.f,r*2-1.f);
+            }
+            navigationIcon(dc,OpenAchievements,{p(cx-12),p(cy-12),p(cx+12),p(cy+12)},RGB(30,20,10),p(18));
+        } else if(unlocked) {
             buffer.frame.halo({p(contentLeft+44),p(cy),p(contentLeft+45),p(cy+1)},0,p(26),tone,60);
             ellipse(dc,p(contentLeft+44),p(cy),p(16),tone);
             navigationIcon(dc,OpenAchievements,{p(contentLeft+32),p(cy-12),p(contentLeft+56),p(cy+12)},RGB(30,20,10),p(18));
@@ -9396,7 +9413,7 @@ struct Window {
             if(!waveStyle()) {
                 ellipse(dc,p(contentLeft+44),p(cy),p(16),mix(panel,border,140));
                 ellipse(dc,p(contentLeft+44),p(cy),p(14),mix(panel,RGB(0,0,0),40));
-            }
+            } else xmbStatusDisc(dc,contentLeft+44,cy,16,false,tone);
             navigationIcon(dc,OpenAchievements,{p(contentLeft+32),p(cy-12),p(contentLeft+56),p(cy+12)},faint,p(18));
         }
         text(dc,title,contentLeft+76,top+8,content-300,24,fonts.strong,unlocked ? ink : mix(ink,muted,140),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
