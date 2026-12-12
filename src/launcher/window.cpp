@@ -1895,7 +1895,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? 820 : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 724 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 724 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -9838,6 +9838,60 @@ struct Window {
                 text(dc,std::to_wstring(int(std::lround(100.0*double(time.seconds)/double(tracked))))+L"% of your time",right-200,y+38,200,20,fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
             const double grow=waveStyle() ? pageEnter(60.0*double(index)) : enter;
             xmbProgress(dc,textLeft,y+64,width-68,6,longest>0 ? double(time.seconds)/double(longest) : 0.0,tone,grow);
+        }
+        paintMatchList(dc,content);
+    }
+    // The opponents this profile has played online, newest first, with how often you have met.
+    std::vector<Settings::Friend> matchOpponents() const {
+        std::vector<Settings::Friend> rows;
+        const auto profile=activeProfile();if(!profile)return rows;
+        for(const auto& entry:settings.recentPlayers)
+            if(entry.owner==profile->id && rows.size()<matchListRows)rows.push_back(entry);
+        return rows;
+    }
+    static constexpr size_t matchListRows=6;
+    static constexpr int matchListTop=794;
+    int playStatsHeight() const {
+        const auto rows=matchOpponents().size();
+        return matchListTop+(rows ? 48+int(rows)*64+8 : 170)+24;
+    }
+    void paintMatchList(HDC dc,int content) {
+        const int left=contentLeft+24,right=contentLeft+content-24,width=content-48;
+        const auto rows=matchOpponents();
+        const int bottom=matchListTop+(!rows.empty() ? 48+int(rows.size())*64+8 : 170);
+        panelBox(dc,contentLeft,matchListTop,contentLeft+content,bottom);
+        caps(dc,L"ONLINE MATCHES",left,matchListTop+16,width/2);
+        const auto profile=activeProfile();
+        const auto* style=profile ? profileStyle(profile->id) : nullptr;
+        const unsigned total=style ? style->matches : 0u;
+        if (total)
+            text(dc,matchCount(total)+L" played"+(rows.empty() ? std::wstring() : L"  \u00b7  last "+std::to_wstring(rows.size())+(rows.size()==1 ? L" opponent" : L" opponents")),
+                 left+width/2,matchListTop+14,width/2,20,fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        if (rows.empty()) {
+            waveEmpty(dc,contentLeft,contentLeft+content,matchListTop+30,bottom,L"No online matches yet",
+                      L"Opponents you fight online are listed here.",int(OnlineTab));
+            return;
+        }
+        for (size_t index=0;index<rows.size();++index) {
+            const auto& row=rows[index];
+            const int y=matchListTop+48+int(index)*64;
+            const double rise=waveStyle() ? pageEnter(40.0*double(index)+60.0) : 1.0;
+            const int lift=int(std::lround(8.0*(1.0-rise)));
+            const bool rival=isRival(row.id),friendRow=isFriend(row.id),blocked=isBlocked(row.id);
+            xmbRowGlass(dc,pixels({left-8,y+lift,width+16,56}),(index==0 ? .9 : .4)*rise,index==0);
+            const int cy=y+28+lift;
+            const auto name=wide(knownName(row.id).empty() ? row.name : knownName(row.id));
+            avatar(dc,p(left+30),p(cy),p(18),name,row.id,panel,-1,blocked);
+            const unsigned together=settings.feature("rivals")==0 ? matchesWith(row.id) : 0u;
+            int pills=right;
+            if (blocked) pills=unscale(xmbPill(dc,pills,cy,L"Blocked",red).left)-8;
+            else if (rival) pills=unscale(xmbPill(dc,pills,cy,L"Rival",orange).left)-8;
+            if (friendRow && !blocked) pills=unscale(xmbPill(dc,pills,cy,L"Friend",green).left)-8;
+            const int textLeft=left+62;
+            nameText(dc,name,textLeft,y+8+lift,pills-textLeft-8,24,fonts.strong,blocked ? muted : nameInk(row.id,ink),
+                     DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,row.id);
+            const auto line=playedText(row.seen)+(together ? L"  \u00b7  "+matchCount(together)+L" together" : std::wstring());
+            text(dc,line,textLeft,y+32+lift,pills-textLeft-8,18,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
     }
     // A slim glass track with a lit fill that grows in and a glow at its leading end, logical coordinates.
@@ -18372,7 +18426,7 @@ struct Window {
                                      {SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
         case helpPage: add({{DiscHealthScan,L"Check all game discs"},{CopySetup,L"Copy setup summary"},
                             {OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
-        case playStatsPage: add({{OpenAchievements,L"Open achievements"}});break;
+        case playStatsPage: add({{OpenAchievements,L"Open achievements"},{OpenOnlinePeople,L"Online players"}});break;
         case achievementsPage: add({{OpenPlayStats,L"Open play history"},{RaRefresh,L"Refresh RetroAchievements"},{RaOpenSet,L"Open achievement set"},
                                     {RaCopyHash,L"Copy verified disc hash"}});break;
         case developerPage:
