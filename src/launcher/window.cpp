@@ -1012,6 +1012,7 @@ LRESULT CALLBACK combo_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK button_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK edit_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK save_list_procedure(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK list_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK player_card_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK friends_procedure(HWND, UINT, WPARAM, LPARAM);
 // Friends window layout, shared by sizing and painting. Wide windows get a detail column on the
@@ -2452,7 +2453,17 @@ struct Window {
                 SCROLLINFO info{sizeof(info),SIF_RANGE|SIF_PAGE};
                 overflowing=GetScrollInfo(child,SB_VERT,&info) && info.nMax-info.nMin+1>int(info.nPage);
             }
-            if((list || multiline) && overflowing && (style&WS_VSCROLL) && IsWindowEnabled(child)) {
+            if(list && overflowing && IsWindowEnabled(child)) {
+                const auto rail=listRail(child);
+                if (!rail.usable) return false;
+                const bool up=GET_WHEEL_DELTA_WPARAM(keys)>0;
+                if (waveStyle() && ((up && rail.top<=0) || (!up && rail.top>=rail.limit))) return false;
+                forwardingWheel=true;
+                SendMessageW(child,WM_MOUSEWHEEL,keys,position);
+                forwardingWheel=false;
+                return true;
+            }
+            if(multiline && overflowing && (style&WS_VSCROLL) && IsWindowEnabled(child)) {
                 SCROLLINFO scroll{sizeof(scroll),SIF_RANGE|SIF_PAGE|SIF_POS};
                 if (waveStyle() && GetScrollInfo(child,SB_VERT,&scroll)) {
                     const int bottom=scroll.nMax-std::max(0,int(scroll.nPage)-1);
@@ -6310,10 +6321,179 @@ struct Window {
     void list(int id, const wchar_t *name, int rowHeight, bool multiple) {
         controls[id] = CreateWindowExW(
             0, L"LISTBOX", name,
-            WS_CHILD | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS |
+            WS_CHILD | WS_TABSTOP | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS |
                 LBS_NOINTEGRALHEIGHT | (multiple ? LBS_EXTENDEDSEL : 0),
             0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(intptr_t(id)), nullptr, nullptr);
         SendMessageW(controls[id], LB_SETITEMHEIGHT, 0, p(rowHeight));
+        railList(controls[id]);
+    }
+    // Lists scroll on a slim XMB rail drawn over their right edge instead of the Windows scroll bar.
+    static void railList(HWND list) {
+        auto old = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(list, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(list_procedure)));
+        SetPropW(list, L"OpenKai2.ListProcedure", reinterpret_cast<HANDLE>(old));
+    }
+    struct ListRail {bool usable=false;RECT track{};int thumbTop=0,thumbLength=0,top=0,limit=0,visible=1;};
+    ListRail listRail(HWND list) const {
+        ListRail rail;
+        RECT client{};GetClientRect(list,&client);
+        const int height=client.bottom,width=client.right;
+        const int count=int(SendMessageW(list,LB_GETCOUNT,0,0)),row=int(SendMessageW(list,LB_GETITEMHEIGHT,0,0));
+        if (count<=0 || row<=0 || int64_t(count)*row<=height || height<p(40)) return rail;
+        rail.visible=std::max(1,height/row);
+        rail.limit=std::max(1,count-rail.visible);
+        rail.top=std::clamp(int(SendMessageW(list,LB_GETTOPINDEX,0,0)),0,rail.limit);
+        rail.track={width-p(10),p(6),width-p(4),height-p(6)};
+        const int length=rail.track.bottom-rail.track.top;
+        rail.thumbLength=std::clamp(int(int64_t(length)*height/(int64_t(count)*row)),std::min(length,p(26)),length);
+        if (rail.thumbLength>=length) return rail;
+        rail.thumbTop=rail.track.top+int(int64_t(length-rail.thumbLength)*rail.top/rail.limit);
+        rail.usable=true;
+        return rail;
+    }
+    static int listRailRow(const ListRail& rail,int y,int grab) {
+        const int travel=(rail.track.bottom-rail.track.top)-rail.thumbLength;
+        if (travel<=0) return rail.top;
+        return int(std::lround(double(std::clamp(y-grab-int(rail.track.top),0,travel))*rail.limit/travel));
+    }
+    RECT listRailStrip(HWND list) const {
+        RECT client{};GetClientRect(list,&client);
+        return {client.right-p(14),0,client.right,client.bottom};
+    }
+    void paintListRail(HWND list,HDC dc,const RECT& clip) {
+        const auto rail=listRail(list);
+        if (!rail.usable) return;
+        RECT padded=rail.track,area{};
+        InflateRect(&padded,p(3),p(3));
+        if (!IntersectRect(&area,&padded,&clip)) return;
+        using namespace Gdiplus;
+        const bool grabbed=GetPropW(list,L"OpenKai2.RailGrab")!=nullptr;
+        const bool hot=grabbed || GetPropW(list,L"OpenKai2.RailHot")!=nullptr;
+        SmoothArt art(dc,area,false,0);auto& g=art.g();
+        g.SetClip(RectF(float(area.left),float(area.top),float(area.right-area.left),float(area.bottom-area.top)));
+        const float x=float(rail.track.left),w=float(rail.track.right-rail.track.left);
+        const float y=float(rail.track.top),h=float(rail.track.bottom-rail.track.top);
+        GraphicsPath track;roundedShape(track,x+w*.35f,y,w*.3f,h,w*.3f);
+        SolidBrush faint(Color(BYTE(hot ? 64 : 34),200,220,255));g.FillPath(&faint,&track);
+        const float thumbX=hot ? x : x+w*.15f,thumbW=hot ? w : w*.7f;
+        const float top=float(rail.thumbTop),length=float(rail.thumbLength);
+        if (hot) {
+            GraphicsPath bloom;roundedShape(bloom,thumbX-2.f,top-2.f,thumbW+4.f,length+4.f,thumbW+4.f);
+            SolidBrush glow(Color(BYTE(grabbed ? 70 : 46),170,210,255));g.FillPath(&glow,&bloom);
+        }
+        GraphicsPath thumb;roundedShape(thumb,thumbX,top,thumbW,length,thumbW);
+        LinearGradientBrush lit(PointF(thumbX-1,0),PointF(thumbX+thumbW+1,0),
+            Color(BYTE(hot ? 200 : 135),200,222,255),Color(BYTE(hot ? 250 : 210),244,250,255));
+        g.FillPath(&lit,&thumb);
+        if (hot) {Pen rim(Color(150,255,255,255),1.f);g.DrawPath(&rim,&thumb);}
+    }
+    // Paints the rail over the strip below the last row, which no row draws.
+    void paintListGap(HWND list) {
+        RECT client{};GetClientRect(list,&client);
+        const int count=int(SendMessageW(list,LB_GETCOUNT,0,0)),row=int(SendMessageW(list,LB_GETITEMHEIGHT,0,0));
+        const int top=int(SendMessageW(list,LB_GETTOPINDEX,0,0));
+        const int bottom=(count-top)*std::max(1,row);
+        if (row<=0 || bottom>=client.bottom) return;
+        auto dc=GetDC(list);
+        const int saved=SaveDC(dc);
+        clipControlPaint(dc,list);
+        RECT gap{0,std::max(0,bottom),client.right,client.bottom};
+        IntersectClipRect(dc,gap.left,gap.top,gap.right,gap.bottom);
+        paintListRail(list,dc,gap);
+        RestoreDC(dc,saved);
+        ReleaseDC(list,dc);
+    }
+    // Rows that scroll are moved by blitting, which would carry the old thumb with them.
+    void noteListRail(HWND list) {
+        static bool checking=false;
+        if (checking) return;
+        checking=true;
+        RECT client{};GetClientRect(list,&client);
+        const auto top=SendMessageW(list,LB_GETTOPINDEX,0,0),count=SendMessageW(list,LB_GETCOUNT,0,0);
+        const auto key=uintptr_t((uint64_t(top&0xFFFF)<<32)|(uint64_t(count&0xFFFF)<<16)|uint64_t(client.bottom&0xFFFF))+1;
+        if (reinterpret_cast<uintptr_t>(GetPropW(list,L"OpenKai2.RailKey"))!=key) {
+            SetPropW(list,L"OpenKai2.RailKey",reinterpret_cast<HANDLE>(key));
+            const auto strip=listRailStrip(list);
+            InvalidateRect(list,&strip,FALSE);
+        }
+        checking=false;
+    }
+    std::map<HWND,int> listWheel;
+    std::optional<LRESULT> listRailMessage(HWND list,UINT message,WPARAM wp,LPARAM lp) {
+        const int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
+        switch (message) {
+        case WM_MOUSEWHEEL: {
+            const auto rail=listRail(list);
+            if (!rail.usable) return 0;
+            auto& remainder=listWheel[list];
+            remainder+=GET_WHEEL_DELTA_WPARAM(wp);
+            const int steps=remainder/WHEEL_DELTA;
+            remainder%=WHEEL_DELTA;
+            if (!steps) return 0;
+            UINT lines=3;
+            SystemParametersInfoW(SPI_GETWHEELSCROLLLINES,0,&lines,0);
+            const int stride=lines==WHEEL_PAGESCROLL ? rail.visible : std::max(1,int(std::min(UINT(rail.visible),lines)));
+            const int next=std::clamp(rail.top-steps*stride,0,rail.limit);
+            if (next!=rail.top) SendMessageW(list,LB_SETTOPINDEX,WPARAM(next),0);
+            return 0;
+        }
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK: {
+            const auto rail=listRail(list);
+            if (!rail.usable || x<rail.track.left-p(4)) return std::nullopt;
+            const bool onThumb=y>=rail.thumbTop && y<rail.thumbTop+rail.thumbLength;
+            const int grab=onThumb ? y-rail.thumbTop : rail.thumbLength/2;
+            SetPropW(list,L"OpenKai2.RailGrab",reinterpret_cast<HANDLE>(intptr_t(grab+1)));
+            SetCapture(list);
+            const int row=listRailRow(rail,y,grab);
+            if (row!=rail.top) SendMessageW(list,LB_SETTOPINDEX,WPARAM(row),0);
+            const auto strip=listRailStrip(list);
+            InvalidateRect(list,&strip,FALSE);
+            return 0;
+        }
+        case WM_MOUSEMOVE: {
+            if (const auto grab=reinterpret_cast<intptr_t>(GetPropW(list,L"OpenKai2.RailGrab")); grab && GetCapture()==list) {
+                const auto rail=listRail(list);
+                const int row=listRailRow(rail,y,int(grab-1));
+                if (rail.usable && row!=rail.top) SendMessageW(list,LB_SETTOPINDEX,WPARAM(row),0);
+                return 0;
+            }
+            const auto rail=listRail(list);
+            const bool hot=rail.usable && x>=rail.track.left-p(4);
+            if (hot!=(GetPropW(list,L"OpenKai2.RailHot")!=nullptr)) {
+                if (hot) {
+                    SetPropW(list,L"OpenKai2.RailHot",reinterpret_cast<HANDLE>(intptr_t(1)));
+                    TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,list,0};
+                    TrackMouseEvent(&tracking);
+                } else RemovePropW(list,L"OpenKai2.RailHot");
+                const auto strip=listRailStrip(list);
+                InvalidateRect(list,&strip,FALSE);
+            }
+            return hot ? std::optional<LRESULT>(0) : std::nullopt;
+        }
+        case WM_MOUSELEAVE:
+            if (RemovePropW(list,L"OpenKai2.RailHot")) {
+                const auto strip=listRailStrip(list);
+                InvalidateRect(list,&strip,FALSE);
+            }
+            return std::nullopt;
+        case WM_LBUTTONUP:
+            if (GetPropW(list,L"OpenKai2.RailGrab")) {
+                if (GetCapture()==list) ReleaseCapture();
+                RemovePropW(list,L"OpenKai2.RailGrab");
+                const auto strip=listRailStrip(list);
+                InvalidateRect(list,&strip,FALSE);
+                return 0;
+            }
+            return std::nullopt;
+        case WM_CAPTURECHANGED:
+            if (RemovePropW(list,L"OpenKai2.RailGrab")) {
+                const auto strip=listRailStrip(list);
+                InvalidateRect(list,&strip,FALSE);
+                return 0;
+            }
+            return std::nullopt;
+        }
+        return std::nullopt;
     }
     void edit(int id, const wchar_t *hint) {
         controls[id] = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 0, 0, hwnd,
@@ -6950,12 +7130,13 @@ struct Window {
         combo(SpotMode, {L"Share a spot (R2 switches)", L"Add a new spot"}, 0);
         controls[BackupList] = CreateWindowExW(
             0, L"LISTBOX", L"Save backups",
-            WS_CHILD | WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_EXTENDEDSEL,
+            WS_CHILD | WS_TABSTOP | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_EXTENDEDSEL,
             0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(intptr_t(BackupList)), nullptr, nullptr);
         SendMessageW(controls[BackupList], LB_SETITEMHEIGHT, 0, p(40));
         auto originalList = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(controls[BackupList], GWLP_WNDPROC,
             reinterpret_cast<LONG_PTR>(save_list_procedure)));
         SetPropW(controls[BackupList], L"OpenKai2.SaveListProcedure", reinterpret_cast<HANDLE>(originalList));
+        railList(controls[BackupList]);
         list(ModList, L"Mods", 40, false);
         list(SplitStyleList, L"Split appearances", 40, false);
         list(ModContents, L"Mod contents", 30, false);
@@ -12329,6 +12510,9 @@ struct Window {
         const bool list = item.CtlType == ODT_LISTBOX;
         std::optional<Canvas> rowCanvas;
         if (r.right > r.left && r.bottom > r.top) {rowCanvas.emplace(item.hDC, r);dc = rowCanvas->dc;}
+        // The scroll rail goes over each finished row, before the row reaches the screen.
+        struct AfterRow {std::function<void()> paint;~AfterRow(){if (paint) paint();}};
+        AfterRow railAfter{list ? std::function<void()>([this,list=item.hwndItem,canvas=dc,row=r]{paintListRail(list,canvas,row);}) : std::function<void()>()};
         const bool friends = item.hwndItem == controls[FriendList];
         const COLORREF base = friends ? panel : list ? field : panel;
         fill(dc, r, base);
@@ -20135,6 +20319,25 @@ LRESULT CALLBACK friends_key_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM l
     }
     if (message==WM_NCDESTROY) RemovePropW(hwnd,L"OpenKai2.FriendsKey");
     return original ? CallWindowProcW(original,hwnd,message,wp,lp) : DefWindowProcW(hwnd,message,wp,lp);
+}
+LRESULT CALLBACK list_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
+    auto original = reinterpret_cast<WNDPROC>(GetPropW(hwnd, L"OpenKai2.ListProcedure"));
+    auto *owner = reinterpret_cast<Window *>(GetWindowLongPtrW(GetParent(hwnd), GWLP_USERDATA));
+    if (owner && message != WM_NCDESTROY)
+        if (const auto handled = owner->listRailMessage(hwnd, message, wp, lp)) return *handled;
+    const auto result = original ? CallWindowProcW(original, hwnd, message, wp, lp)
+                                 : DefWindowProcW(hwnd, message, wp, lp);
+    if (message == WM_NCDESTROY) {
+        for (auto name : {L"OpenKai2.ListProcedure", L"OpenKai2.RailKey", L"OpenKai2.RailHot", L"OpenKai2.RailGrab"})
+            RemovePropW(hwnd, name);
+        if (owner) owner->listWheel.erase(hwnd);
+        return result;
+    }
+    if (owner) {
+        if (message == WM_PAINT) owner->paintListGap(hwnd);
+        owner->noteListRail(hwnd);
+    }
+    return result;
 }
 LRESULT CALLBACK save_list_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     auto original = reinterpret_cast<WNDPROC>(GetPropW(hwnd, L"OpenKai2.SaveListProcedure"));
