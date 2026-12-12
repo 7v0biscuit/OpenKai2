@@ -11889,7 +11889,14 @@ struct Window {
                 const std::wstring access=chosen.id==hostingRoom ? L"YOUR ROOM" :
                     !compatible ? L"VERSION MISMATCH" : chosen.locked ? L"PASSWORD" : L"OPEN ROOM";
                 tag(dc,p(hub.right-31),p(hub.detail+22),access,!compatible ? red : chosen.locked ? gold : green);
-                const int textWidth=hub.inner-24-unscale(tagWidth(dc,access));
+                int meter=0;
+                if (compatible && chosen.id!=hostingRoom) {
+                    const int value=ping==roomPings.end() ? -2 : ping->second;
+                    const int level=value==-2 ? 0 : value<0 ? 1 : value<60 ? 4 : value<110 ? 3 : value<170 ? 2 : 1;
+                    meter=unscale(signalBars(dc,p(hub.right-31)-tagWidth(dc,access)-p(12),p(hub.detail+22),level,
+                        value<0 ? faint : value<110 ? green : value<170 ? gold : red))+12;
+                }
+                const int textWidth=hub.inner-24-unscale(tagWidth(dc,access))-meter;
                 text(dc,chosen.name.empty() ? wide(chosen.host)+L"'s room" : wide(chosen.name),
                      hub.left+33,hub.detail+1,textWidth,22,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 text(dc,wide(chosen.host)+L"  ·  "+(compatible ? latency : L"Requires OpenKai2 "+wide(chosen.version)),
@@ -12998,6 +13005,41 @@ struct Window {
         out[0] = wchar_t(towupper(out[0]));
         return out;
     }
+    // A connection meter for room rows: four glass bars, lit from the left by how good the ping is.
+    int signalBars(HDC dc,int right,int cy,int level,COLORREF tone) {
+        using namespace Gdiplus;
+        const int bar=std::max(3,p(4)),gap=std::max(2,p(2)),tall=p(16),width=4*bar+3*gap;
+        SmoothArt art(dc,{right-width-p(2),cy-tall/2-p(4),right+p(2),cy+tall/2+p(4)},false);auto& g=art.g();
+        static constexpr float heights[]{.38f,.58f,.8f,1.f};
+        for (int i=0;i<4;++i) {
+            const float h=float(tall)*heights[i],x=float(right-width+i*(bar+gap)),y=float(cy+tall/2)-h;
+            GraphicsPath shape;roundedShape(shape,x,y,float(bar),h,float(bar)/2.f);
+            if (i<level) {
+                LinearGradientBrush lit(PointF(0,y-1),PointF(0,y+h+1),drawingColor(mix(tone,RGB(255,255,255),70)),drawingColor(tone));
+                g.FillPath(&lit,&shape);
+                Pen rim(Color(120,255,255,255),1.f);g.DrawPath(&rim,&shape);
+            } else {
+                SolidBrush well(Color(90,2,6,20));g.FillPath(&well,&shape);
+                Pen rim(Color(70,190,214,255),1.f);g.DrawPath(&rim,&shape);
+            }
+        }
+        return width;
+    }
+    // A small padlock for password rooms, drawn in the row's tone.
+    void padlock(HDC dc,int cx,int cy,int size,COLORREF tone) {
+        using namespace Gdiplus;
+        SmoothArt art(dc,{cx-size,cy-size-p(2),cx+size,cy+size+p(2)},false);auto& g=art.g();
+        const float s=float(size),x=float(cx),y=float(cy);
+        Pen shackle(drawingColor(mix(tone,RGB(255,255,255),60)),std::max(1.5f,s*.2f));shackle.SetStartCap(LineCapRound);shackle.SetEndCap(LineCapRound);
+        g.DrawArc(&shackle,x-s*.42f,y-s*.92f,s*.84f,s*.9f,180.f,180.f);
+        g.DrawLine(&shackle,x-s*.42f,y-s*.47f,x-s*.42f,y-s*.12f);
+        g.DrawLine(&shackle,x+s*.42f,y-s*.47f,x+s*.42f,y-s*.12f);
+        GraphicsPath body;roundedShape(body,x-s*.7f,y-s*.12f,s*1.4f,s*1.02f,s*.24f);
+        LinearGradientBrush fillBody(PointF(0,y-s*.12f),PointF(0,y+s*.9f),drawingColor(mix(tone,RGB(255,255,255),90)),drawingColor(mix(tone,RGB(10,8,24),70)));
+        g.FillPath(&fillBody,&body);
+        Pen rim(Color(140,255,255,255),1.f);g.DrawPath(&rim,&body);
+        SolidBrush hole(Color(220,24,18,40));g.FillEllipse(&hole,x-s*.13f,y+s*.22f,s*.26f,s*.26f);
+    }
     bool drawOnlineRow(HDC dc, const DRAWITEMSTRUCT &item, RECT r, bool chosen, COLORREF base) {
         const size_t row = item.itemID;
         const bool rooms = item.hwndItem == controls[RoomList], players = item.hwndItem == controls[PlayerList],
@@ -13023,7 +13065,44 @@ struct Window {
             titleColor = same ? ink : muted;
             const auto hostId = playerNamed(room.host);
             avatar(dc, r.left + p(14) + radius, cy, radius, wide(room.host), hostId.empty() ? room.host : hostId, ring, -1, !same);
-            if (!same) {
+            const bool friendHost = !hostId.empty() && isFriend(hostId);
+            if (waveStyle()) {
+                right -= p(10);  // clear of the list's scroll rail
+                // XMB rows: a lit signal meter with the latency beside it, a padlock for passwords, and plain pills for the rest.
+                std::wstring access = room.locked ? L"Password" : L"Open";
+                if (!same) {
+                    const auto value = room.version.empty() ? std::wstring(L"OTHER VERSION") : L"V" + wide(room.version);
+                    tag(dc, right, cy, value, red);
+                    right -= tagWidth(dc, value) + p(8);
+                    access = L"Needs another version";
+                } else {
+                    const auto found = roomPings.find(room.id);
+                    const int ping = found == roomPings.end() ? -2 : found->second;
+                    const int level = ping == -2 ? 0 : ping < 0 ? 1 : ping < 60 ? 4 : ping < 110 ? 3 : ping < 170 ? 2 : 1;
+                    const COLORREF tone = ping < 0 ? faint : ping < 110 ? green : ping < 170 ? gold : red;
+                    right -= signalBars(dc, right, cy, level, tone) + p(8);
+                    const std::wstring value = ping == -2 ? std::wstring(L"Checking") : ping < 0 ? std::wstring(L"Relay") : std::to_wstring(ping) + L" ms";
+                    SelectObject(dc, fonts.caption);
+                    SIZE size{};
+                    GetTextExtentPoint32W(dc, value.c_str(), int(value.size()), &size);
+                    SetTextColor(dc, ping < 0 ? muted : mix(tone, ink, 120));
+                    RECT latency{right - size.cx, cy - p(10), right, cy + p(10)};
+                    DrawTextW(dc, value.c_str(), int(value.size()), &latency, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                    right -= size.cx + p(12);
+                }
+                if (room.locked) {
+                    padlock(dc, right - p(8), cy, p(8), gold);
+                    right -= p(16) + p(10);
+                }
+                if (room.id == hostingRoom) {
+                    tag(dc, right, cy, L"YOURS", orange, true);
+                    right -= tagWidth(dc, L"YOURS") + p(6);
+                } else if (friendHost) {
+                    tag(dc, right, cy, L"FRIEND", green);
+                    right -= tagWidth(dc, L"FRIEND") + p(6);
+                }
+                line += L" \u00b7 " + access;
+            } else if (!same) {
                 const auto value = room.version.empty() ? std::wstring(L"OTHER VERSION") : L"V" + wide(room.version);
                 tag(dc, right, cy, value, red);
                 right -= tagWidth(dc, value) + p(6);
@@ -13039,11 +13118,11 @@ struct Window {
                 tag(dc, right, cy, value, tone);
                 right -= tagWidth(dc, value) + p(6);
             }
-            if (room.locked) {
+            if (!waveStyle() && room.locked) {
                 tag(dc, right, cy, L"PASSWORD", gold);
                 right -= tagWidth(dc, L"PASSWORD") + p(6);
             }
-            if (room.id == hostingRoom) {
+            if (!waveStyle() && room.id == hostingRoom) {
                 tag(dc, right, cy, L"YOURS", orange, true);
                 right -= tagWidth(dc, L"YOURS") + p(6);
             }
@@ -15930,7 +16009,8 @@ struct Window {
             auto rank = [&](const online::Room &room) {
                 const auto found = pings.find(room.id);
                 const int ping = found == pings.end() ? 5000 : found->second < 0 ? 4000 : found->second;
-                return std::tuple(room.version != application_version, room.id != hostingRoom, ping);
+                const auto host = playerNamed(room.host);
+                return std::tuple(room.version != application_version, room.id != hostingRoom, host.empty() || !isFriend(host), ping);
             };
             return rank(a) < rank(b);
         });
