@@ -14,6 +14,18 @@ struct ModInfo {
     size_t replaced_files = 0, archive_entries = 0;
 };
 
+struct ModProfile {
+    static constexpr size_t max_profiles = 24, max_entries = 512;
+    struct Entry {
+        std::string id;
+        bool enabled;
+    };
+    std::string name;
+    std::vector<Entry> entries;
+};
+bool valid_mod_profile(const ModProfile &profile);
+size_t apply_mod_profile(std::vector<ModInfo> &installed, const ModProfile &profile);
+
 std::filesystem::path default_mods_directory();
 std::vector<ModInfo> scan_mods(const std::filesystem::path &directory);
 void save_load_order(const std::filesystem::path &directory, const std::vector<ModInfo> &mods);

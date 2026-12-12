@@ -73,6 +73,12 @@ inline constexpr FeatureSwitch feature_switches[]{
     {"quick_menu", L"IN-GAME QUICK MENU", L"quick menu in game guide screenshot quit launcher overlay",
      L"Add Screenshot, Launcher and Quit game keys to the Guide while a game is open (Ctrl+Shift+G). Screenshots go to Pictures\\OpenKai2.",
      {L"Off", L"On"}, 2},
+    {"controller_glyphs", L"CONTROLLER BUTTON HINTS", L"gamepad hints controller icons xbox playstation keyboard glyphs",
+     L"Switch from keyboard hints to your preferred controller symbols when you use the controller.",
+     {L"Xbox", L"PlayStation", L"Keyboard only"}, 3},
+    {"clean_feed", L"CLEAN GAME CAPTURE", L"clean feed stream record guide launcher notifications popups",
+     L"Keep the in-game Guide and launcher desktop alerts off screen while a game is open. Alerts stay in Notifications.",
+     {L"Off", L"On"}, 2},
 };
 
 inline constexpr std::size_t feature_count = sizeof(feature_switches) / sizeof(feature_switches[0]);

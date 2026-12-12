@@ -11,6 +11,7 @@
 #include "speedrun_items.h"
 #include "launcher/appearance.h"
 #include "launcher/features.h"
+#include "mods/mod_library.h"
 
 namespace openkai2::launcher {
 struct Settings {
@@ -220,6 +221,7 @@ struct Settings {
     struct Views {
         unsigned players=0, friends=0, mods=0, saves=0, backupOrder=0, notifications=0;
     } views;
+    std::vector<mods::ModProfile> modProfiles;
     CustomColors launcherColors = no_custom_colors();
     std::array<unsigned, feature_count> features{};
     unsigned feature(std::string_view key) const {

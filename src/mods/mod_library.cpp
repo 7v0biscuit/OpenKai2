@@ -5,6 +5,7 @@
 #include <cctype>
 #include <fstream>
 #include <map>
+#include <set>
 #include <stdexcept>
 
 namespace openkai2::mods {
@@ -62,6 +63,47 @@ ModInfo read_mod(const fs::path &folder) {
     mod.archive_entries = count_files(folder / "afs");
     return mod;
 }
+}
+
+bool valid_mod_profile(const ModProfile &profile) {
+    if (profile.name.empty() || profile.name.size() > 128 || profile.name.find_first_of("\r\n") != std::string::npos ||
+        profile.entries.size() > ModProfile::max_entries)
+        return false;
+    std::set<std::string> ids;
+    for (const auto &entry : profile.entries)
+        if (entry.id.empty() || entry.id.size() > 1024 || entry.id.find_first_of("\r\n/\\") != std::string::npos ||
+            !ids.insert(entry.id).second)
+            return false;
+    return true;
+}
+
+size_t apply_mod_profile(std::vector<ModInfo> &installed, const ModProfile &profile) {
+    std::map<std::string, size_t> lookup;
+    for (size_t index = 0; index < installed.size(); ++index)
+        lookup.emplace(installed[index].id, index);
+    std::vector<ModInfo> order;
+    order.reserve(installed.size());
+    std::vector<bool> placed(installed.size());
+    size_t missing = 0;
+    for (const auto &entry : profile.entries) {
+        const auto found = lookup.find(entry.id);
+        if (found == lookup.end()) {
+            if (entry.enabled) ++missing;
+            continue;
+        }
+        placed[found->second] = true;
+        auto &mod = installed[found->second];
+        mod.enabled = entry.enabled;
+        order.push_back(std::move(mod));
+        lookup.erase(found);
+    }
+    for (size_t index = 0; index < installed.size(); ++index) {
+        if (placed[index]) continue;
+        installed[index].enabled = false;
+        order.push_back(std::move(installed[index]));
+    }
+    installed = std::move(order);
+    return missing;
 }
 
 fs::path default_mods_directory() { return data_directory() / "mods"; }

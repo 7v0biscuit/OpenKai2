@@ -14,6 +14,8 @@
 #include "disc_image.h"
 #include "simulation_pacing.h"
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -338,6 +340,7 @@ int main() {
         s.recentPlayers={{std::string(64,'a'),std::string(64,'f'),"Rival \"R\"",1763351000}};
         s.onlineRoomFilter=2;s.onlinePlayerFilter=1;
         s.splitStyles={{"any.txt",0,"Raditz",std::string(64,'c')+".gif","My image.gif"},{"tournament-novice.txt",0,"First round",{},{} }};
+        s.modProfiles.push_back({"Story \"extras\"",{{"B3 roster",true},{"alternate",false}}});
         write_settings(root / "settings.ini", s);
         {
             const auto path = root / "discord.ini";
@@ -367,6 +370,37 @@ int main() {
             std::ofstream(legacyPath,std::ios::trunc)<<legacy;
         }
         auto read = read_settings(root / "settings.ini");
+        {
+            const auto path=root/"settings-concurrent.ini";
+            Settings first,second;
+            first.fps=60;first.volume=20;
+            second.fps=120;second.volume=80;
+            write_settings(path,first);
+            std::atomic<bool> done{false}, readable{true};
+            std::thread reader([&] {
+                try {
+                    while (!done) {
+                        const auto settings=read_settings(path);
+                        if (!((settings.fps==60 && settings.volume==20) ||
+                              (settings.fps==120 && settings.volume==80))) readable=false;
+                    }
+                } catch (...) {readable=false;}
+            });
+            try {
+                for (int round=0;round<30;++round) write_settings(path,(round%2) ? first : second);
+            } catch (...) {
+                done=true;
+                reader.join();
+                throw;
+            }
+            done=true;
+            reader.join();
+            require(readable,"A settings reader saw a partial update while settings were replaced");
+        }
+        require(read.modProfiles.size()==1 && read.modProfiles.front().name==s.modProfiles.front().name &&
+                read.modProfiles.front().entries.size()==2 && read.modProfiles.front().entries[0].id=="B3 roster" &&
+                read.modProfiles.front().entries[0].enabled && !read.modProfiles.front().entries[1].enabled,
+                "Mod profiles did not preserve names, order and enabled flags");
         require(read.profileStyles.size()==2 && read.profileStyles[0].id==std::string(64,'a') &&
                     read.profileStyles[0].initials=="SG" && read.profileStyles[0].tagline=="Local only" &&
                     read.profileStyles[0].accent==3 && read.profileStyles[1].accent==7,"Profile appearance did not round-trip independently");

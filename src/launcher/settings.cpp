@@ -8,6 +8,9 @@
 #include "profile_choices.h"
 #include "online.h"
 #include <array>
+#include <atomic>
+#include <memory>
+#include <system_error>
 #include <tuple>
 #include <map>
 #include <algorithm>
@@ -129,6 +132,12 @@ void validate_settings(const Settings &s) {
         if (preset && !input::valid(*preset))
             throw std::runtime_error("Invalid per-game control bindings");
     if (s.backupInterval > 2) throw std::runtime_error("Invalid backup interval");
+    if (s.modProfiles.size() > mods::ModProfile::max_profiles)
+        throw std::runtime_error("Too many mod profiles");
+    std::set<std::string> modProfileNames;
+    for (const auto &profile : s.modProfiles)
+        if (!mods::valid_mod_profile(profile) || !modProfileNames.insert(profile.name).second)
+            throw std::runtime_error("Invalid mod profile");
     std::set<std::string> profileIds;
     if (s.profileStyles.size() > 32) throw std::runtime_error("Too many profile appearances");
     for (const auto& style : s.profileStyles) {
@@ -224,6 +233,26 @@ Settings read_settings(const std::filesystem::path &file) {
     std::map<std::string,std::map<unsigned,uint32_t>> profileMastery;
     std::map<std::string,std::array<unsigned,8>> profileLooks;
     bool tabLayout = false, graphicsProfile = false, waveDefault = false;
+#ifdef _WIN32
+    const HANDLE opened=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+                                   nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if (opened==INVALID_HANDLE_VALUE) {
+        const auto reason=GetLastError();
+        if (reason==ERROR_FILE_NOT_FOUND || reason==ERROR_PATH_NOT_FOUND) return s;
+        throw std::system_error(int(reason),std::system_category(),"Cannot read settings");
+    }
+    std::unique_ptr<void,decltype(&CloseHandle)> handle(opened,CloseHandle);
+    std::string contents;
+    std::array<char,8192> block;
+    DWORD count=0;
+    do {
+        if (!ReadFile(handle.get(),block.data(),DWORD(block.size()),&count,nullptr))
+            throw std::system_error(int(GetLastError()),std::system_category(),"Cannot read settings");
+        contents.append(block.data(),count);
+    } while (count);
+    handle.reset();
+    std::istringstream in(std::move(contents));
+#else
     std::ifstream in(file);
     for (int attempt = 0; !in && attempt < 50 && std::filesystem::exists(file); ++attempt) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -235,6 +264,7 @@ Settings read_settings(const std::filesystem::path &file) {
             throw std::runtime_error("Cannot read settings");
         return s;
     }
+#endif
     std::string line;
     bool version = false;
     while (std::getline(in, line)) {
@@ -296,6 +326,19 @@ Settings read_settings(const std::filesystem::path &file) {
                 const auto index = feature_index(name);
                 if (index < feature_count && value < feature_switches[index].count) s.features[index] = value;
             }
+        }
+        else if (key == "mod_profile") {
+            mods::ModProfile profile;
+            size_t count = 0;
+            if (!(row >> std::quoted(profile.name) >> count) || count > mods::ModProfile::max_entries ||
+                s.modProfiles.size() >= mods::ModProfile::max_profiles)
+                throw std::runtime_error("Invalid mod profile size");
+            for (size_t index = 0; index < count; ++index) {
+                mods::ModProfile::Entry entry{};
+                row >> std::quoted(entry.id) >> entry.enabled;
+                profile.entries.push_back(std::move(entry));
+            }
+            s.modProfiles.push_back(std::move(profile));
         }
         else if (key == "wave_ball_stars") {
             unsigned stars = 0;
@@ -757,8 +800,17 @@ Settings read_settings(const std::filesystem::path &file) {
 void write_settings(const std::filesystem::path &file, const Settings &s) {
     validate_settings(s);
     std::filesystem::create_directories(file.parent_path());
+    static const auto processSuffix=std::to_string(std::random_device{}());
+    static std::atomic<unsigned long long> sequence{0};
     auto temporary = file;
-    temporary += ".tmp";
+    temporary += ".tmp."+processSuffix+"."+std::to_string(sequence++);
+    struct TemporarySettings {
+        const std::filesystem::path &path;
+        ~TemporarySettings() {
+            std::error_code ignored;
+            std::filesystem::remove(path,ignored);
+        }
+    } cleanup{temporary};
     std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
     if (!out)
         throw std::runtime_error("Cannot save settings");
@@ -795,6 +847,11 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
     }
     for (std::size_t i = 0; i < feature_count; ++i)
         if (s.features[i]) out << "\nfeature " << feature_switches[i].key << ' ' << s.features[i];
+    for (const auto &profile : s.modProfiles) {
+        out << "\nmod_profile " << std::quoted(profile.name) << ' ' << profile.entries.size();
+        for (const auto &entry : profile.entries)
+            out << ' ' << std::quoted(entry.id) << ' ' << entry.enabled;
+    }
     if (s.lastGame<s.gameTime.size()) out << "\nlast_game " << s.lastGame;
     for (size_t game=0;game<s.gameTime.size();++game) {
         const auto& time=s.gameTime[game];
@@ -900,14 +957,16 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
     if (!out)
         throw std::runtime_error("Cannot finish saving settings");
 #ifdef _WIN32
-    bool replaced = false;
-    for (int attempt = 0; !replaced && attempt < 50; ++attempt) {
-        replaced = MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
-        if (!replaced)
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    DWORD reason=ERROR_SUCCESS;
+    for (int attempt=0;attempt<50;++attempt) {
+        if (MoveFileExW(temporary.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+            return;
+        reason=GetLastError();
+        if (reason!=ERROR_SHARING_VIOLATION && reason!=ERROR_ACCESS_DENIED && reason!=ERROR_LOCK_VIOLATION)
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    if (!replaced)
-        throw std::runtime_error("Cannot replace settings file");
+    throw std::system_error(int(reason),std::system_category(),"Cannot replace settings file");
 #else
     std::filesystem::rename(temporary, file);
 #endif

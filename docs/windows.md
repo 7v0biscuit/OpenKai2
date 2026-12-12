@@ -189,6 +189,18 @@ card. Story progress, equipped skills, preferences and other games' files are pr
 Restore the backup from **Backup history** to undo the change. Create a save
 in the game first; the tool does not manufacture a new game save.
 
+In **Mods → Mod profiles**, save the current load order under a name and
+apply it later. **Vanilla (all mods off)** disables the installed mods. Applying
+a profile also disables mods that were installed after it was saved. Missing
+enabled mods are listed in the result count.
+
+In **Settings → Launcher**, choose Xbox or PlayStation controller button
+hints. The XMB switches back to keyboard hints when you use the keyboard
+or mouse. **Keyboard only** keeps those hints visible with either input.
+
+Enable **Clean game capture** in **Settings → Launcher** to hide the in-game
+Guide and launcher alerts during play. Check the Notifications page afterward.
+
 The **Mods** page lists installed mods in load order and opens the import
 tool, which copies characters, movesets and stages from a PS2 ISO or your own
 files into a mod. See [Modding](modding.md).

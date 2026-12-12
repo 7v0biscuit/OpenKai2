@@ -1178,6 +1178,7 @@ int main(int argc,char** argv) {
             wave.onlineLobby="127.0.0.1:9";
             wave.discordPresence=false;
             wave.waveRibbons=2;
+            wave.gettingStarted=8; // The onboarding tile would shift the Controls hit target.
             wave.homeItems[0]=7;
             write_settings(settings_path(),wave);
             std::exception_ptr failure;
@@ -1352,6 +1353,7 @@ int main(int argc,char** argv) {
                                 "The selected home emblem was not saved");
                     }
                     for (unsigned choice=0;choice<ui::waveTemplates.size();++choice) {
+                        std::cout<<"[ui:stage] wave template "<<choice<<std::endl;
                         command(launcher);
                         const auto picker=GetDlgItem(w,templatePicker);
                         const auto pickerFailure="Launcher settings did not show the picker at choice "+std::to_string(choice);
@@ -1372,7 +1374,7 @@ int main(int argc,char** argv) {
                         command(preview);
                         wait_until([&]{return !IsWindowVisible(picker);},"Preview did not return to Wave home");
                         std::this_thread::sleep_for(std::chrono::milliseconds(350));
-                        RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+                        InvalidateRect(w,nullptr,FALSE);
                         RECT client{};
                         GetClientRect(w,&client);
                         const auto& look=ui::originalWave;
@@ -1504,7 +1506,7 @@ int main(int argc,char** argv) {
                     require(game.launcherTheme==Settings{}.launcherTheme && game.launcherInterface==Settings{}.launcherInterface &&
                             game.fps==117 && game.onlineLobby==initial.onlineLobby && game.onlineProfiles==initial.onlineProfiles,
                             "Launcher reset changed game settings, profiles or the lobby");
-                    for (const auto key:{"reduce_motion","status_colors","high_contrast","seasonal_sky","profile_sky","text_size","coldboot"}) {
+                    for (const auto key:{"reduce_motion","status_colors","high_contrast","seasonal_sky","profile_sky","text_size","coldboot","clean_feed","controller_glyphs"}) {
                         const int control=3100+int(feature_index(key));
                         choose(control,1);
                         require(saved().feature(key)==1,"The launcher feature switch did not persist");
@@ -1534,6 +1536,25 @@ int main(int argc,char** argv) {
                     command(3074);
                     wait_until([&]{return !IsWindowVisible(ctl(3071));},
                                "Play history did not open its own launcher page");
+                    constexpr int modProfile=3218, modProfileName=3219, saveModProfile=3220, applyModProfile=3221;
+                    const auto modFolder=openkai2::mods::default_mods_directory();
+                    openkai2::mods::create_mod(modFolder,"Test Mod","","");
+                    command(104);
+                    wait_until([&]{
+                        SendMessageW(window,WM_VSCROLL,SB_BOTTOM,0);
+                        return IsWindowVisible(ctl(modProfileName));
+                    },"Mod profiles could not be reached on the Mods page");
+                    SetWindowTextW(ctl(modProfileName),L"Test load order");
+                    command(saveModProfile);
+                    wait_until([&]{return saved().modProfiles.size()==1;},"Saving a mod profile did not persist it");
+                    require(SendMessageW(ctl(modProfile),CB_SETCURSEL,0,0)==0,"Vanilla profile was missing");
+                    command(applyModProfile);
+                    wait_until([&]{return openkai2::mods::enabled_mod_folders(modFolder).empty();},
+                               "Applying Vanilla kept a mod enabled");
+                    require(SendMessageW(ctl(modProfile),CB_SETCURSEL,1,0)==1,"Custom mod profile was missing");
+                    command(applyModProfile);
+                    wait_until([&]{return openkai2::mods::enabled_mod_folders(modFolder).size()==1;},
+                               "Applying a saved profile did not restore its active mods");
                 } catch (...) {failure=std::current_exception();}
                 if (window) PostMessageW(window,WM_CLOSE,0,0);
             });

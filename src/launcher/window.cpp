@@ -395,7 +395,8 @@ enum Id {
     // Ids after the feature switch block, so the two ranges never meet.
     OpenGettingStarted = 3200, StartStep1, StartStep2, StartStep3, StartStep4, StartStep5, HideGettingStarted,
     MarkMatchWon, MarkMatchLost, OpenTournament, TournamentNames, TournamentStart, TournamentShuffle, TournamentClear,
-    OpenSettingsHistory, HistoryOpenSetting, HistoryShowAll, HistoryClear
+    OpenSettingsHistory, HistoryOpenSetting, HistoryShowAll, HistoryClear,
+    ModProfileChoice, ModProfileName, ModProfileSave, ModProfileApply, ModProfileRemove
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
 constexpr bool isFeatureSwitch(int id) {return id>=FeatureSwitchFirst && id<FeatureSwitchFirst+int(feature_count);}
@@ -1911,7 +1912,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == screenshotsPage ? screenshotsHeight() : page == gettingStartedPage ? 760 : page == tournamentPage ? tournamentHeight() : page == settingsHistoryPage ? settingsHistoryHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == screenshotsPage ? screenshotsHeight() : page == gettingStartedPage ? 760 : page == tournamentPage ? tournamentHeight() : page == settingsHistoryPage ? settingsHistoryHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage ? (stackedMods(width) ? 1160 : 876) : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236+(friendNotesShown() ? friendNotesBlock : 0)+(headToHeadShown() ? headToHeadBlock : 0) : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -2322,7 +2323,16 @@ struct Window {
         if (popup) SetFocus(chosen->control);
         else focusControl(GetDlgCtrlID(chosen->control));
     }
+    bool controllerHintActive=false;
+
+    void useControllerHints(bool active) {
+        if (std::exchange(controllerHintActive,active)==active) return;
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
+    }
+
     void controllerInput(ui::PadEvent event,HWND foreground) {
+        useControllerHints(true);
         using Direction=ui::PadDirection;
         constexpr auto accept=XINPUT_GAMEPAD_A, back=XINPUT_GAMEPAD_B;
         if (padKeyboard.active()) {
@@ -3551,10 +3561,19 @@ struct Window {
     }
     void keyHints(HDC dc,int right,int top,std::initializer_list<std::pair<const wchar_t*,const wchar_t*>> hints,double alpha) {
         int x=right;
+        const auto style=settings.feature("controller_glyphs");
         std::vector<std::tuple<int,int,const wchar_t*,const wchar_t*>> placed;
         for(auto it=std::rbegin(hints);it!=std::rend(hints);++it) {
-            const int labelWidth=measure(dc,it->second,fonts.caption),keyWidth=std::max(24,measure(dc,it->first,fonts.label)+16);
-            x-=labelWidth;const int labelX=x;x-=8+keyWidth;placed.push_back({x,labelX,it->first,it->second});x-=22;
+            const wchar_t* key=it->first;
+            if (controllerHintActive && style!=2) {
+                const std::wstring_view shortcut=key;
+                if (shortcut==L"Enter") key=style ? L"\u00d7" : L"A";
+                else if (shortcut==L"Esc") key=style ? L"\u25cb" : L"B";
+                else if (shortcut==L"Ctrl+K") key=style ? L"\u25a1" : L"X";
+                else if (shortcut==L"F1") continue;
+            }
+            const int labelWidth=measure(dc,it->second,fonts.caption),keyWidth=std::max(24,measure(dc,key,fonts.label)+16);
+            x-=labelWidth;const int labelX=x;x-=8+keyWidth;placed.push_back({x,labelX,key,it->second});x-=22;
         }
         const BYTE a=BYTE(std::clamp(alpha,0.0,1.0)*255.0);
         if(placed.empty())return;
@@ -7273,6 +7292,8 @@ struct Window {
                                                           {ModRename, L"Rename"},
                                                           {ModDelete, L"Delete mod"},
                                                           {ModRemove, L"Remove"},
+                                                          {ModProfileSave,L"Save current"},{ModProfileApply,L"Apply profile"},
+                                                          {ModProfileRemove,L"Delete profile"},
                                                           {SourceGame, L"Game disc"},
                                                           {SourceIso, L"Choose ISO…"},
                                                           {SourceLast, L"Last disc"},
@@ -7691,6 +7712,10 @@ struct Window {
         list(SourceFiles, L"Source files", 30, false);
         list(TargetList, L"Import target", 30, false);
         edit(ModName,L"New mod name");
+        edit(ModProfileName,L"Profile name");
+        SendMessageW(controls[ModProfileName],EM_SETLIMITTEXT,40,0);
+        combo(ModProfileChoice,{},0);
+        fillModProfiles(0);
         edit(ModSearch,L"Search mods by name or author");
         SendMessageW(controls[ModSearch],EM_SETLIMITTEXT,100,0);
         edit(EntryFilter, L"Search characters");
@@ -7828,6 +7853,9 @@ struct Window {
         SetWindowTextW(controls[SelectSaves], rowCount > 0 && selections == size_t(rowCount) ? L"Deselect all" : L"Select all");
         EnableWindow(controls[BackupList], !busy() && !child);
         const bool modding = !busy() && !running();
+        for (int id : {ModProfileApply,ModProfileSave})
+            EnableWindow(controls[id],modding);
+        EnableWindow(controls[ModProfileRemove],modding && selected(ModProfileChoice)>0);
         const auto chosenMod = selectedModIndex();
         const bool modChosen = chosenMod >= 0 && size_t(chosenMod) < modList.size();
         for (int id : {ModRename, ModDelete})
@@ -8413,7 +8441,14 @@ struct Window {
                 position(actions[size_t(i)],cell.x,cell.y,cell.width,cell.height);
             }
         } else if (page == modsPage) {
-            const int panelBottom = h - 64;
+            const int panelBottom = h - 200, presets = h - 188;
+            const int pickWidth = (content - 48) / 2;
+            const int presetButton=(content-68-pickWidth)/2;
+            position(ModProfileChoice,contentLeft+24,presets+67,pickWidth,36);
+            position(ModProfileName,contentLeft+34,presets+115,pickWidth-20,23);
+            position(ModProfileApply,contentLeft+34+pickWidth,presets+67,presetButton,36);
+            position(ModProfileRemove,contentLeft+44+pickWidth+presetButton,presets+67,presetButton,36);
+            position(ModProfileSave,contentLeft+34+pickWidth,presets+108,presetButton,36);
             const auto finder=[&](int left,int width,int top) {
                 constexpr int filter=112,clear=58,gap=8;
                 position(ModSearch,left+10,top+7,width-filter-clear-2*gap-20,22);
@@ -10848,7 +10883,7 @@ struct Window {
             const auto face=[&](int size,const wchar_t* family,int weight){return CreateFontW(-size,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
                                                                                     CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,family);};
             const HFONT brand=face(40,fonts.displayFace,FW_NORMAL),names=face(48,fonts.displayFace,FW_NORMAL),versus=face(116,fonts.displayFace,FW_NORMAL),
-                        letter=face(104,fonts.displayFace,FW_NORMAL),line=face(24,fonts.strongFace,FW_SEMIBOLD),small=face(18,fonts.strongFace,FW_SEMIBOLD);
+                        letter=face(104,fonts.displayFace,FW_NORMAL),line=face(24,fonts.strongFace,FW_SEMIBOLD),captionFace=face(18,fonts.strongFace,FW_SEMIBOLD);
             const auto write=[&](const std::wstring& value,RECT box,HFONT font,COLORREF ink,UINT format,bool shadow=true){
                 const auto old=SelectObject(dc,font);
                 if (shadow) {
@@ -10861,7 +10896,7 @@ struct Window {
                 SelectObject(dc,old);
             };
             write(L"OPENKAI2",{48,34,600,84},brand,RGB(250,246,236),DT_LEFT|DT_SINGLELINE|DT_VCENTER);
-            write(L"MATCH CARD",{W-400,44,W-48,76},small,RGB(214,228,250),DT_RIGHT|DT_SINGLELINE|DT_VCENTER,false);
+            write(L"MATCH CARD",{W-400,44,W-48,76},captionFace,RGB(214,228,250),DT_RIGHT|DT_SINGLELINE|DT_VCENTER,false);
             const auto initial=[](const std::wstring& name){return name.empty() ? std::wstring(L"?") : std::wstring(1,wchar_t(std::towupper(name.front())));};
             write(initial(you),{300-104,268-104,300+104,268+104},letter,RGB(255,255,255),DT_CENTER|DT_SINGLELINE|DT_VCENTER);
             write(initial(them),{900-104,268-104,900+104,268+104},letter,RGB(255,255,255),DT_CENTER|DT_SINGLELINE|DT_VCENTER);
@@ -10887,7 +10922,7 @@ struct Window {
                 }
             }
             write(when,{W-360,500,W-80,580},line,RGB(214,228,250),DT_RIGHT|DT_SINGLELINE|DT_VCENTER,false);
-            for (const HFONT font:{brand,names,versus,letter,line,small}) DeleteObject(font);
+            for (const HFONT font:{brand,names,versus,letter,line,captionFace}) DeleteObject(font);
             g.ReleaseHDC(dc);
         }
         UINT count=0,size=0;
@@ -12380,7 +12415,9 @@ struct Window {
         if (focus) xmbFocus(dc,r,float(p(10)));
     }
     void paintMods(HDC dc, int h, int content) {
-        const int right = contentLeft + content, panelBottom = h - 64;
+        const int right = contentLeft + content, panelBottom = h - 200, presets = h - 188;
+        waveSection(dc,presets,h-24,content,L"Mod profiles",L"Save the current load order and enabled mods, or apply a saved profile.");
+        editFrame(dc,ModProfileName);
         const auto index=selectedModIndex();
         const auto mod=index>=0 && size_t(index)<modList.size() ? &modList[size_t(index)] : nullptr;
         const auto count=std::to_wstring(modRows.size())+L" of "+std::to_wstring(modList.size())+L" mods";
@@ -15138,6 +15175,83 @@ struct Window {
             add(L"Nothing yet: import into it or add files to its folder", std::nullopt);
         refreshEnabled();
     }
+    void fillModProfiles(int choice) {
+        const auto combo=controls.at(ModProfileChoice);
+        SendMessageW(combo,CB_RESETCONTENT,0,0);
+        SendMessageW(combo,CB_ADDSTRING,0,LPARAM(L"Vanilla (all mods off)"));
+        for (const auto &profile : settings.modProfiles) {
+            const auto name=wide(profile.name);
+            SendMessageW(combo,CB_ADDSTRING,0,LPARAM(name.c_str()));
+        }
+        SendMessageW(combo,CB_SETCURSEL,choice,0);
+    }
+
+    void editModProfiles(int action) {
+        if (busy() || running()) return;
+        const int choice=selected(ModProfileChoice);
+        if (choice<0 || size_t(choice)>settings.modProfiles.size()) return;
+        const auto folder=mods::default_mods_directory();
+        if (action==ModProfileApply) {
+            auto installed=mods::scan_mods(folder);
+            const mods::ModProfile vanilla{"Vanilla",{}};
+            const auto &profile=choice ? settings.modProfiles[size_t(choice-1)] : vanilla;
+            const auto missing=mods::apply_mod_profile(installed,profile);
+            mods::save_load_order(folder,installed);
+            refreshMods();
+            status=wide(profile.name)+L" applied.";
+            if (missing)
+                status+=L" "+std::to_wstring(missing)+(missing==1 ? L" enabled mod is missing." : L" enabled mods are missing.");
+        } else {
+            auto next=settings;
+            int keep=choice;
+            if (action==ModProfileRemove) {
+                if (!choice) return;
+                const auto name=wide(next.modProfiles[size_t(choice-1)].name);
+                if (MessageBoxW(hwnd,(L"Delete the mod profile “"+name+L"”?").c_str(),L"Delete mod profile",
+                                MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES) return;
+                next.modProfiles.erase(next.modProfiles.begin()+(choice-1));
+                keep=std::min(choice,int(next.modProfiles.size()));
+                status=L"Mod profile deleted.";
+            } else {
+                mods::ModProfile profile;
+                profile.name=utf8(trimmed(textOf(ModProfileName)));
+                if (profile.name.empty() || searchText(wide(profile.name))==L"vanilla (all mods off)") {
+                    status=L"Choose a name for this mod profile.";
+                    error=true;
+                    focusControl(ModProfileName);
+                    return;
+                }
+                const auto installed=mods::scan_mods(folder);
+                if (installed.size()>mods::ModProfile::max_entries)
+                    throw std::runtime_error("The current mod list is too large to save as a profile");
+                for (const auto &mod : installed) profile.entries.push_back({mod.id,mod.enabled});
+                const auto previous=std::find_if(next.modProfiles.begin(),next.modProfiles.end(),[&](const auto &saved) {
+                    return searchText(wide(saved.name))==searchText(wide(profile.name));
+                });
+                if (previous==next.modProfiles.end()) {
+                    if (next.modProfiles.size()>=mods::ModProfile::max_profiles)
+                        throw std::runtime_error("Delete a mod profile to make room for a new one");
+                    next.modProfiles.push_back(std::move(profile));
+                    keep=int(next.modProfiles.size());
+                } else {
+                    if (MessageBoxW(hwnd,L"Replace this profile with the current load order?",L"Replace mod profile",
+                                    MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES) return;
+                    keep=int(previous-next.modProfiles.begin())+1;
+                    *previous=std::move(profile);
+                }
+                status=L"Current load order saved.";
+            }
+            write_settings(settings_path(),next);
+            settings=std::move(next);
+            fillModProfiles(keep);
+            SetWindowTextW(controls[ModProfileName],L"");
+        }
+        error=false;
+        refreshEnabled();
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
+    }
+
     void refreshMods(int select = -1) {
         const auto keep=selectedModIndex();
         if (keep>=0 && size_t(keep)<modList.size()) modFocus=modList[size_t(keep)].folder;
@@ -16088,6 +16202,10 @@ struct Window {
             throw std::runtime_error("Cannot start the game process");
         CloseHandle(process.hThread);
         child = process.hProcess;
+        if (settings.feature("clean_feed")) {
+            clearVisibleToasts();
+            removeTray();
+        }
         gameGuideGame=childGame;
         childStarted = std::chrono::steady_clock::now();
         sessionStarted=std::time(nullptr);
@@ -17579,6 +17697,7 @@ struct Window {
         } catch (const std::exception &problem) { guideStatus=wide(problem.what()); }
     }
     void openGuide(GuideTab tab,HWND game=nullptr,HWND sourceWindow=nullptr) {
+        if (game && settings.feature("clean_feed")) return;
         syncProfileInbox();
         gameGuideOpen=game!=nullptr;
         guideGameWindow=game;
@@ -17631,7 +17750,7 @@ struct Window {
     void pollGuide() {
         const auto game=foregroundGame();
         const bool inGuide=guide.contains(GetForegroundWindow());
-        const bool active=game || (inGuide && gameGuideOpen);
+        const bool active=!settings.feature("clean_feed") && (game || (inGuide && gameGuideOpen));
         if (active && !guideHotkey) guideHotkey=RegisterHotKey(hwnd,guideShortcut,MOD_CONTROL|MOD_SHIFT|MOD_NOREPEAT,'G')!=FALSE;
         else if (!active && guideHotkey) { UnregisterHotKey(hwnd,guideShortcut);guideHotkey=false; }
         if (gameGuideOpen && guide.visible() && !active) guide.close();
@@ -18269,13 +18388,14 @@ struct Window {
         }
         ++unreadToasts;
         if (controls.count(OpenNotifications)) InvalidateRect(controls[OpenNotifications],nullptr,FALSE);
-        if (popupsPaused || !popup || waitingToasts.size()>=12) return true;
+        if ((running() && settings.feature("clean_feed")) || popupsPaused || !popup || waitingToasts.size()>=12) return true;
         waitingToasts.push_back({kind,title,message,++nextToastId});
         if (!toastInterval) toastTick=motionTicks();
         toastCadence(16);
         return true;
     }
     void animateToast() {
+        if (running() && settings.feature("clean_feed")) {clearVisibleToasts();return;}
         const auto preview=[](const Toast& toast){return toast.preview;};
         if ((std::any_of(toasts.begin(),toasts.end(),preview) || std::any_of(waitingToasts.begin(),waitingToasts.end(),preview)) &&
             !hasDeveloperSession()) {
@@ -18422,7 +18542,7 @@ struct Window {
         const auto profile=activeProfile();const auto style=profile ? profileStyle(profile->id) : nullptr;
         const bool popup=!style || (style->notifications && style->availability!=2);
         const bool foreground=appActive && !IsIconic(hwnd) && IsWindowVisible(hwnd);
-        if (!showToast(title,message,toastKindFor(title),popup && foreground,peer) || popupsPaused || !popup || foreground) return;
+        if (!showToast(title,message,toastKindFor(title),popup && foreground,peer) || (running() && settings.feature("clean_feed")) || popupsPaused || !popup || foreground) return;
         NOTIFYICONDATAW data{};
         data.cbSize = sizeof data;
         data.hWnd = hwnd;
@@ -21273,6 +21393,14 @@ struct Window {
             layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
+        if (id==ModProfileChoice && notification==CBN_SELCHANGE) {
+            refreshEnabled();
+            return;
+        }
+        if ((id==ModProfileSave || id==ModProfileApply || id==ModProfileRemove) && notification==BN_CLICKED) {
+            editModProfiles(id);
+            return;
+        }
         if (id==ClearModSearch && notification==BN_CLICKED) {
             SendMessageW(controls[ModScope],CB_SETCURSEL,0,0);
             rememberView(&Settings::Views::mods,ModScope);
@@ -23469,6 +23597,9 @@ int run_window(const LaunchDiscs &discs,unsigned guideProcess) {
             if (state.routeWheelToControl(message.wParam,message.lParam)) continue;
         }
         const bool keyDown=message.message==WM_KEYDOWN || message.message==WM_SYSKEYDOWN;
+        if (message.message==WM_LBUTTONDOWN || message.message==WM_RBUTTONDOWN ||
+            (keyDown && (GetKeyState(int(message.wParam)) & 0x8000)))
+            state.useControllerHints(false);
         if (!state.playerCardId.empty()) {
             if (keyDown && message.wParam==VK_ESCAPE) {
                 SendMessageW(hwnd,WM_COMMAND,MAKEWPARAM(CardClose,BN_CLICKED),0);

@@ -191,6 +191,16 @@ int main() {
         const auto enabled = enabled_mod_folders(mods);
         require(enabled.size() == 2 && enabled[0].filename() == "Small" && enabled[1].filename() == "Big",
                 "The load order or enabled flags were not kept");
+        auto profileOrder = scan_mods(mods);
+        const ModProfile saved{"Roster",{{"Big",true},{"Missing",true},{"Bad",false}}};
+        require(valid_mod_profile(saved) && apply_mod_profile(profileOrder,saved)==1 &&
+                profileOrder[0].id=="Big" && profileOrder[0].enabled &&
+                profileOrder[1].id=="Bad" && !profileOrder[1].enabled &&
+                profileOrder[2].id=="Small" && !profileOrder[2].enabled,
+                "Applying a profile must restore its order, report missing enabled mods and disable unlisted mods");
+        const ModProfile vanilla{"Vanilla",{}};
+        require(apply_mod_profile(profileOrder,vanilla)==0 && std::none_of(profileOrder.begin(),profileOrder.end(),
+                [](const ModInfo &mod){return mod.enabled;}),"Vanilla did not disable every mod");
         const auto created = create_mod(mods, "Goku SSJ4!", "Me", "Test");
         require(created.filename() == "Goku_SSJ4" && scan_mods(mods).back().name == "Goku SSJ4!",
                 "A created mod was not added to the load order");
