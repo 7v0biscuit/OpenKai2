@@ -9154,13 +9154,19 @@ struct Window {
     }
     void challengeRowPaint(HDC dc,int top,int content,const achievements::Challenge &challenge,unsigned value,bool done,COLORREF tone) {
         const int right=contentLeft+content,cy=top+challengeRow/2;
-        ellipse(dc,p(contentLeft+40),p(cy),p(11),done ? tone : mix(panel,border,140));
-        if(!done)ellipse(dc,p(contentLeft+40),p(cy),p(9),mix(panel,RGB(0,0,0),40));
+        if (waveStyle()) xmbStatusDisc(dc,contentLeft+40,cy,11,done,tone);
+        else {
+            ellipse(dc,p(contentLeft+40),p(cy),p(11),done ? tone : mix(panel,border,140));
+            if(!done)ellipse(dc,p(contentLeft+40),p(cy),p(9),mix(panel,RGB(0,0,0),40));
+        }
         text(dc,wide(challenge.title),contentLeft+64,top+4,content-330,22,fonts.strong,done ? ink : mix(ink,muted,120),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         text(dc,wide(challenge.description),contentLeft+64,top+25,content-330,18,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        const RECT track{p(right-250),p(top+30),p(right-130),p(top+35)};
-        box(dc,track,mix(panel,RGB(0,0,0),60),mix(panel,border,120),2);
-        if(challenge.goal)box(dc,{track.left,track.top,track.left+LONG((track.right-track.left)*double(std::min(value,challenge.goal))/double(challenge.goal)),track.bottom},tone,tone,2);
+        if (waveStyle()) xmbProgress(dc,right-250,top+30,120,5,challenge.goal ? double(std::min(value,challenge.goal))/double(challenge.goal) : 0.0,tone,pageEnter(120));
+        else {
+            const RECT track{p(right-250),p(top+30),p(right-130),p(top+35)};
+            box(dc,track,mix(panel,RGB(0,0,0),60),mix(panel,border,120),2);
+            if(challenge.goal)box(dc,{track.left,track.top,track.left+LONG((track.right-track.left)*double(std::min(value,challenge.goal))/double(challenge.goal)),track.bottom},tone,tone,2);
+        }
         text(dc,done ? std::wstring(L"Complete") : challengeAmount(challenge,value),right-250,top+6,120,20,fonts.caption,done ? green : faint,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
         text(dc,L"+"+std::to_wstring(challenge.reward)+L" XP",right-120,top+6,96,22,fonts.strong,done ? tone : muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
     }
@@ -9216,9 +9222,12 @@ struct Window {
         heading(dc,wide(achievements::game_name(achievementGame))+L" achievements",contentLeft+24,140,content-280);
         text(dc,std::to_wstring(earned)+L" of "+std::to_wstring(nativeAchievementCount())+L" unlocked \u00b7 "+std::to_wstring(points)+L" of "+std::to_wstring(total)+L" points",
              contentLeft+24,174,content-48,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        const RECT track{p(contentLeft+24),p(198),p(right-24),p(206)};
-        box(dc,track,mix(panel,RGB(0,0,0),60),mix(panel,border,120),4);
-        if(total)box(dc,{track.left,track.top,track.left+LONG((track.right-track.left)*double(points)/double(total)),track.bottom},gold,gold,4);
+        if (waveStyle()) xmbProgress(dc,contentLeft+24,198,content-48,8,total ? double(points)/double(total) : 0.0,gold,pageEnter(80));
+        else {
+            const RECT track{p(contentLeft+24),p(198),p(right-24),p(206)};
+            box(dc,track,mix(panel,RGB(0,0,0),60),mix(panel,border,120),4);
+            if(total)box(dc,{track.left,track.top,track.left+LONG((track.right-track.left)*double(points)/double(total)),track.bottom},gold,gold,4);
+        }
         if(main && settings.achievementsPaused)
             text(dc,L"Paused: Unlock all changed your memory card. Restore a backup from before Unlock all, or delete the Budokai 2 save, to earn achievements again.",
                  contentLeft+24,212,content-48,18,fonts.caption,red,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -9407,24 +9416,60 @@ struct Window {
             if (time.seconds) text(dc,durationText(time.seconds),right-150,y+10,150,30,fonts.strong,ink,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
             if (tracked>0 && time.seconds>0)
                 text(dc,std::to_wstring(int(std::lround(100.0*double(time.seconds)/double(tracked))))+L"% of your time",right-200,y+38,200,20,fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
-            const int track=width-68,barY=y+64;
-            box(dc,pixels({textLeft,barY,track,6}),mix(panel,RGB(0,0,0),70),mix(panel,border,60),3);
-            if (time.seconds>0 && longest>0) {
-                const double grow=waveStyle() ? pageEnter(60.0*double(index)) : enter;
-                const int span=std::max(6,int(double(track)*double(time.seconds)/double(longest)*grow));
-                using namespace Gdiplus;
-                SmoothArt art(dc,pixels({textLeft,barY-4,span,14}),false,p(6));auto& g=art.g();
-                const RECT bar=pixels({textLeft,barY,span,6});
-                GraphicsPath shape;roundedShape(shape,float(bar.left),float(bar.top),float(bar.right-bar.left),float(bar.bottom-bar.top),float(bar.bottom-bar.top));
-                const COLORREF light=mix(tone,RGB(255,255,255),120);
-                LinearGradientBrush fillBrush(PointF(float(bar.left)-1,0),PointF(float(bar.right)+1,0),
-                    Color(230,GetRValue(tone),GetGValue(tone),GetBValue(tone)),Color(255,GetRValue(light),GetGValue(light),GetBValue(light)));
-                g.FillPath(&fillBrush,&shape);
-                GraphicsPath glow;glow.AddEllipse(float(bar.right)-float(p(10)),float(bar.top)-float(p(5)),float(p(14)),float(p(16)));
-                PathGradientBrush halo(&glow);halo.SetCenterColor(Color(150,GetRValue(light),GetGValue(light),GetBValue(light)));
-                int edges=1;Color clear(0,GetRValue(light),GetGValue(light),GetBValue(light));halo.SetSurroundColors(&clear,&edges);
-                g.FillPath(&halo,&glow);
+            const double grow=waveStyle() ? pageEnter(60.0*double(index)) : enter;
+            xmbProgress(dc,textLeft,y+64,width-68,6,longest>0 ? double(time.seconds)/double(longest) : 0.0,tone,grow);
+        }
+    }
+    // A slim glass track with a lit fill that grows in and a glow at its leading end, logical coordinates.
+    void xmbProgress(HDC dc,int left,int top,int width,int height,double fraction,COLORREF tone,double grow=1.0) {
+        if (width<=0 || height<=0) return;
+        using namespace Gdiplus;
+        fraction=std::clamp(fraction,0.0,1.0)*std::clamp(grow,0.0,1.0);
+        const RECT track=pixels({left,top,width,height});
+        {
+            SmoothArt art(dc,track,false,p(2));auto& g=art.g();
+            GraphicsPath shape;roundedShape(shape,float(track.left)+.5f,float(track.top)+.5f,float(track.right-track.left)-1.f,float(track.bottom-track.top)-1.f,float(track.bottom-track.top)-1.f);
+            SolidBrush well(Color(120,2,6,20));g.FillPath(&well,&shape);
+            Pen rim(Color(50,200,224,255),1.f);g.DrawPath(&rim,&shape);
+        }
+        if (fraction<=0.0) return;
+        const int span=std::max(height,int(std::lround(double(width)*fraction)));
+        SmoothArt art(dc,pixels({left,top-4,span,height+8}),false,p(8));auto& g=art.g();
+        const RECT bar=pixels({left,top,span,height});
+        GraphicsPath shape;roundedShape(shape,float(bar.left),float(bar.top),float(bar.right-bar.left),float(bar.bottom-bar.top),float(bar.bottom-bar.top));
+        const COLORREF light=mix(tone,RGB(255,255,255),120);
+        LinearGradientBrush fillBrush(PointF(float(bar.left)-1,0),PointF(float(bar.right)+1,0),
+            Color(230,GetRValue(tone),GetGValue(tone),GetBValue(tone)),Color(255,GetRValue(light),GetGValue(light),GetBValue(light)));
+        g.FillPath(&fillBrush,&shape);
+        const float glowHeight=float(bar.bottom-bar.top)+float(p(10));
+        GraphicsPath glow;glow.AddEllipse(float(bar.right)-float(p(10)),(float(bar.top)+float(bar.bottom))*.5f-glowHeight*.5f,float(p(14)),glowHeight);
+        PathGradientBrush halo(&glow);halo.SetCenterColor(Color(150,GetRValue(light),GetGValue(light),GetBValue(light)));
+        int edges=1;Color clear(0,GetRValue(light),GetGValue(light),GetBValue(light));halo.SetSurroundColors(&clear,&edges);
+        g.FillPath(&halo,&glow);
+    }
+    // A round status mark: a lit disc with a tick when done, otherwise a faint glass ring.
+    void xmbStatusDisc(HDC dc,int cx,int cy,int radius,bool done,COLORREF tone) {
+        using namespace Gdiplus;
+        const RECT area{p(cx-radius-6),p(cy-radius-6),p(cx+radius+6),p(cy+radius+6)};
+        SmoothArt art(dc,area,false);auto& g=art.g();
+        const float x=float(p(cx)),y=float(p(cy)),r=float(p(radius));
+        if (done) {
+            for (int k=3;k>=1;--k) {
+                const float spread=float(p(k*2));
+                SolidBrush halo(Color(22,GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+                g.FillEllipse(&halo,x-r-spread,y-r-spread,(r+spread)*2,(r+spread)*2);
             }
+            const auto top=mix(tone,RGB(255,255,255),80),low=mix(tone,RGB(10,8,24),110);
+            LinearGradientBrush disc(PointF(0,y-r),PointF(0,y+r),drawingColor(top),drawingColor(low));
+            g.FillEllipse(&disc,x-r,y-r,r*2,r*2);
+            Pen rim(Color(150,255,255,255),1.f);g.DrawEllipse(&rim,x-r+.5f,y-r+.5f,r*2-1.f,r*2-1.f);
+            Pen tick(Color(250,24,18,40),std::max(1.5f,r*.2f));tick.SetStartCap(LineCapRound);tick.SetEndCap(LineCapRound);tick.SetLineJoin(LineJoinRound);
+            const PointF marks[]{{x-r*.42f,y+r*.02f},{x-r*.1f,y+r*.34f},{x+r*.45f,y-r*.3f}};
+            g.DrawLines(&tick,marks,3);
+        } else {
+            SolidBrush well(Color(110,2,6,20));g.FillEllipse(&well,x-r,y-r,r*2,r*2);
+            LinearGradientBrush rimLight(PointF(0,y-r-1),PointF(0,y+r+1),Color(130,210,228,255),Color(40,120,170,230));
+            Pen rim(&rimLight,1.f);g.DrawEllipse(&rim,x-r+.5f,y-r+.5f,r*2-1.f,r*2-1.f);
         }
     }
     void paintPlay(HDC dc,int content) {
