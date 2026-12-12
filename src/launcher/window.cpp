@@ -8527,7 +8527,7 @@ struct Window {
             L"Compare playtime and sessions across all five titles."};
         static_assert(std::size(subtitles)==std::size(pageTitles));
         const RECT tile{p(contentLeft),p(28),p(contentLeft+40),p(68)};
-        const int icon=page==achievementsPage ? OpenAchievements : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
+        const int icon=page==achievementsPage ? OpenAchievements : page==playStatsPage ? HistoryIcon : page==appearancePage ? PaletteIcon : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
             PlayTab+(page==controlsPage || page==savesPage ? page : navigationPage());
         const double enter=waveStyle() ? pageEnter() : 1.0,later=waveStyle() ? pageEnter(90.0) : 1.0;
         if(waveStyle()) {
@@ -12331,6 +12331,7 @@ struct Window {
         }
         return panel;
     }
+    static constexpr int HistoryIcon=-201,PaletteIcon=-202;
     static void iconShape(Gdiplus::Graphics& g,int id,Gdiplus::Color color) {
         Gdiplus::Pen pen(color,1.7f);pen.SetLineJoin(Gdiplus::LineJoinRound);
         pen.SetStartCap(Gdiplus::LineCapRound);pen.SetEndCap(Gdiplus::LineCapRound);
@@ -12341,7 +12342,18 @@ struct Window {
             bell.AddBezier(12.f,5.f,19.f,5.f,17.f,14.f,19.f,17.f);bell.AddLine(19.f,17.f,5.f,17.f);
             g.DrawPath(&pen,&bell);line(10,21,14,21);line(12,2,12,5);
         } else if(id==HomeProfile) {g.DrawEllipse(&pen,8.f,3.f,8.f,8.f);g.DrawArc(&pen,4.f,12.f,16.f,16.f,180.f,180.f);}
-        else if(id==OpenHelp){g.DrawEllipse(&pen,2.f,2.f,18.f,18.f);line(10,14,10,15);g.DrawArc(&pen,7.f,5.f,7.f,7.f,190.f,240.f);}
+        else if(id==OpenHelp){g.DrawEllipse(&pen,3.f,3.f,18.f,18.f);line(11,15,11,16);g.DrawArc(&pen,8.f,6.f,7.f,7.f,190.f,240.f);}
+        else if(id==HistoryIcon){
+            g.DrawArc(&pen,3.f,3.f,18.f,18.f,200.f,300.f);line(3.5f,8.9f,2.2f,5.4f);line(3.5f,8.9f,7.f,8.1f);
+            line(12,7.5f,12,12);line(12,12,15,14);
+        }
+        else if(id==PaletteIcon){
+            Gdiplus::GraphicsPath palette;palette.AddBezier(12.f,3.f,4.f,3.f,2.f,10.f,3.f,14.f);
+            palette.AddBezier(3.f,14.f,4.f,19.f,9.f,21.f,12.f,21.f);palette.AddBezier(12.f,21.f,14.f,21.f,14.5f,19.f,13.5f,17.5f);
+            palette.AddBezier(13.5f,17.5f,12.5f,16.f,13.5f,14.5f,15.5f,14.5f);palette.AddBezier(15.5f,14.5f,19.f,14.5f,21.f,13.f,21.f,10.f);
+            palette.AddBezier(21.f,10.f,21.f,6.f,17.f,3.f,12.f,3.f);g.DrawPath(&pen,&palette);
+            g.FillEllipse(&brush,6.f,10.f,3.f,3.f);g.FillEllipse(&brush,9.f,6.f,3.f,3.f);g.FillEllipse(&brush,14.f,6.5f,3.f,3.f);
+        }
         else if(id==FindAction){g.DrawEllipse(&pen,3.f,3.f,12.f,12.f);line(14,14,21,21);}
         else if(id==OpenGuide){
             Gdiplus::GraphicsPath bubble;bubble.AddArc(3.f,4.f,6.f,6.f,180.f,90.f);bubble.AddArc(15.f,4.f,6.f,6.f,270.f,90.f);
