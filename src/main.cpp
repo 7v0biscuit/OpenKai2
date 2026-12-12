@@ -152,6 +152,25 @@ void usage() {
 }
 
 int main(int argc, char* argv[]) {
+#ifdef _WIN32
+    // The single-file launcher extracts into a temporary folder. Use its outer path
+    // so the marker and data travel with the executable on a removable drive.
+    if (!openkai2::recomplauncher_data()) {
+        std::wstring module(32768,L'\0');
+        const auto size=GetModuleFileNameW(nullptr,module.data(),DWORD(module.size()));
+        if (size && size<module.size()) {
+            module.resize(size);
+            const auto* outer=_wgetenv(L"OPENKAI2_PORTABLE_PATH");
+            const auto directory=std::filesystem::path(outer && *outer ? outer : module.c_str()).parent_path();
+            std::error_code ignored;
+            if (std::filesystem::is_regular_file(directory/L"OpenKai2.portable",ignored)) {
+                const auto path=directory/L"OpenKai2-data";
+                _wputenv_s(L"RECOMPLAUNCHER_DATA",path.c_str());
+                SetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA",path.c_str());
+            }
+        }
+    }
+#endif
     openkai2::StartupLog log;
     bool interactive=false, restart=false;
     try {

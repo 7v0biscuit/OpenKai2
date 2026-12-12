@@ -44,6 +44,7 @@ public:
     void open_tab(GuideTab tab) { if (hwnd_) switch_to(tab); }
     // Sky colours from the XMB home (top, middle, horizon) so the Guide shares its backdrop.
     void set_sky(COLORREF top, COLORREF middle, COLORREF horizon);
+    void set_motion(bool enabled);
     void open_conversation(std::string peer);
     void cycle(int direction) { switch_to(GuideTab((int(tab_)+direction+guide_tab_count)%guide_tab_count)); SetFocus(item(100+int(tab_))); }
     void activate_row();
@@ -93,6 +94,7 @@ private:
     Cadence cadence_;
     Portrait portrait_;
     unsigned requestedRate_=0, displayRate_=0;
+    bool motion_=true;
     HMONITOR display_{};
     bool active_=false;
     ULONGLONG animationAt_=0, animationStarted_=0;

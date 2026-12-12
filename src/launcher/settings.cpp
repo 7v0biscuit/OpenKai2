@@ -112,6 +112,13 @@ void validate_settings(const Settings &s) {
     if (s.launcherTheme >= theme_count || s.launcherAccent >= accent_count || s.startPage > 1 || s.lastPage >= tab_count || s.launcherInterface > 1 || s.waveSky > 11 || s.waveBallStars < 1 || s.waveBallStars > 7 || s.launcherClock > 3 || s.waveRibbons > 4 || s.waveTemplate >= ui::waveTemplates.size() ||
         !valid_tab_order(s.tabOrder, s.hiddenTabs) || !valid_custom_colors(s.launcherColors))
         throw std::runtime_error("Invalid launcher appearance settings");
+    for (const auto& cover : s.gameCovers)
+        if (!cover.empty() && !speedrun::valid_image_file(cover))
+            throw std::runtime_error("Invalid game tile cover");
+    for (const auto& preset : s.controlPresets)
+        if (preset && !input::valid(*preset))
+            throw std::runtime_error("Invalid per-game control bindings");
+    if (s.backupInterval > 2) throw std::runtime_error("Invalid backup interval");
     std::set<std::string> profileIds;
     if (s.profileStyles.size() > 32) throw std::runtime_error("Too many profile appearances");
     for (const auto& style : s.profileStyles) {
@@ -269,6 +276,11 @@ Settings read_settings(const std::filesystem::path &file) {
         }
         else if (key == "game_cover")
             row >> std::quoted(s.gameCover);
+        else if (key == "game_tile_cover") {
+            unsigned game=0; std::string file;
+            if (row >> game >> std::quoted(file); row && game<s.gameCovers.size() && speedrun::valid_image_file(file))
+                s.gameCovers[game]=std::move(file);
+        }
         else if (key == "retroachievements")
             row >> std::quoted(s.raUser) >> std::quoted(s.raToken) >> s.raHardcore;
         else if (key == "achievements_paused")
@@ -282,6 +294,17 @@ Settings read_settings(const std::filesystem::path &file) {
         else if (key == "play_time") {
             row >> s.playSeconds >> s.lastPlayed >> s.sessions;
             if (s.playSeconds < 0 || s.lastPlayed < 0 || s.sessions < 0) s.playSeconds = s.lastPlayed = s.sessions = 0;
+        }
+        else if (key == "last_game") {
+            unsigned game;
+            if (row >> game && game<s.gameTime.size()) s.lastGame=game;
+        }
+        else if (key == "game_time") {
+            size_t game;
+            Settings::GameTime time;
+            if (row >> game >> time.seconds >> time.lastPlayed >> time.sessions &&
+                game<s.gameTime.size() && time.seconds>=0 && time.lastPlayed>=0 && time.sessions>=0)
+                s.gameTime[game]=time;
         }
         else if (key == "fps")
             row >> s.fps;
@@ -313,8 +336,12 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> s.cpuDifficulty;
         else if (key == "volume")
             row >> s.volume;
-        else if (key == "auto_backups")
+        else if (key == "auto_backups") {
             row >> s.autoBackups;
+            unsigned interval = 0;
+            if (row >> interval && interval <= 2)
+                s.backupInterval = interval;
+        }
         else if (key == "auto_updates")
             row >> s.autoUpdates;
         else if (key == "discord_presence")
@@ -383,6 +410,15 @@ Settings read_settings(const std::filesystem::path &file) {
             auto &target = key == "controls_keys" ? s.controls.keys : key == "controls_alternate" ? s.controls.alternate : s.controls.pad;
             for (auto &value : target)
                 row >> value;
+        }
+        else if (key == "game_controls") {
+            unsigned game=0;
+            input::Bindings preset;
+            row >> game;
+            for (auto* codes:{&preset.keys,&preset.alternate,&preset.pad})
+                for (auto& value:*codes) row >> value;
+            if (row && game<s.controlPresets.size() && input::valid(preset))
+                s.controlPresets[game]=preset;
         }
         else if (key == "graphics_profile") {
             unsigned profile = 0;
@@ -666,7 +702,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         << "\nantialiasing " << s.antialiasing << "\ntexture_filter " << s.textureFilter
         << "\nupscaler " << s.upscaler << "\naspect " << s.aspect << "\ninternal_scale " << s.internalScale << "\ngraphics_profile 2" << "\nhd_textures " << s.hdTextures << "\nmusic " << s.music << "\nvsync " << s.vsync
         << "\naudio " << s.audio << "\nvolume " << s.volume << "\ncpu_difficulty " << s.cpuDifficulty
-        << "\nauto_backups " << s.autoBackups << "\nauto_updates " << s.autoUpdates
+        << "\nauto_backups " << s.autoBackups << ' ' << s.backupInterval << "\nauto_updates " << s.autoUpdates
         << "\nupdate_channel " << s.updateChannel << "\nrenderer " << std::quoted(s.renderer)
         << "\ndiscord_presence " << s.discordPresence
         << "\ndiscord_launcher_activity " << s.discordLauncherActivity
@@ -692,6 +728,13 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
     }
     for (std::size_t i = 0; i < feature_count; ++i)
         if (s.features[i]) out << "\nfeature " << feature_switches[i].key << ' ' << s.features[i];
+    if (s.lastGame<s.gameTime.size()) out << "\nlast_game " << s.lastGame;
+    for (size_t game=0;game<s.gameTime.size();++game) {
+        const auto& time=s.gameTime[game];
+        if (time.sessions) out << "\ngame_time " << game << ' ' << time.seconds << ' ' << time.lastPlayed << ' ' << time.sessions;
+    }
+    for (size_t game=0;game<s.gameCovers.size();++game)
+        if (!s.gameCovers[game].empty()) out << "\ngame_tile_cover " << game << ' ' << std::quoted(s.gameCovers[game]);
     const auto &view=s.views;
     out << "\nlauncher_views " << view.players << ' ' << view.friends << ' ' << view.mods << ' '
         << view.saves << ' ' << view.backupOrder << ' ' << view.notifications;
@@ -715,6 +758,13 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         out << '\n' << name;
         for (int value : *values)
             out << ' ' << value;
+    }
+    for (size_t game=0;game<s.controlPresets.size();++game) {
+        const auto& preset=s.controlPresets[game];
+        if (!preset) continue;
+        out << "\ngame_controls " << game;
+        for (const auto* codes:{&preset->keys,&preset->alternate,&preset->pad})
+            for (int value:*codes) out << ' ' << value;
     }
     out << "\nfps_counter " << s.fpsCounter << "\noverlay " << s.overlayItems << ' ' << s.overlayCorner << ' '
         << s.overlaySize << ' ' << s.overlayBackground << ' ' << s.overlaySplits << "\noverlay_style "

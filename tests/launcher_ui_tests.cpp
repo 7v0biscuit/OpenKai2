@@ -1501,6 +1501,24 @@ int main(int argc,char** argv) {
                     require(game.launcherTheme==Settings{}.launcherTheme && game.launcherInterface==Settings{}.launcherInterface &&
                             game.fps==117 && game.onlineLobby==initial.onlineLobby && game.onlineProfiles==initial.onlineProfiles,
                             "Launcher reset changed game settings, profiles or the lobby");
+                    for (const auto key:{"reduce_motion","status_colors","high_contrast","seasonal_sky","profile_sky","text_size","coldboot"}) {
+                        const int control=3100+int(feature_index(key));
+                        choose(control,1);
+                        require(saved().feature(key)==1,"The launcher feature switch did not persist");
+                        command(undo);
+                        require(saved().feature(key)==0,"Undo did not restore the prior feature switch");
+                    }
+                    const int waveSpeed=3100+int(feature_index("wave_speed"));
+                    const auto slider=ctl(waveSpeed);
+                    require(SendMessageW(slider,TBM_GETPOS,0,0)==2,"Wave speed did not start at its default position");
+                    SendMessageW(slider,TBM_SETPOS,TRUE,4);
+                    SendMessageW(window,WM_HSCROLL,MAKEWPARAM(TB_THUMBTRACK,4),LPARAM(slider));
+                    require(saved().feature("wave_speed")==0,"Live preview wrote settings before the slider was released");
+                    SendMessageW(window,WM_HSCROLL,MAKEWPARAM(TB_ENDTRACK,0),LPARAM(slider));
+                    require(saved().feature("wave_speed")==2,"Wave speed did not persist on release");
+                    command(undo);
+                    require(saved().feature("wave_speed")==0 && SendMessageW(slider,TBM_GETPOS,0,0)==2,
+                            "Undo did not restore Wave speed and its slider");
                 } catch (...) {failure=std::current_exception();}
                 if (window) PostMessageW(window,WM_CLOSE,0,0);
             });

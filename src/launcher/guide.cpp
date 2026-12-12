@@ -810,6 +810,14 @@ void Guide::set_cadence(unsigned rate) {
     if (cadence_) cadence_(rate);
 }
 
+void Guide::set_motion(bool enabled) {
+    if (motion_==enabled) return;
+    motion_=enabled;
+    if (!enabled) animationSeconds_=0;
+    update_cadence();
+    if (hwnd_) RedrawWindow(hwnd_,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+}
+
 void Guide::update_cadence(bool displayChanged) {
     if (!hwnd_) return;
     const auto monitor=MonitorFromWindow(hwnd_,MONITOR_DEFAULTTONEAREST);
@@ -817,7 +825,7 @@ void Guide::update_cadence(bool displayChanged) {
         display_=monitor;
         displayRate_=ui::display_refresh(display_);
     }
-    const bool running=cadence_ && active_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
+    const bool running=motion_ && cadence_ && active_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
     if (!running) {
         markerSlot_=int(tab_);
         animationStarted_=0;

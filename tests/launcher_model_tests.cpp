@@ -263,10 +263,23 @@ int main() {
             preset.width=1920;preset.height=1080;preset.renderer="vulkan";preset.vsync=false;preset.highFrameRate=3;
             s.gamePresets[1]=preset;s.gamePresets[1].highFrameRate=0;
             s.gamePresets[2]=preset;s.displayGame=3;s.seenVersion="0.9.4";
+            s.backupInterval=2;
         }
+        s.controlPresets[2]=s.controls;
+        s.controlPresets[2]->keys[0]=70;
+        s.gameCovers[2]=std::string(64,'d')+".png";
         s.features[feature_index("game_backdrops")]=1;
         s.launcherInterface=1;s.waveSky=10;s.launcherClock=2;s.waveRibbons=1;s.gameCover="cover \"one\".png";s.raUser="Goku Son";s.raToken="tok\"en";s.raHardcore=true;s.achievementsPaused=true;s.playSeconds=98765;s.lastPlayed=1790000000;s.sessions=42;s.homeCategory=3;s.homeItems={1,0,2,0,1,4};s.profileStyles[0].nameEffect=34;s.profileStyles[0].link="https://www.twitch.tv/example";s.profileStyles[1].pictureFit=2;s.profileStyles[0].frame=15;s.profileStyles[0].backdrop=14;s.profileStyles[0].title=31;s.profileStyles[0].frameColor=11;s.profileStyles[0].featured=29;
         s.profileStyles[0].about="Main \"Kid\" Buu, loves rematches";s.profileStyles[0].region=4;s.profileStyles[0].playstyle=2;
+        auto played=s;
+        played.record_session(2,125,1790000100);
+        played.select_game(0);
+        played.record_session(0,3,1790000101);
+        require(played.continue_game()==2 && played.gameTime[2].seconds==125 &&
+                played.playSeconds==98890 && played.lastPlayed==1790000100,
+                "Continue must remember the previous game after navigating to another title");
+        s.gameTime=played.gameTime;
+        s.lastGame=played.lastGame;
         s.savedLooks.push_back({s.profileStyles[0].id,"Training palette",1,{15,11,14,3,0x1ffcc33u,34}});
         const auto lookCode=profile_look_code(s.savedLooks.front().style);
         const auto unpackedLook=parse_profile_look_code(lookCode);
@@ -321,8 +334,18 @@ int main() {
         require(read.displayGame==3 && read.seenVersion=="0.9.4" && read.gamePresets[2].saved && read.gamePresets[2].width==1920 && read.gamePresets[2].height==1080 &&
                 read.gamePresets[2].renderer=="vulkan" && !read.gamePresets[2].vsync && !read.gamePresets[0].saved &&
                 read.gamePresets[2].highFrameRate==3,"Per-game display presets did not round-trip");
+        require(read.controlPresets[2] && read.controlPresets[2]->keys[0]==70 && !read.controlPresets[1],
+                "Independent controls did not round-trip");
+        require(read.gameCovers[2]==s.gameCovers[2] && read.gameCovers[1].empty(),
+                "Independent tile art did not round-trip");
+        require(!read.autoBackups && read.backupInterval==2,"The backup interval and enabled flag did not round-trip independently");
+        require(read.continue_game()==2 && read.gameTime[2].seconds==125 && read.gameTime[2].sessions==1,
+                "The last game and per-game play time did not round-trip");
         auto perGame=read;
+        perGame.gameplay=3;
         perGame.features[feature_index("game_presets")]=1;
+        perGame.features[feature_index("game_controls")]=1;
+        const auto originalControls=perGame.controls.keys;
         const auto originalDisplay=perGame.display_preset();
         perGame.highFrameRate=4;
         perGame.select_game(1);
@@ -330,7 +353,9 @@ int main() {
                 "Switching to an older preset changed the current interpolation");
         perGame.select_game(2);
         require(perGame.highFrameRate==3 && perGame.gameplay==2,"The selected game did not receive its interpolation");
+        require(perGame.controls.keys[0]==70,"The selected game did not receive its bindings");
         perGame.select_game(3);
+        require(perGame.controls.keys==originalControls,"Returning to a game did not restore its controls");
         require(perGame.width==originalDisplay.width && perGame.height==originalDisplay.height && perGame.highFrameRate==4,
                 "Leaving a game did not keep its prior display choices");
         require(read.rivals.size()==1 && read.rivals[0].id==std::string(64,'c') && read.rivals[0].matches==4,"Rival match counts did not round-trip");
@@ -906,6 +931,17 @@ int main() {
                 "Restore did not recover original bytes");
         require(list_backups(backups).size() == 3,
                 "Imports/restores did not create recovery backups");
+        const auto daily=std::chrono::hours(24);
+        auto scheduledCopy=backup_card_if_due(card,backups,daily);
+        require(!scheduledCopy.empty() && backup_card_if_due(card,backups,daily).empty(),
+                "Daily backups should run once per interval");
+        for (int copy=0;copy<6;++copy) {
+            fs::last_write_time(scheduledCopy,fs::file_time_type::clock::now()-std::chrono::hours(24*(copy+2)));
+            scheduledCopy=backup_card_if_due(card,backups,daily);
+            require(!scheduledCopy.empty(),"An expired backup stopped the next snapshot");
+        }
+        require(list_backups(backups).size()==8 && fs::exists(archive),
+                "Scheduled backups must retain five snapshots and keep manual and recovery archives");
         auto damaged = bytes(archive);
         damaged[30 + std::string("BASLUS-20779/save.dat").size()] ^= 1;
         put(root / "damaged.zip", damaged);

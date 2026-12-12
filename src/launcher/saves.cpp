@@ -351,16 +351,43 @@ std::vector<fs::path> list_backups(const fs::path &backups) {
     });
     return result;
 }
-fs::path backup_card(const fs::path &card, const fs::path &backups) {
-    SessionLock session;
+namespace {
+fs::path create_backup(const fs::path &card, const fs::path &backups, const char *prefix) {
     const auto files = read_card(card);
     if (files.empty())
         return {};
     safe_parents(backups);
     fs::create_directories(backups);
-    auto path = backups / ("save-" + unique() + ".zip");
+    auto path = backups / (prefix + unique() + ".zip");
     write_zip(path, files);
     return path;
+}
+}
+fs::path backup_card(const fs::path &card, const fs::path &backups) {
+    SessionLock session;
+    return create_backup(card, backups, "save-");
+}
+fs::path backup_card_if_due(const fs::path &card, const fs::path &backups, std::chrono::hours interval) {
+    SessionLock session;
+    auto archives = list_backups(backups);
+    const auto prefix = fs::path("scheduled-").native();
+    archives.erase(std::remove_if(archives.begin(), archives.end(), [&](const fs::path &path) {
+        return path.filename().native().compare(0, prefix.size(), prefix) != 0;
+    }), archives.end());
+    const auto now = fs::file_time_type::clock::now();
+    if (!archives.empty()) {
+        const auto latest = fs::last_write_time(archives.front());
+        if (latest <= now && now - latest < interval)
+            return {};
+    }
+    const auto result = create_backup(card, backups, "scheduled-");
+    if (!result.empty()) {
+        for (size_t index = 4; index < archives.size(); ++index) {
+            std::error_code error;
+            fs::remove(archives[index], error);
+        }
+    }
+    return result;
 }
 namespace {
 void commit_card(const fs::path& card,const fs::path& backups,const SaveFiles& final) {

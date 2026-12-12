@@ -13,6 +13,7 @@ struct FeatureSwitch {
     const wchar_t *label, *terms, *hint;
     std::array<const wchar_t *, 4> options;
     unsigned count;
+    bool slider = false;
 };
 
 inline constexpr FeatureSwitch feature_switches[]{
@@ -35,8 +36,40 @@ inline constexpr FeatureSwitch feature_switches[]{
      L"After the launcher updates, show a notice once with a link to that version's notes.",
      {L"Shown", L"Hidden"}, 2},
     {"info_bar", L"INFO BAR", L"info bar battery power friends online status header clock",
-     L"Show how many friends are online and your battery level under the clock on the home screen.",
+     L"Show online friends and the connected controller’s battery status under the home clock.",
      {L"Shown", L"Hidden"}, 2},
+    {"reduce_motion", L"LAUNCHER MOTION", L"reduced motion animation static accessibility",
+     L"Keep launcher backgrounds and public portraits still, and turn off animated page transitions.",
+     {L"Animated", L"Reduced motion"}, 2},
+    {"status_colors", L"STATUS COLORS", L"color colour blind accessibility status palette contrast",
+     L"Use blue for available and amber for busy, with text labels in Friends.",
+     {L"Standard", L"Blue and amber"}, 2},
+    {"high_contrast", L"INTERFACE CONTRAST", L"text colors high contrast accessibility",
+     L"Darken the XMB sky and panels and lighten labels, separators and focus outlines.",
+     {L"Theme default", L"High contrast"}, 2},
+    {"seasonal_sky", L"SEASONAL SKY", L"snow fireworks december new year anniversary seasonal holidays",
+     L"Add light snow in December and fireworks on New Year's Day and the project's anniversary.",
+     {L"Off", L"On"}, 2},
+    {"profile_sky", L"PROFILE BANNER COLORS", L"match theme to profile card banner tint appearance",
+     L"Use the active profile's saved banner as the color palette for the launcher sky and panels.",
+     {L"Launcher theme", L"Match profile banner"}, 2},
+    {"wave_height", L"WAVE HEIGHT", L"wave height amplitude editor live preview",
+     L"Adjust the vertical sweep of the background strands.", {}, 5, true},
+    {"wave_speed", L"WAVE SPEED", L"wave speed animation editor live preview",
+     L"Adjust how fast the background strands drift.", {}, 5, true},
+    {"wave_glow", L"WAVE GLOW", L"wave glow brightness editor live preview",
+     L"Adjust how brightly the background strands glow.", {}, 5, true},
+    {"star_density", L"STAR DENSITY", L"star density particles editor live preview",
+     L"Adjust the number of stars in the background.", {}, 5, true},
+    {"game_controls", L"GAME CONTROL PRESETS", L"per game control presets keyboard controller bindings",
+     L"Remember separate keyboard and gamepad bindings for each game. The launcher loads them when you pick a game from Play.",
+     {L"Shared", L"Per game"}, 2},
+    {"text_size", L"INTERFACE TEXT SIZE", L"larger text font accessibility captions labels",
+     L"Enlarge launcher labels, menu controls and captions.",
+     {L"Standard", L"Larger"}, 2},
+    {"coldboot", L"STARTUP WAVE", L"coldboot startup intro chime wave",
+     L"Show a short wave animation and play a soft chime when the launcher opens. Press any button to skip.",
+     {L"Off", L"On"}, 2},
 };
 
 inline constexpr std::size_t feature_count = sizeof(feature_switches) / sizeof(feature_switches[0]);

@@ -26,6 +26,7 @@ struct Settings {
     unsigned hdTextures = 0;
     bool music = true;
     bool vsync = true, autoBackups = true;
+    unsigned backupInterval = 0;
     bool audio = true;
     unsigned volume = 100;
     unsigned cpuDifficulty = 0;
@@ -93,9 +94,16 @@ struct Settings {
             apply_display(gamePresets[game]);
             displayGame=game;
         }
+        if (feature("game_controls")==1 && gameplay!=game) {
+            controlPresets[gameplay]=controls;
+            for (auto& preset : controlPresets)
+                if (!preset) preset=controls;
+            controls=*controlPresets[game];
+        }
         gameplay=game;
     }
     input::Bindings controls;
+    std::array<std::optional<input::Bindings>,5> controlPresets;
     unsigned overlayItems = speedrun::overlay_defaults;
     unsigned overlayCorner = 0, overlaySize = 1, overlayBackground = 1, overlaySplits = 1;
     std::array<unsigned, speedrun::overlay_color_roles> overlayColors{0, 2, 3, 4};
@@ -157,9 +165,27 @@ struct Settings {
     unsigned waveBallStars = 4;
     unsigned launcherClock = 0, waveRibbons = 0, waveTemplate = 0;
     std::string raUser, raToken, gameCover;
+    std::array<std::string,5> gameCovers;
     bool raHardcore = false, achievementsPaused = false;
     int64_t achievementsPausedAt = 0;
     int64_t playSeconds = 0, lastPlayed = 0, sessions = 0;
+    static constexpr unsigned noLastGame=5;
+    unsigned lastGame=noLastGame;
+    struct GameTime {
+        int64_t seconds=0, lastPlayed=0, sessions=0;
+    };
+    std::array<GameTime,5> gameTime{};
+    unsigned continue_game() const {return lastGame<gameTime.size() ? lastGame : gameplay;}
+    void record_session(unsigned game,int64_t seconds,int64_t stamp) {
+        if (game>=gameTime.size() || seconds<5) return;
+        auto& time=gameTime[game];
+        time.seconds+=seconds;
+        time.lastPlayed=lastPlayed=stamp;
+        playSeconds+=seconds;
+        ++sessions;
+        ++time.sessions;
+        lastGame=game;
+    }
     unsigned homeCategory = 0;
     std::array<unsigned, 6> homeItems{};
     std::array<unsigned, tab_count> tabOrder = default_tab_order;

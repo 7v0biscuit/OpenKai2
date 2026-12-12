@@ -103,7 +103,7 @@ and 1.5, and Dragon Universe and the World Tournament in Budokai 3 and 2.5
 - **Launcher motion:** the animation clock follows the active display refresh
   rate up to 240 FPS. The launcher always animates while in the foreground
   and pauses when minimized or inactive. Windows animation settings and older
-  saved Reduced motion values do not disable launcher motion. The game
+  older Reduced motion values are separate from the current launcher switch. The game
   frame-rate setting is separate.
 - **Clock:** the Windows time format, 12-hour, 24-hour, or hidden.
 - **Dragon Ball emblem:** choose any of the seven numbered Dragon Balls, or hide the emblem. The selection applies across the Wave home layouts.
@@ -372,9 +372,34 @@ create additional game frames. AMD FSR 1 spatial upscaling is included; temporal
 FSR upscaling and frame generation are not included.
 
 Preferences are stored in `%LOCALAPPDATA%\OpenKai2\settings.ini`. They are
-shared by the installed and portable packages. Cancelling ISO selection leaves
+shared by the installed and portable packages by default. To make a self-contained
+Windows copy, put an empty file named `OpenKai2.portable` beside the executable.
+At the next launch, OpenKai2 stores profiles, settings, logs, disc caches and
+saves in an `OpenKai2-data` folder beside that file. The outer executable
+location also applies to the single-file portable package.
+Cancelling ISO selection leaves
 the current selection unchanged. Verification errors appear in the launcher;
 launcher activity is recorded separately in `logs\launcher.log`.
+
+In **Settings → Launcher**, use **Launcher motion** to steady the home screen,
+Guide artwork and animated portraits. **Interface contrast** brightens labels
+and edges against a darker sky. **Status colors** offers blue for available and
+amber for busy. **Profile banner colors** tints the launcher from the active
+profile's saved banner. Optional **Seasonal sky** adds December snow and
+fireworks on January 1 and October 20, the repository's anniversary.
+Turn on **Startup wave** for a short animated intro with a soft chime. Press
+any button to skip it.
+**Interface text size** enlarges launcher controls, labels and captions.
+Use **Wave height**, **Wave speed**, **Wave glow** and **Star density**
+to preview adjustments against the live background. Release a slider to save.
+Use **Game tile cover** to choose a game and import its cover independently.
+**Per-game controls** saves keyboard and controller bindings for each game or
+variant. The launcher applies them when you select that title in Play.
+
+Under **Saves → Automatic backups**, choose **Daily** or **Weekly** to retain
+five scheduled backups of the verified memory card. The launcher checks while
+it is open and idle and after play. Manual and recovery backups are kept
+separately from that limit.
 
 ## Save import and backups
 
@@ -652,6 +677,8 @@ recently cleared batch for the active profile, including links to conversations.
 Each notification filter remembers your selected alert and list position for the
 current launcher session.
 
+- Hold **F2** or the **right stick button** on an XMB game tile to see its play
+  time, last session and trophies.
 - **Ctrl+Page Up / Page Down:** move between visible dock tabs in your chosen order.
 - **Ctrl+Home / End:** scroll to the top or bottom; text fields keep their normal caret shortcuts.
 - **Ctrl+R** refreshes Saves, Mods, Online, or Achievements. On Updates, it checks for a new release.
