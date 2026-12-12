@@ -10481,6 +10481,14 @@ struct Window {
         if(emptySaveList()) {
             const int bottom=std::max(478,panelBottom-84),middle=(430+bottom)/2;
             const bool filtered = !trimmed(textOf(SaveSearch)).empty();
+            const auto headline=disc ? (filtered ? L"No matching items" : gameSaveList() ? L"No game saves yet" : L"No backups yet") : L"Choose your game disc";
+            const auto hint=disc ? (filtered ? L"Clear your search to see all saves and backups." : gameSaveList() ? L"Create a save in the game, or import an existing save above." : L"Back up your save before importing or unlocking content.")
+                                 : L"Verify your ISO on the Play page to manage saves.";
+            if (waveStyle()) {
+                xmbRowGlass(dc,pixels({contentLeft+20,430,content-40,bottom-430}),.45,false);
+                waveEmpty(dc,contentLeft+20,right-20,430,bottom,headline,hint,int(SavesTab));
+                return;
+            }
             box(dc,{p(contentLeft+20),p(430),p(right-20),p(bottom)},field,border,8);
             text(dc,disc ? (filtered ? L"No matching items" : gameSaveList() ? L"No game saves yet" : L"No backups yet") : L"Choose your game disc",contentLeft+36,middle-28,
                  content-72,24,fonts.strong,ink,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
@@ -10530,7 +10538,7 @@ struct Window {
             waveSection(dc,236,632,content,L"Load order",count+L" · Later mods take priority");
             if (modRows.empty())
                 waveEmpty(dc,contentLeft,right,328,528,modList.empty() ? L"No mods yet" : L"No matching mods",
-                          modList.empty() ? L"Create a mod below or install a package." : L"Clear the search or choose All mods.",false);
+                          modList.empty() ? L"Create a mod below or install a package." : L"Clear the search or choose All mods.",int(ModsTab));
             waveSection(dc,648,956,content,L"Package contents",selectedInfo);
             return;
         }
@@ -10549,7 +10557,7 @@ struct Window {
             const int bottom=std::max(350,panelBottom-64);
             waveEmpty(dc,contentLeft+20,contentLeft+20+half,294,bottom,
                       modList.empty() ? L"No mods yet" : L"No matching mods",
-                      modList.empty() ? L"Create a mod below or install a package." : L"Clear the search or choose All mods.",false);
+                      modList.empty() ? L"Create a mod below or install a package." : L"Clear the search or choose All mods.",int(ModsTab));
         }
 
     }
@@ -11365,11 +11373,29 @@ struct Window {
         if(!note.empty())text(dc,note,noteLeft,top+18,std::max(40,right-300-noteLeft),20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     void waveEmpty(HDC dc,int left,int right,int top,int bottom,const std::wstring& headline,const std::wstring& hint,bool icon) {
-        const int mid=(top+bottom)/2-12,centre=(left+right)/2;
-        const RECT ring{p(centre-18),p(mid-44),p(centre+18),p(mid-8)};
-        navigationIcon(dc,icon ? OnlineTab : HomeProfile,ring,muted,p(26));
-        text(dc,headline,left+20,mid,right-left-40,20,fonts.strong,muted,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        text(dc,hint,left+20,mid+22,right-left-40,18,fonts.caption,faint,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        waveEmpty(dc,left,right,top,bottom,headline,hint,icon ? int(OnlineTab) : int(HomeProfile));
+    }
+    // An empty list: the subject's icon on a faint glass disc with a soft halo, rising into place with the page.
+    void waveEmpty(HDC dc,int left,int right,int top,int bottom,const std::wstring& headline,const std::wstring& hint,int icon) {
+        const double enter=waveStyle() ? pageEnter(90) : 1.0;
+        const int lift=int(std::lround(10.0*(1.0-enter)));
+        const int mid=(top+bottom)/2-4+lift,centre=(left+right)/2,cy=mid-34;
+        if (waveStyle()) {
+            using namespace Gdiplus;
+            SmoothArt art(dc,{p(centre-44),p(cy-44),p(centre+44),p(cy+44)},false);auto& g=art.g();
+            const float x=float(p(centre)),y=float(p(cy)),r=float(p(24));
+            GraphicsPath halo;halo.AddEllipse(x-r*1.8f,y-r*1.8f,r*3.6f,r*3.6f);
+            PathGradientBrush light(&halo);light.SetCenterColor(Color(BYTE(40*enter),200,224,255));
+            Color clear(0,200,224,255);int one=1;light.SetSurroundColors(&clear,&one);
+            g.FillPath(&light,&halo);
+            LinearGradientBrush disc(PointF(0,y-r),PointF(0,y+r),Color(BYTE(60*enter),220,236,255),Color(BYTE(16*enter),220,236,255));
+            g.FillEllipse(&disc,x-r,y-r,r*2,r*2);
+            LinearGradientBrush rimLight(PointF(0,y-r-1),PointF(0,y+r+1),Color(BYTE(150*enter),220,236,255),Color(BYTE(40*enter),120,170,230));
+            Pen rim(&rimLight,1.f);g.DrawEllipse(&rim,x-r+.5f,y-r+.5f,r*2-1.f,r*2-1.f);
+        }
+        navigationIcon(dc,icon,{p(centre-13),p(cy-13),p(centre+13),p(cy+13)},waveStyle() ? mix(muted,ink,int(160*enter)) : muted,p(22));
+        text(dc,headline,left+20,mid,right-left-40,22,fonts.strong,waveStyle() ? mix(muted,ink,int(200*enter)) : muted,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,hint,left+20,mid+24,right-left-40,18,fonts.caption,waveStyle() ? muted : faint,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     void paintOnlineWave(HDC dc,int content,bool online) {
         const ui::OnlineLayout hub(content,contentLeft,onlineListHeight());
