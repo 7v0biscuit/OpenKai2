@@ -59,6 +59,15 @@ std::optional<unsigned> gameplay_named(const std::string &name) {
         if (name == names[i]) return i;
     return std::nullopt;
 }
+// Cuts text to a byte limit without splitting a UTF-8 character, and drops line breaks and other control characters.
+std::string clip_utf8(const std::string& value,size_t limit) {
+    std::string clean;
+    for (const unsigned char c : value) if (c>=32 && c!=127) clean.push_back(char(c));
+    if (clean.size()<=limit) return clean;
+    size_t end=limit;
+    while (end>0 && (static_cast<unsigned char>(clean[end])&0xC0)==0x80) --end;
+    return clean.substr(0,end);
+}
 std::filesystem::path settings_path() {
     return data_directory() / "settings.ini";
 }
@@ -207,6 +216,7 @@ Settings read_settings(const std::filesystem::path &file) {
     std::map<std::string,unsigned> profileAvailability;
     std::map<std::string,std::array<unsigned,3>> profileCards;
     std::map<std::string,int64_t> friendSeen;
+    std::map<std::string,std::pair<std::string,std::string>> friendNotes;
     std::map<std::string,bool> profileAlerts;
     std::map<std::string,unsigned> profileEffects;
     std::map<std::string,std::string> profileLinks;
@@ -549,6 +559,10 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> std::quoted(style.id) >> style.accent >> std::quoted(style.initials) >> std::quoted(style.tagline);
             s.profileStyles.push_back(std::move(style));
         }
+        else if (key == "online_friend_note") {
+            std::string owner,id,nickname,note;row >> owner >> id >> std::quoted(nickname) >> std::quoted(note);
+            if(!row.fail())friendNotes[owner+' '+id]={clip_utf8(nickname,Settings::friend_nickname_limit),clip_utf8(note,Settings::friend_note_limit)};
+        }
         else if (key == "online_friend_seen") {
             std::string owner,id;int64_t seen=0;row >> owner >> id >> seen;
             if(!row.fail() && seen>0)friendSeen[owner+' '+id]=seen;
@@ -670,6 +684,9 @@ Settings read_settings(const std::filesystem::path &file) {
         found->pictureFit=options.first;found->notifications=options.second;
     }
     for(auto& entry:s.onlineFriends)if(const auto seen=friendSeen.find(entry.owner+' '+entry.id);seen!=friendSeen.end())entry.seen=seen->second;
+    for(auto& entry:s.onlineFriends)if(const auto notes=friendNotes.find(entry.owner+' '+entry.id);notes!=friendNotes.end()) {
+        entry.nickname=notes->second.first;entry.note=notes->second.second;
+    }
     for(const auto& [id,more]:profileMore) {
         auto found=std::find_if(s.profileStyles.begin(),s.profileStyles.end(),[&](const auto& style){return style.id==id;});
         if(found==s.profileStyles.end()) {s.profileStyles.push_back({id,{},{},0,{},{}});found=std::prev(s.profileStyles.end());}
@@ -818,6 +835,10 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
     for (const auto &entry : s.onlineFriends)
         if (entry.seen > 0)
             out << "online_friend_seen " << entry.owner << ' ' << entry.id << ' ' << entry.seen << '\n';
+    for (const auto &entry : s.onlineFriends)
+        if (!entry.nickname.empty() || !entry.note.empty())
+            out << "online_friend_note " << entry.owner << ' ' << entry.id << ' ' << std::quoted(clip_utf8(entry.nickname,Settings::friend_nickname_limit))
+                << ' ' << std::quoted(clip_utf8(entry.note,Settings::friend_note_limit)) << '\n';
     out << "online_filters " << s.onlineRoomFilter << ' ' << s.onlinePlayerFilter << '\n';
     out << "home_friend_scope " << s.homeFriendScope << '\n';
     for (const auto& style : s.profileStyles) {

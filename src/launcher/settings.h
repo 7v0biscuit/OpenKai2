@@ -126,6 +126,8 @@ struct Settings {
     struct Friend {
         std::string owner, id, name;
         int64_t seen = 0;
+        // Private to this PC: never sent to the online service.
+        std::string nickname, note;
     };
     std::vector<Friend> onlineFriends, blockedPlayers, recentPlayers;
     // How many online matches each profile has played against each opponent.
@@ -196,6 +198,8 @@ struct Settings {
     std::array<unsigned, 6> homeItems{};
     std::array<unsigned, tab_count> tabOrder = default_tab_order;
     static constexpr size_t launcher_pin_limit=8;
+    // Byte limits for a friend's private nickname and note (UTF-8).
+    static constexpr size_t friend_nickname_limit=96, friend_note_limit=480;
     std::vector<unsigned> launcherPins;
     unsigned hiddenTabs = 0;
     // Keep each page's view choices without saving search text.
@@ -216,6 +220,7 @@ struct SplitAppearance {
 SplitAppearance split_appearance(const Settings& settings, const std::string& run, const std::filesystem::path& image_directory);
 
 std::filesystem::path settings_path();
+std::string clip_utf8(const std::string& value,size_t limit);
 std::optional<unsigned> gameplay_named(const std::string &name);
 std::filesystem::path textures_directory();
 Settings read_settings(const std::filesystem::path &file);

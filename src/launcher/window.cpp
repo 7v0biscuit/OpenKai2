@@ -386,7 +386,7 @@ enum Id {
     ThemePackSave = 3010, ThemePackLoad, ResetLauncher, CoverGameChoice,
     DiscHealthScan = 3070, DiscHealthB1, DiscHealthB2, DiscHealthB3, OpenPlayStats,
     ProfileShelf2 = 3080, ProfileShelf3, ProfileSeal,
-    WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset,
+    WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset, FriendNickname, FriendNote, FriendNoteSave, FriendNoteClear,
     FeatureSwitchFirst = 3100
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
@@ -1897,7 +1897,7 @@ struct Window {
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
         return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
-                        isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
+                        isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236+(friendNotesShown() ? friendNotesBlock : 0) : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
         scrollGliding=false;
@@ -5566,6 +5566,11 @@ struct Window {
         if(page!=playerPage){playerReturnPage=page==finderPage ? finderReturnPage : page;playerNavigation=navigationPage();}
         viewedPlayer=id;viewedName=name.empty() ? knownName(id) : name;
         if(viewedName.empty())viewedName="Player "+id.substr(0,8);
+        if(!controls.empty()) {
+            const auto entry=friendEntry(id);
+            SetWindowTextW(controls[FriendNickname],entry ? wide(entry->nickname).c_str() : L"");
+            SetWindowTextW(controls[FriendNote],entry ? wide(entry->note).c_str() : L"");
+        }
         page=playerPage;layout();refreshPlayerButtons();refreshEnabled();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
     }
     void refreshPlayerButtons() {
@@ -5590,6 +5595,11 @@ struct Window {
         int detailsWidth() const {return right-detailsLeft()-24;}
         static constexpr int panelsTop=374,actionsTop=634,panelsBottom=794;
     };
+    static constexpr int friendNotesTop=1226,friendNotesBlock=204;
+    bool friendNotesShown() const {
+        const auto profile=activeProfile();
+        return page==playerPage && profile && profile->id!=viewedPlayer && isFriend(viewedPlayer);
+    }
     PlayerProfileLayout playerProfileLayout(int content) const {
         return {contentLeft,contentLeft+content,contentLeft+(content-18)*46/100};
     }
@@ -5720,6 +5730,21 @@ struct Window {
         if (!badges.empty())
             paintBadges(dc,badges,(g.left+g.right)/2,914,content-48);
         paintShowcaseShelf(dc,g.left,1050,g.right,1210,shown.shared ? showcaseSpots(shown.card,cardTag && *cardTag==identity::Tag::developer) : std::vector<unsigned>{},own);
+        if (friendNotesShown()) paintFriendNotes(dc,g,content,trim);
+    }
+    // Your own nickname and note for a friend. They stay on this PC and are never shared.
+    void paintFriendNotes(HDC dc,const PlayerProfileLayout& g,int content,COLORREF trim) {
+        const int top=friendNotesTop,bottom=top+friendNotesBlock-24;
+        const double rise=waveStyle() ? pageEnter(120.0) : 1.0;
+        panelBox(dc,g.left,top,g.right,bottom);
+        heading(dc,L"Your notes",g.left+24,top+16,content/2);
+        const auto entry=friendEntry(viewedPlayer);
+        const bool saved=entry && (!entry->nickname.empty() || !entry->note.empty());
+        if (waveStyle()) xmbPill(dc,p(g.right-24),p(top+28),saved ? L"Saved" : L"Only you see these",saved ? green : sky);
+        else text(dc,saved ? L"Saved" : L"Only you see these",g.left+content/2,top+18,content/2-24,20,fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+        text(dc,L"NICKNAME",g.left+34,top+56,200,18,fonts.label,mix(trim,ink,176),DT_SINGLELINE|DT_NOPREFIX);
+        text(dc,L"NOTE",g.left+24+(content-48)*36/100+26,top+56,200,18,fonts.label,mix(trim,ink,176),DT_SINGLELINE|DT_NOPREFIX);
+        if (waveStyle()) xmbProgress(dc,g.left+24,top+50,int((content-48)*rise),2,1.0,mix(trim,ink,90),rise);
     }
     // The featured trophy first, then the two shelf spots; empty, locked and repeated spots drop out.
     static std::vector<unsigned> showcaseSpots(const online::Card& card,bool developer) {
@@ -7093,6 +7118,7 @@ struct Window {
                                                           {ThemePackLoad, L"Load theme pack…"},
                                                           {WaveSkyDeep, L"Deep color…"},{WaveSkyMiddle, L"Middle color…"},
                                                           {WaveSkyHighlight, L"Highlight color…"},{WaveSkyPreset, L"Use preset sky"},
+                                                          {FriendNoteSave, L"Save note"},{FriendNoteClear, L"Clear"},
                                                           {OpenHelp,L"Help & shortcuts"},{CopySetup,L"Copy setup summary"},{OpenIsoFolder,L"Open ISO folder"},
                                                           {DiscHealthScan,L"Check discs"},{DiscHealthB1,L"Choose Budokai 1 ISO"},
                                                           {DiscHealthB2,L"Choose Budokai 2 ISO"},{DiscHealthB3,L"Choose Budokai 3 ISO"},
@@ -7306,6 +7332,9 @@ struct Window {
         edit(ProfileInitials,L"Up to two letters");edit(ProfileTagline,L"A short tagline");
         SendMessageW(controls[ProfileInitials],EM_SETLIMITTEXT,2,0);
         SendMessageW(controls[ProfileTagline],EM_SETLIMITTEXT,60,0);
+        edit(FriendNickname,L"A nickname only you see");edit(FriendNote,L"A private note, like where you met");
+        SendMessageW(controls[FriendNickname],EM_SETLIMITTEXT,24,0);
+        SendMessageW(controls[FriendNote],EM_SETLIMITTEXT,120,0);
         fillProfiles();
         combo(OverlayCorner, {L"Top left", L"Top right", L"Bottom left", L"Bottom right"}, int(settings.overlayCorner));
         combo(OverlaySize, {L"Small", L"Medium", L"Large", L"Extra large"}, int(std::min(settings.overlaySize, 3u)));
@@ -7893,6 +7922,14 @@ struct Window {
             for (int i=0;i<count;++i) {
                 const auto cell=ui::actionCell(side,width,g.actionsTop+(i/2)*43,i%2,2,36);
                 position(actions[i],cell.x,cell.y,cell.width,cell.height);
+            }
+            if (friendNotesShown()) {
+                const int inner=content-48,nick=inner*36/100,top=friendNotesTop+78;
+                // Edit fields draw their glass frame a little outside their box, so inset them to line up with the labels.
+                position(FriendNickname,contentLeft+34,top,nick-20,38);
+                position(FriendNote,contentLeft+24+nick+26,top,inner-nick-36,38);
+                position(FriendNoteSave,contentLeft+24+inner-300,top+50,180,36);
+                position(FriendNoteClear,contentLeft+24+inner-110,top+50,110,36);
             }
         } else if (page == 0) {
             const LoungeLayout g(content,h,contentLeft);
@@ -12140,6 +12177,7 @@ struct Window {
                 if (!entry.seen) continue;
                 item.rank=3;item.when=entry.seen;item.line=seenText(entry.seen);item.tone=faint;
             }
+            if (!entry.nickname.empty()) item.line=L"\u201c"+wide(entry.nickname)+L"\u201d \u00b7 "+item.line;
             feed.push_back(std::move(item));
         }
         std::stable_sort(feed.begin(),feed.end(),[](const FeedEntry& a,const FeedEntry& b){
@@ -13408,6 +13446,7 @@ struct Window {
                 line = hosted;
             else if (const auto card = cardLine(player.id); !player.activity.game && !card.empty())
                 line += L" \u00b7 " + card;
+            line = nicknameLead(player.id, line);
             titleColor = nameInk(player.id, titleColor);
             avatar(dc,r.left+p(14)+radius,cy,radius,title,player.id,ring,online ? (busy ? 2 : 1) : 0,!online);
             if (online && player.version != application_version) {
@@ -13443,6 +13482,7 @@ struct Window {
                 line = hosted;
             else if (const auto card = cardLine(friendRows[row].first); on && !card.empty())
                 line += L" \u00b7 " + card;
+            line = nicknameLead(friendRows[row].first, line);
             titleColor = on ? nameInk(friendRows[row].first, ink) : muted;
             avatar(dc, r.left + p(12) + radius, cy, radius, title, friendRows[row].first, ring, on ? (busy ? 2 : 1) : 0, !on);
         }
@@ -15838,6 +15878,37 @@ struct Window {
                 return entry.seen;
         return 0;
     }
+    const Settings::Friend* friendEntry(const std::string& id) const {
+        const auto profile=activeProfile();
+        if (!profile) return nullptr;
+        for (const auto& entry:settings.onlineFriends)
+            if (entry.owner==profile->id && entry.id==id) return &entry;
+        return nullptr;
+    }
+    // The private nickname you gave a friend, shown beside their real name.
+    std::wstring friendNickname(const std::string& id) const {
+        const auto entry=friendEntry(id);
+        return entry ? wide(entry->nickname) : std::wstring();
+    }
+    // A friend's nickname leads their status line, so the verified name and its tag stay as they are.
+    std::wstring nicknameLead(const std::string& id,const std::wstring& line) const {
+        const auto nickname=friendNickname(id);
+        return nickname.empty() ? line : L"\u201c"+nickname+L"\u201d \u00b7 "+line;
+    }
+    void saveFriendNotes(bool clear) {
+        const auto profile=activeProfile();
+        if (!profile || viewedPlayer.empty() || !isFriend(viewedPlayer)) return;
+        auto next=settings;
+        for (auto& entry:next.onlineFriends) if (entry.owner==profile->id && entry.id==viewedPlayer) {
+            entry.nickname=clear ? std::string() : clip_utf8(utf8(trimmed(textOf(FriendNickname))),Settings::friend_nickname_limit);
+            entry.note=clear ? std::string() : clip_utf8(utf8(trimmed(textOf(FriendNote))),Settings::friend_note_limit);
+        }
+        if (clear) {SetWindowTextW(controls[FriendNickname],L"");SetWindowTextW(controls[FriendNote],L"");}
+        try {commitPreferences(next,clear ? L"Nickname and note cleared." : L"Nickname and note saved on this PC.");}
+        catch (...) {status=L"Could not save the nickname and note.";error=true;InvalidateRect(hwnd,nullptr,FALSE);return;}
+        if (controls.count(FriendList)) InvalidateRect(controls[FriendList],nullptr,FALSE);
+        (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+    }
     bool isFriend(const std::string &id) const {
         const auto profile = activeProfile();
         return profile && std::any_of(settings.onlineFriends.begin(), settings.onlineFriends.end(), [&](const auto &entry) {
@@ -16207,13 +16278,16 @@ struct Window {
         if (!profile)
             return;
         Settings next = settings;
+        // Re-adding a friend keeps your private nickname, note and last-seen time.
+        Settings::Friend kept{profile->id, id, name};
+        if (const auto existing = friendEntry(id)) {kept.seen = existing->seen;kept.nickname = existing->nickname;kept.note = existing->note;}
         next.onlineFriends.erase(std::remove_if(next.onlineFriends.begin(), next.onlineFriends.end(),
                                                 [&](const Settings::Friend &entry) {
                                                     return entry.owner == profile->id && entry.id == id;
                                                 }),
                                  next.onlineFriends.end());
         if (add)
-            next.onlineFriends.push_back({profile->id, id, name});
+            next.onlineFriends.push_back(std::move(kept));
         write_settings(settings_path(), next);
         settings = std::move(next);
         if (directory) directory->set_message_friends(messageFriends());
@@ -19880,6 +19954,10 @@ struct Window {
             std::error_code ignored;
             std::filesystem::create_directories(folder, ignored);
             ShellExecuteW(hwnd, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            return;
+        }
+        if ((id == FriendNoteSave || id == FriendNoteClear) && notification == BN_CLICKED && page == playerPage) {
+            saveFriendNotes(id == FriendNoteClear);
             return;
         }
         if ((id == WaveSkyDeep || id == WaveSkyMiddle || id == WaveSkyHighlight || id == WaveSkyPreset) && notification == BN_CLICKED) {
