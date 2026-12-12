@@ -346,6 +346,7 @@ void service_format() {
     card.featured = 29;
     card.name_effect = 41;
     card.achievements = 0x3ff1c002c11ull;
+    card.shelf = {7, 63};
     const auto payload = on::format_card(owner, card);
     const auto parsed = on::parse_card(owner.id, payload);
     require(parsed && parsed->accent == 5 && parsed->name_effect == 41 && parsed->fighter == 27 && parsed->name_color == 0x1ff8800u &&
@@ -353,8 +354,8 @@ void service_format() {
                 parsed->about == "Builds a time machine on weekends. Likes rematches." && parsed->region == 4 &&
                 parsed->playstyle == 2 && parsed->matches == 1234 && parsed->since == 1763337600 && parsed->frame == 15 &&
                 parsed->backdrop == 14 && parsed->title == 31 && parsed->frame_color == 15 && parsed->featured == 29 &&
-                parsed->achievements == 0x3ff1c002c11ull && payload.rfind("4\t", 0) == 0,
-            "profile cards round trip");
+                parsed->achievements == 0x3ff1c002c11ull && parsed->shelf[0] == 7 && parsed->shelf[1] == 63 && payload.rfind("5\t", 0) == 0,
+            "profile cards round trip, showcase shelf included");
     require(!on::parse_card(owner.id, "1\t5\t\tBU\tx\t27\t\tsig"), "first-format cards are refused");
     require(!on::parse_card(on::make_profile(on::new_seed(), "Other").id, payload), "a card signed by someone else is refused");
     require(on::format_flair(owner, 1).empty() && !on::can_use_flair(owner), "only the developer key can publish a name effect");

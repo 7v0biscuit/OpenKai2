@@ -246,8 +246,9 @@ std::string format_card(const Profile &profile, const Card &card) {
                              (picture_bytes(card.picture) ? to_base64(card.picture) : std::string()) + '\t' +
                              std::to_string((card.frame % 16u) + (card.backdrop % 16u) * 16u + (card.title % 64u) * 256u) + '\t' +
                              hex_text(card.achievements) + '\t' + hex_text((card.frame_color % 16u) + (card.featured % 64u) * 16u +
-                                 (card.name_effect<=name_effect_count ? card.name_effect*1024u : 0u));
-    return "4\t" + body + '\t' + signed_by(profile, "card4\t" + body);
+                                 (card.name_effect<=name_effect_count ? card.name_effect*1024u : 0u)) + '\t' +
+                             hex_text((card.shelf[0] % 64u) + (card.shelf[1] % 64u) * 64u);
+    return "5\t" + body + '\t' + signed_by(profile, "card5\t" + body);
 }
 
 std::optional<Card> parse_card(const std::string &id, const std::string &payload) {
@@ -257,19 +258,20 @@ std::optional<Card> parse_card(const std::string &id, const std::string &payload
             return base == 10 ? std::isdigit(c) != 0 : std::isxdigit(c) != 0;
         });
     };
-    const bool fourth = f.size() == 16 && f[0] == "4";
+    const bool fifth = f.size() == 17 && f[0] == "5";
+    const bool fourth = fifth || (f.size() == 16 && f[0] == "4");
     const bool third = fourth || (f.size() == 15 && f[0] == "3");
     if (!valid_id(id) || !(third || (f.size() == 13 && f[0] == "2")) || !digits(f[1], 10, 2) ||
-        (third && (!digits(f[12], 10, 5) || !digits(f[13], 16, fourth ? 16 : 8))) || (fourth && !digits(f[14], 16, 4)) || (!f[2].empty() && !digits(f[2], 16, 6)) ||
+        (third && (!digits(f[12], 10, 5) || !digits(f[13], 16, fourth ? 16 : 8))) || (fourth && !digits(f[14], 16, 4)) || (fifth && !digits(f[15], 16, 3)) || (!f[2].empty() && !digits(f[2], 16, 6)) ||
         (!f[2].empty() && f[2].size() != 6) || f[3].size() > 8 || f[4].size() > 192 || !digits(f[5], 10, 2) ||
         !digits(f[6], 10, 2) || !digits(f[7], 10, 2) || !digits(f[8], 10, 7) || !digits(f[9], 10, 10) ||
         f[10].size() > 480 || f[11].size() > (card_picture_limit + 2) / 3 * 4)
         return std::nullopt;
     std::string body;
-    const size_t last = fourth ? 15 : third ? 14 : 12;
+    const size_t last = fifth ? 16 : fourth ? 15 : third ? 14 : 12;
     for (size_t i = 1; i < last; ++i)
         body += (i > 1 ? "\t" : "") + f[i];
-    if (!signed_ok(id, std::string(fourth ? "card4\t" : third ? "card3\t" : "card\t") + body, f[last]))
+    if (!signed_ok(id, std::string(fifth ? "card5\t" : fourth ? "card4\t" : third ? "card3\t" : "card\t") + body, f[last]))
         return std::nullopt;
     Card card;
     if (third) {
@@ -284,6 +286,10 @@ std::optional<Card> parse_card(const std::string &id, const std::string &payload
         card.frame_color = extra % 16u;
         card.featured = (extra / 16u) % 64u;
         card.name_effect = extra/1024u<=name_effect_count ? extra/1024u : 0u;
+    }
+    if (fifth) {
+        const unsigned shelf = unsigned(std::stoul(f[15], nullptr, 16));
+        card.shelf = {shelf % 64u, (shelf / 64u) % 64u};
     }
     card.accent = unsigned(std::stoul(f[1])) % 64u;
     card.name_color = f[2].empty() ? 0u : 0x1000000u | uint32_t(std::stoul(f[2], nullptr, 16));

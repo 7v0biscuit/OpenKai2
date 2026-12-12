@@ -385,6 +385,7 @@ enum Id {
     ContinueGame = 3000,
     ThemePackSave = 3010, ThemePackLoad, ResetLauncher, CoverGameChoice,
     DiscHealthScan = 3070, DiscHealthB1, DiscHealthB2, DiscHealthB3, OpenPlayStats,
+    ProfileShelf2 = 3080, ProfileShelf3,
     FeatureSwitchFirst = 3100
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
@@ -1895,7 +1896,7 @@ struct Window {
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
         return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? 820 : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView()) : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 724 : page == controlsPage ? controlsHeight :
-                        isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1060 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
+                        isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
         scrollGliding=false;
@@ -4177,7 +4178,7 @@ struct Window {
         return std::tie(style.initials,style.tagline,style.about,style.link,style.image,style.imageName,
             style.accent,style.pictureFit,style.availability,style.notifications,style.nameColor,style.nameEffect,
             style.fighter,style.friendAlerts,style.region,style.playstyle,
-            style.frame,style.backdrop,style.title,style.frameColor,style.featured);
+            style.frame,style.backdrop,style.title,style.frameColor,style.featured,style.shelf);
     }
     Settings::ProfileStyle readProfileEditor() {
         const auto saved=profileStyle(profileEditorId);
@@ -4204,6 +4205,7 @@ struct Window {
         draft.frameColor=unsigned(std::max(0,selected(ProfileFrameColor)));
         draft.title=unsigned(std::max(0,selected(ProfileTitle)));
         draft.featured=unsigned(std::max(0,selected(ProfileFeatured)));
+        draft.shelf={unsigned(std::max(0,selected(ProfileShelf2))),unsigned(std::max(0,selected(ProfileShelf3)))};
         return draft;
     }
     void refreshProfileDraft() {
@@ -4236,7 +4238,7 @@ struct Window {
             {ProfileNotifications,!style.notifications},{ProfileFighter,style.fighter},
             {ProfileFriendAlerts,!style.friendAlerts},{ProfileRegion,style.region},{ProfilePlaystyle,style.playstyle},
             {ProfileFrame,style.frame},{ProfileBackdrop,style.backdrop},{ProfileTitle,style.title},
-            {ProfileFrameColor,style.frameColor},{ProfileFeatured,style.featured},{ProfileLookPreset,0}
+            {ProfileFrameColor,style.frameColor},{ProfileFeatured,style.featured},{ProfileShelf2,style.shelf[0]},{ProfileShelf3,style.shelf[1]},{ProfileLookPreset,0}
         };
         labelTitles(saved ? saved->matches : 0u);
         for (const auto& [id,value]:choices) SendMessageW(controls[id],CB_SETCURSEL,value,0);
@@ -4328,6 +4330,10 @@ struct Window {
         style.title=titleUnlocked(title,style.matches,achievementMask(),holdsDevKey()) ? title : 0;
         const unsigned featured=unsigned(std::max(0,selected(ProfileFeatured)));
         style.featured=featuredUnlocked(featured,achievementMask(),holdsDevKey()) ? featured : 0u;
+        for(int i=0;i<2;++i) {
+            const unsigned spot=unsigned(std::max(0,selected(ProfileShelf2+i)));
+            style.shelf[size_t(i)]=featuredUnlocked(spot,achievementMask(),holdsDevKey()) ? spot : 0u;
+        }
     }
     std::filesystem::path profileImageDirectory() const {return settings_path().parent_path()/"profiles"/"images";}
     void previewProfileImage(std::string file,std::string name) {
@@ -4927,7 +4933,7 @@ struct Window {
                 out.card.fighter=style->fighter;out.card.region=style->region;out.card.playstyle=style->playstyle;out.card.about=style->about;
                 out.card.matches=style->matches;out.card.since=style->since;
                 out.card.frame=style->frame;out.card.backdrop=style->backdrop;out.card.title=style->title;out.card.achievements=achievementMask();
-                out.card.frame_color=style->frameColor;out.card.featured=style->featured;
+                out.card.frame_color=style->frameColor;out.card.featured=style->featured;out.card.shelf=style->shelf;
                 out.image=profileImage(style->image);out.fit=style->pictureFit;
             }
             return out;
@@ -5640,6 +5646,68 @@ struct Window {
              DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if (!badges.empty())
             paintBadges(dc,badges,(g.left+g.right)/2,914,content-48);
+        paintShowcaseShelf(dc,g.left,1050,g.right,1210,shown.shared ? showcaseSpots(shown.card,cardTag && *cardTag==identity::Tag::developer) : std::vector<unsigned>{},own);
+    }
+    // The featured trophy first, then the two shelf spots; empty, locked and repeated spots drop out.
+    static std::vector<unsigned> showcaseSpots(const online::Card& card,bool developer) {
+        std::vector<unsigned> spots;
+        for (const unsigned spot:{card.featured,card.shelf[0],card.shelf[1]})
+            if (spot && featuredUnlocked(spot,card.achievements,developer) && !featuredTitle(spot,card.achievements,developer).empty() &&
+                std::find(spots.begin(),spots.end(),spot)==spots.end()) spots.push_back(spot);
+        return spots;
+    }
+    // A glass medal: lit with a soft halo and the trophy pressed into it, or an empty well waiting for one.
+    void trophyMedal(HDC dc,int cx,int cy,int radius,bool lit,COLORREF tone,double enter=1.0) {
+        if (!lit) {
+            xmbStatusDisc(dc,cx,cy,radius,false,tone);
+            navigationIcon(dc,OpenAchievements,{p(cx-12),p(cy-12),p(cx+12),p(cy+12)},mix(faint,muted,90),p(radius+2));
+            return;
+        }
+        using namespace Gdiplus;
+        {
+            SmoothArt art(dc,{p(cx-radius-12),p(cy-radius-12),p(cx+radius+12),p(cy+radius+12)},false);auto& g=art.g();
+            const float x=float(p(cx)),y=float(p(cy)),r=float(p(radius));
+            for (int k=4;k>=1;--k) {
+                const float spread=float(p(k*2));
+                SolidBrush halo(Color(BYTE(20*enter),GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+                g.FillEllipse(&halo,x-r-spread,y-r-spread,(r+spread)*2,(r+spread)*2);
+            }
+            LinearGradientBrush disc(PointF(0,y-r),PointF(0,y+r),drawingColor(mix(tone,RGB(255,255,255),80)),drawingColor(mix(tone,RGB(10,8,24),110)));
+            g.FillEllipse(&disc,x-r,y-r,r*2,r*2);
+            Pen rim(Color(150,255,255,255),1.f);g.DrawEllipse(&rim,x-r+.5f,y-r+.5f,r*2-1.f,r*2-1.f);
+            GraphicsPath shine;shine.AddEllipse(x-r*.7f,y-r*.92f,r*1.4f,r*.8f);
+            PathGradientBrush gloss(&shine);gloss.SetCenterColor(Color(70,255,255,255));
+            Color clear(0,255,255,255);int one=1;gloss.SetSurroundColors(&clear,&one);g.FillPath(&gloss,&shine);
+        }
+        const int glyph=radius*11/10;
+        navigationIcon(dc,OpenAchievements,{p(cx-glyph),p(cy-glyph),p(cx+glyph),p(cy+glyph)},RGB(30,20,10),p(radius+4));
+    }
+    void paintShowcaseShelf(HDC dc,int left,int top,int right,int bottom,const std::vector<unsigned>& spots,bool own) {
+        panelBox(dc,left,top,right,bottom);
+        heading(dc,L"Showcase shelf",left+24,top+16,right-left-48);
+        const double enter=waveStyle() ? pageEnter(120) : 1.0;
+        const int gap=14,width=(right-left-48-2*gap)/3,slotTop=top+56,slotHeight=bottom-slotTop-18;
+        for (int i=0;i<3;++i) {
+            const int x=left+24+i*(width+gap);
+            const bool filled=size_t(i)<spots.size();
+            const int lift=waveStyle() ? int(std::lround(8.0*(1.0-std::clamp(enter*1.6-i*.3,0.0,1.0)))) : 0;
+            const RECT slot{p(x),p(slotTop+lift),p(x+width),p(slotTop+slotHeight+lift)};
+            if (waveStyle()) xmbRowGlass(dc,slot,filled ? .9 : .35,false);
+            else box(dc,slot,mix(panel,raised,filled ? 120 : 50),mix(border,panel,92),7);
+            const int cy=slotTop+lift+slotHeight/2,medal=std::min(22,slotHeight/2-8);
+            trophyMedal(dc,x+18+medal,cy,medal,filled,gold,enter);
+            const int textLeft=x+18+2*medal+14,textWidth=x+width-12-textLeft;
+            if (filled) {
+                const auto& definition=achievements::definitions[spots[size_t(i)]-1];
+                text(dc,wide(definition.title),textLeft,cy-22,textWidth,22,fonts.strong,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                text(dc,wide(achievements::rarity(definition.points))+L"  ·  "+std::to_wstring(definition.points)+L" pts",textLeft,cy+2,textWidth,20,
+                     fonts.caption,mix(gold,ink,150),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            } else {
+                text(dc,L"Empty spot",textLeft,cy-22,textWidth,22,fonts.strong,mix(muted,ink,90),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                text(dc,own ? L"Pick a trophy under Player card." : L"Nothing placed here yet.",textLeft,cy+2,textWidth,20,
+                     fonts.caption,faint,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            }
+        }
     }
     enum MenuKind {menuHeader,menuSeparator,menuProfile,menuInvite,menuJoin,menuFriend,menuUnfriend,menuCopy,menuId,menuBlock,menuChannel};
     struct MenuEntry {UINT command=0;std::wstring label,detail;MenuKind kind=menuProfile;bool danger=false,disabled=false;};
@@ -5849,7 +5917,7 @@ struct Window {
             card.accent=style->accent;card.name_color=style->nameColor;card.initials=style->initials;card.tagline=style->tagline;card.fighter=style->fighter;
             card.about=style->about;card.region=style->region;card.playstyle=style->playstyle;card.matches=style->matches;card.since=style->since;
             card.frame=style->frame;card.backdrop=style->backdrop;card.title=style->title;card.achievements=achievementMask();
-            card.frame_color=style->frameColor;card.featured=style->featured;
+            card.frame_color=style->frameColor;card.featured=style->featured;card.shelf=style->shelf;
             card.name_effect=effectOf(profile->id);
             if(!style->image.empty()) {
                 const COLORREF tone=style->accent && style->accent!=rgb_accent ? colorOf(accents[style->accent].color) : orange;
@@ -7060,7 +7128,8 @@ struct Window {
         }
         {std::vector<std::wstring> names;for(const auto& title:title_choices)names.emplace_back(wide(title.name));combo(ProfileTitle,names,0);}
         {std::vector<std::wstring> names;for(const auto& color:frame_colors)names.emplace_back(wide(color.name));combo(ProfileFrameColor,names,0);}
-        {std::vector<std::wstring> names{L"No featured achievement"};for(const auto& definition:achievements::definitions)names.emplace_back(wide(definition.title));combo(ProfileFeatured,names,0);}
+        {std::vector<std::wstring> names{L"Empty spot"};for(const auto& definition:achievements::definitions)names.emplace_back(wide(definition.title));combo(ProfileFeatured,names,0);
+         names[0]=L"Empty spot";combo(ProfileShelf2,names,0);combo(ProfileShelf3,names,0);}
         combo(WaveSky,{L"Time of day",L"Saiyan sunset",L"Jade Nebula",L"Kaio-ken",L"Cloud Arc",L"Frieza night",L"Ki blue",
                        L"Time chamber",L"Ember Filaments",L"Kame House dusk",L"Majin pink",L"Starry night"},int(settings.waveSky));
         combo(WaveEmblem,{L"Hidden",L"One-star",L"Two-star",L"Three-star",L"Four-star",L"Five-star",L"Six-star",L"Seven-star"},
@@ -7771,6 +7840,13 @@ struct Window {
                     position(ProfileLookPreset,valueLeft,g.rowY(g.editTop,0)+8,half,40);
                     position(UndoProfileLook,valueLeft+half+10,g.rowY(g.editTop,0)+8,valueWidth-half-10,40);
                     for(int i=0;i<7;++i)row(look[i],i+1);
+                    {
+                        // The showcase shelf: three trophy spots side by side on the featured row.
+                        const int spot=(valueWidth-20)/3,shelfY=g.rowY(g.editTop,5)+8;
+                        position(ProfileFeatured,valueLeft,shelfY,spot,40);
+                        position(ProfileShelf2,valueLeft+spot+10,shelfY,spot,40);
+                        position(ProfileShelf3,valueLeft+2*(spot+10),shelfY,valueWidth-2*(spot+10),40);
+                    }
                     const int browse=std::clamp(valueWidth/3,88,132);
                     const int backdropY=g.rowY(g.editTop,3)+8;
                     position(ProfileBackdrop,valueLeft,backdropY,valueWidth-browse-10,40);
@@ -7850,7 +7926,8 @@ struct Window {
                 position(ProfileBackdrop,contentLeft+24+third+16,1196+70,third,40);
                 position(ProfileTitle,contentLeft+24+2*(third+16),1196+70,third,40);
                 position(ProfileFrameColor,contentLeft+24,1196+150,third,40);
-                position(ProfileFeatured,contentLeft+24+third+16,1196+150,2*third+16,40);
+                position(ProfileFeatured,contentLeft+24+third+16,1196+150,third,40);
+                position(ProfileShelf2,contentLeft+24+2*(third+16),1196+150,third,40);
                 position(ProfileLookPreset,contentLeft+24,1196+230,third,40);
                 position(UndoProfileLook,contentLeft+24+third+16,1196+230,third,40);
                 position(OpenProfileGallery,contentLeft+24+2*(third+16),1196+230,third,40);
@@ -10618,7 +10695,7 @@ struct Window {
         const int label=g.label(g.right-g.area);
         std::vector<std::wstring> rows;
         switch(section) {
-        case 0:rows={L"Style preset",L"Frame",L"Frame colour",L"Card design",L"Title",L"Featured achievement",L"Avatar accent",L"Name colour"};break;
+        case 0:rows={L"Style preset",L"Frame",L"Frame colour",L"Card design",L"Title",L"Showcase shelf",L"Avatar accent",L"Name colour"};break;
         case 1:rows={L"Picture",L"Framing",L"Initials"};break;
         case 2:rows={L"Main fighter",L"Tagline",L"About me",L"Region",L"Playstyle"};if(perks)rows.push_back(wide(identity::tag_label(*heldTag()))+L" channel link");break;
         case 3:rows={L"Availability",L"Invites & requests",L"Friends coming online"};break;
@@ -10691,7 +10768,7 @@ struct Window {
             caps(dc,L"CARD DESIGN",contentLeft+24+third+16,top+48,third);
             caps(dc,L"TITLE",contentLeft+24+2*(third+16),top+48,third);
             caps(dc,L"FRAME COLOR",contentLeft+24,top+128,third);
-            caps(dc,L"FEATURED ACHIEVEMENT",contentLeft+24+third+16,top+128,2*third+16);
+            caps(dc,L"SHOWCASE SHELF",contentLeft+24+third+16,top+128,2*third+16);
             caps(dc,L"STYLE PRESET",contentLeft+24,top+208,third);
         }
         heading(dc,L"Appearance & notifications",side,266,width);
@@ -18610,11 +18687,11 @@ struct Window {
             refreshProfileDraft();
             return;
         }
-        if((id==ProfileFrame || id==ProfileBackdrop || id==ProfileTitle || id==ProfileFrameColor || id==ProfileFeatured) && notification==CBN_SELCHANGE) {
-            if(id==ProfileFeatured && !featuredUnlocked(unsigned(std::max(0,selected(ProfileFeatured))),achievementMask(),holdsDevKey())) {
+        if((id==ProfileFrame || id==ProfileBackdrop || id==ProfileTitle || id==ProfileFrameColor || id==ProfileFeatured || id==ProfileShelf2 || id==ProfileShelf3) && notification==CBN_SELCHANGE) {
+            if((id==ProfileFeatured || id==ProfileShelf2 || id==ProfileShelf3) && !featuredUnlocked(unsigned(std::max(0,selected(id))),achievementMask(),holdsDevKey())) {
                 const auto profile=activeProfile();const auto style=profile ? profileStyle(profile->id) : nullptr;
-                status=L"Unlock that achievement to feature it on your card.";error=true;
-                SendMessageW(controls[ProfileFeatured],CB_SETCURSEL,style ? style->featured : 0u,0);
+                status=id==ProfileFeatured ? L"Unlock that achievement to feature it on your card." : L"Unlock that achievement to put it on your shelf.";error=true;
+                SendMessageW(controls[id],CB_SETCURSEL,!style ? 0u : id==ProfileFeatured ? style->featured : style->shelf[size_t(id-ProfileShelf2)],0);
             } else if(id==ProfileTitle) {
                 const auto profile=activeProfile();const auto style=profile ? profileStyle(profile->id) : nullptr;
                 const unsigned chosen=unsigned(std::max(0,selected(ProfileTitle)));

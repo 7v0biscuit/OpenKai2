@@ -5,6 +5,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <array>
 #include <string>
 #include <vector>
 #include "ed25519.h"
@@ -76,6 +77,8 @@ struct Card {
     uint64_t revision = 0;
     unsigned frame = 0, backdrop = 0, title = 0, frame_color = 0, featured = 0, name_effect = 0;
     uint64_t achievements = 0;
+    // Two more trophies beside `featured` on the showcase shelf; 0 is an empty spot, otherwise achievement index + 1.
+    std::array<unsigned, 2> shelf{};
 };
 inline constexpr size_t card_picture_limit = 9000;
 inline constexpr unsigned name_effect_count = 45;

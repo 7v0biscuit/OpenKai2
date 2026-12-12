@@ -149,6 +149,7 @@ struct Settings {
         uint32_t matches = 0;
         int64_t since = 0;
         unsigned frame = 0, backdrop = 0, title = 0, frameColor = 0, featured = 0;
+        std::array<unsigned,2> shelf{};
     };
     std::vector<ProfileStyle> profileStyles;
     struct SavedLook {
