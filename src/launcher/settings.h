@@ -150,6 +150,7 @@ struct Settings {
         int64_t since = 0;
         unsigned frame = 0, backdrop = 0, title = 0, frameColor = 0, featured = 0;
         std::array<unsigned,2> shelf{};
+        unsigned seal = 0;
     };
     std::vector<ProfileStyle> profileStyles;
     struct SavedLook {

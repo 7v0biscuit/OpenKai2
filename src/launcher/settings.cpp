@@ -123,7 +123,7 @@ void validate_settings(const Settings &s) {
     if (s.profileStyles.size() > 32) throw std::runtime_error("Too many profile appearances");
     for (const auto& style : s.profileStyles) {
         if (style.id.size()!=64 || !std::all_of(style.id.begin(),style.id.end(),[](unsigned char c){return std::isxdigit(c)!=0;}) ||
-            !profileIds.insert(style.id).second || style.accent>=accent_count || style.pictureFit>3 || style.availability>2 || (style.nameColor && (style.nameColor>>24)!=1u) || style.fighter>fighter_count || style.sharing>2 || style.nameEffect>online::name_effect_count || style.frame>=frame_count || style.backdrop>=backdrop_count || style.title>=title_count || style.frameColor>=frame_color_count || style.featured>63 || style.shelf[0]>63 || style.shelf[1]>63 || style.link.size()>120 || style.link.find_first_of("\r\n\" ")!=std::string::npos || style.region>region_count || style.playstyle>playstyle_count || style.about.size()>480 || style.about.find_first_of("\r\n")!=std::string::npos || style.since<0 || style.initials.size()>8 || style.tagline.size()>192 ||
+            !profileIds.insert(style.id).second || style.accent>=accent_count || style.pictureFit>3 || style.availability>2 || (style.nameColor && (style.nameColor>>24)!=1u) || style.fighter>fighter_count || style.sharing>2 || style.nameEffect>online::name_effect_count || style.frame>=frame_count || style.backdrop>=backdrop_count || style.title>=title_count || style.frameColor>=frame_color_count || style.featured>63 || style.shelf[0]>63 || style.shelf[1]>63 || style.seal>=trophy_seal_count || style.link.size()>120 || style.link.find_first_of("\r\n\" ")!=std::string::npos || style.region>region_count || style.playstyle>playstyle_count || style.about.size()>480 || style.about.find_first_of("\r\n")!=std::string::npos || style.since<0 || style.initials.size()>8 || style.tagline.size()>192 ||
             style.initials.find_first_of("\r\n")!=std::string::npos || style.tagline.find_first_of("\r\n")!=std::string::npos ||
             !speedrun::valid_image_file(style.image) || style.imageName.size()>1024 || style.imageName.find_first_of("\r\n")!=std::string::npos)
             throw std::runtime_error("Invalid profile appearance");
@@ -202,7 +202,7 @@ Settings read_settings(const std::filesystem::path &file) {
     std::map<std::string,unsigned> profileEffects;
     std::map<std::string,std::string> profileLinks;
     std::map<std::string,std::tuple<unsigned,unsigned,uint32_t,int64_t,std::string>> profileMore;
-    std::map<std::string,std::array<unsigned,7>> profileLooks;
+    std::map<std::string,std::array<unsigned,8>> profileLooks;
     bool tabLayout = false, graphicsProfile = false, waveDefault = false;
     std::ifstream in(file);
     for (int attempt = 0; !in && attempt < 50 && std::filesystem::exists(file); ++attempt) {
@@ -546,10 +546,11 @@ Settings read_settings(const std::filesystem::path &file) {
             s.savedLooks.push_back(std::move(look));
         }
         else if (key == "profile_look") {
-            std::string id;std::array<unsigned,7> look{};
+            std::string id;std::array<unsigned,8> look{};
             row >> std::quoted(id) >> look[0] >> look[1] >> look[2];
             if(!row.fail() && (row >> std::ws, !row.eof()))row >> look[3] >> look[4];
             if(!row.fail() && (row >> std::ws, !row.eof()))row >> look[5] >> look[6];
+            if(!row.fail() && (row >> std::ws, !row.eof()))row >> look[7];
             if(row.fail() || !profileLooks.emplace(id,look).second)throw std::runtime_error("Duplicate profile look");
         }
         else if (key == "online_rival") {
@@ -656,7 +657,7 @@ Settings read_settings(const std::filesystem::path &file) {
     for(const auto& [id,look]:profileLooks) {
         auto found=std::find_if(s.profileStyles.begin(),s.profileStyles.end(),[&](const auto& style){return style.id==id;});
         if(found==s.profileStyles.end()) {s.profileStyles.push_back({id,{},{},0,{},{}});found=std::prev(s.profileStyles.end());}
-        found->frame=look[0];found->backdrop=look[1];found->title=look[2];found->frameColor=look[3];found->featured=look[4];found->shelf={look[5],look[6]};
+        found->frame=look[0];found->backdrop=look[1];found->title=look[2];found->frameColor=look[3];found->featured=look[4];found->shelf={look[5],look[6]};found->seal=look[7];
     }
     for(const auto& [id,link]:profileLinks) {
         auto found=std::find_if(s.profileStyles.begin(),s.profileStyles.end(),[&](const auto& style){return style.id==id;});
@@ -805,9 +806,9 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
             out << "profile_link " << std::quoted(style.id) << ' ' << std::quoted(style.link) << '\n';
         out << "profile_more " << std::quoted(style.id) << ' ' << style.region << ' ' << style.playstyle << ' ' << style.matches << ' ' << style.since << ' ' << std::quoted(style.about) << '\n';
         out << "profile_card " << std::quoted(style.id) << ' ' << style.nameColor << ' ' << style.fighter << " 0\n";
-        if (style.frame || style.backdrop || style.title || style.frameColor || style.featured || style.shelf[0] || style.shelf[1])
+        if (style.frame || style.backdrop || style.title || style.frameColor || style.featured || style.shelf[0] || style.shelf[1] || style.seal)
             out << "profile_look " << std::quoted(style.id) << ' ' << style.frame << ' ' << style.backdrop << ' ' << style.title << ' '
-                << style.frameColor << ' ' << style.featured << ' ' << style.shelf[0] << ' ' << style.shelf[1] << '\n';
+                << style.frameColor << ' ' << style.featured << ' ' << style.shelf[0] << ' ' << style.shelf[1] << ' ' << style.seal << '\n';
         out << "profile_options " << std::quoted(style.id) << ' ' << style.pictureFit << ' ' << style.notifications << '\n';
         if(!style.image.empty())out << "profile_image " << std::quoted(style.id) << ' ' << std::quoted(style.image) << ' ' << std::quoted(style.imageName) << '\n';
         out << "profile_style " << std::quoted(style.id) << ' ' << style.accent << ' ' << std::quoted(style.initials) << ' ' << std::quoted(style.tagline) << '\n';

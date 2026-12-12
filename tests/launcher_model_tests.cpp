@@ -269,7 +269,7 @@ int main() {
         s.controlPresets[2]->keys[0]=70;
         s.gameCovers[2]=std::string(64,'d')+".png";
         s.features[feature_index("game_backdrops")]=1;
-        s.launcherInterface=1;s.waveSky=10;s.launcherClock=2;s.waveRibbons=1;s.gameCover="cover \"one\".png";s.raUser="Goku Son";s.raToken="tok\"en";s.raHardcore=true;s.achievementsPaused=true;s.playSeconds=98765;s.lastPlayed=1790000000;s.sessions=42;s.homeCategory=3;s.homeItems={1,0,2,0,1,4};s.profileStyles[0].nameEffect=34;s.profileStyles[0].link="https://www.twitch.tv/example";s.profileStyles[1].pictureFit=2;s.profileStyles[0].frame=15;s.profileStyles[0].backdrop=14;s.profileStyles[0].title=31;s.profileStyles[0].frameColor=11;s.profileStyles[0].featured=29;s.profileStyles[0].shelf={12,40};
+        s.launcherInterface=1;s.waveSky=10;s.launcherClock=2;s.waveRibbons=1;s.gameCover="cover \"one\".png";s.raUser="Goku Son";s.raToken="tok\"en";s.raHardcore=true;s.achievementsPaused=true;s.playSeconds=98765;s.lastPlayed=1790000000;s.sessions=42;s.homeCategory=3;s.homeItems={1,0,2,0,1,4};s.profileStyles[0].nameEffect=34;s.profileStyles[0].link="https://www.twitch.tv/example";s.profileStyles[1].pictureFit=2;s.profileStyles[0].frame=15;s.profileStyles[0].backdrop=14;s.profileStyles[0].title=31;s.profileStyles[0].frameColor=11;s.profileStyles[0].featured=29;s.profileStyles[0].shelf={12,40};s.profileStyles[0].seal=4;
         s.profileStyles[0].about="Main \"Kid\" Buu, loves rematches";s.profileStyles[0].region=4;s.profileStyles[0].playstyle=2;
         auto played=s;
         played.record_session(2,125,1790000100);
@@ -399,7 +399,7 @@ int main() {
             require(read_settings(legacy).waveTemplate==0,"An unknown Wave template did not fall back to Original Wave");
         }
         require(read.profileStyles[0].frame==15 && read.profileStyles[0].backdrop==14 && read.profileStyles[0].title==31 &&
-                read.profileStyles[0].frameColor==11 && read.profileStyles[0].featured==29 && read.profileStyles[0].shelf[0]==12 && read.profileStyles[0].shelf[1]==40 &&
+                read.profileStyles[0].frameColor==11 && read.profileStyles[0].featured==29 && read.profileStyles[0].shelf[0]==12 && read.profileStyles[0].shelf[1]==40 && read.profileStyles[0].seal==4 &&
                 read.profileStyles[1].frame==0 && read.profileStyles[1].title==0 && read.profileStyles[1].frameColor==0,"Profile frames, card designs or titles did not round-trip");
         auto badFrame=s;badFrame.profileStyles[0].frame=16;rejects([&]{validate_settings(badFrame);});
         auto badFrameColor=s;badFrameColor.profileStyles[0].frameColor=openkai2::frame_color_count;rejects([&]{validate_settings(badFrameColor);});

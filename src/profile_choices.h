@@ -60,5 +60,17 @@ inline constexpr std::array<FrameColor, 16> frame_colors = {{
     {"Orbit copper", 230, 157, 119}, {"Strata jade", 125, 190, 156},
 }};
 inline constexpr unsigned frame_color_count = unsigned(frame_colors.size());
+// Trophy seals: a laurel and medallion around the portrait, each earned with one built-in trophy (achievement index).
+struct TrophySeal {
+    const char *name;
+    int achievement;
+    unsigned char r, g, b;
+};
+inline constexpr std::array<TrophySeal, 7> trophy_seals = {{
+    {"No seal", -1, 0, 0, 0}, {"Tournament Laurel", 11, 255, 204, 72}, {"Saga Crest", 10, 255, 146, 60},
+    {"Speedster Wreath", 16, 96, 214, 255}, {"Unstoppable Crown", 22, 255, 96, 72}, {"Ultra Halo", 31, 210, 226, 255},
+    {"Full Moon Seal", 45, 236, 222, 172},
+}};
+inline constexpr unsigned trophy_seal_count = unsigned(trophy_seals.size());
 
 }

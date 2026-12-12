@@ -79,6 +79,7 @@ struct Card {
     uint64_t achievements = 0;
     // Two more trophies beside `featured` on the showcase shelf; 0 is an empty spot, otherwise achievement index + 1.
     std::array<unsigned, 2> shelf{};
+    unsigned seal = 0;
 };
 inline constexpr size_t card_picture_limit = 9000;
 inline constexpr unsigned name_effect_count = 45;

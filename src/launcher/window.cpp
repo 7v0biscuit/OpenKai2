@@ -385,7 +385,7 @@ enum Id {
     ContinueGame = 3000,
     ThemePackSave = 3010, ThemePackLoad, ResetLauncher, CoverGameChoice,
     DiscHealthScan = 3070, DiscHealthB1, DiscHealthB2, DiscHealthB3, OpenPlayStats,
-    ProfileShelf2 = 3080, ProfileShelf3,
+    ProfileShelf2 = 3080, ProfileShelf3, ProfileSeal,
     FeatureSwitchFirst = 3100
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
@@ -4027,6 +4027,12 @@ struct Window {
     static bool featuredUnlocked(unsigned featured,uint64_t mask,bool developer=false) {
         return featured==0 || (featured<=achievements::definition_count && featured<=63 && (developer || ((mask>>(featured-1))&1u)));
     }
+    static bool sealUnlocked(unsigned seal,uint64_t mask,bool developer=false) {
+        if(seal==0)return true;
+        if(seal>=trophy_seal_count)return false;
+        const int needed=trophy_seals[seal].achievement;
+        return developer || (needed>=0 && needed<64 && ((mask>>needed)&1u));
+    }
     static std::wstring featuredTitle(unsigned featured,uint64_t mask,bool developer=false) {
         if(featured==0 || featured>achievements::definition_count || !featuredUnlocked(featured,mask,developer))return {};
         return wide(achievements::definitions[featured-1].title);
@@ -4178,7 +4184,7 @@ struct Window {
         return std::tie(style.initials,style.tagline,style.about,style.link,style.image,style.imageName,
             style.accent,style.pictureFit,style.availability,style.notifications,style.nameColor,style.nameEffect,
             style.fighter,style.friendAlerts,style.region,style.playstyle,
-            style.frame,style.backdrop,style.title,style.frameColor,style.featured,style.shelf);
+            style.frame,style.backdrop,style.title,style.frameColor,style.featured,style.shelf,style.seal);
     }
     Settings::ProfileStyle readProfileEditor() {
         const auto saved=profileStyle(profileEditorId);
@@ -4206,6 +4212,7 @@ struct Window {
         draft.title=unsigned(std::max(0,selected(ProfileTitle)));
         draft.featured=unsigned(std::max(0,selected(ProfileFeatured)));
         draft.shelf={unsigned(std::max(0,selected(ProfileShelf2))),unsigned(std::max(0,selected(ProfileShelf3)))};
+        draft.seal=unsigned(std::max(0,selected(ProfileSeal)));
         return draft;
     }
     void refreshProfileDraft() {
@@ -4238,7 +4245,7 @@ struct Window {
             {ProfileNotifications,!style.notifications},{ProfileFighter,style.fighter},
             {ProfileFriendAlerts,!style.friendAlerts},{ProfileRegion,style.region},{ProfilePlaystyle,style.playstyle},
             {ProfileFrame,style.frame},{ProfileBackdrop,style.backdrop},{ProfileTitle,style.title},
-            {ProfileFrameColor,style.frameColor},{ProfileFeatured,style.featured},{ProfileShelf2,style.shelf[0]},{ProfileShelf3,style.shelf[1]},{ProfileLookPreset,0}
+            {ProfileFrameColor,style.frameColor},{ProfileFeatured,style.featured},{ProfileShelf2,style.shelf[0]},{ProfileShelf3,style.shelf[1]},{ProfileSeal,style.seal},{ProfileLookPreset,0}
         };
         labelTitles(saved ? saved->matches : 0u);
         for (const auto& [id,value]:choices) SendMessageW(controls[id],CB_SETCURSEL,value,0);
@@ -4334,6 +4341,8 @@ struct Window {
             const unsigned spot=unsigned(std::max(0,selected(ProfileShelf2+i)));
             style.shelf[size_t(i)]=featuredUnlocked(spot,achievementMask(),holdsDevKey()) ? spot : 0u;
         }
+        const unsigned seal=unsigned(std::clamp(selected(ProfileSeal),0,int(trophy_seal_count)-1));
+        style.seal=sealUnlocked(seal,achievementMask(),holdsDevKey()) ? seal : 0u;
     }
     std::filesystem::path profileImageDirectory() const {return settings_path().parent_path()/"profiles"/"images";}
     void previewProfileImage(std::string file,std::string name) {
@@ -4877,7 +4886,7 @@ struct Window {
         int rowY(int top,int index) const {return top+76+index*waveOptionRow;}
     };
     static int profileSectionRows(unsigned section,bool tagged) {
-        switch(section){case 0:return 8;case 1:return 3;case 2:return tagged ? 6 : 5;case 3:return 3;default:return 5;}
+        switch(section){case 0:return 9;case 1:return 3;case 2:return tagged ? 6 : 5;case 3:return 3;default:return 5;}
     }
     ProfileWave profileWave(int content,bool tagged) const {
         ProfileWave g{};
@@ -4933,7 +4942,7 @@ struct Window {
                 out.card.fighter=style->fighter;out.card.region=style->region;out.card.playstyle=style->playstyle;out.card.about=style->about;
                 out.card.matches=style->matches;out.card.since=style->since;
                 out.card.frame=style->frame;out.card.backdrop=style->backdrop;out.card.title=style->title;out.card.achievements=achievementMask();
-                out.card.frame_color=style->frameColor;out.card.featured=style->featured;out.card.shelf=style->shelf;
+                out.card.frame_color=style->frameColor;out.card.featured=style->featured;out.card.shelf=style->shelf;out.card.seal=style->seal;
                 out.image=profileImage(style->image);out.fit=style->pictureFit;
             }
             return out;
@@ -5547,12 +5556,14 @@ struct Window {
         const auto id=viewedPlayer;
         const auto portrait=[this,cx,cy,radius,id,own,cardTag,tone,accentIndex,
                              shared=shown.shared,frame=shown.card.frame,tint=shown.card.frame_color,
+                             seal=shown.shared && sealUnlocked(shown.card.seal,shown.card.achievements,own && holdsDevKey()) ? shown.card.seal : 0u,
                              fit=shown.fit,letters=shown.shared && !shown.card.initials.empty() ? wide(shown.card.initials) : initials(name)](HDC target) {
             const auto color=accentIndex==rgb_accent ? colorOf(cycling_accent(uint64_t(profileClock()))) : tone;
             if (cardTag) ellipse(target,p(cx),p(cy),p(radius+9),styleColor(name_style::tag_theme(*cardTag).edge));
             ellipse(target,p(cx),p(cy),p(radius+5),panel);
             ellipse(target,p(cx),p(cy),p(radius),mix(panel,color,153));
             if (shared) paintFrame(target,p(cx),p(cy),p(radius+5),frame,color,frameTint(tint),false);
+            if (shared && seal) paintTrophySeal(target,p(cx),p(cy),p(radius+5),seal);
             const auto local=own ? profileStyle(id) : nullptr;
             const auto remote=own ? nullptr : remoteCard(id);
             const auto image=local ? profileImage(local->image) :
@@ -5917,7 +5928,7 @@ struct Window {
             card.accent=style->accent;card.name_color=style->nameColor;card.initials=style->initials;card.tagline=style->tagline;card.fighter=style->fighter;
             card.about=style->about;card.region=style->region;card.playstyle=style->playstyle;card.matches=style->matches;card.since=style->since;
             card.frame=style->frame;card.backdrop=style->backdrop;card.title=style->title;card.achievements=achievementMask();
-            card.frame_color=style->frameColor;card.featured=style->featured;card.shelf=style->shelf;
+            card.frame_color=style->frameColor;card.featured=style->featured;card.shelf=style->shelf;card.seal=style->seal;
             card.name_effect=effectOf(profile->id);
             if(!style->image.empty()) {
                 const COLORREF tone=style->accent && style->accent!=rgb_accent ? colorOf(accents[style->accent].color) : orange;
@@ -6039,6 +6050,51 @@ struct Window {
         profile_art::paint_frame(g,float(cx),float(cy),float(radius)/64.f,frame,tone,tint,profileClock(),
                                  radius>=p(21));
     }
+    // A trophy seal around a portrait: two laurel branches rising from a lit medallion under the ring. Pixel coordinates.
+    void paintTrophySeal(HDC dc,int cx,int cy,int radius,unsigned seal) {
+        if(seal==0 || seal>=trophy_seal_count || radius<p(18))return;
+        using namespace Gdiplus;
+        const auto& choice=trophy_seals[seal];
+        const COLORREF tone=RGB(choice.r,choice.g,choice.b);
+        const float x=float(cx),y=float(cy),ring=float(radius)*1.13f,leafLong=std::max(3.f,float(radius)*.15f),leafWide=leafLong*.44f;
+        const int edge=int(ring+leafLong)+p(4);
+        {
+            SmoothArt art(dc,{cx-edge,cy-edge,cx+edge+1,cy+edge+1},false,2,2);auto& g=art.g();
+            const Color light=drawingColor(mix(tone,RGB(255,255,255),70)),deep=drawingColor(mix(tone,RGB(20,12,8),120));
+            for(const float side:{-1.f,1.f}) {
+                Pen stem(Color(170,GetRValue(tone),GetGValue(tone),GetBValue(tone)),std::max(1.f,float(radius)/40.f));
+                stem.SetStartCap(LineCapRound);stem.SetEndCap(LineCapRound);
+                const float from=90.f+side*16.f,sweep=side*62.f;
+                g.DrawArc(&stem,x-ring,y-ring,ring*2,ring*2,std::min(from,from+sweep),std::abs(sweep));
+                // Leaves grow up the branch in pairs, one leaning out and a smaller one leaning in, shrinking toward the tip.
+                for(int k=0;k<6;++k) {
+                    const float degrees=from+sweep*(float(k)+.35f)/6.f,angle=degrees*3.14159265f/180.f;
+                    const float px=x+std::cos(angle)*ring,py=y+std::sin(angle)*ring;
+                    const float scale=1.f-float(k)*.09f;
+                    for(int lean=0;lean<2;++lean) {
+                        const float size=scale*(lean ? .78f : 1.f);
+                        const float turn=side<0 ? (lean ? degrees+210.f : degrees+150.f) : (lean ? degrees-30.f : degrees+30.f);
+                        const auto state=g.Save();
+                        g.TranslateTransform(px,py);g.RotateTransform(turn);
+                        LinearGradientBrush leaf(PointF(0,-leafLong*size),PointF(0,0),light,deep);
+                        g.FillEllipse(&leaf,-leafWide*size/2,-leafLong*size,leafWide*size,leafLong*size);
+                        g.Restore(state);
+                    }
+                }
+            }
+            const float mr=std::max(4.f,float(radius)*.2f),my=y+float(radius)*1.02f;
+            for(int k=3;k>=1;--k) {
+                const float spread=mr*.16f*float(k);
+                SolidBrush halo(Color(26,GetRValue(tone),GetGValue(tone),GetBValue(tone)));
+                g.FillEllipse(&halo,x-mr-spread,my-mr-spread,(mr+spread)*2,(mr+spread)*2);
+            }
+            LinearGradientBrush disc(PointF(0,my-mr),PointF(0,my+mr),light,deep);
+            g.FillEllipse(&disc,x-mr,my-mr,mr*2,mr*2);
+            Pen rim(Color(170,255,255,255),1.f);g.DrawEllipse(&rim,x-mr+.5f,my-mr+.5f,mr*2-1.f,mr*2-1.f);
+        }
+        const int glyph=std::max(4,int(float(radius)*.14f)),medal=cy+int(float(radius)*1.02f);
+        navigationIcon(dc,OpenAchievements,{cx-glyph,medal-glyph,cx+glyph,medal+glyph},RGB(34,22,10),glyph*2);
+    }
     static COLORREF lighterTone(COLORREF c) {return RGB((GetRValue(c)+255)/2,(GetGValue(c)+255)/2,(GetBValue(c)+255)/2);}
     void paintBackdrop(HDC dc,RECT area,unsigned design,COLORREF) {
         if (design>=backdrop_count || IsRectEmpty(&area)) return;
@@ -6150,6 +6206,12 @@ struct Window {
             const unsigned frameColor = frameOverride >= 0 ? unsigned(std::max(0, selected(ProfileFrameColor))) : style ? style->frameColor : remote ? remote->card.frame_color : 0u;
             if (portrait || shownFrame)
                 paintFrame(dc,cx,cy,radius+std::max(1,radius/8),shownFrame,tone,frameTint(frameColor),false);
+            if (portrait && radius>=p(24)) {
+                const unsigned seal=draft ? unsigned(std::max(0,selected(ProfileSeal))) : style ? style->seal : remote ? remote->card.seal : 0u;
+                const bool mine=style || draft;
+                if (seal && sealUnlocked(seal,mine ? achievementMask() : remote ? remote->card.achievements : 0u,mine && holdsDevKey()))
+                    paintTrophySeal(dc,cx,cy,radius+std::max(1,radius/8),seal);
+            }
         }
         if (presence >= 0) {
             const int dot = std::max(p(3), radius * 3 / 10), x = cx + radius * 7 / 10, y = cy + radius * 7 / 10;
@@ -7130,6 +7192,7 @@ struct Window {
         {std::vector<std::wstring> names;for(const auto& color:frame_colors)names.emplace_back(wide(color.name));combo(ProfileFrameColor,names,0);}
         {std::vector<std::wstring> names{L"Empty spot"};for(const auto& definition:achievements::definitions)names.emplace_back(wide(definition.title));combo(ProfileFeatured,names,0);
          names[0]=L"Empty spot";combo(ProfileShelf2,names,0);combo(ProfileShelf3,names,0);}
+        {std::vector<std::wstring> names;for(const auto& seal:trophy_seals)names.emplace_back(wide(seal.name));combo(ProfileSeal,names,0);}
         combo(WaveSky,{L"Time of day",L"Saiyan sunset",L"Jade Nebula",L"Kaio-ken",L"Cloud Arc",L"Frieza night",L"Ki blue",
                        L"Time chamber",L"Ember Filaments",L"Kame House dusk",L"Majin pink",L"Starry night"},int(settings.waveSky));
         combo(WaveEmblem,{L"Hidden",L"One-star",L"Two-star",L"Three-star",L"Four-star",L"Five-star",L"Six-star",L"Seven-star"},
@@ -7847,6 +7910,7 @@ struct Window {
                         position(ProfileShelf2,valueLeft+spot+10,shelfY,spot,40);
                         position(ProfileShelf3,valueLeft+2*(spot+10),shelfY,valueWidth-2*(spot+10),40);
                     }
+                    row(ProfileSeal,8);
                     const int browse=std::clamp(valueWidth/3,88,132);
                     const int backdropY=g.rowY(g.editTop,3)+8;
                     position(ProfileBackdrop,valueLeft,backdropY,valueWidth-browse-10,40);
@@ -10661,8 +10725,9 @@ struct Window {
             if (!g.compact) {
                 const int centre=g.left+113;
                 avatar(dc,p(centre),p(214),p(64),face.name,face.id,panel,-1,false,face.frame);
-                nameText(dc,face.name,g.left,296,226,40,fonts.mark,face.nameColor,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,face.id,face.effect,face.previewColor);
-                text(dc,face.title.empty() ? std::wstring(L"No title yet") : face.title,g.left,338,226,20,fonts.caption,face.title.empty() ? muted : mix(face.accent,RGB(255,255,255),150),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                const int sealed=selected(ProfileSeal)>0 && sealUnlocked(unsigned(selected(ProfileSeal)),achievementMask(),holdsDevKey()) ? 6 : 0;
+                nameText(dc,face.name,g.left,296+sealed,226,40,fonts.mark,face.nameColor,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,face.id,face.effect,face.previewColor);
+                text(dc,face.title.empty() ? std::wstring(L"No title yet") : face.title,g.left,338+sealed,226,20,fonts.caption,face.title.empty() ? muted : mix(face.accent,RGB(255,255,255),150),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 const unsigned level=profileLevel(face.matches);
                 const double progress=level>=99 ? 1.0 : double(face.matches%5u)/5.0;
                 text(dc,L"Lv "+std::to_wstring(level),g.left+20,366,60,22,fonts.display,ink,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
@@ -10695,7 +10760,7 @@ struct Window {
         const int label=g.label(g.right-g.area);
         std::vector<std::wstring> rows;
         switch(section) {
-        case 0:rows={L"Style preset",L"Frame",L"Frame colour",L"Card design",L"Title",L"Showcase shelf",L"Avatar accent",L"Name colour"};break;
+        case 0:rows={L"Style preset",L"Frame",L"Frame colour",L"Card design",L"Title",L"Showcase shelf",L"Avatar accent",L"Name colour",L"Trophy seal"};break;
         case 1:rows={L"Picture",L"Framing",L"Initials"};break;
         case 2:rows={L"Main fighter",L"Tagline",L"About me",L"Region",L"Playstyle"};if(perks)rows.push_back(wide(identity::tag_label(*heldTag()))+L" channel link");break;
         case 3:rows={L"Availability",L"Invites & requests",L"Friends coming online"};break;
@@ -18687,8 +18752,13 @@ struct Window {
             refreshProfileDraft();
             return;
         }
-        if((id==ProfileFrame || id==ProfileBackdrop || id==ProfileTitle || id==ProfileFrameColor || id==ProfileFeatured || id==ProfileShelf2 || id==ProfileShelf3) && notification==CBN_SELCHANGE) {
-            if((id==ProfileFeatured || id==ProfileShelf2 || id==ProfileShelf3) && !featuredUnlocked(unsigned(std::max(0,selected(id))),achievementMask(),holdsDevKey())) {
+        if((id==ProfileFrame || id==ProfileBackdrop || id==ProfileTitle || id==ProfileFrameColor || id==ProfileFeatured || id==ProfileShelf2 || id==ProfileShelf3 || id==ProfileSeal) && notification==CBN_SELCHANGE) {
+            if(id==ProfileSeal && !sealUnlocked(unsigned(std::max(0,selected(ProfileSeal))),achievementMask(),holdsDevKey())) {
+                const auto profile=activeProfile();const auto style=profile ? profileStyle(profile->id) : nullptr;
+                const auto& seal=trophy_seals[std::min(unsigned(std::max(0,selected(ProfileSeal))),trophy_seal_count-1)];
+                status=L"Earn "+wide(achievements::definitions[size_t(seal.achievement)].title)+L" to use this seal.";error=true;
+                SendMessageW(controls[ProfileSeal],CB_SETCURSEL,style ? style->seal : 0u,0);
+            } else if((id==ProfileFeatured || id==ProfileShelf2 || id==ProfileShelf3) && !featuredUnlocked(unsigned(std::max(0,selected(id))),achievementMask(),holdsDevKey())) {
                 const auto profile=activeProfile();const auto style=profile ? profileStyle(profile->id) : nullptr;
                 status=id==ProfileFeatured ? L"Unlock that achievement to feature it on your card." : L"Unlock that achievement to put it on your shelf.";error=true;
                 SendMessageW(controls[id],CB_SETCURSEL,!style ? 0u : id==ProfileFeatured ? style->featured : style->shelf[size_t(id-ProfileShelf2)],0);

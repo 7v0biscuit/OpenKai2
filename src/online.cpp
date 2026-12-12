@@ -247,7 +247,7 @@ std::string format_card(const Profile &profile, const Card &card) {
                              std::to_string((card.frame % 16u) + (card.backdrop % 16u) * 16u + (card.title % 64u) * 256u) + '\t' +
                              hex_text(card.achievements) + '\t' + hex_text((card.frame_color % 16u) + (card.featured % 64u) * 16u +
                                  (card.name_effect<=name_effect_count ? card.name_effect*1024u : 0u)) + '\t' +
-                             hex_text((card.shelf[0] % 64u) + (card.shelf[1] % 64u) * 64u);
+                             hex_text((card.shelf[0] % 64u) + (card.shelf[1] % 64u) * 64u + (card.seal % 16u) * 4096u);
     return "5\t" + body + '\t' + signed_by(profile, "card5\t" + body);
 }
 
@@ -262,7 +262,7 @@ std::optional<Card> parse_card(const std::string &id, const std::string &payload
     const bool fourth = fifth || (f.size() == 16 && f[0] == "4");
     const bool third = fourth || (f.size() == 15 && f[0] == "3");
     if (!valid_id(id) || !(third || (f.size() == 13 && f[0] == "2")) || !digits(f[1], 10, 2) ||
-        (third && (!digits(f[12], 10, 5) || !digits(f[13], 16, fourth ? 16 : 8))) || (fourth && !digits(f[14], 16, 4)) || (fifth && !digits(f[15], 16, 3)) || (!f[2].empty() && !digits(f[2], 16, 6)) ||
+        (third && (!digits(f[12], 10, 5) || !digits(f[13], 16, fourth ? 16 : 8))) || (fourth && !digits(f[14], 16, 4)) || (fifth && !digits(f[15], 16, 4)) || (!f[2].empty() && !digits(f[2], 16, 6)) ||
         (!f[2].empty() && f[2].size() != 6) || f[3].size() > 8 || f[4].size() > 192 || !digits(f[5], 10, 2) ||
         !digits(f[6], 10, 2) || !digits(f[7], 10, 2) || !digits(f[8], 10, 7) || !digits(f[9], 10, 10) ||
         f[10].size() > 480 || f[11].size() > (card_picture_limit + 2) / 3 * 4)
@@ -290,6 +290,7 @@ std::optional<Card> parse_card(const std::string &id, const std::string &payload
     if (fifth) {
         const unsigned shelf = unsigned(std::stoul(f[15], nullptr, 16));
         card.shelf = {shelf % 64u, (shelf / 64u) % 64u};
+        card.seal = (shelf / 4096u) % 16u;
     }
     card.accent = unsigned(std::stoul(f[1])) % 64u;
     card.name_color = f[2].empty() ? 0u : 0x1000000u | uint32_t(std::stoul(f[2], nullptr, 16));
