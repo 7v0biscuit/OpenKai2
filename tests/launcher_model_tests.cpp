@@ -283,6 +283,7 @@ int main() {
         s.profileStyles[0].fighterMatches={{1u,23u},{4u,2u}};
         s.onlineFriends[0].nickname="Baldy \"K\"";s.onlineFriends[0].note="Met online\nplays Krillin";
         s.rivals={{std::string(64,'a'),std::string(64,'c'),4}};
+        s.meetings={{std::string(64,'a'),std::string(64,'c'),1797000000,42,2,1,true}};
         {
             Settings::DisplayPreset preset=s.display_preset();
             preset.width=1920;preset.height=1080;preset.renderer="vulkan";preset.vsync=false;preset.highFrameRate=3;
@@ -403,6 +404,8 @@ int main() {
         require(perGame.controls.keys==originalControls,"Returning to a game did not restore its controls");
         require(perGame.width==originalDisplay.width && perGame.height==originalDisplay.height && perGame.highFrameRate==4,
                 "Leaving a game did not keep its prior display choices");
+        require(read.meetings.size()==1 && read.meetings[0].id==std::string(64,'c') && read.meetings[0].at==1797000000 && read.meetings[0].ping==42 &&
+                read.meetings[0].delay==2 && read.meetings[0].result==1 && read.meetings[0].relayed,"Head to head meetings did not round-trip");
         require(read.rivals.size()==1 && read.rivals[0].id==std::string(64,'c') && read.rivals[0].matches==4,"Rival match counts did not round-trip");
         require(read.feature("game_backdrops")==1 && read.feature("continue_tile")==0 && read.feature("rivals")==0,"Launcher feature switches did not round-trip");
         require(read.launcherInterface==1,"The wave home setting did not round-trip");

@@ -391,7 +391,8 @@ enum Id {
     OpenScreenshots, ScreenshotOpen, ScreenshotReveal, ScreenshotCopy, ScreenshotFolder, ShareMatchCard,
     FeatureSwitchFirst = 3100,
     // Ids after the feature switch block, so the two ranges never meet.
-    OpenGettingStarted = 3200, StartStep1, StartStep2, StartStep3, StartStep4, StartStep5, HideGettingStarted
+    OpenGettingStarted = 3200, StartStep1, StartStep2, StartStep3, StartStep4, StartStep5, HideGettingStarted,
+    MarkMatchWon, MarkMatchLost
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
 constexpr bool isFeatureSwitch(int id) {return id>=FeatureSwitchFirst && id<FeatureSwitchFirst+int(feature_count);}
@@ -1906,7 +1907,7 @@ struct Window {
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
         return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == screenshotsPage ? screenshotsHeight() : page == gettingStartedPage ? 760 : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
-                        isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236+(friendNotesShown() ? friendNotesBlock : 0) : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
+                        isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236+(friendNotesShown() ? friendNotesBlock : 0)+(headToHeadShown() ? headToHeadBlock : 0) : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
         scrollGliding=false;
@@ -5000,7 +5001,7 @@ struct Window {
         status=block ? wide(name)+L" is blocked. Their invites and friend requests are ignored." : wide(name)+L" is unblocked.";error=false;
         refreshOnlineLists();refreshPlayerButtons();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
     }
-    void recordOpponent(const std::string& name) {
+    void recordOpponent(const std::string& name,unsigned ping=0,unsigned delay=0,bool relayed=false) {
         const auto profile=activeProfile();if(!profile)return;
         auto id=playerNamed(name);
         if(id.empty() && !pendingInvitee.empty() && knownName(pendingInvitee)==name)id=pendingInvitee;
@@ -5016,6 +5017,12 @@ struct Window {
             auto rival=std::find_if(next.rivals.begin(),next.rivals.end(),[&](const auto& entry){return entry.owner==profile->id && entry.id==id;});
             if(rival==next.rivals.end())next.rivals.push_back({profile->id,id,1});
             else ++rival->matches;
+            auto& meetings=next.meetings;
+            meetings.push_back({profile->id,id,stamp,ping,delay,0,relayed});
+            const auto same=[&](const Settings::Meeting& entry){return entry.owner==profile->id && entry.id==id;};
+            while (size_t(std::count_if(meetings.begin(),meetings.end(),same))>Settings::meetings_per_player)
+                meetings.erase(std::find_if(meetings.begin(),meetings.end(),same));
+            if (meetings.size()>Settings::meetings_limit) meetings.erase(meetings.begin(),meetings.begin()+std::ptrdiff_t(meetings.size()-Settings::meetings_limit));
             int kept=0;
             recent.erase(std::remove_if(recent.begin(),recent.end(),[&](const auto& entry){return entry.owner==profile->id && ++kept>20;}),recent.end());
         }
@@ -5739,7 +5746,82 @@ struct Window {
         int detailsWidth() const {return right-detailsLeft()-24;}
         static constexpr int panelsTop=374,actionsTop=634,panelsBottom=794;
     };
-    static constexpr int friendNotesTop=1226,friendNotesBlock=204;
+    static constexpr int friendNotesTop=1226,friendNotesBlock=204,headToHeadBlock=404;
+    // Head to head: your matches with the viewed player, newest first, kept on this PC.
+    std::vector<Settings::Meeting> meetingsWith(const std::string& id) const {
+        std::vector<Settings::Meeting> rows;
+        const auto profile=activeProfile();if(!profile)return rows;
+        for (auto it=settings.meetings.rbegin();it!=settings.meetings.rend();++it)
+            if (it->owner==profile->id && it->id==id) rows.push_back(*it);
+        return rows;
+    }
+    static std::wstring meetingWhen(int64_t seconds) {
+        std::tm local{};const std::time_t value=std::time_t(seconds);
+        if(localtime_s(&local,&value)!=0)return L"Unknown";
+        wchar_t out[48]{};wcsftime(out,48,L"%d %b %Y  \u00b7  %H:%M",&local);
+        return out[0]==L'0' ? std::wstring(out+1) : std::wstring(out);
+    }
+    bool headToHeadShown() const {
+        const auto profile=activeProfile();
+        return page==playerPage && profile && profile->id!=viewedPlayer && !meetingsWith(viewedPlayer).empty();
+    }
+    int headToHeadTop() const {return friendNotesTop+(friendNotesShown() ? friendNotesBlock : 0);}
+    void markLastMatch(unsigned result) {
+        const auto profile=activeProfile();if(!profile)return;
+        auto next=settings;
+        for (auto it=next.meetings.rbegin();it!=next.meetings.rend();++it)
+            if (it->owner==profile->id && it->id==viewedPlayer) {
+                it->result=it->result==result ? 0u : result;
+                const auto saved=it->result;
+                try {write_settings(settings_path(),next);settings=std::move(next);}
+                catch (...) {status=L"Could not save the result.";error=true;return;}
+                status=saved==1 ? L"Marked your last match as a win." : saved==2 ? L"Marked your last match as a loss." : L"Result cleared.";
+                error=false;
+                refreshEnabled();
+                (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+                return;
+            }
+    }
+    void paintHeadToHead(HDC dc,const PlayerProfileLayout& g,int content) {
+        const auto rows=meetingsWith(viewedPlayer);
+        const int top=headToHeadTop(),bottom=top+headToHeadBlock-24,left=g.left+24,width=content-48;
+        const double rise=waveStyle() ? pageEnter(140.0) : 1.0;
+        panelBox(dc,g.left,top,g.right,bottom);
+        heading(dc,L"Head to head",left,top+16,width/2);
+        unsigned won=0,lost=0,pingTotal=0,pinged=0;
+        for (const auto& row:rows) {won+=row.result==1;lost+=row.result==2;if(row.ping){pingTotal+=row.ping;++pinged;}}
+        const unsigned together=std::max<unsigned>(unsigned(rows.size()),matchesWith(viewedPlayer));
+        const auto metric=[&](int i,const wchar_t* label,const std::wstring& value,COLORREF tone) {
+            const int cell=width/4,x=left+i*cell;
+            text(dc,label,x,top+62,cell-12,18,fonts.label,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            text(dc,value,x,top+82,cell-12,34,fonts.title,tone,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        };
+        metric(0,L"MATCHES",std::to_wstring(together),ink);
+        metric(1,L"YOUR RECORD",won+lost ? std::to_wstring(won)+L" \u2013 "+std::to_wstring(lost) : std::wstring(L"\u2013"),won>lost ? green : lost>won ? red : ink);
+        metric(2,L"AVERAGE PING",pinged ? std::to_wstring(pingTotal/pinged)+L" ms" : std::wstring(L"\u2013"),ink);
+        auto lastPlayed=rows.empty() ? std::wstring(L"\u2013") : playedText(rows.front().at);
+        if (lastPlayed.rfind(L"Played ",0)==0) lastPlayed=lastPlayed.substr(7);
+        metric(3,L"LAST PLAYED",lastPlayed,ink);
+        if (waveStyle()) xmbProgress(dc,left,top+126,int(width*rise),2,1.0,mix(panel,ink,70),rise);
+        const size_t shown=std::min<size_t>(rows.size(),5);
+        for (size_t i=0;i<shown;++i) {
+            const auto& row=rows[i];
+            const int y=top+142+int(i)*40;
+            const double grow=waveStyle() ? pageEnter(140.0+40.0*double(i)) : 1.0;
+            xmbRowGlass(dc,pixels({left-8,y,width+16,34}),i==0 ? 0.8*grow : 0.35*grow,i==0);
+            const COLORREF tone=row.result==1 ? green : row.result==2 ? red : faint;
+            xmbStatusDisc(dc,left+12,y+17,5,row.result==1,tone);
+            text(dc,meetingWhen(row.at),left+28,y+7,width*34/100,20,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            std::wstring link=row.relayed ? L"Relayed" : L"Direct";
+            if (row.ping) link+=L"  \u00b7  "+std::to_wstring(row.ping)+L" ms";
+            if (row.delay) link+=L"  \u00b7  delay "+std::to_wstring(row.delay);
+            text(dc,link,left+28+width*34/100,y+8,width*40/100,20,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            text(dc,row.result==1 ? L"Won" : row.result==2 ? L"Lost" : L"Not marked",left+width-160,y+7,152,20,
+                 row.result ? fonts.strong : fonts.caption,row.result ? tone : faint,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+        }
+        if (rows.size()>shown)
+            text(dc,L"and "+std::to_wstring(rows.size()-shown)+L" earlier",left,top+146+int(shown)*40,width,18,fonts.caption,faint,DT_SINGLELINE|DT_NOPREFIX);
+    }
     bool friendNotesShown() const {
         const auto profile=activeProfile();
         return page==playerPage && profile && profile->id!=viewedPlayer && isFriend(viewedPlayer);
@@ -5876,6 +5958,7 @@ struct Window {
             paintBadges(dc,badges,(g.left+g.right)/2,914,content-48);
         paintShowcaseShelf(dc,g.left,1050,g.right,1210,shown.shared ? showcaseSpots(shown.card,cardTag && *cardTag==identity::Tag::developer) : std::vector<unsigned>{},own);
         if (friendNotesShown()) paintFriendNotes(dc,g,content,trim);
+        if (headToHeadShown()) paintHeadToHead(dc,g,content);
     }
     // Your own nickname and note for a friend. They stay on this PC and are never shared.
     void paintFriendNotes(HDC dc,const PlayerProfileLayout& g,int content,COLORREF trim) {
@@ -7279,6 +7362,7 @@ struct Window {
                                                           {ScreenshotOpen, L"Open"},{ScreenshotReveal, L"Show in folder"},{ScreenshotCopy, L"Copy"},{ScreenshotFolder, L"Open folder"},{ShareMatchCard, L"Share card"},
                                                           {StartStep1, L"Create profile"},{StartStep2, L"Choose ISO"},{StartStep3, L"Controls"},{StartStep4, L"Graphics"},
                                                           {StartStep5, L"Play"},{HideGettingStarted, L"Hide getting started"},
+                                                          {MarkMatchWon, L"I won the last"},{MarkMatchLost, L"I lost the last"},
                                                           {OverlayDefaults, L"Reset overlay"},
                                                           {SplitStyleAdd, L"Add split row"},
                                                           {SplitStyleReset, L"Use default"},
@@ -8106,6 +8190,11 @@ struct Window {
                 position(FriendNote,contentLeft+24+nick+26,top,inner-nick-36,38);
                 position(FriendNoteSave,contentLeft+24+inner-300,top+50,180,36);
                 position(FriendNoteClear,contentLeft+24+inner-110,top+50,110,36);
+            }
+            if (headToHeadShown()) {
+                const int top=headToHeadTop()+12,inner=content-48;
+                position(MarkMatchWon,contentLeft+24+inner-290,top,140,32);
+                position(MarkMatchLost,contentLeft+24+inner-140,top,140,32);
             }
         } else if (page == 0) {
             const LoungeLayout g(content,h,contentLeft);
@@ -10598,6 +10687,21 @@ struct Window {
         }
         screenshotsPending=std::any_of(screenshots.begin(),screenshots.end(),[](const Screenshot& s){return !s.thumb && !s.failed;});
         (void)enter;
+    }
+    // A row in the online match list opens that player's page.
+    bool matchListClick(int x,int y) {
+        RECT client{};GetClientRect(hwnd,&client);
+        const int content=unscale(client.right)-contentLeft-margin;
+        const int cx=unscale(x),cy=unscale(y)-shellHeader+pageScroll;
+        if (unscale(y)<shellHeader || cx<contentLeft+16 || cx>contentLeft+content-16) return false;
+        const auto rows=matchOpponents();
+        for (size_t index=0;index<rows.size();++index) {
+            const int top=matchListTop+48+int(index)*64;
+            if (cy<top || cy>=top+56) continue;
+            openPlayer(rows[index].id,rows[index].name);
+            return true;
+        }
+        return false;
     }
     bool screenshotClick(int x,int y) {
         RECT client{};GetClientRect(hwnd,&client);
@@ -19252,7 +19356,7 @@ struct Window {
             onlineArguments = arguments;
             std::cout << "[launcher:online] room ready with " << state.opponent << " ping " << state.ping_ms
                       << " ms delay " << state.delay << (state.relayed ? " via relay" : " direct") << std::endl;
-            recordOpponent(state.opponent);
+            recordOpponent(state.opponent,state.ping_ms,state.delay,state.relayed);
             start(Job::launch, settings.iso);
             status = L"Connected to " + wide(state.opponent) + L" (" + std::to_wstring(state.ping_ms) +
                      L" ms). Starting the match\u2026";
@@ -19882,6 +19986,7 @@ struct Window {
             return;
         }
         if (id==OpenGettingStarted && notification==BN_CLICKED) {openGettingStarted();return;}
+        if ((id==MarkMatchWon || id==MarkMatchLost) && notification==BN_CLICKED) {markLastMatch(id==MarkMatchWon ? 1u : 2u);return;}
         if (id>=StartStep1 && id<=StartStep5 && notification==BN_CLICKED) {startStep(id-StartStep1);return;}
         if (id==HideGettingStarted && notification==BN_CLICKED) {
             auto next=settings;next.gettingStarted|=9u;
@@ -22563,6 +22668,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             if (self->signingIn) { self->signInClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0; }
             if (self->page == wavePage) { self->waveClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0; }
             if (self->page == screenshotsPage && self->screenshotClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
+            if (self->page == playStatsPage && self->matchListClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
             if (self->waveStyle() && GET_Y_LPARAM(lp) < self->p(std::min(62,self->shellHeader)) &&
                 GET_X_LPARAM(lp) < self->p(self->launcherLayout() ? self->contentLeft+180 : 260)) { self->openWaveHome(); return 0; }
             break;

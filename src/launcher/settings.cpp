@@ -607,6 +607,12 @@ Settings read_settings(const std::filesystem::path &file) {
             if (!row.fail() && entry.matches && s.rivals.size() < 2000)
                 s.rivals.push_back(entry);
         }
+        else if (key == "online_meeting") {
+            Settings::Meeting entry;
+            row >> entry.owner >> entry.id >> entry.at >> entry.ping >> entry.delay >> entry.relayed >> entry.result;
+            if (!row.fail() && entry.result <= 2 && entry.ping < 100000 && entry.delay < 1000 && s.meetings.size() < Settings::meetings_limit)
+                s.meetings.push_back(entry);
+        }
         else if (key == "online_blocked" || key == "online_recent") {
             Settings::Friend entry;
             if (key == "online_recent")
@@ -850,6 +856,9 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         out << "online_recent " << entry.owner << ' ' << entry.id << ' ' << entry.seen << ' ' << std::quoted(entry.name) << '\n';
     for (const auto &entry : s.rivals)
         out << "online_rival " << entry.owner << ' ' << entry.id << ' ' << entry.matches << '\n';
+    for (const auto &entry : s.meetings)
+        out << "online_meeting " << entry.owner << ' ' << entry.id << ' ' << entry.at << ' ' << entry.ping << ' ' << entry.delay << ' '
+            << entry.relayed << ' ' << entry.result << '\n';
     for (const auto &entry : s.onlineFriends)
         if (entry.seen > 0)
             out << "online_friend_seen " << entry.owner << ' ' << entry.id << ' ' << entry.seen << '\n';

@@ -139,6 +139,15 @@ struct Settings {
         unsigned matches = 0;
     };
     std::vector<Rival> rivals;
+    // Head to head: each online match with a player, kept on this PC. Result 0 unmarked, 1 won, 2 lost.
+    struct Meeting {
+        std::string owner, id;
+        int64_t at = 0;
+        unsigned ping = 0, delay = 0, result = 0;
+        bool relayed = false;
+    };
+    std::vector<Meeting> meetings;
+    static constexpr std::size_t meetings_per_player = 30, meetings_limit = 600;
     struct ProfileStyle {
         std::string id, initials, tagline;
         unsigned accent = 0;
