@@ -256,7 +256,7 @@ struct GameTrophies {
                 const auto week=achievements::circuit_week(stamp);
                 const auto challenge=[&](achievements::Measure measure,unsigned amount) {
                     for (const auto &done:achievements::record(p,state.game,stamp,measure,amount))
-                        state.enqueue(std::string(done.monthly ? "Monthly challenge  /  " : "Weekly challenge  /  ")+done.challenge->title+"  +"+std::to_string(done.challenge->reward)+" XP");
+                        state.enqueue(std::string(done.daily ? "Daily fight  /  " : done.monthly ? "Monthly challenge  /  " : "Weekly challenge  /  ")+done.challenge->title+"  +"+std::to_string(done.challenge->reward)+" XP");
                 };
                 const auto seconds=[&](double &clock) {
                     clock+=step;

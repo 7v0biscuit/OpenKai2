@@ -133,6 +133,14 @@ inline constexpr Challenge monthly_pool[] = {
     {"month_challenges_5", "Challenge Hunter", "Complete 5 weekly challenges this month.", Measure::challenges, 5, 350},
     {"month_play_180", "Long Haul", "Play for 3 hours this month.", Measure::play_seconds, 10800, 300},
 };
+// One short fight a day; finishing it on consecutive days builds a streak.
+inline constexpr Challenge daily_pool[] = {
+    {"day_battles_1", "Daily Fight", "Enter a battle today.", Measure::battles, 1, 20},
+    {"day_knockouts_2", "Daily Double", "Knock out 2 opponents today.", Measure::knockouts, 2, 30},
+    {"day_battle_minutes_3", "Daily Sparring", "Spend 3 minutes in battle today.", Measure::battle_seconds, 180, 30},
+    {"day_drills_2", "Daily Form", "Perform the featured drill twice in battle today.", Measure::drills, 2, 35},
+    {"day_battles_3", "Daily Triple", "Enter 3 battles today.", Measure::battles, 3, 30},
+};
 inline constexpr size_t weekly_challenge_count = 3, monthly_challenge_count = 3;
 struct Period {
     int64_t id = -1;
@@ -145,8 +153,10 @@ struct CompanionProgress {
     int64_t week=-1;
     bool special=false;
     unsigned best_session = 0, battles = 0, battle_seconds = 0;
-    Period weekly, monthly;
+    Period weekly, monthly, daily;
     unsigned weekly_challenges = 0, monthly_challenges = 0, monthly_sweeps = 0;
+    unsigned daily_fights = 0, daily_streak = 0, best_daily_streak = 0;
+    int64_t streak_day = -1;
     unsigned value(const Definition &definition) const;
 };
 std::filesystem::path companion_path(const std::string &profile, Game game);
@@ -177,9 +187,16 @@ std::array<const Challenge *, weekly_challenge_count> weekly_challenges(Game gam
 std::array<const Challenge *, monthly_challenge_count> monthly_challenges(Game game, int64_t month);
 unsigned weekly_value(const CompanionProgress &progress, const Challenge &challenge, int64_t week);
 unsigned monthly_value(const CompanionProgress &progress, const Challenge &challenge, int64_t month);
+int64_t challenge_day(int64_t stamp);
+const Challenge &daily_challenge(Game game, int64_t day);
+unsigned daily_value(const CompanionProgress &progress, const Challenge &challenge, int64_t day);
+bool daily_done(const CompanionProgress &progress, int64_t day);
+// The streak still counts if today's fight is done or yesterday's was.
+unsigned current_streak(const CompanionProgress &progress, int64_t day);
 struct Completion {
     const Challenge *challenge;
     bool monthly;
+    bool daily = false;
 };
 std::vector<Completion> record(CompanionProgress &progress, Game game, int64_t stamp, Measure measure, unsigned amount = 1);
 class CompanionTracker {

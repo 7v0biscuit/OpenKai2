@@ -279,7 +279,7 @@ struct Overlay {
     double challengeAt = 0, playClock = 0, fightClock = 0, careerSaved = 0;
     void challenge(openkai2::achievements::Measure measure, unsigned amount, int64_t stamp) {
         for (const auto &done : openkai2::achievements::record(career, openkai2::achievements::Game::budokai2, stamp, measure, amount))
-            banners.push_back({done.monthly ? "MONTHLY CHALLENGE" : "WEEKLY CHALLENGE", done.challenge->title, done.challenge->description,
+            banners.push_back({done.daily ? "DAILY FIGHT" : done.monthly ? "MONTHLY CHALLENGE" : "WEEKLY CHALLENGE", done.challenge->title, done.challenge->description,
                                done.challenge->reward, false, -1});
     }
     std::unique_ptr<openkai2::achievements::Tracker> tracker;

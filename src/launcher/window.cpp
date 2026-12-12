@@ -2960,7 +2960,7 @@ struct Window {
     std::wstring retroStatus;
     unsigned retroGame=0;
     bool retroBusy=false,retroChecked=false,retroLookupFailed=false;
-    static constexpr int achievementRow=58,challengeRow=46,challengesTop=462,achievementsTop=challengesTop+466;
+    static constexpr int achievementRow=58,challengeRow=46,challengesTop=462,dailyBlock=96,achievementsTop=challengesTop+dailyBlock+466;
     int nativeAchievementCount() const {
         return int(achievementGame==achievements::Game::budokai2 ? achievements::definition_count : std::size(achievements::companion_definitions));
     }
@@ -9597,6 +9597,29 @@ struct Window {
         const auto month=achievements::challenge_month(stamp);
         const auto &drill=achievements::weekly_drill(achievementGame,week);
         panelBox(dc,contentLeft,challengesTop,right,achievementsTop-16);
+        // Daily fight: one short goal a day, with the streak of days in a row shown as lit pips.
+        const auto day=achievements::challenge_day(stamp);
+        const auto &fight=achievements::daily_challenge(achievementGame,day);
+        const bool fought=achievements::daily_done(companionProgress,day);
+        const unsigned streak=achievements::current_streak(companionProgress,day);
+        heading(dc,L"Daily fight",contentLeft+24,challengesTop+9,content/2);
+        {
+            const int pipRight=right-24,pip=7,gap=20;
+            for (int i=0;i<7;++i) {
+                const int cx=pipRight-pip-(6-i)*gap;
+                xmbStatusDisc(dc,cx,challengesTop+22,pip,unsigned(i)<std::min(streak,7u),orange);
+            }
+            const std::wstring label=streak ? std::to_wstring(streak)+L"-day streak"+
+                (companionProgress.best_daily_streak>streak ? L"  \u00b7  best "+std::to_wstring(companionProgress.best_daily_streak) : std::wstring())
+                : companionProgress.best_daily_streak ? L"Start a new streak  \u00b7  best "+std::to_wstring(companionProgress.best_daily_streak) : std::wstring(L"Fight today to start a streak");
+            const int labelRight=pipRight-7*gap-6;
+            const auto until=daysLeft((day+1)*86400);
+            text(dc,label+L"  \u00b7  "+(fought ? L"next fight in " : L"resets in ")+until.substr(0,until.rfind(L" left")),
+                 contentLeft+content/2-120,challengesTop+12,labelRight-(contentLeft+content/2-120),22,fonts.caption,streak ? mix(orange,ink,110) : muted,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        }
+        challengeRowPaint(dc,challengesTop+44,content,fight,achievements::daily_value(companionProgress,fight,day),fought,orange);
+        fill(dc,{p(contentLeft+24),p(challengesTop+dailyBlock-1),p(right-24),p(challengesTop+dailyBlock)},mix(panel,border,90));
+        const int challengesTop=Window::challengesTop+dailyBlock;
         heading(dc,L"Weekly challenges",contentLeft+24,challengesTop+9,content/2);
         text(dc,ownCareerLabel(inboxOwner),contentLeft+content/2,challengesTop+20,content/2-24,22,fonts.caption,gold,DT_RIGHT|DT_END_ELLIPSIS|DT_SINGLELINE);
         const auto weekEnd=(week+1)*604800-3*86400;
@@ -15884,6 +15907,14 @@ struct Window {
         const auto weekly=achievements::load_companion(achievements::companion_path(inboxOwner,game));
         const auto week=achievements::circuit_week(std::time(nullptr));
         const auto &drill=achievements::weekly_drill(game,week);
+        {
+            const auto day=achievements::challenge_day(std::time(nullptr));
+            const auto &fight=achievements::daily_challenge(game,day);
+            const auto streak=achievements::current_streak(weekly,day);
+            append((achievements::daily_done(weekly,day) ? L"✓  " : L"○  ")+std::wstring(L"Daily fight"),L"  ·  "+wide(fight.description)+L"  ·  "+
+                   challengeAmount(fight,achievements::daily_value(weekly,fight,day))+L"  ·  "+std::to_wstring(fight.reward)+L" XP"+
+                   (streak ? L"  ·  "+std::to_wstring(streak)+L"-day streak" : std::wstring()));
+        }
         append((weekly.week==week && weekly.weeklyCount>=drill.goal ? L"✓  " : L"○  ")+std::wstring(L"Weekly circuit"),L"  ·  "+wide(drill.label)+L"  ·  "+std::to_wstring(weekly.week==week ? weekly.weeklyCount:0)+L"/"+std::to_wstring(drill.goal)+L"  ·  "+std::to_wstring(drill.reward)+L" XP");
         const auto month=achievements::challenge_month(std::time(nullptr));
         section=L"\r\nWeekly challenges";

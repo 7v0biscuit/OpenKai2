@@ -234,12 +234,42 @@ unsigned monthly_value(const CompanionProgress &progress, const Challenge &chall
     return progress.monthly.id == month ? std::min(progress.monthly.value(challenge.measure), challenge.goal) : 0u;
 }
 
+int64_t challenge_day(int64_t stamp) { return (stamp >= 0 ? stamp : stamp - 86399) / 86400; }
+
+const Challenge &daily_challenge(Game game, int64_t day) {
+    return daily_pool[size_t(mix(uint64_t(day) * 8u + unsigned(game) + 0x646179ull) % std::size(daily_pool))];
+}
+
+unsigned daily_value(const CompanionProgress &progress, const Challenge &challenge, int64_t day) {
+    return progress.daily.id == day ? std::min(progress.daily.value(challenge.measure), challenge.goal) : 0u;
+}
+
+bool daily_done(const CompanionProgress &progress, int64_t day) { return progress.daily.id == day && progress.daily.done; }
+
+unsigned current_streak(const CompanionProgress &progress, int64_t day) {
+    return progress.streak_day == day || progress.streak_day == day - 1 ? progress.daily_streak : 0u;
+}
+
 std::vector<Completion> record(CompanionProgress &progress, Game game, int64_t stamp, Measure measure, unsigned amount) {
     std::vector<Completion> out;
     if (!amount || measure >= Measure::count) return out;
     const int64_t week = circuit_week(stamp), month = challenge_month(stamp);
     const bool weekly = roll(progress.weekly, week), monthly = roll(progress.monthly, month);
     unsigned finishedWeekly = 0;
+    const int64_t day = challenge_day(stamp);
+    if (roll(progress.daily, day)) {
+        count(progress.daily, measure, amount);
+        const auto &fight = daily_challenge(game, day);
+        if (!progress.daily.done && progress.daily.value(fight.measure) >= fight.goal) {
+            progress.daily.done = 1;
+            progress.xp += fight.reward;
+            ++progress.daily_fights;
+            progress.daily_streak = progress.streak_day == day - 1 ? progress.daily_streak + 1 : 1;
+            progress.streak_day = day;
+            progress.best_daily_streak = std::max(progress.best_daily_streak, progress.daily_streak);
+            out.push_back({&fight, false, true});
+        }
+    }
     if (weekly) {
         count(progress.weekly, measure, amount);
         const auto board = weekly_challenges(game, week);
@@ -301,7 +331,22 @@ CompanionProgress load_companion(const std::filesystem::path &file) {
         *period = read;
     }
     in >> progress.weekly_challenges >> progress.monthly_challenges >> progress.monthly_sweeps;
-    if (!in) progress.weekly_challenges = progress.monthly_challenges = progress.monthly_sweeps = 0;
+    if (!in) {
+        progress.weekly_challenges = progress.monthly_challenges = progress.monthly_sweeps = 0;
+        return progress;
+    }
+    // Files from before daily fights end here.
+    Period daily;
+    if (!(in >> daily.id)) return progress;
+    for (auto &value : daily.counts) in >> value;
+    unsigned fights = 0, streak = 0, best = 0;
+    int64_t streakDay = -1;
+    if (!(in >> daily.done >> fights >> streak >> best >> streakDay)) return progress;
+    progress.daily = daily;
+    progress.daily_fights = fights;
+    progress.daily_streak = streak;
+    progress.best_daily_streak = std::max(best, streak);
+    progress.streak_day = streakDay;
     return progress;
 }
 
@@ -319,7 +364,11 @@ bool save_companion(const std::filesystem::path &file, const CompanionProgress &
         for (const auto value : period->counts) out << ' ' << value;
         out << ' ' << period->done;
     }
-    out << ' ' << progress.weekly_challenges << ' ' << progress.monthly_challenges << ' ' << progress.monthly_sweeps << '\n';
+    out << ' ' << progress.weekly_challenges << ' ' << progress.monthly_challenges << ' ' << progress.monthly_sweeps;
+    out << ' ' << progress.daily.id;
+    for (const auto value : progress.daily.counts) out << ' ' << value;
+    out << ' ' << progress.daily.done << ' ' << progress.daily_fights << ' ' << progress.daily_streak << ' '
+        << progress.best_daily_streak << ' ' << progress.streak_day << '\n';
     out.close();
     if (!out) return false;
 #ifdef _WIN32

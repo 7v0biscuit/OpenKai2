@@ -189,12 +189,13 @@ int main() {
             require(boards.size() > 12, "Monthly challenges do not rotate");
             CompanionProgress career;
             const auto board = monthly_challenges(Game::budokai1, challenge_month(december));
-            unsigned monthlyDone = 0, weeklyDone = 0, rewards = 0;
+            unsigned monthlyDone = 0, weeklyDone = 0, dailyDone = 0, rewards = 0;
             for (Measure measure : {Measure::knockouts, Measure::battles, Measure::battle_seconds, Measure::play_seconds, Measure::drills, Measure::circuits})
                 for (const auto &done : record(career, Game::budokai1, december, measure, 20000)) {
-                    (done.monthly ? monthlyDone : weeklyDone) += 1;
+                    (done.daily ? dailyDone : done.monthly ? monthlyDone : weeklyDone) += 1;
                     rewards += done.challenge->reward;
                 }
+            require(dailyDone == 1 && career.daily_fights == 1 && career.daily_streak == 1, "The daily fight pays once");
             require(weeklyDone == weekly_challenge_count && career.weekly_challenges == weekly_challenge_count, "Every weekly challenge pays once");
             require(monthlyDone == monthly_challenge_count && career.monthly_sweeps == 1 && career.xp == rewards, "Every monthly challenge pays once");
             require(record(career, Game::budokai1, december + 60, Measure::knockouts, 50).empty(), "A finished challenge paid again");
@@ -211,6 +212,28 @@ int main() {
             require(loaded.monthly.id == career.monthly.id && loaded.monthly.counts == career.monthly.counts && loaded.weekly.done == career.weekly.done &&
                         loaded.weekly_challenges == career.weekly_challenges && loaded.monthly_sweeps == 1,
                     "Challenge progress did not round-trip");
+            require(loaded.daily.id == career.daily.id && loaded.daily.counts == career.daily.counts && loaded.daily_fights == career.daily_fights &&
+                        loaded.daily_streak == career.daily_streak && loaded.streak_day == career.streak_day,
+                    "Daily fight progress did not round-trip");
+            {
+                // A streak grows on consecutive days, survives until the end of the next day, and restarts after a missed day.
+                CompanionProgress days;
+                const int64_t start = 1700000000;
+                auto fight = [&](int64_t stamp) {
+                    const auto &goal = daily_challenge(Game::budokai1, challenge_day(stamp));
+                    return record(days, Game::budokai1, stamp, goal.measure, goal.goal);
+                };
+                for (int i = 0; i < 3; ++i) require(fight(start + i * 86400).size() >= 1, "A daily fight did not complete");
+                require(days.daily_streak == 3 && days.best_daily_streak == 3, "Three days in a row did not make a streak of three");
+                require(current_streak(days, challenge_day(start + 3 * 86400)) == 3, "A streak ended before the next day was over");
+                require(current_streak(days, challenge_day(start + 4 * 86400)) == 0, "A missed day kept the streak");
+                fight(start + 5 * 86400);
+                require(days.daily_streak == 1 && days.best_daily_streak == 3, "A streak did not restart after a missed day");
+                require(daily_done(days, challenge_day(start + 5 * 86400)) && !daily_done(days, challenge_day(start + 6 * 86400)), "Daily state leaked into the next day");
+                std::set<std::string> picks;
+                for (int64_t day = 0; day < 40; ++day) picks.insert(daily_challenge(Game::budokai2, day).id);
+                require(picks.size() > 2, "Daily fights do not rotate");
+            }
             std::filesystem::remove(periodFile);
             CompanionProgress older;
             older.xp = 7;
