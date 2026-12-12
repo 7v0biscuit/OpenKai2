@@ -2658,9 +2658,13 @@ struct Window {
     std::array<int,tab_count> waveItem{};
     double waveCategoryAt=0.0,waveEnter=0.0;
     bool startupWave=false;
+    // Coldboot clock: 0 to 1 over the whole intro, so the wordmark, the sweep and the menu reveal share one timeline.
+    double startupAt=1.0;
+    static constexpr double startupSeconds=2.4;
     void beginStartupWave() {
         if (page!=wavePage || !animateAmbient() || !settings.feature("coldboot")) return;
         startupWave=true;
+        startupAt=0.0;
         waveEnter=0.0;
         menuSound(MenuSounds::startup);
         startWave(true);
@@ -2668,6 +2672,7 @@ struct Window {
     void skipStartupWave() {
         if (!startupWave) return;
         startupWave=false;
+        startupAt=1.0;
         waveEnter=1.0;
         InvalidateRect(hwnd,nullptr,FALSE);
     }
@@ -3236,8 +3241,15 @@ struct Window {
                 if (std::fabs(target-gameWash[i])<0.004) gameWash[i]=target;
             }
         }
-        waveEnter=std::min(1.0,waveEnter+dt*(startupWave ? 1.4 : 3.4));
-        if (waveEnter>=1.0) startupWave=false;
+        if (startupWave) {
+            // The wordmark has the screen first; the menu rises in once it starts to fade.
+            startupAt=std::min(1.0,startupAt+dt/startupSeconds);
+            waveEnter=std::clamp((startupAt-0.42)/0.5,0.0,1.0);
+            if (startupAt>=1.0) {startupWave=false;waveEnter=1.0;}
+        } else {
+            startupAt=1.0;
+            waveEnter=std::min(1.0,waveEnter+dt*3.4);
+        }
         InvalidateRect(hwnd,nullptr,FALSE);
     }
     void waveMove(int dx,int dy) {
@@ -3866,6 +3878,44 @@ struct Window {
             }
         }
     }
+    // Coldboot intro: a wordmark blooms out of the sky, a band of light sweeps under it,
+    // then both fade while the menu rises in. Any button skips it.
+    template<class Fade>
+    void paintColdboot(HDC dc,int width,int height,COLORREF accent,const Fade& fade) {
+        const double t=startupAt;
+        const auto smooth=[](double a,double b,double x){const double v=std::clamp((x-a)/(b-a),0.0,1.0);return v*v*(3.0-2.0*v);};
+        const double show=smooth(0.0,0.22,t)*(1.0-smooth(0.42,0.66,t));
+        if (show<0.01) return;
+        const int cx=width/2,cy=int(height*0.40);
+        // Soft bloom behind the wordmark, opening as it appears.
+        const int bloom=int(p(70)+p(90)*smooth(0.0,0.4,t));
+        buffer.frame.halo({LONG(cx-p(120)),LONG(cy),LONG(cx+p(120)),LONG(cy+1)},0,bloom,accent,int(60*show));
+        buffer.frame.halo({LONG(cx),LONG(cy),LONG(cx+1),LONG(cy+1)},0,bloom/2,RGB(255,248,232),int(46*show));
+        // The wordmark lifts a little as it settles.
+        const int lift=int(p(10)*(1.0-smooth(0.0,0.3,t)));
+        HFONT mark=fonts.cardFace(p(72));
+        const std::wstring word=L"OpenKai2";
+        auto previous=SelectObject(dc,mark);
+        SIZE extent{};GetTextExtentPoint32W(dc,word.c_str(),int(word.size()),&extent);
+        SetBkMode(dc,TRANSPARENT);SetTextColor(dc,fade(RGB(255,250,240),show));
+        RECT area{cx-extent.cx/2-p(8),cy-extent.cy/2-p(18)+lift,cx+extent.cx/2+p(8),cy+extent.cy/2-p(18)+lift};
+        DrawTextW(dc,word.c_str(),-1,&area,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+        SelectObject(dc,previous);
+        // A thin line of light that opens from the centre, with a bright point sweeping along it.
+        const double open=smooth(0.08,0.36,t);
+        const int half=int((extent.cx/2+p(40))*open),lineY=area.bottom+p(6);
+        if (half>p(2)) {
+            const RECT line{cx-half,lineY,cx+half,lineY+std::max(1,p(1))};
+            const auto old=SetDCBrushColor(dc,fade(mix(accent,RGB(255,250,240),150),show*0.85));
+            FillRect(dc,&line,static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+            SetDCBrushColor(dc,old);
+            const double sweep=smooth(0.12,0.5,t);
+            const int sx=cx-half+int(2*half*sweep);
+            buffer.frame.halo({LONG(sx),LONG(lineY),LONG(sx+1),LONG(lineY+1)},0,p(26),RGB(255,250,240),int(90*show));
+        }
+        text(dc,L"Press any button to skip",unscale(width)/2-200,unscale(height)-64,400,24,fonts.caption,
+             fade(RGB(200,210,236),show*0.8),DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
+    }
     void paintWave(HDC dc,int width,int height) {
         if (const auto* design=launcherLayout(); design && !signingIn) {paintLayoutHome(dc,width,height,*design);return;}
         const bool moving=animateAmbient();
@@ -3933,6 +3983,7 @@ struct Window {
         }
         paintInfoBar(dc,rightEdge,activeProfile() ? 100 : 72,fade(RGB(200,210,236),enter),accent);
         text(dc,L"OpenKai2",48,30,220,30,fonts.brand,fade(RGB(250,246,236),enter*0.9));
+        if (startupWave && moving) paintColdboot(dc,width,height,accent,fade);
         const auto& categories=waveCategories;
         if (categories.empty()) return;
         const double slide=(1.0-enter)*p(120);
