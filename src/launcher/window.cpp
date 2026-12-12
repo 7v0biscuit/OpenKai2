@@ -10453,7 +10453,26 @@ struct Window {
         MapWindowPoints(nullptr, hwnd, reinterpret_cast<POINT *>(&r), 2);
         OffsetRect(&r, 0, -p(shellHeader - pageScroll));
         InflateRect(&r, p(10), p(7));
-        box(dc, r, field, GetFocus() == control ? orange : border, 8);
+        const bool focus = GetFocus() == control;
+        if (!waveStyle() || launcherLayout()) {
+            box(dc, r, field, focus ? orange : border, 8);
+            return;
+        }
+        // The same well as the Friends search: a soft drop below, the field face, a lit rim and the XMB focus ring.
+        using namespace Gdiplus;
+        {
+            SmoothArt art(dc,{r.left,r.top,r.right,r.bottom+p(3)},false);auto& g=art.g();
+            const float x=float(r.left)+.5f,y=float(r.top)+.5f,w=float(r.right-r.left)-1.f,h=float(r.bottom-r.top)-1.f;
+            GraphicsPath shape;roundedShape(shape,x,y,w,h,float(p(20)));
+            {
+                const auto state=g.Save();g.TranslateTransform(0,float(std::max(1,p(2))));
+                SolidBrush drop(Color(70,0,4,16));g.FillPath(&drop,&shape);g.Restore(state);
+            }
+            SolidBrush face(drawingColor(field));g.FillPath(&face,&shape);
+            LinearGradientBrush rim(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(focus ? 230 : 110),210,228,255),Color(BYTE(focus ? 150 : 50),120,170,230));
+            Pen edge(&rim,1.f);g.DrawPath(&edge,&shape);
+        }
+        if (focus) xmbFocus(dc,r,float(p(10)));
     }
     void paintMods(HDC dc, int h, int content) {
         const int right = contentLeft + content, panelBottom = h - 64;
@@ -20250,10 +20269,26 @@ LRESULT CALLBACK combo_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
         const bool hot = enabled && GetPropW(hwnd, L"OpenKai2.Hot") != nullptr;
         const COLORREF face = !enabled ? panel : dropped ? mix(field, orange, 14) : hot ? mix(field, ink, 10) : field;
         owner->backdrop(dc, hwnd, rect, panel);
-        owner->box(dc, rect, face,
-                   focused || dropped ? orange : hot ? mix(border, orange, 110) : enabled ? border : mix(panel, border, 140), 8);
-        if (enabled)
-            fill(dc, {rect.left + owner->p(8), rect.top + 1, rect.right - owner->p(8), rect.top + 2}, mix(face, ink, 16));
+        const bool glassWell = owner->waveStyle() && !owner->launcherLayout();
+        const double glow = enabled ? owner->hoverOf(GetDlgCtrlID(hwnd), hot) : 0.0;
+        if (glassWell) {
+            // Dropdowns share the text fields' glass well, with a sheen that fades in under the pointer.
+            using namespace Gdiplus;
+            Graphics g(dc);smoothDrawing(g);
+            const float x=float(rect.left)+.5f,y=float(rect.top)+.5f,w=float(rect.right-rect.left)-1.f,h=float(rect.bottom-rect.top)-1.f;
+            GraphicsPath shape;owner->roundedShape(shape,x,y,w,h,float(owner->p(20)));
+            const auto top=mix(field,RGB(150,180,240),enabled ? int(22+30*glow) : 6),low=enabled ? field : mix(field,panel,120);
+            LinearGradientBrush fillWell(PointF(0,y-1),PointF(0,y+h+1),drawingColor(top),drawingColor(low));
+            g.FillPath(&fillWell,&shape);
+            LinearGradientBrush rim(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(!enabled ? 50 : focused || dropped ? 230 : int(110+80*glow)),210,228,255),
+                                    Color(BYTE(!enabled ? 20 : focused || dropped ? 150 : 50),120,170,230));
+            Pen edge(&rim,1.f);g.DrawPath(&edge,&shape);
+        } else {
+            owner->box(dc, rect, face,
+                       focused || dropped ? orange : hot ? mix(border, orange, 110) : enabled ? border : mix(panel, border, 140), 8);
+            if (enabled)
+                fill(dc, {rect.left + owner->p(8), rect.top + 1, rect.right - owner->p(8), rect.top + 2}, mix(face, ink, 16));
+        }
         const auto index = SendMessageW(hwnd, CB_GETCURSEL, 0, 0);
         std::wstring label;
         if (index >= 0) {
@@ -20274,9 +20309,13 @@ LRESULT CALLBACK combo_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         SelectObject(dc, old);
         const int x = rect.right - owner->p(18), y = rect.bottom / 2, flip = dropped ? -1 : 1;
-        fill(dc, {x - owner->p(16), rect.top + owner->p(8), x - owner->p(15), rect.bottom - owner->p(8)},
-                    mix(face, border, 200));
-        smoothLines(dc,{{float(x-owner->p(4)),float(y-flip*owner->p(2))},{float(x),float(y+flip*owner->p(2))},{float(x+owner->p(4)),float(y-flip*owner->p(2))}},enabled ? (focused || dropped || hot ? orange : muted) : faint,float(owner->p(1))+0.5f);
+        if (!glassWell)
+            fill(dc, {x - owner->p(16), rect.top + owner->p(8), x - owner->p(15), rect.bottom - owner->p(8)},
+                        mix(face, border, 200));
+        const COLORREF chevron = !enabled ? faint : glassWell ? mix(muted, RGB(255,255,255), focused || dropped ? 255 : int(200*glow))
+                                                             : focused || dropped || hot ? orange : muted;
+        smoothLines(dc,{{float(x-owner->p(4)),float(y-flip*owner->p(2))},{float(x),float(y+flip*owner->p(2))},{float(x+owner->p(4)),float(y-flip*owner->p(2))}},chevron,float(owner->p(1))+0.5f);
+        if (glassWell && focused && !dropped) {RECT ring=rect;InflateRect(&ring,-owner->p(1),-owner->p(1));owner->xmbFocus(dc,ring,float(owner->p(10)));}
         canvas.reset();
         RestoreDC(screen, saved);
         EndPaint(hwnd, &ps);
