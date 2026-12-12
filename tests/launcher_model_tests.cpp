@@ -302,6 +302,9 @@ int main() {
             activity.discordLauncherActivity = false;
             write_settings(path, activity);
             require(read_settings(path).discord_activity_choice() == 1, "Game-only Discord activity did not persist");
+            activity.waveCustomSky = {0x010203, -1, 0xffffff};
+            write_settings(path, activity);
+            require(read_settings(path).waveCustomSky == activity.waveCustomSky, "Wave sky colors did not persist");
         }
         {
             const auto legacyPath=root / "settings.ini";
@@ -703,10 +706,14 @@ int main() {
                 {
                     Settings from, to;
                     from.launcherTheme = 4; from.launcherAccent = 9; from.launcherColors = custom; from.waveSky = 2; from.waveEmblem = false;
+                    from.waveCustomSky = {0x102030, -1, 0xc0e0ff};
                     const auto pack = format_theme_pack(from);
                     require(apply_theme_pack(pack, to) && to.launcherTheme == 4 && to.launcherAccent == 9 && to.launcherColors == custom &&
-                                to.waveSky == 2 && !to.waveEmblem,
+                                to.waveSky == 2 && !to.waveEmblem && to.waveCustomSky == from.waveCustomSky,
                             "A theme pack did not load back the same look");
+                    Settings plain;
+                    require(apply_theme_pack(format_theme_pack(plain), to) && to.waveCustomSky == plain.waveCustomSky,
+                            "A theme pack without wave sky colors kept the old ones");
                     Settings untouched = to;
                     require(!apply_theme_pack("OPENKAI2-THEME 9\n", to) && !apply_theme_pack(pack.substr(0, 20), to) &&
                                 !apply_theme_pack(std::string(5000, 'x'), to) && to.launcherTheme == untouched.launcherTheme,

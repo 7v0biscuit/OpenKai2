@@ -110,7 +110,8 @@ void validate_settings(const Settings &s) {
         s.onlineLobby.size() > 255 || s.onlineProfiles.size() > 32 || s.onlineRoomFilter > 2 || s.onlinePlayerFilter > 3 || s.homeFriendScope > 3)
         throw std::runtime_error("Invalid online settings");
     if (s.launcherTheme >= theme_count || s.launcherAccent >= accent_count || s.startPage > 1 || s.lastPage >= tab_count || s.launcherInterface > 1 || s.waveSky > 11 || s.waveBallStars < 1 || s.waveBallStars > 7 || s.launcherClock > 3 || s.waveRibbons > 4 || s.waveTemplate >= ui::waveTemplates.size() ||
-        !valid_tab_order(s.tabOrder, s.hiddenTabs) || !valid_custom_colors(s.launcherColors))
+        !valid_tab_order(s.tabOrder, s.hiddenTabs) || !valid_custom_colors(s.launcherColors) ||
+        std::any_of(s.waveCustomSky.begin(), s.waveCustomSky.end(), [](int32_t value) { return value < -1 || value > 0xffffff; }))
         throw std::runtime_error("Invalid launcher appearance settings");
     for (const auto& cover : s.gameCovers)
         if (!cover.empty() && !speedrun::valid_image_file(cover))
@@ -158,6 +159,8 @@ std::string format_theme_pack(const Settings &s) {
     out << "OPENKAI2-THEME 1\nlook " << look_code(s.launcherTheme, s.launcherAccent, s.launcherColors) << "\nwave "
         << s.waveSky << ' ' << s.waveEmblem << ' ' << s.launcherClock << ' ' << s.waveRibbons << ' ' << s.waveTemplate
         << ' ' << s.waveBallStars << '\n';
+    if (std::any_of(s.waveCustomSky.begin(), s.waveCustomSky.end(), [](int32_t value) { return value >= 0; }))
+        out << "wave_sky " << s.waveCustomSky[0] << ' ' << s.waveCustomSky[1] << ' ' << s.waveCustomSky[2] << '\n';
     return out.str();
 }
 
@@ -183,6 +186,12 @@ bool apply_theme_pack(const std::string &text, Settings &s) {
             if (!(row >> sky >> emblem >> clock >> ribbons >> layout >> stars)) return false;
             next.waveSky = sky; next.waveEmblem = emblem; next.launcherClock = clock;
             next.waveRibbons = ribbons; next.waveTemplate = layout; next.waveBallStars = stars;
+            next.waveCustomSky = {-1, -1, -1};
+        } else if (line.rfind("wave_sky ", 0) == 0) {
+            std::istringstream row(line.substr(9));
+            std::array<int32_t, 3> sky{};
+            if (!(row >> sky[0] >> sky[1] >> sky[2])) return false;
+            next.waveCustomSky = sky;
         }
     }
     if (!look) return false;
@@ -251,6 +260,13 @@ Settings read_settings(const std::filesystem::path &file) {
             unsigned marker = 0;
             row >> marker;
             waveDefault = marker == 1;
+        }
+        else if (key == "launcher_wave_custom") {
+            for (auto &value : s.waveCustomSky) {
+                int32_t read = -1;
+                row >> read;
+                value = row.fail() || read < -1 || read > 0xffffff ? -1 : read;
+            }
         }
         else if (key == "launcher_wave") {
             row >> s.waveSky >> s.waveEmblem;
@@ -715,6 +731,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         << "\nlauncher_window " << s.windowLeft << ' ' << s.windowTop << ' ' << s.windowWidth << ' '
         << s.windowHeight << ' ' << s.windowMaximized << "\nlauncher_skin " << s.launcherTheme << ' ' << s.launcherAccent << ' ' << s.startPage << ' ' << s.lastPage
         << "\nlauncher_motion 0 " << s.helpHints << "\nlauncher_interface " << s.launcherInterface << "\nlauncher_wave_default 1\nlauncher_wave " << s.waveSky << ' ' << s.waveEmblem << ' ' << s.launcherClock << ' ' << s.waveRibbons
+        << "\nlauncher_wave_custom " << s.waveCustomSky[0] << ' ' << s.waveCustomSky[1] << ' ' << s.waveCustomSky[2]
         << "\nwave_ball_stars " << s.waveBallStars
         << "\nwave_template " << s.waveTemplate
         << "\ngame_cover " << std::quoted(s.gameCover)

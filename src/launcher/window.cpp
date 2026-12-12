@@ -386,6 +386,7 @@ enum Id {
     ThemePackSave = 3010, ThemePackLoad, ResetLauncher, CoverGameChoice,
     DiscHealthScan = 3070, DiscHealthB1, DiscHealthB2, DiscHealthB3, OpenPlayStats,
     ProfileShelf2 = 3080, ProfileShelf3, ProfileSeal,
+    WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset,
     FeatureSwitchFirst = 3100
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
@@ -1895,7 +1896,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? 724 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236 : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -3326,7 +3327,17 @@ struct Window {
         const auto shadow=layoutColor(banner.shadow),cloud=layoutColor(banner.cloud),light=layoutColor(banner.bright);
         return std::array<COLORREF,3>{shadow,mix(shadow,cloud,115),mix(cloud,light,50)};
     }
+    // The wave editor's own colours replace the chosen sky one stop at a time.
     std::array<COLORREF,3> waveSkyColors() const {
+        auto sky=presetSkyColors();
+        for (size_t i=0;i<sky.size();++i)
+            if (const auto value=settings.waveCustomSky[i]; value>=0) sky[i]=RGB((value>>16)&255,(value>>8)&255,value&255);
+        return sky;
+    }
+    bool customSky() const {
+        return std::any_of(settings.waveCustomSky.begin(),settings.waveCustomSky.end(),[](int32_t value){return value>=0;});
+    }
+    std::array<COLORREF,3> presetSkyColors() const {
         if (const auto profile=profileSky()) return *profile;
         switch(waveSkyChoice()) {
         case 2:return {RGB(6,22,26),RGB(38,104,78),RGB(150,196,92)};
@@ -3345,7 +3356,7 @@ struct Window {
     COLORREF waveSkyTop() const {return settings.feature("high_contrast") ? RGB(3,6,15) : waveSkyColors()[0];}
     COLORREF waveSkyMid() const {return settings.feature("high_contrast") ? RGB(11,22,44) : waveSkyColors()[1];}
     COLORREF waveSkyLow() const {return settings.feature("high_contrast") ? RGB(20,36,61) : waveSkyColors()[2];}
-    unsigned waveBackdropKey() const {return (waveSkyChoice()*8u+(settings.waveEmblem ? settings.waveBallStars : 0u)+unsigned(orange)*128u+galaxyTemplate()*977u)^(unsigned(ballColor)*2654435761u)^(unsigned(ballStars)*40503u);}
+    unsigned waveBackdropKey() const {return (unsigned(settings.waveCustomSky[0])*2246822519u^unsigned(settings.waveCustomSky[1])*3266489917u^unsigned(settings.waveCustomSky[2])*668265263u)+(waveSkyChoice()*8u+(settings.waveEmblem ? settings.waveBallStars : 0u)+unsigned(orange)*128u+galaxyTemplate()*977u)^(unsigned(ballColor)*2654435761u)^(unsigned(ballStars)*40503u);}
     void buildWaveBackdrop(HDC dc,int width,int height,int shift=0) {
         Gdiplus::Graphics graphics(dc);
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -7029,6 +7040,8 @@ struct Window {
                                                           {ColorSurprise, L"Surprise me"},
                                                           {ThemePackSave, L"Save theme pack…"},
                                                           {ThemePackLoad, L"Load theme pack…"},
+                                                          {WaveSkyDeep, L"Deep color…"},{WaveSkyMiddle, L"Middle color…"},
+                                                          {WaveSkyHighlight, L"Highlight color…"},{WaveSkyPreset, L"Use preset sky"},
                                                           {OpenHelp,L"Help & shortcuts"},{CopySetup,L"Copy setup summary"},{OpenIsoFolder,L"Open ISO folder"},
                                                           {DiscHealthScan,L"Check discs"},{DiscHealthB1,L"Choose Budokai 1 ISO"},
                                                           {DiscHealthB2,L"Choose Budokai 2 ISO"},{DiscHealthB3,L"Choose Budokai 3 ISO"},
@@ -8279,6 +8292,12 @@ struct Window {
                 }
                 position(ThemePackSave, contentLeft + 20, 628, button * 2 + gap, 34);
                 position(ThemePackLoad, contentLeft + 20 + (button + gap) * 2, 628, button * 2 + gap, 34);
+                const int wide = (content - 48 - 3 * gap) / 4;
+                int column = contentLeft + 24;
+                for (int id : {WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset}) {
+                    position(id, column, colorsWaveTop + 120, wide, 34);
+                    column += wide + gap;
+                }
             } else {
             position(ColorList, contentLeft + 20, 228, listWidth, std::max(120, panelBottom - 20 - 228));
             const int side = contentLeft + 20 + listWidth + 20, buttonWidth = std::min(170, right - 20 - side);
@@ -11527,6 +11546,7 @@ struct Window {
             waveSection(dc, 124, 196, content, std::wstring(L"Theme ") + themes[std::min(settings.launcherTheme, theme_count - 1u)].name,
                 L"Double-click a part to recolor it. " + std::to_wstring(changed) + (changed == 1 ? L" color changed." : L" colors changed."));
             waveSection(dc, 212, 680, content, L"Colors", L"Select a part, then choose an action below.");
+            paintWaveEditor(dc, content);
             return;
         }
         panelBox(dc, contentLeft, 124, right, 196);
@@ -11541,6 +11561,52 @@ struct Window {
         const int listWidth = std::min(560, content - 40 - 200), side = contentLeft + 20 + listWidth + 20;
         text(dc, std::to_wstring(custom) + (custom == 1 ? L" color changed" : L" colors changed"), side, 516,
              std::max(40, right - 20 - side), 18, fonts.caption, muted, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    static constexpr int colorsWaveTop=696;
+    // Wave editor: the home sky's three colours in a live strip, with a lit ribbon riding across it.
+    void paintWaveEditor(HDC dc,int content) {
+        const auto custom=unsigned(std::count_if(settings.waveCustomSky.begin(),settings.waveCustomSky.end(),[](int32_t value){return value>=0;}));
+        waveSection(dc,colorsWaveTop,colorsWaveTop+170,content,L"Wave sky",
+            custom ? std::to_wstring(custom)+(custom==1 ? L" color is yours. The rest follow the chosen sky." : L" colors are yours. The rest follow the chosen sky.")
+                   : std::wstring(L"Choose your own colors for the home screen sky and waves."));
+        const auto sky=waveSkyColors();
+        const RECT strip=pixels({contentLeft+24,colorsWaveTop+56,content-48,52});
+        using namespace Gdiplus;
+        SmoothArt art(dc,strip,false,p(4));auto& g=art.g();
+        const float x=float(strip.left)+.5f,y=float(strip.top)+.5f,w=float(strip.right-strip.left)-1.f,h=float(strip.bottom-strip.top)-1.f;
+        GraphicsPath shape;roundedShape(shape,x,y,w,h,float(p(12)));
+        LinearGradientBrush band(PointF(x-1,0),PointF(x+w+1,0),drawingColor(sky[0]),drawingColor(sky[2]));
+        Color stops[]{drawingColor(sky[0]),drawingColor(sky[1]),drawingColor(sky[2])};
+        REAL places[]{0.f,.5f,1.f};
+        band.SetInterpolationColors(stops,places,3);
+        g.FillPath(&band,&shape);
+        g.SetClip(&shape);
+        const double phase=0.8;
+        for (int layer=0;layer<2;++layer) {
+            GraphicsPath ribbon;
+            std::vector<PointF> top,bottom;
+            for (int i=0;i<=48;++i) {
+                const float u=float(i)/48.f,cx=x+w*u;
+                const float wave=std::sin(float(phase)+u*5.2f+float(layer)*1.7f)*h*.18f;
+                top.emplace_back(cx,y+h*(.48f+layer*.08f)+wave);
+                bottom.emplace_back(cx,y+h*(.62f+layer*.1f)+wave*.7f);
+            }
+            ribbon.AddLines(top.data(),int(top.size()));
+            std::reverse(bottom.begin(),bottom.end());
+            ribbon.AddLines(bottom.data(),int(bottom.size()));
+            ribbon.CloseFigure();
+            SolidBrush light(Color(BYTE(layer ? 48 : 80),255,255,255));g.FillPath(&light,&ribbon);
+            Pen edge(Color(BYTE(layer ? 90 : 170),255,255,255),1.f);g.DrawLines(&edge,top.data(),int(top.size()));
+        }
+        g.ResetClip();
+        Pen rim(Color(120,218,239,255),1.f);g.DrawPath(&rim,&shape);
+        // A small marker over each stop, filled when that colour is your own.
+        for (size_t i=0;i<3;++i) {
+            const float cx=x+w*(i==0 ? .08f : i==1 ? .5f : .92f),cy=y+h*.24f,r=float(p(7));
+            SolidBrush dot(drawingColor(sky[i]));g.FillEllipse(&dot,cx-r,cy-r,r*2,r*2);
+            Pen ring(Color(BYTE(settings.waveCustomSky[i]>=0 ? 240 : 110),255,255,255),settings.waveCustomSky[i]>=0 ? 2.f : 1.f);
+            g.DrawEllipse(&ring,cx-r,cy-r,r*2,r*2);
+        }
     }
     void paintTabs(HDC dc, int h, int content) {
         const int right = contentLeft + content, panelBottom = h - 64;
@@ -19752,6 +19818,32 @@ struct Window {
             std::error_code ignored;
             std::filesystem::create_directories(folder, ignored);
             ShellExecuteW(hwnd, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            return;
+        }
+        if ((id == WaveSkyDeep || id == WaveSkyMiddle || id == WaveSkyHighlight || id == WaveSkyPreset) && notification == BN_CLICKED) {
+            auto next=settings;
+            std::wstring message;
+            if (id == WaveSkyPreset) {
+                if (!customSky()) return;
+                next.waveCustomSky={-1,-1,-1};
+                message=L"The wave sky follows the chosen sky again.";
+            } else {
+                const size_t stop=size_t(id-WaveSkyDeep);
+                static COLORREF saved[16]{};
+                CHOOSECOLORW choice{};
+                choice.lStructSize=sizeof(choice);
+                choice.hwndOwner=hwnd;
+                choice.rgbResult=waveSkyColors()[stop];
+                choice.lpCustColors=saved;
+                choice.Flags=CC_FULLOPEN|CC_RGBINIT|CC_ANYCOLOR;
+                if (!ChooseColorW(&choice)) return;
+                next.waveCustomSky[stop]=int32_t(GetRValue(choice.rgbResult))<<16|int32_t(GetGValue(choice.rgbResult))<<8|int32_t(GetBValue(choice.rgbResult));
+                static constexpr const wchar_t* names[]{L"Deep",L"Middle",L"Highlight"};
+                message=std::wstring(names[stop])+L" sky color changed.";
+            }
+            commitPreferences(std::move(next),message);
+            waveBackdrop.clear();waveBackdropTone=0;
+            restyle();
             return;
         }
         if ((id == ThemePackSave || id == ThemePackLoad) && notification == BN_CLICKED) {
