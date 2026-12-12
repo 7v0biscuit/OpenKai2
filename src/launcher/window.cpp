@@ -11093,6 +11093,7 @@ struct Window {
         waveBackdropTone=0;
         guide.set_motion(motionEnabled());
         guide.set_sky(waveSkyTop(),waveSkyMid(),waveSkyLow());
+        guide.set_clock(int(settings.launcherClock));
         if (page==wavePage) startWave(true);
         ambient.clear();
         chrome();
@@ -15499,6 +15500,7 @@ struct Window {
         guideStatus.clear();
         guide.set_sky(waveSkyTop(),waveSkyMid(),waveSkyLow());
         guide.set_motion(motionEnabled());
+        guide.set_clock(int(settings.launcherClock));
         guide.show(game ? game : sourceWindow ? sourceWindow : hwnd,gameGuideOpen,fonts.body,orange,tab,
             [this](GuideTab current,const std::string &peer,const std::wstring &query,unsigned scope) { return guideView(current,peer,query,scope); },
             [this](GuideAction action,GuideTab current,const std::string &peer,const std::wstring &text) { guideAction(action,current,peer,text); },

@@ -13,6 +13,7 @@
 #include <dpapi.h>
 #include <commctrl.h>
 #include <richedit.h>
+#include <windowsx.h>
 
 namespace openkai2::launcher {
 namespace {
@@ -31,20 +32,28 @@ COLORREF dim(COLORREF color,int limit) {
     if (light<=limit) return color;
     return RGB(GetRValue(color)*limit/light,GetGValue(color)*limit/light,GetBValue(color)*limit/light);
 }
-// Windows 11 tints a window caption; older systems ignore the request.
-void tint_caption(HWND hwnd,COLORREF color) {
+// Rounded corners on Windows 11 and a shadow from the window manager; older systems and Wine ignore what
+// they don't support.
+void borderless(HWND hwnd) {
     using Setter=HRESULT (WINAPI *)(HWND,DWORD,LPCVOID,DWORD);
-    static const auto set=[] {
-        const auto module=LoadLibraryW(L"dwmapi.dll");
-        return module ? reinterpret_cast<Setter>(GetProcAddress(module,"DwmSetWindowAttribute")) : Setter{};
-    }();
-    if (!set || !hwnd) return;
-    const BOOL dark=TRUE;
-    const COLORREF text=ink;
-    set(hwnd,20,&dark,sizeof(dark));
-    set(hwnd,35,&color,sizeof(color));
-    set(hwnd,36,&text,sizeof(text));
+    struct Margins { int left,right,top,bottom; };
+    using Extender=HRESULT (WINAPI *)(HWND,const Margins*);
+    static const auto module=LoadLibraryW(L"dwmapi.dll");
+    static const auto set=module ? reinterpret_cast<Setter>(GetProcAddress(module,"DwmSetWindowAttribute")) : Setter{};
+    static const auto extend=module ? reinterpret_cast<Extender>(GetProcAddress(module,"DwmExtendFrameIntoClientArea")) : Extender{};
+    if (!hwnd) return;
+    if (set) {
+        const BOOL dark=TRUE;
+        const int round=2;
+        set(hwnd,20,&dark,sizeof(dark));
+        set(hwnd,33,&round,sizeof(round));
+    }
+    if (extend) {
+        const Margins shadow{0,0,0,1};
+        extend(hwnd,&shadow);
+    }
 }
+constexpr UINT_PTR clock_timer=41;
 bool people_tab(GuideTab tab) {
     return tab==GuideTab::friends || tab==GuideTab::players || tab==GuideTab::messages;
 }
@@ -147,7 +156,7 @@ struct Guide::Artwork {
 Guide::Guide()=default;
 Guide::~Guide() {
     close();
-    for (const auto font:{font_,titleFont_,labelFont_,displayFont_,headingFont_,keyFont_}) if (font) DeleteObject(font);
+    for (const auto font:{font_,titleFont_,labelFont_,displayFont_,headingFont_,keyFont_,clockFont_}) if (font) DeleteObject(font);
     if (fieldBrush_) DeleteObject(fieldBrush_);
     if (inputBrush_) DeleteObject(inputBrush_);
 }
@@ -157,7 +166,6 @@ void Guide::set_sky(COLORREF top,COLORREF middle,COLORREF horizon) {
     skyTop_=top;skyMiddle_=middle;skyHorizon_=horizon;
     apply_field();
     if (hwnd_) {
-        tint_caption(hwnd_,dim(skyTop_,34));
         InvalidateRect(hwnd_,nullptr,FALSE);
     }
 }
@@ -196,11 +204,15 @@ void Guide::show(HWND anchor,bool overlay,HFONT font,COLORREF accent,GuideTab ta
         type.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
         type.lpszClassName = window_class;
         RegisterClassW(&type);
+        // Borderless: the sky fills the whole window and the header acts as its title bar. The sizing frame
+        // stays in the style so the window still snaps, resizes from its edges and keeps its shadow.
         hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT | (overlay ? WS_EX_TOPMOST : 0), window_class,
-                                L"OpenKai2 Guide", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
+                                L"OpenKai2 Guide", WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
                                 CW_USEDEFAULT, CW_USEDEFAULT, 960, 580, nullptr, nullptr, type.hInstance, this);
         if (!hwnd_) return;
-        tint_caption(hwnd_,dim(skyTop_,34));
+        borderless(hwnd_);
+        SetWindowPos(hwnd_,nullptr,0,0,0,0,SWP_FRAMECHANGED|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        SetTimer(hwnd_,clock_timer,15000,nullptr);
         update_fonts();
         build();
         apply_field();
@@ -229,7 +241,26 @@ void Guide::show(HWND anchor,bool overlay,HFONT font,COLORREF accent,GuideTab ta
 }
 
 void Guide::remember_window_bounds() {
-    if (hwnd_ && !overlay_ && !IsIconic(hwnd_) && !IsZoomed(hwnd_)) GetWindowRect(hwnd_,&desktopBounds_);
+    if (!hwnd_ || overlay_ || IsIconic(hwnd_) || IsZoomed(hwnd_)) return;
+    if (filled_) desktopBounds_=restoreBounds_;
+    else GetWindowRect(hwnd_,&desktopBounds_);
+}
+
+void Guide::toggle_fill() {
+    if (!hwnd_ || overlay_) return;
+    if (filled_) {
+        filled_=false;
+        if (!IsRectEmpty(&restoreBounds_))
+            SetWindowPos(hwnd_,nullptr,restoreBounds_.left,restoreBounds_.top,restoreBounds_.right-restoreBounds_.left,
+                         restoreBounds_.bottom-restoreBounds_.top,SWP_NOZORDER|SWP_NOACTIVATE);
+        return;
+    }
+    MONITORINFO area{sizeof(area)};
+    if (!GetMonitorInfoW(MonitorFromWindow(hwnd_,MONITOR_DEFAULTTONEAREST),&area)) return;
+    GetWindowRect(hwnd_,&restoreBounds_);
+    filled_=true;
+    const auto& work=area.rcWork;
+    SetWindowPos(hwnd_,nullptr,work.left,work.top,work.right-work.left,work.bottom-work.top,SWP_NOZORDER|SWP_NOACTIVATE);
 }
 
 void Guide::close() {
@@ -568,7 +599,7 @@ void Guide::layout() {
         if (rail) place(first_tab+i,margin,tabY+i*(tabHeight+gap),railWidth-gap,tabHeight);
         else place(first_tab+i,margin+i*(tabWidth+gap),tabY,tabWidth,tabHeight);
     }
-    footer_={margin,h-p(32),w-margin,h-p(2)};
+    footer_={margin,h-p(38),w-margin,h-p(8)};
     const bool messages=tab_==GuideTab::messages, people=people_tab(tab_);
     const bool trophySearch=tab_==GuideTab::achievements;
     const bool compact=compact_people(), roster=people && (!compact || showRoster_);
@@ -804,9 +835,12 @@ void Guide::update_fonts() {
     const auto banner=CreateFontIndirectW(&display);
     display.lfHeight=-MulDiv(16,dpi,96);
     const auto section=CreateFontIndirectW(&display);
+    display.lfHeight=-MulDiv(22,dpi,96);
+    const auto clock=CreateFontIndirectW(&display);
     for (int id=first_tab;id<=unread;++id)
         if (const auto control=item(id)) SendMessageW(control,WM_SETFONT,WPARAM(body),FALSE);
-    for (const auto font:{font_,titleFont_,labelFont_,displayFont_,headingFont_,keyFont_}) if (font) DeleteObject(font);
+    for (const auto font:{font_,titleFont_,labelFont_,displayFont_,headingFont_,keyFont_,clockFont_}) if (font) DeleteObject(font);
+    clockFont_=clock;
     font_=body;
     labelFont_=heading;
     titleFont_=title;
@@ -960,7 +994,7 @@ void Guide::build_scene(HDC reference) {
     const std::vector<LONG> key{width,height,LONG(fontDpi_),LONG(skyTop_),LONG(skyMiddle_),LONG(skyHorizon_),LONG(tab_),LONG(accent_),
         hero_.bottom,rosterPanel_.left,rosterPanel_.top,rosterPanel_.right,rosterPanel_.bottom,
         detailPanel_.left,detailPanel_.top,detailPanel_.right,detailPanel_.bottom,
-        LONG(IsWindowVisible(item(search))),LONG(IsWindowVisible(item(compose)))};
+        LONG(IsWindowVisible(item(search))),LONG(IsWindowVisible(item(compose))),LONG(filled_)};
     if (art_->width==width && art_->height==height && art_->key==key) return;
     art_->width=0;
     if (!art_->scene.make(reference,width,height) || !art_->frame.make(reference,width,height)) return;
@@ -974,6 +1008,7 @@ void Guide::build_scene(HDC reference) {
         for (auto& r:covered) InflateRect(&r,p(6),p(6));
         const auto open=[&](float x,float y){
             const POINT at{LONG(x),LONG(y)};
+            if (x<p(6) || y<p(6) || x>width-p(6) || y>height-p(6)) return false;
             for (const auto& r:covered) if (!IsRectEmpty(&r) && PtInRect(&r,at)) return false;
             return true;
         };
@@ -1065,6 +1100,16 @@ void Guide::build_scene(HDC reference) {
                 canvas.DrawPath(&rim,&strip);
             }
         }
+        if (!filled_) {
+            // With no system frame, a hairline of glass marks the window's edge against whatever is behind it.
+            LinearGradientBrush edgeLight(PointF(0,-1),PointF(0,float(height)+1),Color(170,214,230,255),Color(70,120,170,230));
+            Pen edge(&edgeLight,1.f);
+            canvas.SetSmoothingMode(SmoothingModeNone);
+            canvas.DrawRectangle(&edge,0,0,width-1,height-1);
+            Pen inner(Color(26,255,255,255),1.f);
+            canvas.DrawLine(&inner,1,1,width-2,1);
+            canvas.SetSmoothingMode(SmoothingModeAntiAlias);
+        }
         for (const auto& heading:headings)
             guide_icon(canvas,tab,float(heading.bounds.left+p(13)),float(heading.bounds.top+p(10)),float(p(17)),artwork_accent());
     }
@@ -1075,6 +1120,8 @@ void Guide::build_scene(HDC reference) {
     art_->width=width;
     art_->height=height;
     art_->key=key;
+    // Keys and tabs copy the scene behind them, so any that painted from the old scene paint again.
+    EnumChildWindows(hwnd_,[](HWND child,LPARAM)->BOOL{InvalidateRect(child,nullptr,FALSE);return TRUE;},0);
 }
 
 void Guide::paint_hints(HDC dc,RECT area) {
@@ -1124,6 +1171,149 @@ void Guide::paint_hints(HDC dc,RECT area) {
     }
 }
 
+RECT Guide::caption_button(CaptionButton which) const {
+    if (!hwnd_ || which==caption_none || (which==caption_size && overlay_)) return {};
+    RECT client{};
+    GetClientRect(hwnd_,&client);
+    const auto p=[dpi=window_dpi(hwnd_)](int n){return MulDiv(n,dpi,96);};
+    const int size=p(30),top=p(14),right=client.right-p(16)-(which==caption_size ? size+p(10) : 0);
+    return {right-size,top,right,top+size};
+}
+
+Guide::CaptionButton Guide::caption_at(POINT client) const {
+    for (const auto which:{caption_close,caption_size}) {
+        auto area=caption_button(which);
+        InflateRect(&area,MulDiv(3,window_dpi(hwnd_),96),MulDiv(3,window_dpi(hwnd_),96));
+        if (PtInRect(&area,client)) return which;
+    }
+    return caption_none;
+}
+
+LRESULT Guide::hit_test(POINT screen) const {
+    POINT at=screen;
+    ScreenToClient(hwnd_,&at);
+    RECT client{};
+    GetClientRect(hwnd_,&client);
+    const auto dpi=window_dpi(hwnd_);
+    if (!IsZoomed(hwnd_) && !filled_) {
+        const int edge=MulDiv(6,dpi,96),corner=MulDiv(16,dpi,96);
+        const bool left=at.x<edge,right=at.x>=client.right-edge,top=at.y<edge,bottom=at.y>=client.bottom-edge;
+        const bool nearLeft=at.x<corner,nearRight=at.x>=client.right-corner,nearTop=at.y<corner,nearBottom=at.y>=client.bottom-corner;
+        if ((top && nearLeft) || (left && nearTop)) return HTTOPLEFT;
+        if ((top && nearRight) || (right && nearTop)) return HTTOPRIGHT;
+        if ((bottom && nearLeft) || (left && nearBottom)) return HTBOTTOMLEFT;
+        if ((bottom && nearRight) || (right && nearBottom)) return HTBOTTOMRIGHT;
+        if (top) return HTTOP;
+        if (bottom) return HTBOTTOM;
+        if (left) return HTLEFT;
+        if (right) return HTRIGHT;
+    }
+    if (caption_at(at)!=caption_none) return HTCLIENT;
+    return at.y<hero_.bottom ? HTCAPTION : HTCLIENT;
+}
+
+void Guide::set_caption_hot(CaptionButton which) {
+    if (captionHot_==which) return;
+    for (const auto old:{captionHot_,which}) {
+        auto area=caption_button(old);
+        InflateRect(&area,MulDiv(8,window_dpi(hwnd_),96),MulDiv(8,window_dpi(hwnd_),96));
+        if (!IsRectEmpty(&area)) InvalidateRect(hwnd_,&area,FALSE);
+    }
+    captionHot_=which;
+    if (which!=caption_none) {
+        TRACKMOUSEEVENT leave{sizeof(leave),TME_LEAVE,hwnd_,0};
+        TrackMouseEvent(&leave);
+    }
+}
+
+RECT Guide::clock_area() const {
+    const auto sizing=caption_button(overlay_ ? caption_close : caption_size);
+    const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
+    return {std::max(0L,sizing.left-p(196)),sizing.top-p(4),sizing.left-p(16),sizing.bottom+p(4)};
+}
+
+// Glass discs in the XMB style: a faint rim at rest, lit when the pointer is over them, and the close
+// button warms to red as it lights.
+void Guide::paint_caption(HDC dc) {
+    const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
+    if (clockStyle_!=3) {
+        SYSTEMTIME now{};
+        GetLocalTime(&now);
+        wchar_t date[40]{},time[40]{};
+        GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,L"d/M",date,40,nullptr);
+        const wchar_t* format=clockStyle_==1 ? L"h:mm tt" : clockStyle_==2 ? L"HH:mm" : nullptr;
+        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,format ? 0 : TIME_NOSECONDS,&now,format,time,40);
+        const auto value=std::wstring(date)+L"   "+time;
+        const auto area=clock_area();
+        RECT measured=area;
+        const auto old=SelectObject(dc,clockFont_ ? clockFont_ : labelFont_);
+        DrawTextW(dc,value.c_str(),int(value.size()),&measured,DT_CALCRECT|DT_SINGLELINE|DT_NOPREFIX);
+        SelectObject(dc,old);
+        const int titleRight=std::max(p(160),int(hero_.right)*54/100);
+        if (area.right-(measured.right-measured.left)>titleRight) {
+            RECT shadow=area;
+            OffsetRect(&shadow,p(2),p(2));
+            label(dc,value,shadow,clockFont_,RGB(4,10,26),DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
+            label(dc,value,area,clockFont_,RGB(250,246,236),DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
+        }
+    }
+    Graphics art(dc);
+    art.SetSmoothingMode(SmoothingModeAntiAlias);
+    art.SetPixelOffsetMode(PixelOffsetModeHalf);
+    for (const auto which:{caption_size,caption_close}) {
+        const auto area=caption_button(which);
+        if (IsRectEmpty(&area)) continue;
+        const bool hot=captionHot_==which,down=hot && captionDown_==which;
+        const float size=float(area.right-area.left),x=float(area.left),y=float(area.top);
+        const float cx=x+size/2,cy=y+size/2;
+        const COLORREF tone=which==caption_close ? RGB(255,120,112) : blend(artwork_accent(),RGB(214,232,255),150);
+        if (hot) {
+            for (int ring=3;ring>=1;--ring) {
+                const float spread=float(p(ring*2));
+                SolidBrush halo(shade(tone,BYTE(down ? 26 : 18)));
+                art.FillEllipse(&halo,x-spread,y-spread,size+spread*2,size+spread*2);
+            }
+        }
+        GraphicsPath disc;
+        disc.AddEllipse(x,y,size,size);
+        PathGradientBrush body(&disc);
+        body.SetCenterPoint(PointF(cx-size*.18f,cy-size*.22f));
+        body.SetCenterColor(hot ? shade(blend(tone,RGB(255,255,255),down ? 60 : 110),235) : Color(70,190,214,255));
+        Color edge=hot ? shade(blend(tone,RGB(20,30,60),110),220) : Color(40,30,60,110);
+        int one=1;
+        body.SetSurroundColors(&edge,&one);
+        art.FillPath(&body,&disc);
+        LinearGradientBrush rimLight(PointF(0,y-1),PointF(0,y+size+1),Color(BYTE(hot ? 230 : 150),226,238,255),Color(BYTE(hot ? 150 : 50),120,170,230));
+        Pen rim(&rimLight,1.f);
+        art.DrawEllipse(&rim,x,y,size,size);
+        Pen gloss(Color(BYTE(hot ? 120 : 70),255,255,255),1.f);
+        art.DrawArc(&gloss,x+size*.16f,y+size*.12f,size*.68f,size*.6f,200.f,140.f);
+        const COLORREF glyphTone=hot ? RGB(16,24,46) : ink;
+        Pen glyph(shade(glyphTone,BYTE(hot ? 240 : 225)),std::max(1.4f,float(fontDpi_)/96.f*1.6f));
+        glyph.SetStartCap(LineCapRound);
+        glyph.SetEndCap(LineCapRound);
+        glyph.SetLineJoin(LineJoinRound);
+        const float arm=size*.17f;
+        if (which==caption_close) {
+            art.DrawLine(&glyph,cx-arm,cy-arm,cx+arm,cy+arm);
+            art.DrawLine(&glyph,cx+arm,cy-arm,cx-arm,cy+arm);
+        } else if (filled_ || IsZoomed(hwnd_)) {
+            GraphicsPath front,back;
+            const float s=arm*1.55f,step=arm*.55f;
+            rounded(back,cx-s/2+step,cy-s/2-step,s,s,s*.22f);
+            rounded(front,cx-s/2-step*.4f,cy-s/2+step*.4f,s,s,s*.22f);
+            art.DrawPath(&glyph,&back);
+            SolidBrush cover(hot ? shade(blend(tone,RGB(255,255,255),110),255) : Color(255,24,40,74));
+            art.FillPath(&cover,&front);
+            art.DrawPath(&glyph,&front);
+        } else {
+            GraphicsPath frame;
+            rounded(frame,cx-arm,cy-arm,arm*2,arm*2,arm*.45f);
+            art.DrawPath(&glyph,&frame);
+        }
+    }
+}
+
 void Guide::paint(HDC dc,const RECT& dirty) {
     build_scene(dc);
     const bool ready=art_ && art_->width>0;
@@ -1153,6 +1343,7 @@ void Guide::paint(HDC dc,const RECT& dirty) {
             if (overlay_)
                 label(target,L"In-game Guide",{p(62),p(47),textRight,p(66)},font_,RGB(190,208,236),DT_SINGLELINE|DT_VCENTER);
         }
+        paint_caption(target);
     }
     const auto present=[&]{
         if (dc!=screen) BitBlt(screen,dirty.left,dirty.top,dirty.right-dirty.left,dirty.bottom-dirty.top,dc,dirty.left,dirty.top,SRCCOPY);
@@ -1348,9 +1539,79 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         self->set_cadence(0);
         self->active_=false;
         self->hwnd_=nullptr;
+        self->filled_=false;
+        self->captionHot_=self->captionDown_=caption_none;
         self->display_=nullptr;
         break;
     case WM_ERASEBKGND: return 1;
+    case WM_NCCALCSIZE:
+        // The client area takes the whole window. Maximized, it keeps to the work area rather than spilling
+        // past the screen by the width of the hidden frame.
+        if (wp) {
+            if (IsZoomed(handle)) {
+                auto& params=*reinterpret_cast<NCCALCSIZE_PARAMS*>(lp);
+                MONITORINFO area{sizeof(area)};
+                if (GetMonitorInfoW(MonitorFromWindow(handle,MONITOR_DEFAULTTONEAREST),&area)) params.rgrc[0]=area.rcWork;
+            }
+            return 0;
+        }
+        break;
+    case WM_NCACTIVATE:
+        // Keeps the system from drawing a caption over the borderless window as it gains or loses focus.
+        return DefWindowProcW(handle,message,wp,-1);
+    case WM_NCLBUTTONDBLCLK:
+        if (wp==HTCAPTION) {self->toggle_fill();return 0;}
+        break;
+    case WM_EXITSIZEMOVE:
+        // Dragging the filled window away hands it back its own size on the next toggle.
+        if (self->filled_) {
+            RECT now{};
+            GetWindowRect(handle,&now);
+            MONITORINFO area{sizeof(area)};
+            if (GetMonitorInfoW(MonitorFromWindow(handle,MONITOR_DEFAULTTONEAREST),&area) && !EqualRect(&now,&area.rcWork)) self->filled_=false;
+        }
+        break;
+    case WM_NCHITTEST:
+        return self->hit_test({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});
+    case WM_MOUSEMOVE:
+        self->set_caption_hot(self->caption_at({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}));
+        break;
+    case WM_MOUSELEAVE:
+        self->captionDown_=caption_none;
+        self->set_caption_hot(caption_none);
+        break;
+    case WM_LBUTTONDOWN:
+        if (const auto which=self->caption_at({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}); which!=caption_none) {
+            self->captionDown_=which;
+            SetCapture(handle);
+            auto area=self->caption_button(which);
+            InflateRect(&area,MulDiv(8,window_dpi(handle),96),MulDiv(8,window_dpi(handle),96));
+            InvalidateRect(handle,&area,FALSE);
+            return 0;
+        }
+        break;
+    case WM_LBUTTONUP:
+        if (self->captionDown_!=caption_none) {
+            const auto which=self->captionDown_;
+            self->captionDown_=caption_none;
+            if (GetCapture()==handle) ReleaseCapture();
+            const bool inside=self->caption_at({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)})==which;
+            self->set_caption_hot(inside ? which : caption_none);
+            auto area=self->caption_button(which);
+            InflateRect(&area,MulDiv(8,window_dpi(handle),96),MulDiv(8,window_dpi(handle),96));
+            InvalidateRect(handle,&area,FALSE);
+            if (inside && which==caption_close) {self->close();return 0;}
+            if (inside && which==caption_size) self->toggle_fill();
+            return 0;
+        }
+        break;
+    case WM_TIMER:
+        if (wp==clock_timer) {
+            const auto area=self->clock_area();
+            InvalidateRect(handle,&area,FALSE);
+            return 0;
+        }
+        break;
     case WM_ACTIVATE:
         self->active_=LOWORD(wp)!=WA_INACTIVE;
         self->update_cadence();

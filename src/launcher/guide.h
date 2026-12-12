@@ -45,6 +45,8 @@ public:
     // Sky colours from the XMB home (top, middle, horizon) so the Guide shares its backdrop.
     void set_sky(COLORREF top, COLORREF middle, COLORREF horizon);
     void set_motion(bool enabled);
+    // The launcher's clock style: 0 system, 1 12-hour, 2 24-hour, 3 hidden.
+    void set_clock(int style) { clockStyle_=style; }
     void open_conversation(std::string peer);
     void cycle(int direction) { switch_to(GuideTab((int(tab_)+direction+guide_tab_count)%guide_tab_count)); SetFocus(item(100+int(tab_))); }
     void activate_row();
@@ -79,6 +81,21 @@ private:
     void paint_stars(HDC dc,double seconds,RECT area);
     void paint_hints(HDC dc,RECT area);
     void apply_field();
+    // The Guide draws its own title bar: the header drags the window, and these glass buttons size and close it.
+    enum CaptionButton { caption_none, caption_size, caption_close };
+    RECT caption_button(CaptionButton which) const;
+    CaptionButton caption_at(POINT client) const;
+    LRESULT hit_test(POINT screen) const;
+    void paint_caption(HDC dc);
+    void set_caption_hot(CaptionButton which);
+    CaptionButton captionHot_=caption_none, captionDown_=caption_none;
+    HFONT clockFont_{};
+    int clockStyle_=0;
+    // Filling the screen is the Guide's own, so it behaves the same everywhere; the bounds to return to.
+    bool filled_=false;
+    RECT restoreBounds_{};
+    void toggle_fill();
+    RECT clock_area() const;
     HWND item(int id) const { return GetDlgItem(hwnd_, id); }
     HWND hwnd_{}, anchor_{};
     LOGFONTW textFont_{};
