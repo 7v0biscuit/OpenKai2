@@ -11875,7 +11875,8 @@ struct Window {
                 GdiFlush();
                 std::copy(ambient.begin(), ambient.end(), buffer.frame.pixels);
             }
-            if (page != 0)
+            // Find an action has its own heading on its panel, which starts where the page title would sit.
+            if (page != 0 && page != finderPage)
                 paintHeader(memory, w, content);
             if (page == finderPage) {
                 const ui::FinderLayout finder(pageHeight);
