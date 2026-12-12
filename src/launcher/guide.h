@@ -101,6 +101,16 @@ private:
     int hotItem_=0, railGrab_=-1, wheelRemainder_=0;
     bool railHot_=false;
     LONG_PTR railKey_=-1;
+    // The detail pane keeps its scroll bar hidden behind a window region and shows the same rail beside it.
+    static LRESULT CALLBACK detail_procedure(HWND, UINT, WPARAM, LPARAM);
+    Rail detail_rail() const;
+    void paint_detail_rail(HDC dc, const RECT &dirty);
+    void detail_moved();
+    bool detail_mouse(UINT message, POINT at);
+    RECT detailStrip_{};
+    int detailGrab_=-1;
+    bool detailHot_=false, richDetails_=false;
+    LONG_PTR detailKey_=-1;
     int clockStyle_=0;
     // Filling the screen is the Guide's own, so it behaves the same everywhere; the bounds to return to.
     bool filled_=false;

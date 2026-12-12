@@ -537,7 +537,15 @@ void Guide::build() {
     make(list, L"LISTBOX", L"Friends", WS_TABSTOP | LBS_HASSTRINGS | LBS_OWNERDRAWFIXED | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT);
     SendMessageW(item(list), LB_SETITEMHEIGHT, 0, MulDiv(46,window_dpi(hwnd_),96));
     static const auto rich=LoadLibraryW(L"Msftedit.dll");
-    make(details, rich ? L"RICHEDIT50W" : L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL);
+    richDetails_=rich!=nullptr;
+    // ES_DISABLENOSCROLL keeps the rich text's scroll bar, and so its line width, fixed; the bar itself is cut
+    // away by a window region in layout and the pane's rail stands in for it.
+    make(details, rich ? L"RICHEDIT50W" : L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL |
+         (rich ? ES_DISABLENOSCROLL : 0));
+    if (rich) {
+        const auto original=SetWindowLongPtrW(item(details),GWLP_WNDPROC,LONG_PTR(detail_procedure));
+        SetPropW(item(details),L"OpenKai2.GuideProcedure",HANDLE(original));
+    }
     SendMessageW(item(details), EM_SETBKGNDCOLOR,0,field_);
     SendMessageW(item(details), EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(14,14));
     SendMessageW(item(details), EM_SETLIMITTEXT, 360000, 0);
@@ -652,7 +660,21 @@ void Guide::layout() {
     const int toolbar=contentBottom-p(33);
     const int transcriptBottom=messages || actions ? toolbar-gap : contentBottom;
     const int transcriptTop=trophySearch ? contentTop+p(37) : contentTop;
-    place(details,detailLeft,transcriptTop,detailRight-detailLeft,transcriptBottom-transcriptTop,detail);
+    if (richDetails_ && detail) {
+        const int visible=std::max(0,detailRight-detailLeft-p(14)),height=std::max(0,transcriptBottom-transcriptTop);
+        place(details,detailLeft,transcriptTop,visible+p(40),height,true);
+        RECT outer{},inner{};
+        GetWindowRect(item(details),&outer);
+        GetClientRect(item(details),&inner);
+        const int bar=std::max(0,int(outer.right-outer.left)-int(inner.right));
+        place(details,detailLeft,transcriptTop,visible+bar,height,true);
+        SetWindowRgn(item(details),CreateRectRgn(0,0,visible,height),TRUE);
+        detailStrip_={detailLeft+visible,transcriptTop,detailRight,transcriptBottom};
+        detailKey_=-1;
+    } else {
+        place(details,detailLeft,transcriptTop,detailRight-detailLeft,transcriptBottom-transcriptTop,detail);
+        detailStrip_={};
+    }
     place(compose,detailLeft+p(8),toolbar+p(6),detailRight-detailLeft-p(160)-p(16),p(21),detail && messages);
     place(latest,detailRight-p(152),toolbar,p(66),p(33),detail && messages);
     place(send,detailRight-p(78),toolbar,p(78),p(33),detail && messages);
@@ -1555,6 +1577,126 @@ LRESULT CALLBACK Guide::roster_procedure(HWND handle, UINT message, WPARAM wp, L
     return result;
 }
 
+Guide::Rail Guide::detail_rail() const {
+    Rail rail;
+    const auto pane=item(details);
+    if (!pane || IsRectEmpty(&detailStrip_) || !IsWindowVisible(pane)) return rail;
+    SCROLLINFO scroll{sizeof(scroll),SIF_ALL};
+    if (!GetScrollInfo(pane,SB_VERT,&scroll) || scroll.nPage<=0) return rail;
+    const int range=scroll.nMax-scroll.nMin+1,page=int(scroll.nPage);
+    if (range<=page) return rail;
+    const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
+    rail.limit=range-page;
+    rail.top=std::clamp(scroll.nPos-scroll.nMin,0,rail.limit);
+    rail.visible=page;
+    rail.track={detailStrip_.right-p(10),detailStrip_.top+p(6),detailStrip_.right-p(4),detailStrip_.bottom-p(6)};
+    const int length=rail.track.bottom-rail.track.top;
+    if (length<p(30)) return rail;
+    rail.thumbLength=std::clamp(int(int64_t(length)*page/range),std::min(length,p(26)),length);
+    if (rail.thumbLength>=length) return rail;
+    rail.thumbTop=rail.track.top+int(int64_t(length-rail.thumbLength)*rail.top/rail.limit);
+    rail.usable=true;
+    return rail;
+}
+
+void Guide::paint_detail_rail(HDC dc,const RECT& dirty) {
+    RECT area{};
+    if (IsRectEmpty(&detailStrip_) || !IntersectRect(&area,&detailStrip_,&dirty)) return;
+    const auto rail=detail_rail();
+    if (!rail.usable) return;
+    const bool grabbed=detailGrab_>=0,lit=grabbed || detailHot_;
+    Graphics art(dc);
+    art.SetSmoothingMode(SmoothingModeAntiAlias);
+    art.SetClip(Rect(area.left,area.top,area.right-area.left,area.bottom-area.top));
+    const float x=float(rail.track.left),w=float(rail.track.right-rail.track.left);
+    const float y=float(rail.track.top),h=float(rail.track.bottom-rail.track.top);
+    GraphicsPath track;
+    rounded(track,x+w*.35f,y,w*.3f,h,w*.15f);
+    SolidBrush faint(Color(BYTE(lit ? 64 : 34),200,220,255));
+    art.FillPath(&faint,&track);
+    const float thumbX=lit ? x : x+w*.15f,thumbW=lit ? w : w*.7f;
+    const float top=float(rail.thumbTop),length=float(rail.thumbLength);
+    if (lit) {
+        GraphicsPath bloom;
+        rounded(bloom,thumbX-2.f,top-2.f,thumbW+4.f,length+4.f,thumbW*.5f+2.f);
+        SolidBrush glow(Color(BYTE(grabbed ? 70 : 46),170,210,255));
+        art.FillPath(&glow,&bloom);
+    }
+    GraphicsPath thumb;
+    rounded(thumb,thumbX,top,thumbW,length,thumbW*.5f);
+    LinearGradientBrush light(PointF(thumbX-1,0),PointF(thumbX+thumbW+1,0),
+        Color(BYTE(lit ? 200 : 135),200,222,255),Color(BYTE(lit ? 250 : 210),244,250,255));
+    art.FillPath(&light,&thumb);
+}
+
+void Guide::detail_moved() {
+    if (IsRectEmpty(&detailStrip_)) return;
+    SCROLLINFO scroll{sizeof(scroll),SIF_ALL};
+    if (!GetScrollInfo(item(details),SB_VERT,&scroll)) return;
+    const LONG_PTR key=LONG_PTR(scroll.nPos)*1000003+LONG_PTR(scroll.nMax)*131+LONG_PTR(scroll.nPage)+(IsWindowVisible(item(details)) ? 7 : 0);
+    if (key==detailKey_) return;
+    detailKey_=key;
+    InvalidateRect(hwnd_,&detailStrip_,FALSE);
+}
+
+bool Guide::detail_mouse(UINT message,POINT at) {
+    const auto rail=detail_rail();
+    const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
+    const auto moveTo=[&](int y){
+        const int travel=(rail.track.bottom-rail.track.top)-rail.thumbLength;
+        if (!rail.usable || travel<=0) return;
+        const int offset=int(std::lround(double(std::clamp(y-detailGrab_-int(rail.track.top),0,travel))*rail.limit/travel));
+        SCROLLINFO scroll{sizeof(scroll),SIF_RANGE};
+        GetScrollInfo(item(details),SB_VERT,&scroll);
+        POINT position{0,scroll.nMin+offset};
+        SendMessageW(item(details),EM_SETSCROLLPOS,0,LPARAM(&position));
+        detail_moved();
+    };
+    RECT hit=rail.track;
+    InflateRect(&hit,p(5),0);
+    const bool over=rail.usable && PtInRect(&hit,at);
+    switch (message) {
+    case WM_LBUTTONDOWN:
+        if (!over) return false;
+        detailGrab_=at.y>=rail.thumbTop && at.y<rail.thumbTop+rail.thumbLength ? at.y-rail.thumbTop : rail.thumbLength/2;
+        SetCapture(hwnd_);
+        moveTo(at.y);
+        InvalidateRect(hwnd_,&detailStrip_,FALSE);
+        return true;
+    case WM_MOUSEMOVE:
+        if (detailGrab_>=0) {moveTo(at.y);return true;}
+        if (over!=detailHot_) {
+            detailHot_=over;
+            InvalidateRect(hwnd_,&detailStrip_,FALSE);
+            if (over) {
+                TRACKMOUSEEVENT leave{sizeof(leave),TME_LEAVE,hwnd_,0};
+                TrackMouseEvent(&leave);
+            }
+        }
+        return over;
+    case WM_LBUTTONUP:
+        if (detailGrab_<0) return false;
+        detailGrab_=-1;
+        if (GetCapture()==hwnd_) ReleaseCapture();
+        InvalidateRect(hwnd_,&detailStrip_,FALSE);
+        return true;
+    case WM_MOUSELEAVE:
+        if (detailHot_) {detailHot_=false;InvalidateRect(hwnd_,&detailStrip_,FALSE);}
+        return false;
+    }
+    return false;
+}
+
+LRESULT CALLBACK Guide::detail_procedure(HWND handle, UINT message, WPARAM wp, LPARAM lp) {
+    const auto original=reinterpret_cast<WNDPROC>(GetPropW(handle,L"OpenKai2.GuideProcedure"));
+    auto *self=reinterpret_cast<Guide *>(GetWindowLongPtrW(GetParent(handle),GWLP_USERDATA));
+    const auto result=original ? CallWindowProcW(original,handle,message,wp,lp) : DefWindowProcW(handle,message,wp,lp);
+    if (message==WM_NCDESTROY) {RemovePropW(handle,L"OpenKai2.GuideProcedure");return result;}
+    static bool checking=false;
+    if (self && self->hwnd_ && !checking) {checking=true;self->detail_moved();checking=false;}
+    return result;
+}
+
 void Guide::paint(HDC dc,const RECT& dirty) {
     build_scene(dc);
     const bool ready=art_ && art_->width>0;
@@ -1598,6 +1740,7 @@ void Guide::paint(HDC dc,const RECT& dirty) {
         label(dc,std::to_wstring(shown_.friends.size()),number,labelFont_,RGB(186,206,236),DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
     }
     flat(dc,tab_marker(),artwork_accent());
+    paint_detail_rail(dc,body);
     if (IntersectRect(&clip,&body,&footer_)) {
         auto hint=footer_;
         hint.left+=p(8);hint.right-=p(12);
@@ -1817,13 +1960,22 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
     case WM_NCHITTEST:
         return self->hit_test({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)});
     case WM_MOUSEMOVE:
+        if (self->detail_mouse(message,{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)})) {self->set_caption_hot(caption_none);return 0;}
         self->set_caption_hot(self->caption_at({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}));
         break;
+    case WM_MOUSEWHEEL: {
+        POINT at{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+        ScreenToClient(handle,&at);
+        if (PtInRect(&self->detailStrip_,at)) {SendMessageW(self->item(details),message,wp,lp);return 0;}
+        break;
+    }
     case WM_MOUSELEAVE:
+        self->detail_mouse(message,{});
         self->captionDown_=caption_none;
         self->set_caption_hot(caption_none);
         break;
     case WM_LBUTTONDOWN:
+        if (self->detail_mouse(message,{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)})) return 0;
         if (const auto which=self->caption_at({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}); which!=caption_none) {
             self->captionDown_=which;
             SetCapture(handle);
@@ -1834,6 +1986,7 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         }
         break;
     case WM_LBUTTONUP:
+        if (self->detail_mouse(message,{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)})) return 0;
         if (self->captionDown_!=caption_none) {
             const auto which=self->captionDown_;
             self->captionDown_=caption_none;
@@ -1847,6 +2000,9 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
             if (inside && which==caption_size) self->toggle_fill();
             return 0;
         }
+        break;
+    case WM_CAPTURECHANGED:
+        if (self->detailGrab_>=0) {self->detailGrab_=-1;InvalidateRect(handle,&self->detailStrip_,FALSE);}
         break;
     case WM_TIMER:
         if (wp==clock_timer) {
