@@ -260,7 +260,8 @@ int main() {
         s.rivals={{std::string(64,'a'),std::string(64,'c'),4}};
         {
             Settings::DisplayPreset preset=s.display_preset();
-            preset.width=1920;preset.height=1080;preset.renderer="vulkan";preset.vsync=false;
+            preset.width=1920;preset.height=1080;preset.renderer="vulkan";preset.vsync=false;preset.highFrameRate=3;
+            s.gamePresets[1]=preset;s.gamePresets[1].highFrameRate=0;
             s.gamePresets[2]=preset;s.displayGame=3;s.seenVersion="0.9.4";
         }
         s.features[feature_index("game_backdrops")]=1;
@@ -318,7 +319,20 @@ int main() {
                 read.onlineFriends[0].seen==1763350000,"Friend alerts or last-seen times did not round-trip");
         require(read.profileStyles[0].nameEffect==34 && read.profileStyles[1].nameEffect==0,"Name effects did not round-trip");
         require(read.displayGame==3 && read.seenVersion=="0.9.4" && read.gamePresets[2].saved && read.gamePresets[2].width==1920 && read.gamePresets[2].height==1080 &&
-                read.gamePresets[2].renderer=="vulkan" && !read.gamePresets[2].vsync && !read.gamePresets[0].saved,"Per-game display presets did not round-trip");
+                read.gamePresets[2].renderer=="vulkan" && !read.gamePresets[2].vsync && !read.gamePresets[0].saved &&
+                read.gamePresets[2].highFrameRate==3,"Per-game display presets did not round-trip");
+        auto perGame=read;
+        perGame.features[feature_index("game_presets")]=1;
+        const auto originalDisplay=perGame.display_preset();
+        perGame.highFrameRate=4;
+        perGame.select_game(1);
+        require(perGame.width==1920 && perGame.highFrameRate==4 && perGame.displayGame==1,
+                "Switching to an older preset changed the current interpolation");
+        perGame.select_game(2);
+        require(perGame.highFrameRate==3 && perGame.gameplay==2,"The selected game did not receive its interpolation");
+        perGame.select_game(3);
+        require(perGame.width==originalDisplay.width && perGame.height==originalDisplay.height && perGame.highFrameRate==4,
+                "Leaving a game did not keep its prior display choices");
         require(read.rivals.size()==1 && read.rivals[0].id==std::string(64,'c') && read.rivals[0].matches==4,"Rival match counts did not round-trip");
         require(read.feature("game_backdrops")==1 && read.feature("continue_tile")==0 && read.feature("rivals")==0,"Launcher feature switches did not round-trip");
         require(read.launcherInterface==1,"The wave home setting did not round-trip");

@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 #include "input_bindings.h"
 #include "speedrun_items.h"
@@ -59,6 +60,15 @@ struct Settings {
                  aspect = 0, internalScale = 0, hdTextures = 0, imageEffect = 0, colorCorrection = 0, brightness = 0;
         bool vsync = true;
         std::string renderer;
+        unsigned highFrameRate = 0; // Zero in presets saved before interpolation was stored per game.
+        bool operator==(const DisplayPreset& other) const {
+            const auto fields=[](const DisplayPreset& preset) {
+                return std::tie(preset.saved,preset.fps,preset.width,preset.height,preset.windowMode,preset.antialiasing,
+                                preset.textureFilter,preset.upscaler,preset.aspect,preset.internalScale,preset.hdTextures,
+                                preset.imageEffect,preset.colorCorrection,preset.brightness,preset.vsync,preset.renderer,preset.highFrameRate);
+            };
+            return fields(*this)==fields(other);
+        }
     };
     std::array<DisplayPreset, 5> gamePresets{};
     unsigned displayGame = 0;
@@ -66,7 +76,7 @@ struct Settings {
     std::string seenVersion;
     DisplayPreset display_preset() const {
         return {true, fps, width, height, windowMode, antialiasing, textureFilter, upscaler, aspect, internalScale,
-                hdTextures, imageEffect, colorCorrection, brightness, vsync, renderer};
+                hdTextures, imageEffect, colorCorrection, brightness, vsync, renderer, highFrameRate};
     }
     void apply_display(const DisplayPreset &p) {
         if (!p.saved) return;
@@ -74,6 +84,16 @@ struct Settings {
         textureFilter = p.textureFilter; upscaler = p.upscaler; aspect = p.aspect; internalScale = p.internalScale;
         hdTextures = p.hdTextures; imageEffect = p.imageEffect; colorCorrection = p.colorCorrection;
         brightness = p.brightness; vsync = p.vsync; renderer = p.renderer;
+        if (p.highFrameRate) highFrameRate=p.highFrameRate;
+    }
+    void select_game(unsigned game) {
+        if (game>=gamePresets.size()) return;
+        if (feature("game_presets")==1 && displayGame!=game) {
+            gamePresets[displayGame]=display_preset();
+            apply_display(gamePresets[game]);
+            displayGame=game;
+        }
+        gameplay=game;
     }
     input::Bindings controls;
     unsigned overlayItems = speedrun::overlay_defaults;

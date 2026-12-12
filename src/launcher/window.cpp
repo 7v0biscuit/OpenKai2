@@ -383,7 +383,7 @@ enum Id {
     LookCopy, LookPaste, LookShuffle, LookShuffleFrame, LookShuffleCard, LookUseLauncherAccent, LookUndo,
     CopyPublicProfile, SceneChoice, SceneApply, SceneShuffle, SceneNextBall, SceneUseProfileAccent, SceneUndo, GalleryFrame,
     ContinueGame = 3000,
-    ThemePackSave = 3010, ThemePackLoad,
+    ThemePackSave = 3010, ThemePackLoad, ResetLauncher,
     FeatureSwitchFirst = 3100
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
@@ -407,15 +407,7 @@ constexpr UINT controlKeyMessage = WM_APP + 40, controlClearMessage = WM_APP + 4
                deferredUiMessage = WM_APP + 44, animationFrameMessage = WM_APP + 45, retroMessage = WM_APP + 46, revealMessage = WM_APP + 47, toastClickMessage=WM_APP+48;
 constexpr std::array<int, 17> padChoices{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17};
 constexpr int controlsTop = 112, controlRowTop = 196;
-constexpr std::array<unsigned, 4> audioVolumes{100u, 75u, 50u, 25u};
-int audioChoice(const Settings &settings) {
-    if (!settings.audio)
-        return 0;
-    const auto nearest = std::min_element(audioVolumes.begin(), audioVolumes.end(), [&](unsigned a, unsigned b) {
-        return std::abs(int(a) - int(settings.volume)) < std::abs(int(b) - int(settings.volume));
-    });
-    return 1 + int(nearest - audioVolumes.begin());
-}
+constexpr std::array<unsigned, 8> audioVolumes{100u, 90u, 75u, 60u, 50u, 40u, 25u, 10u};
 
 RECT fitWindowToMonitor(RECT target) {
     MONITORINFO monitor{sizeof(monitor)};
@@ -1062,16 +1054,19 @@ constexpr wchar_t playerCardClass[]=L"OpenKai2.PlayerCard";
 constexpr wchar_t toastClass[]=L"OpenKai2.Notification";
 LRESULT CALLBACK toast_procedure(HWND,UINT,WPARAM,LPARAM);
 auto preferences(Settings &s) {
-    return std::tie(s.renderer, s.fps, s.width, s.height, s.windowMode, s.aspect, s.antialiasing,
-        s.textureFilter, s.upscaler, s.internalScale, s.hdTextures, s.music, s.vsync, s.cpuDifficulty,
-        s.audio, s.volume, s.fpsCounter, s.randomizer, s.ps2LoadTimes, s.runAhead, s.highFrameRate, s.imageEffect, s.colorCorrection, s.hudLayout, s.brightness, s.launcherTheme, s.launcherAccent,
+    return std::tie(s.music, s.cpuDifficulty, s.audio, s.volume, s.fpsCounter, s.randomizer, s.ps2LoadTimes, s.runAhead,
+        s.hudLayout, s.speedrun, s.permadeath, s.autoBackups, s.launcherTheme, s.launcherAccent,
         s.launcherColors, s.startPage, s.discordPresence, s.discordLauncherActivity, s.helpHints, s.launcherInterface,
         s.waveSky, s.waveEmblem, s.waveBallStars, s.launcherClock, s.waveRibbons, s.waveTemplate, s.features);
 }
-auto preferenceSnapshot(Settings& state) {
-    return std::apply([](const auto&... values) {return std::make_tuple(values...);},preferences(state));
+template<class... T> auto preferenceValues(const std::tuple<T&...>& values) {
+    return std::apply([](const auto&... fields) {return std::make_tuple(fields...);},values);
 }
-using PreferenceSnapshot=decltype(preferenceSnapshot(std::declval<Settings&>()));
+struct PreferenceSnapshot {
+    decltype(preferenceValues(preferences(std::declval<Settings&>()))) shared;
+    std::optional<Settings::DisplayPreset> display;
+    std::optional<unsigned> displayGame;
+};
 
 struct Window {
     HWND hwnd{}, hoverHints{}, friendsWindow{};
@@ -1203,6 +1198,7 @@ struct Window {
     bool updateChecked=false;
     std::map<int, HWND> controls;
     std::vector<unsigned> rates{30, 60, 90, 120, 144, 165, 240, 0};
+    std::vector<unsigned> volumes{audioVolumes.begin(),audioVolumes.end()};
     std::vector<std::pair<unsigned, unsigned>> sizes{
         {1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
     std::vector<std::filesystem::path> backups;
@@ -1540,23 +1536,34 @@ struct Window {
     std::vector<PageAction> pageActions;
     bool contextualFinder=false;
     std::wstring lastFinderQuery;
-    std::array<std::wstring,settingsDestinations.size()> settingsQueries;
     bool restoringSettingsQuery=false;
     std::vector<std::pair<std::string,std::string>> finderPlayers;
     std::deque<PreferenceSnapshot> settingsUndo, settingsRedo;
-    static void pushPreference(std::deque<PreferenceSnapshot>& stack,Settings& state) {
+    static void pushPreference(std::deque<PreferenceSnapshot>& stack,PreferenceSnapshot snapshot) {
         constexpr size_t historyLimit=16;
         if (stack.size()==historyLimit) stack.pop_front();
-        stack.push_back(preferenceSnapshot(state));
+        stack.push_back(std::move(snapshot));
     }
     void refreshPreferenceHistory() {
         EnableWindow(controls.at(UndoSettings),!settingsUndo.empty());
         EnableWindow(controls.at(RedoSettings),!settingsRedo.empty());
     }
     void commitPreferences(Settings next) {
-        write_settings(settings_path(),next);
-        if (preferences(next)!=preferences(settings)) {
-            pushPreference(settingsUndo,settings);
+        const bool tracksGame=settings.feature("game_presets")==1;
+        const bool nextTracksGame=next.feature("game_presets")==1;
+        if (tracksGame && !nextTracksGame) next.gamePresets[settings.displayGame]=settings.display_preset();
+        if (!tracksGame && nextTracksGame) next.displayGame=next.gameplay;
+        const auto previousDisplay=settings.display_preset();
+        const bool displayChanged=!(previousDisplay==next.display_preset());
+        try { write_settings(settings_path(),next); }
+        catch (...) { syncOptions(); throw; }
+        if (displayChanged || preferences(next)!=preferences(settings)) {
+            PreferenceSnapshot snapshot{preferenceValues(preferences(settings)),std::nullopt,std::nullopt};
+            if (displayChanged) {
+                snapshot.display=previousDisplay;
+                if (tracksGame) snapshot.displayGame=settings.displayGame;
+            }
+            pushPreference(settingsUndo,std::move(snapshot));
             settingsRedo.clear();
         }
         settings=std::move(next);
@@ -1784,9 +1791,10 @@ struct Window {
         navigatingBack=false;
         if (action.settingsPage) {
             const auto query=searchText(action.name);
-            settingsQueries[size_t(settingsSection(action.settingsPage)+1)]=query;
             page=action.settingsPage;
+            restoringSettingsQuery=true;
             SetWindowTextW(controls[SettingsSearch],query.c_str());
+            restoringSettingsQuery=false;
             layout();
             focusControl(IsWindowEnabled(controls[action.id]) ? action.id : int(SettingsSearch));
         } else command(action.id, BN_CLICKED);
@@ -2475,11 +2483,6 @@ struct Window {
         const auto key=feature_switches[index].key;
         if (key=="continue_tile") refreshWaveCategories();
         if (key=="game_backdrops") gameWash={};
-        if (key=="game_presets" && settings.feature("game_presets")==1 && settings.displayGame!=settings.gameplay) {
-            // Turning presets on: the current display choices belong to the game picked now.
-            auto next=settings;next.displayGame=std::min(settings.gameplay,4u);
-            try {write_settings(settings_path(),next);settings=std::move(next);} catch (const std::exception&) {}
-        }
         status=L"Launcher feature updated.";
         error=false;
         (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
@@ -6310,7 +6313,7 @@ struct Window {
                                                           {CheckUpdates, L"Check now"},
                                                           {InstallUpdate, L"Install"},
                                                           {ReleasePage, L"All releases"},
-                                                          {ResetGraphics, L"Defaults"},
+                                                          {ResetGraphics, L"Reset graphics"},
                                                           {TextureFolder, L"Open texture folder"},
                                                           {OpenOverlay, L"Customize overlay…"},
                                                           {CloseOverlay, L"Back to speedrun"},
@@ -6395,6 +6398,7 @@ struct Window {
                                                           {ClearSettingsSearch, L"Clear"}, {SearchAllSettings,L"Search all settings"},
                                                           {ResetDisplay, L"Reset display"},
                                                           {ResetGame, L"Reset game"},
+                                                          {ResetLauncher, L"Reset launcher"},
                                                           {UndoSettings,L"Undo"},{RedoSettings,L"Redo"},
                                                           {SettingsAll,L"All settings"},
                                                           {SettingsDisplay,L"Display"},
@@ -6610,8 +6614,12 @@ struct Window {
         refreshTimingRules();
         combo(Aspect, {L"4:3 (original)", L"16:9 (widescreen)", L"Stretch to window", L"Native pixels"},
               int(settings.aspect));
-        combo(Audio, {L"Off", L"100% volume", L"75% volume", L"50% volume", L"25% volume"},
-              audioChoice(settings));
+        {
+            std::vector<std::wstring> levels{L"Off"};
+            for (const auto volume:volumes) levels.push_back(std::to_wstring(volume)+L"% volume");
+            combo(Audio,levels,0);
+            SendMessageW(controls.at(Audio),CB_SETCURSEL,audioChoice(),0);
+        }
         combo(CpuDifficulty, {L"Game setting", L"Z1", L"Z2", L"Z3", L"Z4", L"Z5", L"Z6"}, int(std::min(settings.cpuDifficulty, 6u)));
         combo(UpdateChannel, {L"Stable", L"Stable and prerelease"}, int(settings.updateChannel));
         {
@@ -6829,11 +6837,14 @@ struct Window {
         EnableWindow(controls[Resolution], settings.windowMode == 0);
         EnableWindow(controls[Permadeath], settings.speedrun != 0 && !speedrun::tournament(speedrun::Category(settings.speedrun)));
         EnableWindow(controls[LoadTimes], settings.speedrun == 0);
-        SendMessageW(controls[LoadTimes], CB_SETCURSEL, settings.speedrun || settings.ps2LoadTimes ? 1 : 0, 0);
         EnableWindow(controls[RunAhead], settings.speedrun == 0);
         EnableWindow(controls[GameplayMode], !busy() && !running() && !room);
-        SendMessageW(controls[GameplayMode], CB_SETCURSEL, int(std::min(settings.gameplay, 4u)), 0);
-        SendMessageW(controls[RunAhead], CB_SETCURSEL, settings.speedrun ? 0 : int(std::min(settings.runAhead, 2u)), 0);
+        for (const auto& [id,value] : {std::pair<int,int>{LoadTimes,settings.speedrun || settings.ps2LoadTimes ? 1 : 0},
+                                     {GameplayMode,int(settings.gameplay)},{RunAhead,settings.speedrun ? 0 : int(settings.runAhead)}}) {
+            const auto control=controls.at(id);
+            if (!SendMessageW(control,CB_GETDROPPEDSTATE,0,0) && selected(id)!=value)
+                SendMessageW(control,CB_SETCURSEL,value,0);
+        }
         for (int id : {UpdateChannel, AutomaticUpdates, CheckUpdates, InstallUpdate})
             EnableWindow(controls[id], !updating() &&
                          (id != InstallUpdate || (!busy() && !running() &&
@@ -6911,12 +6922,6 @@ struct Window {
             if (laidOutPage==profileSetupPage) {
                 setupPlayAction=0;
                 if (nameCheck && nameCheck->starterLook>=0) nameCheck.reset();
-            }
-            if (isSettingsPage(laidOutPage)) settingsQueries[size_t(settingsSection(laidOutPage)+1)]=textOf(SettingsSearch);
-            if (isSettingsPage(page)) {
-                restoringSettingsQuery=true;
-                SetWindowTextW(controls[SettingsSearch],settingsQueries[size_t(settingsSection(page)+1)].c_str());
-                restoringSettingsQuery=false;
             }
             if (draggingScrollRail) {
                 finishScrollRailDrag();
@@ -7666,27 +7671,17 @@ struct Window {
             position(ClearSettingsSearch,right-244,116,64,38);
             position(UndoSettings,right-164,116,78,38);
             position(RedoSettings,right-78,116,78,38);
-            int filterX=contentLeft;
             for (int id=SettingsAll;id<=SettingsLauncher;++id) {
-                if (waveStyle()) {
-                    const auto cell=ui::actionCell(contentLeft,content,shellHeader-44,id-SettingsAll,int(settingsDestinations.size()),36,8);
-                    position(id,cell.x,cell.y,cell.width,cell.height);
-                } else {
-                    const int width=id==SettingsAll ? 124 : 112;
-                    position(id,filterX,174,width,34);
-                    filterX+=width+8;
-                }
+                const int y=waveStyle() ? shellHeader-44 : 174;
+                const auto cell=ui::actionCell(contentLeft,content,y,id-SettingsAll,int(settingsDestinations.size()),36,8);
+                position(id,cell.x,cell.y,cell.width,cell.height);
             }
             for(size_t group=0;group<settingsFields.size();++group) {
                 const int top=grid.sections[group];if(top<0)continue;
                 for (int row=0;row<grid.visibleCount[group];++row) {
                     const auto cell=grid.field(top,row);
                     const int id=settingsFields[group][size_t(grid.visibleFields[group][row])];
-                    if (id==ClearImage) {
-                        const int half=(cell.width-10)/2;
-                        position(ClearImage,cell.x,cell.y,half,cell.height);
-                        position(ResetGraphics,cell.x+half+10,cell.y,cell.width-half-10,cell.height);
-                    } else if(id==WaveTemplateChoice && waveStyle() && cell.width>=170) {
+                    if (id==WaveTemplateChoice && waveStyle() && cell.width>=170) {
                         const int preview=std::min(112,cell.width/2-5);
                         position(WaveTemplateChoice,cell.x,cell.y,cell.width-preview-10,cell.height);
                         position(PreviewWaveTemplate,cell.x+cell.width-preview,cell.y,preview,cell.height);
@@ -7698,14 +7693,15 @@ struct Window {
                 }
             }
             if(grid.sections[0]>=0) position(ResetDisplay,right-168,grid.sections[0]+12,144,32);
+            if(grid.sections[1]>=0) position(ResetGraphics,right-168,grid.sections[1]+12,144,32);
             if(grid.sections[2]>=0) {
                 position(ResetGame,right-168,grid.sections[2]+12,144,32);
                 position(TextureFolder,right-350,grid.sections[2]+12,170,32);
             }
             if(grid.sections[3]>=0) {
-                position(ArrangeTabs,right-168,grid.sections[3]+12,144,32);
-                position(OpenColors,right-280,grid.sections[3]+12,100,32);
-                position(OpenHelp,right-460,grid.sections[3]+12,168,32);
+                position(ResetLauncher,right-168,grid.sections[3]+12,144,32);
+                position(ArrangeTabs,right-292,grid.sections[3]+12,114,32);
+                position(OpenColors,right-408,grid.sections[3]+12,106,32);
             }
         }
         planning = nullptr;
@@ -10974,7 +10970,13 @@ struct Window {
     void paintSettings(HDC dc,int h,int content) {
         auto grid=settingsGrid(content);
         const int gl=grid.left,gw=grid.width;
-        grid.filter(searchText(trimmed(textOf(SettingsSearch))),settingsSection(page));
+        const auto query=searchText(trimmed(textOf(SettingsSearch)));
+        grid.filter(query,settingsSection(page));
+        if (!query.empty()) {
+            const int count=grid.results();
+            const auto matches=std::to_wstring(count)+(count==1 ? L" matching setting" : L" matching settings");
+            text(dc,matches,gl+10,154,gw-20,18,fonts.caption,muted,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        }
         const wchar_t* titles[]={L"Display",L"Graphics",L"Game",L"Launcher"};
         const wchar_t* discordNote = L"Discord activity is off.";
         if (settings.discordPresence)
@@ -10982,9 +10984,12 @@ struct Window {
                         : !settings.discordLauncherActivity ? L"Discord activity is shared during gameplay."
                         : lastPresenceStatus == PresenceStatus::connected ? L"Discord desktop client connected."
                         : L"Waiting for the Discord desktop client.";
-        const wchar_t* notes[]={L"Window, presentation and sound. Game logic stays at 60 FPS; high frame rate smooths battles.",
-            L"Renderer, image clarity and the resolution used for 3D scenes.",
-            L"Choose your title on Play. These options apply when supported by the game.",
+        const std::wstring scope=settings.feature("game_presets")==1
+            ? std::wstring(gameplayNames[settings.displayGame])+L" preset." : L"Shared across all games.";
+        const std::wstring notes[]{
+            scope+L" High frame rate smooths battles. Game logic stays at 60 FPS.",
+            scope+L" Renderer and image changes apply when a game starts.",
+            L"Choose a title on Play. Gameplay options apply when supported by that game.",
             discordNote};
         for (size_t group=0;group<grid.sections.size();++group) {
             const int top=grid.sections[group];
@@ -10994,7 +10999,7 @@ struct Window {
             const auto accent=sectionColors[group];
             fill(dc,{p(gl+24),p(top+12),p(gl+53),p(top+14)},accent);
             fill(dc,{p(gl+24),p(top+65),p(gl+gw-24),p(top+66)},mix(border,accent,40));
-            const auto title=std::wstring(titles[group])+(textOf(SettingsSearch).empty() ? L"" : L"  ·  "+std::to_wstring(grid.visibleCount[group]));
+            const auto title=std::wstring(titles[group])+(query.empty() ? L"" : L"  ·  "+std::to_wstring(grid.visibleCount[group]));
             text(dc,title,gl+24,top+14,200,30,fonts.brand,ink);
             text(dc,notes[group],gl+24,top+46,gw-48,20,fonts.caption,muted,
                  DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -16797,70 +16802,92 @@ struct Window {
         directJoin = true;
         launchOnline(false, target, textOf(DirectPassword));
     }
-    void saveOptions(bool resetGame=false) {
-        Settings next = settings;
-        next.renderer = selected(Renderer) == 1   ? "gpu"
-                        : selected(Renderer) == 2 ? "vulkan"
-                        : selected(Renderer) == 3 ? "cpu"
-                                                  : "auto";
-        next.fps = rates.at(size_t(selected(Fps)));
-        next.highFrameRate = unsigned(std::clamp(selected(HighFrameRate), 0, 3)) + 1u;
-        const auto size = sizes.at(size_t(selected(Resolution)));
-        next.width = size.first;
-        next.height = size.second;
-        next.windowMode = unsigned(selected(WindowMode));
-        next.antialiasing = unsigned(selected(Antialiasing));
-        next.textureFilter = unsigned(selected(Filtering));
-        next.upscaler = unsigned(selected(Upscaler));
-        next.internalScale = selected(InternalScale) >= 4 ? 0u : unsigned(std::max(0, selected(InternalScale))) + 1u;
-        next.hdTextures = unsigned(std::max(0, selected(HdTextures)));
-        next.music = selected(Music) != 1;
-        next.vsync = selected(Vsync) != 0;
-        next.imageEffect = unsigned(std::clamp(selected(ImageEffect), 0, 6));
-        next.colorCorrection = unsigned(std::clamp(selected(ColorCorrection), 0, 5));
-        next.hudLayout = unsigned(std::clamp(selected(HudLayout), 0, 1));
-        next.brightness = unsigned(std::clamp(selected(Brightness), 0, 3));
-        next.cpuDifficulty = unsigned(std::max(0, selected(CpuDifficulty)));
-        next.autoBackups = selected(AutoBackup) != 0;
-        next.speedrun = unsigned(selected(SpeedrunMode));
-        next.permadeath = !speedrun::tournament(speedrun::Category(next.speedrun)) && selected(Permadeath) != 0;
-        if (speedrun::tournament(speedrun::Category(next.speedrun)))
-            SendMessageW(controls[Permadeath], CB_SETCURSEL, 0, 0);
-        next.fpsCounter = selected(FpsCounter) != 0;
-        next.aspect = unsigned(selected(Aspect));
-        if (const int choice = selected(Audio); choice > 0) {
-            next.audio = true;
-            next.volume = audioVolumes[size_t(choice - 1)];
-        } else
-            next.audio = false;
-        if (resetGame) {
-            next.randomizer=false;
-            next.ps2LoadTimes=true;
-            next.runAhead=0;
+    void saveOptions(int id,int choice) {
+        Settings next=settings;
+        switch (id) {
+        case Renderer: {
+            static constexpr const char* renderers[]{"auto","gpu","vulkan","cpu"};
+            next.renderer=renderers[choice];
+            break;
         }
-        commitPreferences(std::move(next));
-        status = child ? L"Settings saved. Restart the game to use them." : L"Settings saved.";
-        std::cout << "[launcher:settings] saved fps=" << settings.fps << " size=" << settings.width << 'x'
-                  << settings.height << " mode=" << settings.windowMode << " renderer=" << settings.renderer
-                  << " aspect=" << settings.aspect << " aa=" << settings.antialiasing
-                  << " filtering=" << settings.textureFilter << " scaling=" << settings.upscaler
-                  << " vsync=" << settings.vsync << " audio=" << settings.audio
-                  << " volume=" << settings.volume << std::endl;
-        error = false;
+        case Fps: next.fps=rates.at(size_t(choice));break;
+        case Resolution: std::tie(next.width,next.height)=sizes.at(size_t(choice));break;
+        case WindowMode: next.windowMode=unsigned(choice);break;
+        case Aspect: next.aspect=unsigned(choice);break;
+        case HighFrameRate: next.highFrameRate=unsigned(choice)+1;break;
+        case Vsync: next.vsync=choice!=0;break;
+        case Audio:
+            next.audio=choice!=0;
+            if (choice>0) next.volume=volumes.at(size_t(choice-1));
+            break;
+        case Antialiasing: next.antialiasing=unsigned(choice);break;
+        case Filtering: next.textureFilter=unsigned(choice);break;
+        case Upscaler: next.upscaler=unsigned(choice);break;
+        case InternalScale:
+            next.internalScale=choice==4 ? 0u : unsigned(choice)+1;
+            if (next.internalScale==1) next.hdTextures=0;
+            break;
+        case ImageEffect: next.imageEffect=unsigned(choice);break;
+        case ColorCorrection: next.colorCorrection=unsigned(choice);break;
+        case Brightness: next.brightness=unsigned(choice);break;
+        case HdTextures:
+            next.hdTextures=unsigned(choice);
+            if (next.hdTextures && next.internalScale==1) next.internalScale=2;
+            break;
+        case CpuDifficulty: case SpeedrunCpu: next.cpuDifficulty=unsigned(choice);break;
+        case Music: next.music=choice==0;break;
+        case HudLayout: next.hudLayout=unsigned(choice);break;
+        case AutoBackup: next.autoBackups=choice!=0;break;
+        case FpsCounter: next.fpsCounter=choice!=0;break;
+        case SpeedrunMode:
+            next.speedrun=unsigned(choice);
+            if (speedrun::tournament(speedrun::Category(next.speedrun))) next.permadeath=false;
+            break;
+        case Permadeath: next.permadeath=choice!=0 && !speedrun::tournament(speedrun::Category(next.speedrun));break;
+        default: return;
+        }
+        commitPreferences(std::move(next),running() ? L"Saved. Game settings apply the next time you start a game." : L"Settings saved.");
+        InvalidateRect(hwnd,nullptr,FALSE);
+        pageDirty=true;
+    }
+    int audioChoice() {
+        if (!settings.audio) return 0;
+        auto found=std::find(volumes.begin(),volumes.end(),settings.volume);
+        if (found!=volumes.end()) return 1+int(found-volumes.begin());
+        volumes.push_back(settings.volume);
+        const auto label=std::to_wstring(settings.volume)+L"% volume";
+        SendMessageW(controls.at(Audio),CB_ADDSTRING,0,LPARAM(label.c_str()));
+        comboTextWidths.erase(Audio);
+        return int(volumes.size());
     }
     void syncOptions() {
         if(hoverHints)SendMessageW(hoverHints,TTM_ACTIVATE,settings.helpHints,0);
-        const auto resolution = std::find(sizes.begin(), sizes.end(), std::make_pair(settings.width, settings.height));
-        const auto rate = std::find(rates.begin(), rates.end(), settings.fps);
+        const auto size=std::make_pair(settings.width,settings.height);
+        if (std::find(sizes.begin(),sizes.end(),size)==sizes.end()) {
+            sizes.push_back(size);
+            const auto label=std::to_wstring(size.first)+L" × "+std::to_wstring(size.second);
+            SendMessageW(controls.at(Resolution),CB_ADDSTRING,0,LPARAM(label.c_str()));
+            comboTextWidths.erase(Resolution);
+        }
+        if (std::find(rates.begin(),rates.end(),settings.fps)==rates.end()) {
+            rates.push_back(settings.fps);
+            const auto label=std::to_wstring(settings.fps)+L" FPS";
+            SendMessageW(controls.at(Fps),CB_ADDSTRING,0,LPARAM(label.c_str()));
+            comboTextWidths.erase(Fps);
+        }
+        const auto resolution=std::find(sizes.begin(),sizes.end(),size);
+        const auto rate=std::find(rates.begin(),rates.end(),settings.fps);
         const std::pair<int,int> choices[] = {
             {Renderer,settings.renderer=="gpu" ? 1 : settings.renderer=="vulkan" ? 2 : settings.renderer=="cpu" ? 3 : 0},
             {Resolution,int(resolution-sizes.begin())},{Fps,int(rate-rates.begin())},
             {WindowMode,int(settings.windowMode)},{Aspect,int(settings.aspect)},
-            {Vsync,settings.vsync ? 1 : 0},{Audio,audioChoice(settings)},{ImageEffect,int(std::min(settings.imageEffect,6u))},{ColorCorrection,int(std::min(settings.colorCorrection,5u))},{HudLayout,int(std::min(settings.hudLayout,1u))},{Brightness,int(std::min(settings.brightness,3u))},
+            {Vsync,settings.vsync ? 1 : 0},{Audio,audioChoice()},{ImageEffect,int(std::min(settings.imageEffect,6u))},{ColorCorrection,int(std::min(settings.colorCorrection,5u))},{HudLayout,int(std::min(settings.hudLayout,1u))},{Brightness,int(std::min(settings.brightness,3u))},
             {Antialiasing,int(settings.antialiasing)},{Filtering,int(settings.textureFilter)},
             {Upscaler,int(settings.upscaler)},{InternalScale,settings.internalScale ? int(settings.internalScale)-1 : 4},
             {HdTextures,int(settings.hdTextures)},{Music,settings.music ? 0 : 1},
-            {CpuDifficulty,int(settings.cpuDifficulty)},{FpsCounter,settings.fpsCounter ? 1 : 0},
+            {CpuDifficulty,int(settings.cpuDifficulty)},{SpeedrunCpu,int(settings.cpuDifficulty)},
+            {AutoBackup,settings.autoBackups ? 1 : 0},{SpeedrunMode,int(settings.speedrun)},{Permadeath,settings.permadeath ? 1 : 0},
+            {FpsCounter,settings.fpsCounter ? 1 : 0},
             {RandomizerMode,settings.randomizer ? 1 : 0},{SpeedrunRandomizer,settings.randomizer ? 1 : 0},
             {LoadTimes,settings.ps2LoadTimes ? 1 : 0},{RunAhead,int(std::min(settings.runAhead,2u))},{HighFrameRate,int(std::clamp(settings.highFrameRate,1u,4u)-1u)},{GameplayMode,int(std::min(settings.gameplay,4u))},{LauncherTheme,int(settings.launcherTheme)},
             {LauncherAccent,int(settings.launcherAccent)},{StartPage,int(settings.startPage)},
@@ -16869,6 +16896,58 @@ struct Window {
         for (auto [id,value] : choices) SendMessageW(controls[id],CB_SETCURSEL,value,0);
         for (std::size_t i=0;i<feature_count;++i) SendMessageW(controls[featureSwitchId(i)],CB_SETCURSEL,int(settings.features[i]),0);
     }
+    void resetSettingsSection(int id) {
+        const Settings defaults;
+        auto next=settings;
+        const wchar_t* section;
+        switch (id) {
+        case ResetDisplay:
+            section=L"Display";
+            next.width=defaults.width;next.height=defaults.height;next.windowMode=defaults.windowMode;
+            next.aspect=defaults.aspect;next.fps=defaults.fps;next.highFrameRate=defaults.highFrameRate;
+            next.vsync=defaults.vsync;next.audio=defaults.audio;next.volume=defaults.volume;
+            break;
+        case ResetGraphics:
+            section=L"Graphics";
+            next.renderer=defaults.renderer;next.antialiasing=defaults.antialiasing;next.textureFilter=defaults.textureFilter;
+            next.upscaler=defaults.upscaler;next.internalScale=defaults.internalScale;next.imageEffect=defaults.imageEffect;
+            next.colorCorrection=defaults.colorCorrection;next.brightness=defaults.brightness;
+            break;
+        case ResetGame:
+            section=L"Game";
+            next.cpuDifficulty=defaults.cpuDifficulty;next.hdTextures=defaults.hdTextures;next.music=defaults.music;
+            next.fpsCounter=defaults.fpsCounter;next.randomizer=defaults.randomizer;next.ps2LoadTimes=defaults.ps2LoadTimes;
+            next.runAhead=defaults.runAhead;next.hudLayout=defaults.hudLayout;
+            break;
+        case ResetLauncher:
+            section=L"Launcher";
+            next.launcherTheme=defaults.launcherTheme;next.launcherAccent=defaults.launcherAccent;
+            next.launcherColors=defaults.launcherColors;next.startPage=defaults.startPage;
+            next.discordPresence=defaults.discordPresence;next.discordLauncherActivity=defaults.discordLauncherActivity;
+            next.helpHints=defaults.helpHints;next.launcherInterface=defaults.launcherInterface;
+            next.waveSky=defaults.waveSky;next.waveEmblem=defaults.waveEmblem;next.waveBallStars=defaults.waveBallStars;
+            next.launcherClock=defaults.launcherClock;next.waveRibbons=defaults.waveRibbons;next.waveTemplate=defaults.waveTemplate;
+            next.features=defaults.features;
+            break;
+        default: return;
+        }
+        commitPreferences(std::move(next),std::wstring(section)+L" defaults restored.");
+        syncOptions();
+        if (id==ResetGame) {
+            refreshSplits();
+            refreshTimingRules();
+        }
+        if (id==ResetLauncher) {
+            syncDiscordPresence();
+            waveBackdrop.clear();waveBackdropTone=0;gameWash={};
+            refreshWaveCategories();
+            restyle();
+        } else {
+            refreshEnabled();
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
+        }
+    }
     bool focusSettingsResult() {
         if (!isSettingsPage(page) || textOf(SettingsSearch).empty()) return false;
         RECT rect{};
@@ -16876,9 +16955,12 @@ struct Window {
         auto grid=settingsGrid(unscale(rect.right)-contentLeft-margin);
         grid.filter(searchText(trimmed(textOf(SettingsSearch))),settingsSection(page));
         for (size_t group=0;group<grid.visibleCount.size();++group) {
-            if (!grid.visibleCount[group]) continue;
-            focusControl(settingsFields[group][size_t(grid.visibleFields[group][0])]);
-            return true;
+            for (int row=0;row<grid.visibleCount[group];++row) {
+                const int setting=settingsFields[group][size_t(grid.visibleFields[group][row])];
+                if (!IsWindowEnabled(controls.at(setting))) continue;
+                focusControl(setting);
+                return true;
+            }
         }
         if (IsWindowVisible(controls[SearchAllSettings])) {
             command(SearchAllSettings,BN_CLICKED);
@@ -17050,39 +17132,26 @@ struct Window {
         add({{PageTop,L"Scroll to top"},{PageBottom,L"Scroll to bottom"}});
         enterFinder(true,fromController);
     }
-    // With per-game display presets on, keeps the current display choices for the game they belong to and
-    // brings back the ones saved for `game`.
-    bool switchDisplayGame(unsigned game) {
-        if (settings.feature("game_presets")!=1 || game>4 || game==settings.displayGame) return false;
+    bool selectGame(unsigned game) {
         auto next=settings;
-        next.gamePresets[next.displayGame]=next.display_preset();
-        const bool restored=next.gamePresets[game].saved;
-        next.apply_display(next.gamePresets[game]);
-        next.displayGame=game;
-        try { write_settings(settings_path(), next); }
-        catch (const std::exception& problem) { status=wide(problem.what()); error=true; return false; }
+        next.select_game(game);
+        if (next.gameplay==settings.gameplay && next.displayGame==settings.displayGame) return true;
+        try { write_settings(settings_path(),next); }
+        catch (const std::exception& problem) {
+            syncOptions();
+            status=wide(problem.what());error=true;pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
+            return false;
+        }
         settings=std::move(next);
         syncOptions();
-        status=restored ? L"Display settings for "+std::wstring(gameplayNames[game])+L" restored." :
-                          L"Display settings for "+std::wstring(gameplayNames[game])+L" start from your current ones.";
-        error=false;
+        refreshWaveCategories();
         return true;
     }
     void playGame(int id) {
         if (busy() || running() || room || !profileReady(id)) return;
-        static constexpr unsigned modes[]={0u,1u,2u,4u,3u};
-        const unsigned mode=modes[id-PlayBudokai2];
-        switchDisplayGame(mode);
-        if (settings.gameplay!=mode) {
-            const auto previousMode=settings.gameplay;
-            settings.gameplay=mode;
-            try { write_settings(settings_path(), settings); } catch (const std::exception &problem) {
-                settings.gameplay=previousMode; status=wide(problem.what()); error=true; layout(); return;
-            }
-            if (controls.count(GameplayMode)) SendMessageW(controls[GameplayMode], CB_SETCURSEL, int(mode), 0);
-            refreshWaveCategories();
-        }
-        command(Play,BN_CLICKED);
+        static constexpr unsigned modes[]{0u,1u,2u,4u,3u};
+        if (selectGame(modes[id-PlayBudokai2])) command(Play,BN_CLICKED);
     }
     void command(int id, int notification) {
         lastInput = std::chrono::steady_clock::now();
@@ -17308,7 +17377,6 @@ struct Window {
             return;
         }
         if (id==SearchAllSettings && notification==BN_CLICKED && isSettingsPage(page) && page!=settingsPage) {
-            settingsQueries[0]=textOf(SettingsSearch);
             page=settingsPage;
             layout();
             scrollPage(0);
@@ -17334,41 +17402,43 @@ struct Window {
             auto& from=undo ? settingsUndo : settingsRedo;
             auto& to=undo ? settingsRedo : settingsUndo;
             if (from.empty()) return;
+            const auto& entry=from.back();
             auto next=settings;
-            preferences(next)=from.back();
+            preferences(next)=entry.shared;
+            const bool remotePreset=entry.displayGame && *entry.displayGame!=settings.displayGame;
+            PreferenceSnapshot inverse{preferenceValues(preferences(settings)),std::nullopt,entry.displayGame};
+            if (entry.display) {
+                inverse.display=remotePreset ? settings.gamePresets[*entry.displayGame] : settings.display_preset();
+                if (remotePreset) next.gamePresets[*entry.displayGame]=*entry.display;
+                else next.apply_display(*entry.display);
+            }
+            const bool wasPerGame=settings.feature("game_presets")==1;
+            const bool becomesPerGame=next.feature("game_presets")==1;
+            if (wasPerGame && !becomesPerGame) next.gamePresets[next.displayGame]=next.display_preset();
+            if (!wasPerGame && becomesPerGame) next.displayGame=next.gameplay;
             const bool discordChanged=next.discord_activity_choice()!=settings.discord_activity_choice();
-            const bool speedrunChanged=next.randomizer!=settings.randomizer;
-            const bool backdropChanged=next.waveTemplate!=settings.waveTemplate || next.waveSky!=settings.waveSky ||
-                next.waveRibbons!=settings.waveRibbons || next.launcherInterface!=settings.launcherInterface;
-            write_settings(settings_path(), next);
-            pushPreference(to,settings);
+            const bool speedrunChanged=next.randomizer!=settings.randomizer || next.speedrun!=settings.speedrun ||
+                next.permadeath!=settings.permadeath || next.cpuDifficulty!=settings.cpuDifficulty;
+            const auto changedGame=remotePreset ? entry.displayGame : std::nullopt;
+            write_settings(settings_path(),next);
+            pushPreference(to,std::move(inverse));
             from.pop_back();
             settings=std::move(next);
             if (discordChanged) syncDiscordPresence();
             if (speedrunChanged) {refreshSplits();refreshTimingRules();}
-            if (backdropChanged) {waveBackdrop.clear();waveBackdropTone=0;}
+            waveBackdrop.clear();waveBackdropTone=0;gameWash={};
             if (page==colorsPage) refreshColors();
             syncOptions();
             refreshWaveCategories();
             status=undo ? L"Settings change undone." : L"Settings change reapplied.";
+            if (changedGame) status+=L" Updated the saved preset for "+std::wstring(gameplayNames[*changedGame])+L".";
             error=false;
             restyle();
             return;
         }
-        if ((id == ResetDisplay || id == ResetGame) && notification == BN_CLICKED) {
-            const std::vector<std::pair<int,int>> choices = id == ResetDisplay ?
-                std::vector<std::pair<int,int>>{{WindowMode,0},{Resolution,0},{Aspect,0},{Fps,6},{HighFrameRate,0},{Vsync,1},{Audio,1}} :
-                std::vector<std::pair<int,int>>{{CpuDifficulty,0},{HdTextures,0},{Music,0},{FpsCounter,0},{RandomizerMode,0},{LoadTimes,1},{RunAhead,0},{HudLayout,0}};
-            for (auto [control, value] : choices) SendMessageW(controls[control], CB_SETCURSEL, value, 0);
-            saveOptions(id==ResetGame);
-            if (id==ResetGame) {
-                syncOptions();
-                refreshWaveCategories();
-                refreshSplits();
-                refreshTimingRules();
-            }
-            status = id == ResetDisplay ? L"Display defaults restored. Undo is available." : L"Game defaults restored. Undo is available.";
-            layout(); (pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE); return;
+        if ((id==ResetDisplay || id==ResetGraphics || id==ResetGame || id==ResetLauncher) && notification==BN_CLICKED) {
+            resetSettingsSection(id);
+            return;
         }
         if (const auto found = controls.find(id); found != controls.end() &&
             (notification == CBN_DROPDOWN || notification == CBN_CLOSEUP) &&
@@ -17668,16 +17738,18 @@ struct Window {
         }
         if (((id >= Renderer && id <= Music) || (id >= SpeedrunMode && id <= FpsCounter) || id == SpeedrunCpu || id == ImageEffect || id == ColorCorrection || id == HudLayout || id == Brightness || id == HighFrameRate) &&
             notification == CBN_SELCHANGE) {
-            if (id == SpeedrunCpu)
-                SendMessageW(controls[CpuDifficulty], CB_SETCURSEL, selected(SpeedrunCpu), 0);
-            const bool previousHd = settings.hdTextures != 0;
-            const bool raisedScale = id == HdTextures && selected(HdTextures) > 0 && selected(InternalScale) <= 0;
-            if (raisedScale)
-                SendMessageW(controls[InternalScale], CB_SETCURSEL, 1, 0);
-            if (id == InternalScale && selected(InternalScale) <= 0 && selected(HdTextures) > 0)
-                SendMessageW(controls[HdTextures], CB_SETCURSEL, 0, 0);
-            saveOptions();
-            SendMessageW(controls[SpeedrunCpu], CB_SETCURSEL, std::min(settings.cpuDifficulty, 6u), 0);
+            const int choice=selected(id);
+            if (choice<0 || choice>=SendMessageW(controls.at(id),CB_GETCOUNT,0,0)) return;
+            const bool previousHd=settings.hdTextures!=0;
+            const bool raisedScale=id==HdTextures && choice>0 && settings.internalScale==1;
+            saveOptions(id,choice);
+            if (raisedScale) SendMessageW(controls[InternalScale],CB_SETCURSEL,1,0);
+            if (id==InternalScale && !settings.hdTextures) SendMessageW(controls[HdTextures],CB_SETCURSEL,0,0);
+            if (id==SpeedrunMode && !settings.permadeath) SendMessageW(controls[Permadeath],CB_SETCURSEL,0,0);
+            if (id==SpeedrunCpu || id==CpuDifficulty) {
+                const int mirror=id==SpeedrunCpu ? CpuDifficulty : SpeedrunCpu;
+                SendMessageW(controls[mirror],CB_SETCURSEL,settings.cpuDifficulty,0);
+            }
             if (id == SpeedrunMode || id == Permadeath || id == SpeedrunCpu || id == CpuDifficulty) {
                 refreshSplits();
                 refreshTimingRules();
@@ -17694,7 +17766,7 @@ struct Window {
                                    L". Mods stay off while it is on; logs go to the logs\\speedruns folder."
                              : L"Speedrun mode is off.";
             if (id == Music)
-                status = settings.music ? std::wstring(L"Music is on.")
+                status = settings.music ? std::wstring(L"Music is on. Applies the next time the game starts.")
                                         : std::wstring(L"Music is off. Voices, sound effects and videos still play. Applies the next time the game starts.");
             else if (id == HdTextures || (id == InternalScale && settings.hdTextures && settings.internalScale == 1))
                 status = settings.hdTextures == 0 ? std::wstring(L"HD textures are off.")
@@ -17991,11 +18063,21 @@ struct Window {
         }
         if ((id == UpdateChannel || id == AutomaticUpdates) && notification == CBN_SELCHANGE) {
             if (updating()) return;
-            settings.updateChannel = unsigned(selected(UpdateChannel));
-            settings.autoUpdates = selected(AutomaticUpdates) != 0;
-            write_settings(settings_path(), settings);
+            const int choice=selected(id);
+            if (choice<0 || choice>1) return;
+            auto next=settings;
+            if (id==UpdateChannel) next.updateChannel=unsigned(choice);
+            else next.autoUpdates=choice!=0;
+            try {write_settings(settings_path(),next);}
+            catch (...) {
+                SendMessageW(controls.at(UpdateChannel),CB_SETCURSEL,settings.updateChannel,0);
+                SendMessageW(controls.at(AutomaticUpdates),CB_SETCURSEL,settings.autoUpdates ? 1 : 0,0);
+                throw;
+            }
+            settings=std::move(next);
             release.reset();
             staged.reset();
+            installRequested=false;
             updateChecked=false;
             updatePending = true;
             updateStatus = settings.autoUpdates ? L"Update preferences saved."
@@ -18039,23 +18121,7 @@ struct Window {
             refreshEnabled();
             return;
         }
-        if (id == ResetGraphics) {
-            Settings defaults;
-            auto next = settings;
-            next.fps = defaults.fps; next.width = defaults.width; next.height = defaults.height;
-            next.windowMode = defaults.windowMode; next.antialiasing = defaults.antialiasing;
-            next.textureFilter = defaults.textureFilter; next.upscaler = defaults.upscaler;
-            next.aspect = defaults.aspect; next.vsync = defaults.vsync; next.renderer = defaults.renderer;
-            next.internalScale = defaults.internalScale; next.hdTextures = defaults.hdTextures; next.imageEffect = defaults.imageEffect; next.colorCorrection = defaults.colorCorrection; next.brightness = defaults.brightness;
-            commitPreferences(std::move(next));
-            const std::pair<int, int> choices[] = {{Renderer, 0}, {Fps, 6}, {Resolution, 0},
-                {WindowMode, 0}, {Antialiasing, 0}, {Filtering, 0}, {Upscaler, 1}, {Vsync, 1}, {Aspect, 0}, {InternalScale, 4}, {HdTextures, 0}, {ImageEffect, 0}, {ColorCorrection, 0}, {Brightness, 1}};
-            for (auto [control, value] : choices) SendMessageW(controls[control], CB_SETCURSEL, value, 0);
-            status = L"Display and graphics settings restored. Your disc, saves and update choices were kept.";
-            error = false;
-            refreshEnabled();
-            return;
-        }
+
         if (id == ReleaseNotes) {
             const auto address = L"https://github.com/7v0biscuit/OpenKai2/releases/tag/v" + wide(application_version);
             ShellExecuteW(hwnd, L"open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -18166,14 +18232,13 @@ struct Window {
             return;
         }
         if (id == GameplayMode && notification == CBN_SELCHANGE) {
-            settings.gameplay = unsigned(std::clamp(selected(GameplayMode), 0, 4));
-            switchDisplayGame(settings.gameplay);
-            refreshWaveCategories();
-            saveLauncherLook(settings.gameplay == 1 ? L"Budokai 2.5 plays Budokai 2's story, modes and menus, with every fight on the Budokai 3 engine. Needs both the Budokai 2 and Budokai 3 ISOs."
+            if (!selectGame(unsigned(std::clamp(selected(GameplayMode),0,4)))) return;
+            status=settings.gameplay == 1 ? L"Budokai 2.5 plays Budokai 2's story, modes and menus, with every fight on the Budokai 3 engine. Needs both the Budokai 2 and Budokai 3 ISOs."
                              : settings.gameplay == 2 ? L"Budokai 1 plays the original game from your Budokai USA ISO with OpenKai2 enhancements. Play asks for the ISO the first time."
                              : settings.gameplay == 3 ? L"Budokai 3 plays the original game from the Budokai 3 ISO chosen under Import, without OpenKai2 enhancements."
                              : settings.gameplay == 4 ? L"Budokai 1.5 plays Budokai with Budokai 3 battle mechanics: ki charge (hold L2), Dragon Dash (hold R2), Hyper Mode (L1), Dragon Rush (L1 in Hyper Mode) and teleport counters (Guard just as a hit lands)."
-                                                      : L"Original Budokai 2 gameplay.");
+                                                      : L"Original Budokai 2 gameplay.";
+            error=false;
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
@@ -18472,11 +18537,9 @@ struct Window {
             auto next=settings;
             next.launcherInterface = unsigned(std::clamp(selected(LauncherInterface), 0, 1));
             ambient.clear();waveBackdrop.clear();
-            const auto message=next.launcherInterface ? L"Wave home on. Press Esc on a main page to return to it." : L"Classic interface on.";
+            const auto message=next.launcherInterface ? L"Wave interface on. Press Esc on a main page to return home." : L"Classic interface on.";
             commitPreferences(std::move(next),message);
             restyle();
-            if (waveStyle()) openWaveHome();
-            else { layout(); (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE); }
             return;
         }
         if ((id == LauncherTheme || id == LauncherAccent || id == StartPage || id==DiscordActivity || id==LauncherHints) && notification == CBN_SELCHANGE) {
@@ -18495,7 +18558,7 @@ struct Window {
             }
             next.lastPage = unsigned(std::clamp(navigationPage(), 0, int(tab_count) - 1));
             const auto message=id==LauncherHints ? (next.helpHints ? L"Hover hints on." : L"Hover hints off. Keyboard shortcuts still work.") : id==DiscordActivity ? (discordChoice == 2 ? L"Sharing launcher and game activity." : discordChoice == 1 ? L"Sharing game activity only." : L"Discord activity off.") :
-                             id == StartPage ? (next.startPage ? L"The launcher opens on the last page you used." : L"The launcher opens on Play.")
+                             id == StartPage ? (next.startPage ? L"The launcher opens on the last page you used." : L"The launcher opens at Home.")
                                              : L"Theme " + std::wstring(themes[next.launcherTheme].name) + L" with " +
                                                    (next.launcherAccent ? std::wstring(accents[next.launcherAccent].name) + L" accents." : L"its own accent color.");
             commitPreferences(std::move(next),message);
@@ -18625,6 +18688,7 @@ struct Window {
         }
         if (id==Play || id==LoadState) {
             if (room || !profileReady(id)) return;
+            if (!selectGame(id==LoadState ? 0u : settings.gameplay)) return;
             profileContinueAction=0;
         }
         if (id == InstallUpdate) {

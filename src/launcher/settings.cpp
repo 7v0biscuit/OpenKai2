@@ -431,6 +431,7 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> game >> p.fps >> p.width >> p.height >> p.windowMode >> p.antialiasing >> p.textureFilter >> p.upscaler >>
                 p.aspect >> p.internalScale >> p.hdTextures >> p.imageEffect >> p.colorCorrection >> p.brightness >> p.vsync >>
                 std::quoted(p.renderer);
+            if (!row.fail() && !row.eof() && (row >> std::ws, !row.eof())) row >> p.highFrameRate;
             if (!row.fail() && game < s.gamePresets.size()) {
                 // A preset that would not pass the usual checks is dropped instead of breaking the file.
                 Settings check;
@@ -702,11 +703,13 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
     if (s.displayGame) out << "\ndisplay_game " << s.displayGame;
     if (!s.seenVersion.empty()) out << "\nseen_version " << s.seenVersion;
     for (size_t game = 0; game < s.gamePresets.size(); ++game)
-        if (const auto &p = s.gamePresets[game]; p.saved)
+        if (const auto &p = s.gamePresets[game]; p.saved) {
             out << "\ngame_preset " << game << ' ' << p.fps << ' ' << p.width << ' ' << p.height << ' ' << p.windowMode << ' '
                 << p.antialiasing << ' ' << p.textureFilter << ' ' << p.upscaler << ' ' << p.aspect << ' ' << p.internalScale << ' '
                 << p.hdTextures << ' ' << p.imageEffect << ' ' << p.colorCorrection << ' ' << p.brightness << ' ' << p.vsync << ' '
                 << std::quoted(p.renderer);
+            if (p.highFrameRate) out << ' ' << p.highFrameRate;
+        }
     for (const auto &[name, values] : {std::pair{"controls_keys", &s.controls.keys}, {"controls_alternate", &s.controls.alternate},
                                        {"controls_pad", &s.controls.pad}}) {
         out << '\n' << name;

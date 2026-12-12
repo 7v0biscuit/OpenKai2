@@ -326,7 +326,8 @@ struct SettingsLayout {
     }
 
     explicit SettingsLayout(int contentWidth,int contentLeft=36,bool listMode=false,int startTop=top,int preferredColumns=0) : left(contentLeft),width(contentWidth),
-        columns(listMode ? 1 : preferredColumns ? std::min(preferredColumns,std::max(1,(contentWidth-2*padding+gap)/235)) : contentWidth<1040 ? 2 : 3),
+        columns(listMode ? 1 : std::min(preferredColumns ? preferredColumns : contentWidth<1040 ? 2 : 3,
+                                        std::max(1,(contentWidth-2*padding+gap)/235))),
         column((contentWidth-2*padding-(columns-1)*gap)/columns),list(listMode),start(startTop) {
         filter(L"");
     }
@@ -365,7 +366,7 @@ struct SettingsLayout {
         }
     }
     int height() const {
-        int result=680;
+        int result=start+196;
         for(size_t i=0;i<sections.size();++i)
             if(sections[i]>=0)result=std::max(result,bottom(sections[i],visibleCount[i])+56);
         return result;

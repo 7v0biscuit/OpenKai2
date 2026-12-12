@@ -1419,6 +1419,95 @@ int main(int argc,char** argv) {
             std::cout<<"Wave template selection, preview, mouse navigation and keyboard focus passed.\n";
             return 0;
         }
+        if (argc==2 && std::string(argv[1])=="--settings-preferences") {
+            Settings initial;
+            initial.autoUpdates=false;initial.discordPresence=false;initial.launcherInterface=0;
+            initial.launcherTheme=3;initial.onlineLobby="127.0.0.1:9";initial.volume=67;
+            initial.randomizer=true;initial.music=false;
+            initial.features[feature_index("game_presets")]=1;
+            auto preset=initial.display_preset();
+            preset.fps=117;preset.width=1440;preset.height=810;preset.highFrameRate=3;
+            initial.gamePresets[3]=preset;
+            create_first_profile(initial,"Settings Tester");
+            write_settings(settings_path(),initial);
+            std::exception_ptr failure;
+            std::thread driver([&] {
+                HWND window{};
+                try {
+                    window=wait_launcher();
+                    constexpr int renderer=140,fps=141,resolution=142,aa=144,audio=150,music=154;
+                    constexpr int gamePicker=327,highRate=328,search=1110,clear=1111,resetDisplay=1112,resetGame=1113;
+                    constexpr int undo=1114,redo=1596,resetGraphics=170,resetLauncher=3012;
+                    const auto ctl=[&](int id){return GetDlgItem(window,id);};
+                    const auto command=[&](int id,int event=BN_CLICKED){
+                        SendMessageW(window,WM_COMMAND,MAKEWPARAM(id,event),LPARAM(ctl(id)));
+                    };
+                    const auto choose=[&](int id,int value) {
+                        require(SendMessageW(ctl(id),CB_SETCURSEL,value,0)==value,"Test could not select a settings value");
+                        command(id,CBN_SELCHANGE);
+                    };
+                    const auto saved=[] {return read_settings(settings_path());};
+                    command(106);
+                    command(1201);
+                    SetWindowTextW(ctl(search),L"music");
+                    require(IsWindowVisible(ctl(1487)),"A scoped search hid its search-all action");
+                    command(1203);
+                    wchar_t query[32]{};
+                    GetWindowTextW(ctl(search),query,int(std::size(query)));
+                    require(std::wstring(query)==L"music" && IsWindowVisible(ctl(music)) && !IsWindowVisible(ctl(fps)),
+                            "Changing settings tabs lost the query or showed unrelated controls");
+                    command(clear);
+                    command(1201);
+                    choose(fps,3);
+                    require(saved().fps==120 && saved().volume==67,"Changing FPS rewrote a custom volume");
+                    choose(gamePicker,3);
+                    auto game=saved();
+                    require(game.gameplay==3 && game.displayGame==3 && game.fps==117 && game.width==1440 &&
+                            game.highFrameRate==3 && SendMessageW(ctl(fps),CB_GETCURSEL,0,0)!=CB_ERR &&
+                            SendMessageW(ctl(resolution),CB_GETCURSEL,0,0)!=CB_ERR &&
+                            SendMessageW(ctl(highRate),CB_GETCURSEL,0,0)==2,"Custom display preset was not applied");
+                    command(1202);
+                    choose(aa,1);
+                    require(saved().antialiasing==1 && saved().fps==117,"A custom preset prevented a graphics edit");
+                    command(undo);
+                    command(undo);
+                    game=saved();
+                    require(game.gamePresets[0].fps==240 && game.fps==117 && game.highFrameRate==3 && game.antialiasing==0,
+                            "Undo applied an edit to the wrong game preset");
+                    command(redo);
+                    require(saved().gamePresets[0].fps==120 && saved().fps==117,"Redo applied an edit to the wrong game preset");
+                    choose(renderer,3);
+                    command(resetGraphics);
+                    game=saved();
+                    require(game.renderer=="auto" && game.fps==117 && game.width==1440 && game.volume==67,
+                            "Reset graphics also changed display or sound");
+                    command(1201);
+                    choose(audio,4);
+                    require(saved().volume==60,"The 60% audio level was not saved");
+                    command(resetDisplay);
+                    require(saved().fps==240 && saved().highFrameRate==1 && saved().volume==100 && !saved().music,
+                            "Reset display did not restore only display and master sound");
+                    command(undo);
+                    require(saved().fps==117 && saved().highFrameRate==3 && saved().volume==60,
+                            "Undo did not restore the display preset and master sound");
+                    command(1203);
+                    command(resetGame);
+                    require(!saved().randomizer && saved().music && saved().fps==117,"Reset game changed another settings section");
+                    command(1204);
+                    command(resetLauncher);
+                    game=saved();
+                    require(game.launcherTheme==Settings{}.launcherTheme && game.launcherInterface==Settings{}.launcherInterface &&
+                            game.fps==117 && game.onlineLobby==initial.onlineLobby && game.onlineProfiles==initial.onlineProfiles,
+                            "Launcher reset changed game settings, profiles or the lobby");
+                } catch (...) {failure=std::current_exception();}
+                if (window) PostMessageW(window,WM_CLOSE,0,0);
+            });
+            try {run_window({});} catch (...) {driver.join();throw;}
+            driver.join();
+            if (failure) std::rethrow_exception(failure);
+            std::cout<<"Settings search, custom values, per-game history, and all four scoped resets passed.\n";
+            return 0;
+        }
         Settings initial;initial.autoUpdates=true;initial.discordPresence=false;initial.launcherInterface=0;
         initial.onlineName="UI test";initial.onlineProfiles={"UI test"};initial.onlineKeys={std::string(64,'a')};
         initial.onlineLobby="127.0.0.1:9";
@@ -1980,7 +2069,7 @@ int main(int argc,char** argv) {
                         "Canceling a dropdown changed the saved preference");
                 mouse_choice(GetDlgItem(w,144),1);
                 require(read_settings(settings_path()).antialiasing==1,"Mouse anti-aliasing selection was not saved");
-                mouse_choice(GetDlgItem(w,150),3);
+                mouse_choice(GetDlgItem(w,150),5);
                 require(read_settings(settings_path()).audio && read_settings(settings_path()).volume==50,
                         "Audio preference was not persisted");
                 keyboard_choice(GetDlgItem(w,149),1);
@@ -2039,7 +2128,7 @@ int main(int argc,char** argv) {
                         "Clear image preset changed display pacing or save preferences");
                 click(w,170);
                 auto reset = read_settings(settings_path());
-                require(reset.fps==240 && reset.aspect==0 && reset.antialiasing==0 &&
+                require(reset.fps==120 && reset.aspect==1 && reset.antialiasing==0 &&
                         reset.width==1280 && reset.height==720 && reset.renderer=="auto",
                         "Graphics defaults did not reset");
                 require(!reset.autoBackups && !reset.autoUpdates && reset.updateChannel==0,
