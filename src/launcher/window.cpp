@@ -2453,7 +2453,9 @@ struct Window {
                 SCROLLINFO info{sizeof(info),SIF_RANGE|SIF_PAGE};
                 overflowing=GetScrollInfo(child,SB_VERT,&info) && info.nMax-info.nMin+1>int(info.nPage);
             }
-            if(list && overflowing && IsWindowEnabled(child)) {
+            const bool railed=multiline && railedText(child);
+            if(railed) overflowing=listRail(child).usable;
+            if((list || railed) && overflowing && IsWindowEnabled(child)) {
                 const auto rail=listRail(child);
                 if (!rail.usable) return false;
                 const bool up=GET_WHEEL_DELTA_WPARAM(keys)>0;
@@ -6333,15 +6335,36 @@ struct Window {
         SetPropW(list, L"OpenKai2.ListProcedure", reinterpret_cast<HANDLE>(old));
     }
     struct ListRail {bool usable=false;RECT track{};int thumbTop=0,thumbLength=0,top=0,limit=0,visible=1;};
+    // A railed text box scrolls by lines, a railed list by rows.
+    static bool railedText(HWND control) {return GetPropW(control,L"OpenKai2.RailText")!=nullptr;}
+    static int railLineHeight(HWND control) {
+        const auto dc=GetDC(control);
+        const auto old=SelectObject(dc,HFONT(SendMessageW(control,WM_GETFONT,0,0)));
+        TEXTMETRICW metrics{};GetTextMetricsW(dc,&metrics);
+        SelectObject(dc,old);ReleaseDC(control,dc);
+        return std::max(1,int(metrics.tmHeight));
+    }
+    static int railCount(HWND control) {return int(SendMessageW(control,railedText(control) ? EM_GETLINECOUNT : LB_GETCOUNT,0,0));}
+    static int railRow(HWND control) {return railedText(control) ? railLineHeight(control) : int(SendMessageW(control,LB_GETITEMHEIGHT,0,0));}
+    static int railTop(HWND control) {return int(SendMessageW(control,railedText(control) ? EM_GETFIRSTVISIBLELINE : LB_GETTOPINDEX,0,0));}
+    static void setRailTop(HWND control,int row) {
+        if (railedText(control)) SendMessageW(control,EM_LINESCROLL,0,row-railTop(control));
+        else SendMessageW(control,LB_SETTOPINDEX,WPARAM(row),0);
+    }
+    void railText(HWND edit) {
+        SetPropW(edit,L"OpenKai2.RailText",reinterpret_cast<HANDLE>(intptr_t(1)));
+        SendMessageW(edit,EM_SETMARGINS,EC_RIGHTMARGIN,MAKELPARAM(0,p(16)));
+        railList(edit);
+    }
     ListRail listRail(HWND list) const {
         ListRail rail;
         RECT client{};GetClientRect(list,&client);
         const int height=client.bottom,width=client.right;
-        const int count=int(SendMessageW(list,LB_GETCOUNT,0,0)),row=int(SendMessageW(list,LB_GETITEMHEIGHT,0,0));
+        const int count=railCount(list),row=railRow(list);
         if (count<=0 || row<=0 || int64_t(count)*row<=height || height<p(40)) return rail;
         rail.visible=std::max(1,height/row);
         rail.limit=std::max(1,count-rail.visible);
-        rail.top=std::clamp(int(SendMessageW(list,LB_GETTOPINDEX,0,0)),0,rail.limit);
+        rail.top=std::clamp(railTop(list),0,rail.limit);
         rail.track={width-p(10),p(6),width-p(4),height-p(6)};
         const int length=rail.track.bottom-rail.track.top;
         rail.thumbLength=std::clamp(int(int64_t(length)*height/(int64_t(count)*row)),std::min(length,p(26)),length);
@@ -6388,6 +6411,7 @@ struct Window {
     }
     // Paints the rail over the strip below the last row, which no row draws.
     void paintListGap(HWND list) {
+        if (railedText(list)) return;
         RECT client{};GetClientRect(list,&client);
         const int count=int(SendMessageW(list,LB_GETCOUNT,0,0)),row=int(SendMessageW(list,LB_GETITEMHEIGHT,0,0));
         const int top=int(SendMessageW(list,LB_GETTOPINDEX,0,0));
@@ -6408,7 +6432,7 @@ struct Window {
         if (checking) return;
         checking=true;
         RECT client{};GetClientRect(list,&client);
-        const auto top=SendMessageW(list,LB_GETTOPINDEX,0,0),count=SendMessageW(list,LB_GETCOUNT,0,0);
+        const auto top=railTop(list),count=railCount(list);
         const auto key=uintptr_t((uint64_t(top&0xFFFF)<<32)|(uint64_t(count&0xFFFF)<<16)|uint64_t(client.bottom&0xFFFF))+1;
         if (reinterpret_cast<uintptr_t>(GetPropW(list,L"OpenKai2.RailKey"))!=key) {
             SetPropW(list,L"OpenKai2.RailKey",reinterpret_cast<HANDLE>(key));
@@ -6433,7 +6457,7 @@ struct Window {
             SystemParametersInfoW(SPI_GETWHEELSCROLLLINES,0,&lines,0);
             const int stride=lines==WHEEL_PAGESCROLL ? rail.visible : std::max(1,int(std::min(UINT(rail.visible),lines)));
             const int next=std::clamp(rail.top-steps*stride,0,rail.limit);
-            if (next!=rail.top) SendMessageW(list,LB_SETTOPINDEX,WPARAM(next),0);
+            if (next!=rail.top) setRailTop(list,next);
             return 0;
         }
         case WM_LBUTTONDOWN:
@@ -6445,7 +6469,7 @@ struct Window {
             SetPropW(list,L"OpenKai2.RailGrab",reinterpret_cast<HANDLE>(intptr_t(grab+1)));
             SetCapture(list);
             const int row=listRailRow(rail,y,grab);
-            if (row!=rail.top) SendMessageW(list,LB_SETTOPINDEX,WPARAM(row),0);
+            if (row!=rail.top) setRailTop(list,row);
             const auto strip=listRailStrip(list);
             InvalidateRect(list,&strip,FALSE);
             return 0;
@@ -6454,7 +6478,7 @@ struct Window {
             if (const auto grab=reinterpret_cast<intptr_t>(GetPropW(list,L"OpenKai2.RailGrab")); grab && GetCapture()==list) {
                 const auto rail=listRail(list);
                 const int row=listRailRow(rail,y,int(grab-1));
-                if (rail.usable && row!=rail.top) SendMessageW(list,LB_SETTOPINDEX,WPARAM(row),0);
+                if (rail.usable && row!=rail.top) setRailTop(list,row);
                 return 0;
             }
             const auto rail=listRail(list);
@@ -7081,9 +7105,10 @@ struct Window {
             L"• Runs are flagged if the disc differs from the US retail disc, the game runs fast, or a memory editor is open.\r\n\r\n"
             L"• Each session writes a checksummed log to logs\\speedruns for speedrun.com moderators.";
         controls[TimingRules] = CreateWindowExW(0, L"EDIT", L"",
-            WS_CHILD | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY,
+            WS_CHILD | WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY,
             0, 0, 0, 0, hwnd, reinterpret_cast<HMENU>(intptr_t(TimingRules)), nullptr, nullptr);
         SendMessageW(controls[TimingRules], EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
+        railText(controls[TimingRules]);
         refreshTimingRules();
         combo(Aspect, {L"4:3 (original)", L"16:9 (widescreen)", L"Stretch to window", L"Native pixels"},
               int(settings.aspect));
@@ -11880,7 +11905,12 @@ struct Window {
              DT_RIGHT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         text(dc, L"Pick a split, type a time, then press Set time.", side, splitsTop + (compact ? 182 : 208), sideWidth, 18,
              fonts.caption, muted, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        if (splitBook.best().empty()) {
+        if (splitBook.best().empty() && waveStyle()) {
+            waveEmpty(dc, contentLeft + 12, contentLeft + 12 + listWidth, splitsTop + 64, splitBottom - 8,
+                      settings.speedrun ? L"No best run yet" : L"No category chosen",
+                      settings.speedrun ? L"Finish a run, or add split times here." : L"Choose a category to see and edit its splits.",
+                      int(SpeedrunTab));
+        } else if (splitBook.best().empty()) {
             text(dc, settings.speedrun ? L"No best run saved yet. Finish a run, or add split times here."
                                        : L"Choose a category to see and edit its splits.",
                  contentLeft + 28, splitsTop + 78, listWidth - 24, splitBottom - 40 - splitsTop - 86,
@@ -20327,10 +20357,22 @@ LRESULT CALLBACK list_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     auto *owner = reinterpret_cast<Window *>(GetWindowLongPtrW(GetParent(hwnd), GWLP_USERDATA));
     if (owner && message != WM_NCDESTROY)
         if (const auto handled = owner->listRailMessage(hwnd, message, wp, lp)) return *handled;
+    // A text box paints its own text, so the rail goes over just the part it repainted.
+    RECT repainted{};
+    const bool textPaint = owner && message == WM_PAINT && Window::railedText(hwnd) && GetUpdateRect(hwnd, &repainted, FALSE);
     const auto result = original ? CallWindowProcW(original, hwnd, message, wp, lp)
                                  : DefWindowProcW(hwnd, message, wp, lp);
+    if (textPaint) {
+        auto dc = GetDC(hwnd);
+        const int saved = SaveDC(dc);
+        owner->clipControlPaint(dc, hwnd);
+        IntersectClipRect(dc, repainted.left, repainted.top, repainted.right, repainted.bottom);
+        owner->paintListRail(hwnd, dc, repainted);
+        RestoreDC(dc, saved);
+        ReleaseDC(hwnd, dc);
+    }
     if (message == WM_NCDESTROY) {
-        for (auto name : {L"OpenKai2.ListProcedure", L"OpenKai2.RailKey", L"OpenKai2.RailHot", L"OpenKai2.RailGrab"})
+        for (auto name : {L"OpenKai2.ListProcedure", L"OpenKai2.RailKey", L"OpenKai2.RailHot", L"OpenKai2.RailGrab", L"OpenKai2.RailText"})
             RemovePropW(hwnd, name);
         if (owner) owner->listWheel.erase(hwnd);
         return result;
