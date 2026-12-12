@@ -9378,7 +9378,11 @@ struct Window {
         const auto summary=popupsPaused ? L"Pop-ups paused · " : L"";
         text(dc,summary+std::to_wstring(matches)+(matches==1 ? L" alert shown" : L" alerts shown"),
              contentLeft+24,top+50,content-188,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        if (!matches)
+        if (!matches && waveStyle())
+            waveEmpty(dc,contentLeft,right,top+74,top+notificationHistoryHeight()+137,
+                      toastHistory.empty() ? L"No alerts yet" : L"No alerts in this category",
+                      toastHistory.empty() ? L"Alerts from this launcher session appear here." : L"Choose All alerts to see the rest.",int(OpenNotifications));
+        else if (!matches)
             text(dc,toastHistory.empty() ? L"Alerts from this launcher session appear here." : L"No alerts in this category.",
                  contentLeft+24,top+88,content-48,44,fonts.body,faint,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX);
     }
@@ -12191,7 +12195,12 @@ struct Window {
                 if (actionRows.empty()) {
                     const auto empty=contextualFinder ? (lastFinderQuery.empty() ? L"No actions are available here." :
                         L"No actions match your search.") : L"No matching results. Try a shorter name or a profile ID.";
-                    text(memory,empty,contentLeft+40,finder.results+14,content-80,48,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
+                    if (waveStyle())
+                        waveEmpty(memory,contentLeft+20,contentLeft+content-20,finder.results,std::min(finder.results+260,finder.footer()-12),
+                                  contextualFinder && lastFinderQuery.empty() ? L"Nothing to run here" : L"No matches",
+                                  contextualFinder ? (lastFinderQuery.empty() ? L"This page has no extra actions." : L"Try another word for the action.")
+                                                   : L"Try a shorter name or a profile ID.",int(FindAction));
+                    else text(memory,empty,contentLeft+40,finder.results+14,content-80,48,fonts.body,muted,DT_WORDBREAK|DT_NOPREFIX);
                 }
             } else if (page==profileGalleryPage) {
                 paintProfileGallery(memory,content);
