@@ -38,6 +38,7 @@ namespace {
 HWND found{};
 std::atomic<bool> updateStarted{false}, releaseUpdate{false};
 std::atomic<int> paintInterruptions{0};
+std::atomic<bool> interruptNextPaint{false};
 std::atomic<bool> activateDuringPaint{false};
 std::atomic<HWND> paintStressWindow{nullptr};
 LRESULT CALLBACK interrupt_paint(int code,WPARAM wp,LPARAM lp) {
@@ -47,7 +48,7 @@ LRESULT CALLBACK interrupt_paint(int code,WPARAM wp,LPARAM lp) {
     if (code>=0 && !injecting && window && event->hwnd!=window &&
         GetAncestor(event->hwnd,GA_ROOT)==window &&
         GetPropW(window,L"OpenKai2.Painting") &&
-        (activateDuringPaint.load() || paintInterruptions.load()<12)) {
+        (activateDuringPaint.load() || interruptNextPaint.exchange(false))) {
         injecting=true;
         if (activateDuringPaint.exchange(false)) {
             SendMessageW(window,WM_NCACTIVATE,FALSE,0);
@@ -69,7 +70,8 @@ LRESULT CALLBACK interrupt_paint(int code,WPARAM wp,LPARAM lp) {
         const int page=step%2 ? 106 : 103;
         SendMessageW(window,WM_COMMAND,MAKEWPARAM(page,BN_CLICKED),LPARAM(GetDlgItem(window,page)));
         SendMessageW(window,WM_VSCROLL,SB_BOTTOM,0);
-        RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+        InvalidateRect(window,nullptr,FALSE);
+        SendMessageW(window,WM_PAINT,0,0);
         injecting=false;
     }
     return CallNextHookEx(nullptr,code,wp,lp);
@@ -1641,9 +1643,12 @@ int main(int argc,char** argv) {
                     const auto hook=SetWindowsHookExW(WH_CALLWNDPROC,interrupt_paint,nullptr,GetWindowThreadProcessId(w,nullptr));
                     require(hook!=nullptr,"Cannot install the native repaint stress hook");
                     struct Unhook {HHOOK hook;~Unhook(){UnhookWindowsHookEx(hook);paintStressWindow=nullptr;}} unhook{hook};
-                    RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
-                    wait_until([&]{return paintInterruptions.load()==12 && !GetPropW(w,L"OpenKai2.PendingUi");},
-                               "Reentrant resize, navigation and DPI changes did not finish");
+                    for (int pass=1;pass<=12;++pass) {
+                        interruptNextPaint=true;
+                        InvalidateRect(w,nullptr,FALSE);
+                        wait_until([&]{return paintInterruptions.load()==pass && !GetPropW(w,L"OpenKai2.PendingUi");},
+                                   "Reentrant resize, navigation and DPI changes did not finish");
+                    }
                     SendMessageW(w,WM_VSCROLL,SB_TOP,0);
                     wait_until([&]{return IsWindowVisible(GetDlgItem(w,1200));},"The final deferred navigation was lost");
                     RECT bounds{};GetWindowRect(w,&bounds);
@@ -1651,7 +1656,7 @@ int main(int argc,char** argv) {
                             "A deferred DPI change retained an expired rectangle");
                     reveal_control(GetDlgItem(w,141));
                     activateDuringPaint=true;
-                    RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+                    InvalidateRect(w,nullptr,FALSE);
                     wait_until([&]{return !activateDuringPaint.load() && !GetPropW(w,L"OpenKai2.PendingUi") &&
                         SendMessageW(GetDlgItem(w,141),CB_GETDROPPEDSTATE,0,0)!=0;},
                         "A stale deactivation closed the dropdown opened after activation");

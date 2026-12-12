@@ -19637,6 +19637,10 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             self->initialize();
             return 0;
         case WM_PAINT:
+            if (self->painting) {
+                self->paint();
+                return 0;
+            }
             self->paint();
             // The page repaints often while it animates. Paint any child still waiting right after it,
             // so the player card and page controls never sit unpainted behind a busy page.
