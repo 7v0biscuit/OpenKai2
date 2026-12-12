@@ -388,6 +388,7 @@ enum Id {
     DiscHealthScan = 3070, DiscHealthB1, DiscHealthB2, DiscHealthB3, OpenPlayStats,
     ProfileShelf2 = 3080, ProfileShelf3, ProfileSeal,
     WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset, FriendNickname, FriendNote, FriendNoteSave, FriendNoteClear, CopyInviteCode, SaveBugReport,
+    OpenScreenshots, ScreenshotOpen, ScreenshotReveal, ScreenshotCopy, ScreenshotFolder,
     FeatureSwitchFirst = 3100
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
@@ -396,7 +397,7 @@ constexpr int pageCount = 8, onlinePage = 1, speedrunPage = 2, modsPage = 3, sav
               controlsPage = 7, importPage = 8, overlayPage = 9, tabsPage = 10, colorsPage = 11,
               profilePage = 12, finderPage = 13, notificationsPage=14, helpPage=15, playerPage=16, wavePage=17, achievementsPage=18, playersPage=19, hostPage=20, friendsPage=21,
               displaySettingsPage=22, graphicsSettingsPage=23, gameSettingsPage=24, launcherSettingsPage=25,
-              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30, profileSetupPage=31, profileGalleryPage=32, moderationPage=33, appearancePage=34, playStatsPage=35;
+              profilePicturePage=26, profileAboutPage=27, profilePrivacyPage=28, profileUsersPage=29, developerPage=30, profileSetupPage=31, profileGalleryPage=32, moderationPage=33, appearancePage=34, playStatsPage=35, screenshotsPage=36;
 constexpr std::array settingsDestinations{settingsPage,displaySettingsPage,graphicsSettingsPage,gameSettingsPage,launcherSettingsPage};
 constexpr std::array profileDestinations{profilePage,profilePicturePage,profileAboutPage,profilePrivacyPage,profileUsersPage};
 bool isSettingsPage(int value) {return value==settingsPage || (value>=displaySettingsPage && value<=launcherSettingsPage);}
@@ -1403,7 +1404,7 @@ struct Window {
     unsigned launchState = 0;
     int pageScroll=0, laidOutPage=-1, wheelRemainder=0;
     int contentLeft=defaultContentInset, margin=defaultContentInset, shellHeader=defaultHeader;
-    std::array<int,moderationPage+1> pageScrollPositions{};
+    std::array<int,screenshotsPage+1> pageScrollPositions{};
     std::array<int,moderationPage+1> pageFocusPositions{};
     ULONGLONG scrollActiveAt=0;
     int scrollDragOffset=0;
@@ -1601,6 +1602,7 @@ struct Window {
         {OpenNotifications,L"Notifications",L"friend requests invitations online"},
         {OpenAchievements,L"Achievements",L"trophies retroachievements points unlocks hardcore"},
         {OpenPlayStats,L"Play history",L"game stats playtime hours sessions last played"},
+        {OpenScreenshots,L"Screenshots",L"gallery pictures captures images photos in game quick menu"},
         {OpenWaveHome,L"Wave home",L"home menu ps3 wave bar categories"}
         };
         for (size_t section=0;section<settingsFields.size();++section) {
@@ -1898,7 +1900,7 @@ struct Window {
         }
         if (page == wavePage) return pageVisibleHeight();
         if (page == finderPage) return ui::FinderLayout(pageVisibleHeight()).height;
-        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
+        return std::max(page == achievementsPage ? achievementsHeight() : page == playStatsPage ? playStatsHeight() : page == screenshotsPage ? screenshotsHeight() : page == helpPage ? 1374 : page == developerPage ? 1250 : page == moderationPage ? 1080 : page == appearancePage ? 1050 : page == profileSetupPage ? 698 : page == profileGalleryPage ? ui::ProfileGalleryLayout(contentLeft+16,width-32).height() : page == overlayPage ? (waveStyle() ? 1820 : 880) : networkPage(page) ? (splitNetwork() ? ui::OnlineLayout(width,contentLeft,onlineListHeight()).height(onlineView())+friendFeedHeight() : 740) : page == modsPage && stackedMods(width) ? 1000 : page == speedrunPage && waveStyle() ? 900 :page == colorsPage && waveStyle() ? colorsWaveTop+190 : page == controlsPage ? controlsHeight :
                         isSettingsPage(page) ? settingsHeight : page == notificationsPage ? notificationsHeight() : isProfilePage(page) ? (waveStyle() ? profileWave(width,heldTag().has_value()).actionsBottom+24 : 1500) : page == playerPage ? 1236+(friendNotesShown() ? friendNotesBlock : 0) : page == 0 ? (width<1100 ? 1040 : 740) : page == savesPage ? 780 : 680, pageVisibleHeight());
     }
     void scrollPage(int value) {
@@ -2487,7 +2489,7 @@ struct Window {
     int p(int n) const { return MulDiv(n, int(dpi), 96); }
     int unscale(int n) const { return MulDiv(n, 96, int(dpi)); }
     int navigationPage() const {
-        return page == wavePage || page == achievementsPage || page == playStatsPage ? 0 : page == helpPage ? helpOrigin : (page==developerPage || page==moderationPage) ? developerOrigin : page==appearancePage ? appearanceOrigin : page==profileSetupPage ? setupOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
+        return page == wavePage || page == achievementsPage || page == playStatsPage || page == screenshotsPage ? 0 : page == helpPage ? helpOrigin : (page==developerPage || page==moderationPage) ? developerOrigin : page==appearancePage ? appearanceOrigin : page==profileSetupPage ? setupOrigin : (page == notificationsPage || networkPage(page)) ? onlinePage : page == finderPage ? finderFrom : page == savesPage || page == controlsPage ? 0 :
                isProfilePage(page) || page==profileGalleryPage ? profileNavigation : page == playerPage ? playerNavigation : page == importPage ? modsPage : page == overlayPage ? speedrunPage : page == tabsPage || page == colorsPage || isSettingsPage(page) ? settingsPage : page;
     }
     std::vector<int> visibleTabs() const {
@@ -2637,6 +2639,7 @@ struct Window {
                               {HomeControls,L"Controls",L"Keyboard and controller bindings.",ControlsTab},
                               {OpenAchievements,L"Achievements",L"Built-in trophies and RetroAchievements.",OpenAchievements},
                               {OpenPlayStats,L"Play history",L"Compare the time spent in each game.",OpenAchievements},
+                              {OpenScreenshots,L"Screenshots",L"Pictures you took from the in-game quick menu.",OpenAchievements},
                               {ChooseIso,L"Choose ISO",L"Pick the Budokai 2 disc image.",UpdatesTab},
                               {VerifyIso,L"Verify ISO",L"Check the disc against the USA retail release.",FindAction}}},
             {OnlineTab,L"Network",{{OnlineTab,L"Online lobby",L"Find public rooms and join a match.",OnlineTab},
@@ -2833,8 +2836,8 @@ struct Window {
     static constexpr const wchar_t* pageTitles[]={L"Play",L"Online",L"Speedrun",L"Mods",L"Saves & backups",L"Settings",
         L"Updates",L"Controls",L"Import tool",L"Speedrun overlay",L"Arrange tabs",L"Theme colors",L"Profile",L"Find an action",L"Notifications",L"Help & shortcuts",L"Player profile",L"Home",L"Achievements",L"Online Players",L"Host & Direct Join",L"Friends",
         L"Display settings",L"Graphics settings",L"Game settings",L"Launcher settings",
-        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio",L"Create a profile",L"Card design gallery",L"Moderation",L"Appearance Studio",L"Play history"};
-    static_assert(std::size(pageTitles)==playStatsPage+1);
+        L"Profile picture",L"About your profile",L"Profile privacy",L"Manage profiles",L"Developer Studio",L"Create a profile",L"Card design gallery",L"Moderation",L"Appearance Studio",L"Play history",L"Screenshots"};
+    static_assert(std::size(pageTitles)==screenshotsPage+1);
     const wchar_t* pageTitle(int index) const {
         if (index==onlinePage && waveStyle()) return L"Rooms";
         if (index==finderPage && contextualFinder) return L"Page actions";
@@ -2949,7 +2952,7 @@ struct Window {
     void waveBack() {
         if (networkPage(page) && room) {
             closeRoom(roomHost ? L"Room closed." : L"Stopped joining.");
-        } else if (page==playStatsPage || page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage || page==moderationPage || page==appearancePage || page==profileSetupPage || page==profileGalleryPage ||
+        } else if (page==playStatsPage || page==screenshotsPage || page==playerPage || page==helpPage || page==finderPage || page==notificationsPage || page==developerPage || page==moderationPage || page==appearancePage || page==profileSetupPage || page==profileGalleryPage ||
                    isProfilePage(page) || page==importPage || page==overlayPage || page==tabsPage) navigateBack();
         else if(page==colorsPage)command(CloseColors,BN_CLICKED);
         else openWaveHome();
@@ -7101,7 +7104,7 @@ struct Window {
         if (page < pageCount && page != savesPage && page != controlsPage)
             return false;
         navigatingBack = true;
-        page=page==playStatsPage ? playStatsReturn : page==helpPage ? helpReturnPage : (page==developerPage || page==moderationPage) ? developerReturnPage : page==appearancePage ? appearanceReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage :
+        page=page==playStatsPage || page==screenshotsPage ? playStatsReturn : page==helpPage ? helpReturnPage : (page==developerPage || page==moderationPage) ? developerReturnPage : page==appearancePage ? appearanceReturnPage : page==profileSetupPage ? setupReturnPage : page==profileGalleryPage ? galleryReturnPage :
              isProfilePage(page) ? profileReturnPage : page==playerPage ? playerReturnPage :
              page==notificationsPage ? notificationsReturnPage : navigationPage();
         if (waveStyle() && page == 0) { page = wavePage; waveEnter = 0.0; }
@@ -7264,6 +7267,7 @@ struct Window {
                                                           {DiscHealthScan,L"Check discs"},{DiscHealthB1,L"Choose Budokai 1 ISO"},
                                                           {DiscHealthB2,L"Choose Budokai 2 ISO"},{DiscHealthB3,L"Choose Budokai 3 ISO"},
                                                           {OpenLogs, L"Open logs folder"},{SaveBugReport, L"Save bug report"},
+                                                          {ScreenshotOpen, L"Open"},{ScreenshotReveal, L"Show in folder"},{ScreenshotCopy, L"Copy"},{ScreenshotFolder, L"Open folder"},
                                                           {OverlayDefaults, L"Reset overlay"},
                                                           {SplitStyleAdd, L"Add split row"},
                                                           {SplitStyleReset, L"Use default"},
@@ -7647,6 +7651,7 @@ struct Window {
         EnableWindow(controls[SaveSort], !busy() && !running() && !gameSaveList());
         refreshPreferenceHistory();
         EnableWindow(controls[OpenIsoFolder],!settings.iso.empty());
+        for (int id:{ScreenshotOpen,ScreenshotReveal,ScreenshotCopy}) EnableWindow(controls[id],selectedScreenshot<screenshots.size());
         for (int id : {Play, ImportFolder, ImportFile, Backup, OpenSaves, OpenBackups, UnlockAll, HostGame, JoinGame, JoinRoom})
             EnableWindow(controls[id], active && (!room || id == (roomHost ? HostGame : directJoin ? JoinGame : JoinRoom)));
         EnableWindow(controls[LoadState], active && !room && settings.speedrun == 0 && stateAge().has_value());
@@ -8017,6 +8022,13 @@ struct Window {
                 row({DevClearInvites,ModPurgeExpired,DevClearInviteMutes},752);
                 row({DevRoomAdmission,DevRotateRoomInvites,DevCloseWaitingRoom},894);
                 row({ModResetPolicy,ModCopyAudit,ModOpenBlocked},940);
+            }
+        } else if(page==screenshotsPage) {
+            const int keys[]={ScreenshotOpen,ScreenshotReveal,ScreenshotCopy,ScreenshotFolder};
+            const int span=std::min(content-48,560);
+            for (int i=0;i<4;++i) {
+                const auto cell=ui::actionCell(right-24-span,span,screenshotsToolbar,i,4,38);
+                position(keys[i],cell.x,cell.y,cell.width,cell.height);
             }
         } else if(page==helpPage) {
             const int diagnostics[]={CopySetup,SaveBugReport,OpenLogs,OpenIsoFolder};
@@ -8878,6 +8890,7 @@ struct Window {
         case profileGalleryPage: return {L"16 card designs",muted};
         case helpPage: return {L"F1 · Help",muted};
         case playStatsPage: return {L"Local history",muted};
+        case screenshotsPage: return {counted(screenshots.size(),L"picture",L"pictures"),muted};
         case achievementsPage: return {counted(achievementProgress.unlocked.size(),L"trophy earned",L"trophies earned"),gold};
         case launcherSettingsPage: return {L"Preview changes live",muted};
         case settingsPage: return {L"Changes save automatically",muted};
@@ -8916,10 +8929,11 @@ struct Window {
             L"Compare a banner and frame with your current draft.",
             L"Review invitations, manage sender filters and protect rooms you host.",
             L"Save your favorite card looks and try new launcher palettes.",
-            L"Compare playtime and sessions across all five titles."};
+            L"Compare playtime and sessions across all five titles.",
+            L"Pictures from the in-game quick menu, newest first."};
         static_assert(std::size(subtitles)==std::size(pageTitles));
         const RECT tile{p(contentLeft),p(28),p(contentLeft+40),p(68)};
-        const int icon=page==achievementsPage ? OpenAchievements : page==playStatsPage ? HistoryIcon : page==appearancePage ? PaletteIcon : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
+        const int icon=page==achievementsPage ? OpenAchievements : page==playStatsPage ? HistoryIcon : page==screenshotsPage ? CameraIcon : page==appearancePage ? PaletteIcon : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
             PlayTab+(page==controlsPage || page==savesPage ? page : navigationPage());
         const double enter=waveStyle() ? pageEnter() : 1.0,later=waveStyle() ? pageEnter(90.0) : 1.0;
         if(waveStyle()) {
@@ -10152,6 +10166,220 @@ struct Window {
             SolidBrush accent(Color(BYTE(240*amount),GetRValue(orange),GetGValue(orange),GetBValue(orange)));
             g.FillPath(&accent,&bar);
         }
+    }
+    // Screenshot gallery: the pictures the in-game quick menu saves, as a grid of glass tiles.
+    struct Screenshot {
+        std::filesystem::path path;
+        std::filesystem::file_time_type written;
+        std::shared_ptr<Gdiplus::Bitmap> thumb;
+        bool failed=false;
+    };
+    std::vector<Screenshot> screenshots;
+    size_t selectedScreenshot=0;
+    bool screenshotsPending=false;
+    ULONGLONG screenshotClickAt=0;
+    static constexpr int screenshotsToolbar=150, screenshotsGrid=246, screenshotsGap=18;
+    void loadScreenshots() {
+        std::vector<Screenshot> found;
+        std::error_code scanError;
+        for (std::filesystem::directory_iterator file(screenshotFolder(),scanError),end; !scanError && file!=end; file.increment(scanError)) {
+            std::error_code typeError;
+            auto extension=file->path().extension().wstring();
+            std::transform(extension.begin(),extension.end(),extension.begin(),::towlower);
+            if (!file->is_regular_file(typeError) || (extension!=L".png" && extension!=L".jpg" && extension!=L".jpeg")) continue;
+            std::error_code timeError;
+            found.push_back({file->path(),file->last_write_time(timeError),nullptr,false});
+        }
+        std::sort(found.begin(),found.end(),[](const Screenshot& a,const Screenshot& b){return a.written>b.written;});
+        if (found.size()>60) found.resize(60);
+        // Keep thumbnails already made for pictures that are still there.
+        for (auto& shot:found)
+            for (const auto& old:screenshots)
+                if (old.path==shot.path && old.written==shot.written) {shot.thumb=old.thumb;shot.failed=old.failed;}
+        const auto previous=selectedScreenshot<screenshots.size() ? screenshots[selectedScreenshot].path : std::filesystem::path();
+        screenshots=std::move(found);
+        selectedScreenshot=0;
+        for (size_t i=0;i<screenshots.size();++i) if (screenshots[i].path==previous) selectedScreenshot=i;
+        screenshotsPending=std::any_of(screenshots.begin(),screenshots.end(),[](const Screenshot& s){return !s.thumb && !s.failed;});
+        pageDirty=true;
+        if (hwnd) refreshEnabled();
+    }
+    // "OpenKai2 2026-12-12 12-09-15" reads better as a date and a clock time.
+    static std::wstring screenshotLabel(const std::filesystem::path& path) {
+        auto name=path.stem().wstring();
+        if (name.rfind(L"OpenKai2 ",0)==0) name=name.substr(9);
+        if (name.size()>=19 && name[4]==L'-' && name[13]==L'-' && name[16]==L'-') {name[13]=L':';name[16]=L':';name.insert(10,L" \u00b7");}
+        return name;
+    }
+    struct ScreenshotGrid {int columns,tile,image;};
+    ScreenshotGrid screenshotGrid(int content) const {
+        const int width=content-48;
+        const int columns=std::max(1,(width+screenshotsGap)/(250+screenshotsGap));
+        const int tile=(width-(columns-1)*screenshotsGap)/columns;
+        return {columns,tile,tile*9/16};
+    }
+    int screenshotsHeight() const {
+        RECT client{};GetClientRect(hwnd,&client);
+        const int content=unscale(client.right)-contentLeft-margin;
+        const auto grid=screenshotGrid(content);
+        const int rows=screenshots.empty() ? 0 : int((screenshots.size()+size_t(grid.columns)-1)/size_t(grid.columns));
+        return screenshotsGrid+(rows ? rows*(grid.image+56+screenshotsGap)+24 : 260)+24;
+    }
+    ui::Cell screenshotTile(size_t index,int content) const {
+        const auto grid=screenshotGrid(content);
+        const int column=int(index%size_t(grid.columns)),row=int(index/size_t(grid.columns));
+        return {contentLeft+24+column*(grid.tile+screenshotsGap),screenshotsGrid+24+row*(grid.image+56+screenshotsGap),grid.tile,grid.image+56};
+    }
+    void makeScreenshotThumb(Screenshot& shot,int width) {
+        Gdiplus::Bitmap full(shot.path.c_str());
+        if (full.GetLastStatus()!=Gdiplus::Ok || !full.GetWidth() || !full.GetHeight()) {shot.failed=true;return;}
+        const int w=std::max(1,width),h=std::max(1,w*9/16);
+        auto thumb=std::make_shared<Gdiplus::Bitmap>(w,h,PixelFormat32bppPARGB);
+        Gdiplus::Graphics g(thumb.get());
+        g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+        // Cover the 16:9 tile, trimming the longer side evenly.
+        const double scale=std::max(double(w)/full.GetWidth(),double(h)/full.GetHeight());
+        const float dw=float(full.GetWidth()*scale),dh=float(full.GetHeight()*scale);
+        g.DrawImage(&full,Gdiplus::RectF((w-dw)/2,(h-dh)/2,dw,dh));
+        shot.thumb=std::move(thumb);
+    }
+    void paintScreenshots(HDC dc,int content) {
+        const int left=contentLeft+24,width=content-48;
+        const double enter=waveStyle() ? pageEnter() : 1.0;
+        panelBox(dc,contentLeft,124,contentLeft+content,224);
+        caps(dc,L"SCREENSHOTS",left,142,width/2);
+        const int textWidth=std::max(160,width-std::min(content-48,560)-24);
+        const std::wstring summary=screenshots.empty() ? std::wstring(L"Nothing saved yet")
+            : selectedScreenshot<screenshots.size() ? screenshotLabel(screenshots[selectedScreenshot].path) : std::wstring();
+        text(dc,summary,left,162,textWidth,30,fonts.heading,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,L"Saved in Pictures\\OpenKai2 on this computer.",left,194,textWidth,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        panelBox(dc,contentLeft,screenshotsGrid,contentLeft+content,screenshotsHeight()-24);
+        if (screenshots.empty()) {
+            // Empty state: a glass disc with the camera, and how to take the first picture.
+            const int cx=contentLeft+content/2,cy=screenshotsGrid+86;
+            xmbStatusDisc(dc,cx,cy,30,false,orange);
+            navigationIcon(dc,CameraIcon,{p(cx-14),p(cy-14),p(cx+14),p(cy+14)},mix(panel,RGB(255,250,240),230),p(26));
+            text(dc,L"No screenshots yet",contentLeft,cy+42,content,26,fonts.strong,ink,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
+            text(dc,L"Turn on the in-game quick menu in Settings > Launcher, then press Screenshot in the Guide while you play.",
+                 contentLeft+40,cy+70,content-80,40,fonts.caption,muted,DT_CENTER|DT_WORDBREAK|DT_NOPREFIX);
+            return;
+        }
+        const auto grid=screenshotGrid(content);
+        ULONGLONG started=GetTickCount64();
+        bool madeThumb=false;
+        RECT client{};GetClientRect(hwnd,&client);
+        const int viewTop=pageScroll-40,viewBottom=pageScroll+unscale(client.bottom);
+        for (size_t i=0;i<screenshots.size();++i) {
+            auto& shot=screenshots[i];
+            const auto cell=screenshotTile(i,content);
+            if (cell.y+cell.height<viewTop || cell.y>viewBottom) continue;
+            // Make at least one thumbnail per frame, and a few more while time allows.
+            if (!shot.thumb && !shot.failed && (!madeThumb || GetTickCount64()-started<40)) {
+                if (!madeThumb) started=GetTickCount64();
+                makeScreenshotThumb(shot,p(grid.tile));
+                madeThumb=true;
+            }
+            const double appear=waveStyle() ? std::clamp(pageEnter(60.0+40.0*double(std::min<size_t>(i,8)))*1.0,0.0,1.0) : 1.0;
+            const int lift=int((1.0-appear)*14.0);
+            const bool selected=i==selectedScreenshot;
+            const RECT image=pixels({cell.x,cell.y+lift,cell.width,grid.image});
+            const float radius=float(p(10));
+            if (selected) buffer.frame.halo(image,0,p(16),orange,int(70*appear));
+            {
+                SmoothArt art(dc,image,true);
+                auto& g=art.g();
+                Gdiplus::GraphicsPath shape;
+                roundedShape(shape,float(image.left),float(image.top),float(image.right-image.left),float(image.bottom-image.top),radius*2);
+                if (shot.thumb) {
+                    g.SetClip(&shape);
+                    g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                    Gdiplus::ImageAttributes fade;
+                    Gdiplus::ColorMatrix matrix{{{1,0,0,0,0},{0,1,0,0,0},{0,0,1,0,0},{0,0,0,float(appear),0},{0,0,0,0,1}}};
+                    fade.SetColorMatrix(&matrix);
+                    g.DrawImage(shot.thumb.get(),Gdiplus::Rect(image.left,image.top,image.right-image.left,image.bottom-image.top),
+                                0,0,int(shot.thumb->GetWidth()),int(shot.thumb->GetHeight()),Gdiplus::UnitPixel,&fade);
+                    // A soft top sheen like the XMB glass.
+                    Gdiplus::LinearGradientBrush sheen(Gdiplus::PointF(0,float(image.top)),Gdiplus::PointF(0,float(image.top+(image.bottom-image.top)/2)),
+                                                      Gdiplus::Color(BYTE(34*appear),255,255,255),Gdiplus::Color(0,255,255,255));
+                    g.FillRectangle(&sheen,float(image.left),float(image.top),float(image.right-image.left),float(image.bottom-image.top)/2);
+                    g.ResetClip();
+                } else {
+                    Gdiplus::SolidBrush well(Gdiplus::Color(BYTE(60*appear),8,16,40));
+                    g.FillPath(&well,&shape);
+                }
+                Gdiplus::Pen rim(selected ? Gdiplus::Color(BYTE(235*appear),GetRValue(orange),GetGValue(orange),GetBValue(orange))
+                                          : Gdiplus::Color(BYTE(70*appear),235,242,255),selected ? float(std::max(2,p(2))) : 1.f);
+                g.DrawPath(&rim,&shape);
+            }
+            if (!shot.thumb)
+                text(dc,shot.failed ? L"Can't show this picture" : L"Loading",cell.x,cell.y+lift+grid.image/2-10,cell.width,20,fonts.caption,faint,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
+            const RECT caption=pixels({cell.x-4,cell.y+grid.image+6+lift,cell.width+8,44});
+            xmbRowGlass(dc,caption,selected ? 1.0 : 0.3,selected);
+            const auto name=screenshotLabel(shot.path);
+            text(dc,name,cell.x+10,cell.y+grid.image+12+lift,cell.width-20,32,selected ? fonts.strong : fonts.body,selected ? ink : muted,
+                 DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        }
+        screenshotsPending=std::any_of(screenshots.begin(),screenshots.end(),[](const Screenshot& s){return !s.thumb && !s.failed;});
+        (void)enter;
+    }
+    bool screenshotClick(int x,int y) {
+        RECT client{};GetClientRect(hwnd,&client);
+        const int content=unscale(client.right)-contentLeft-margin;
+        const int cx=unscale(x),cy=unscale(y)-shellHeader+pageScroll;
+        if (unscale(y)<shellHeader) return false;
+        for (size_t i=0;i<screenshots.size();++i) {
+            const auto cell=screenshotTile(i,content);
+            if (cx<cell.x || cx>=cell.x+cell.width || cy<cell.y || cy>=cell.y+cell.height) continue;
+            const auto now=GetTickCount64();
+            const bool again=i==selectedScreenshot && now-screenshotClickAt<=GetDoubleClickTime();
+            selectedScreenshot=i;
+            screenshotClickAt=again ? 0 : now;
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
+            if (again) screenshotAction(ScreenshotOpen);
+            return true;
+        }
+        return false;
+    }
+    void screenshotAction(int id) {
+        if (id==ScreenshotFolder) {
+            const auto folder=screenshotFolder();
+            std::error_code ignored;
+            std::filesystem::create_directories(folder,ignored);
+            ShellExecuteW(hwnd,L"open",folder.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+            return;
+        }
+        if (selectedScreenshot>=screenshots.size()) return;
+        const auto& path=screenshots[selectedScreenshot].path;
+        std::error_code missing;
+        if (!std::filesystem::exists(path,missing)) {
+            status=L"That picture was moved or deleted.";error=true;
+            loadScreenshots();layout();return;
+        }
+        if (id==ScreenshotOpen) {
+            const auto opened=reinterpret_cast<INT_PTR>(ShellExecuteW(hwnd,L"open",path.c_str(),nullptr,nullptr,SW_SHOWNORMAL));
+            status=opened>32 ? L"Opened "+path.filename().wstring()+L"." : L"The picture could not be opened.";error=opened<=32;
+        } else if (id==ScreenshotReveal) {
+            bool revealed=false;
+            if (const auto item=ILCreateFromPathW(path.c_str())) {revealed=SUCCEEDED(SHOpenFolderAndSelectItems(item,0,nullptr,0));ILFree(item);}
+            if (!revealed) ShellExecuteW(hwnd,L"open",path.parent_path().c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+        } else if (id==ScreenshotCopy) {
+            bool copied=false;
+            Gdiplus::Bitmap full(path.c_str());
+            HBITMAP bitmap=nullptr;
+            if (full.GetLastStatus()==Gdiplus::Ok && full.GetHBITMAP(Gdiplus::Color(0,0,0),&bitmap)==Gdiplus::Ok && bitmap) {
+                if (OpenClipboard(hwnd)) {
+                    EmptyClipboard();
+                    copied=SetClipboardData(CF_BITMAP,bitmap)!=nullptr;
+                    CloseClipboard();
+                }
+                if (!copied) DeleteObject(bitmap);
+            }
+            status=copied ? L"Picture copied." : L"Could not copy the picture.";error=!copied;
+        }
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
     }
     void paintPlayStats(HDC dc,int content) {
         const int left=contentLeft+24,right=contentLeft+content-24,width=content-48;
@@ -12947,6 +13175,8 @@ struct Window {
                 paintAchievements(memory,pageHeight,content);
             } else if(page==playStatsPage) {
                 paintPlayStats(memory,content);
+            } else if(page==screenshotsPage) {
+                paintScreenshots(memory,content);
             } else if (page == 0) {
                 paintPlay(memory, content);
                 paintHeader(memory, w, content);
@@ -13069,7 +13299,7 @@ struct Window {
         }
         return panel;
     }
-    static constexpr int HistoryIcon=-201,PaletteIcon=-202;
+    static constexpr int HistoryIcon=-201,PaletteIcon=-202,CameraIcon=-203;
     static void iconShape(Gdiplus::Graphics& g,int id,Gdiplus::Color color) {
         Gdiplus::Pen pen(color,1.7f);pen.SetLineJoin(Gdiplus::LineJoinRound);
         pen.SetStartCap(Gdiplus::LineCapRound);pen.SetEndCap(Gdiplus::LineCapRound);
@@ -13084,6 +13314,12 @@ struct Window {
         else if(id==HistoryIcon){
             g.DrawArc(&pen,3.f,3.f,18.f,18.f,200.f,300.f);line(3.5f,8.9f,2.2f,5.4f);line(3.5f,8.9f,7.f,8.1f);
             line(12,7.5f,12,12);line(12,12,15,14);
+        }
+        else if(id==CameraIcon){
+            Gdiplus::GraphicsPath body;body.AddArc(3.f,7.f,4.f,4.f,180.f,90.f);body.AddLine(5.f,7.f,8.f,7.f);
+            body.AddLine(8.f,7.f,9.5f,4.5f);body.AddLine(9.5f,4.5f,14.5f,4.5f);body.AddLine(14.5f,4.5f,16.f,7.f);
+            body.AddArc(17.f,7.f,4.f,4.f,270.f,90.f);body.AddArc(17.f,16.f,4.f,4.f,0.f,90.f);body.AddArc(3.f,16.f,4.f,4.f,90.f,90.f);
+            body.CloseFigure();g.DrawPath(&pen,&body);g.DrawEllipse(&pen,8.5f,9.5f,7.f,7.f);g.FillEllipse(&brush,17.f,9.f,1.8f,1.8f);
         }
         else if(id==PaletteIcon){
             Gdiplus::GraphicsPath palette;palette.AddBezier(12.f,3.f,4.f,3.f,2.f,10.f,3.f,14.f);
@@ -15144,6 +15380,7 @@ struct Window {
         SYSTEMTIME local{};GetLocalTime(&local);const unsigned minute=local.wHour*60u+local.wMinute;
         if (settings.cardAccent && shownAccent()!=appliedAccent) restyle();
         if (sessionRecap && page==wavePage && !animateAmbient() && motionTicks()-sessionRecap->shown>=sessionRecapLife) InvalidateRect(hwnd,nullptr,FALSE);
+        if (page==screenshotsPage && screenshotsPending) {pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);}
         if(minute!=displayedMinute) {if(waveStyle() && settings.waveSky==0 && minute%60==0 && displayedMinute!=~0u)restyle();displayedMinute=minute;RECT header{};GetClientRect(hwnd,&header);header.bottom=p(shellHeader);(pageDirty=true),InvalidateRect(hwnd,&header,FALSE);}
         slowTick = GetTickCount64();
         onlineTick();
@@ -19011,6 +19248,7 @@ struct Window {
         restorePageFocus();
     }
     bool pageActionEnabled(int id) const {
+        if (id==ScreenshotOpen || id==ScreenshotReveal || id==ScreenshotCopy) return selectedScreenshot<screenshots.size();
         if ((id>=PlayBudokai2 && id<=PlayBudokai3Original) || id==ContinueGame) return !busy() && !running() && !room && (id!=ContinueGame || settings.lastPlayed>0);
         if (id==VerifySelectedIso) return !candidateIso.empty() && !busy() && !running();
         if (id==UndoSettings) return !settingsUndo.empty();
@@ -19086,7 +19324,9 @@ struct Window {
                                      {SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
         case helpPage: add({{DiscHealthScan,L"Check all game discs"},{CopySetup,L"Copy setup summary"},
                             {SaveBugReport,L"Save bug report"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
-        case playStatsPage: add({{OpenAchievements,L"Open achievements"},{OpenOnlinePeople,L"Online players"}});break;
+        case playStatsPage: add({{OpenAchievements,L"Open achievements"},{OpenScreenshots,L"Screenshots"},{OpenOnlinePeople,L"Online players"}});break;
+        case screenshotsPage: add({{ScreenshotOpen,L"Open selected picture"},{ScreenshotReveal,L"Show selected picture in folder"},
+                                   {ScreenshotCopy,L"Copy selected picture"},{ScreenshotFolder,L"Open screenshots folder"},{OpenPlayStats,L"Play history"}});break;
         case achievementsPage: add({{OpenPlayStats,L"Open play history"},{RaRefresh,L"Refresh RetroAchievements"},{RaOpenSet,L"Open achievement set"},
                                     {RaCopyHash,L"Copy verified disc hash"}});break;
         case developerPage:
@@ -19337,10 +19577,23 @@ struct Window {
         if(id==OpenAchievements && notification==BN_CLICKED) {openAchievements();return;}
         if (id==OpenPlayStats && notification==BN_CLICKED) {
             if (page!=playStatsPage) {
-                playStatsReturn=page;
+                if (page!=screenshotsPage) playStatsReturn=page;
                 page=playStatsPage;
                 layout();
             }
+            return;
+        }
+        if (id==OpenScreenshots && notification==BN_CLICKED) {
+            if (page!=screenshotsPage) {
+                if (page!=playStatsPage) playStatsReturn=page;
+                page=screenshotsPage;
+                loadScreenshots();
+                layout();
+            }
+            return;
+        }
+        if ((id==ScreenshotOpen || id==ScreenshotReveal || id==ScreenshotCopy || id==ScreenshotFolder) && notification==BN_CLICKED) {
+            screenshotAction(id);
             return;
         }
         if(id==RaGame && notification==CBN_SELCHANGE && page==achievementsPage) {
@@ -22002,6 +22255,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             if (self->beginScrollRailDrag({GET_X_LPARAM(lp),GET_Y_LPARAM(lp)})) return 0;
             if (self->signingIn) { self->signInClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0; }
             if (self->page == wavePage) { self->waveClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp)); return 0; }
+            if (self->page == screenshotsPage && self->screenshotClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
             if (self->waveStyle() && GET_Y_LPARAM(lp) < self->p(std::min(62,self->shellHeader)) &&
                 GET_X_LPARAM(lp) < self->p(self->launcherLayout() ? self->contentLeft+180 : 260)) { self->openWaveHome(); return 0; }
             break;
