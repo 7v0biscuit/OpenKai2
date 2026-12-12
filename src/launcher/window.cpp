@@ -2970,7 +2970,7 @@ struct Window {
     std::wstring retroStatus;
     unsigned retroGame=0;
     bool retroBusy=false,retroChecked=false,retroLookupFailed=false;
-    static constexpr int achievementRow=58,challengeRow=46,challengesTop=462,dailyBlock=96,achievementsTop=challengesTop+dailyBlock+466;
+    static constexpr int achievementRow=58,challengeRow=46,challengesTop=462,dailyBlock=96,trainingTop=challengesTop+dailyBlock+466,trainingBlock=160,achievementsTop=trainingTop+trainingBlock;
     int nativeAchievementCount() const {
         return int(achievementGame==achievements::Game::budokai2 ? achievements::definition_count : std::size(achievements::companion_definitions));
     }
@@ -9781,13 +9781,52 @@ struct Window {
         text(dc,done ? std::wstring(L"Complete") : challengeAmount(challenge,value),right-250,top+6,120,20,fonts.caption,done ? green : faint,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
         text(dc,L"+"+std::to_wstring(challenge.reward)+L" XP",right-120,top+6,96,22,fonts.strong,done ? tone : muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
     }
+    // Training badges: bronze, silver and gold for forms, battles, circuits and daily fights, from this game's own progress.
+    struct TrainingTrack { const wchar_t* name; const wchar_t* unit; std::array<unsigned,3> goals; };
+    static constexpr std::array<TrainingTrack,4> trainingTracks{{
+        {L"Forms",L"drills",{10,50,150}},{L"Battles",L"battles",{25,100,500}},
+        {L"Circuits",L"circuits",{5,20,60}},{L"Daily fights",L"days",{7,30,100}}}};
+    unsigned trainingValue(size_t track) const {
+        const auto& p=companionProgress;
+        return track==0 ? p.drills : track==1 ? p.battles : track==2 ? p.circuits : p.daily_fights;
+    }
+    void paintTrainingBadges(HDC dc,int content) {
+        const int right=contentLeft+content,top=trainingTop,bottom=trainingTop+trainingBlock-16;
+        panelBox(dc,contentLeft,top,right,bottom);
+        heading(dc,L"Training badges",contentLeft+24,top+12,content/2);
+        static constexpr COLORREF tiers[]{RGB(214,140,86),RGB(200,214,232),RGB(255,206,72)};
+        static constexpr const wchar_t* tierNames[]{L"Bronze",L"Silver",L"Gold"};
+        unsigned earned=0;
+        for (size_t i=0;i<trainingTracks.size();++i)
+            for (const unsigned goal:trainingTracks[i].goals) if (trainingValue(i)>=goal) ++earned;
+        text(dc,std::to_wstring(earned)+L" of 12 earned",contentLeft+content/2,top+14,content/2-24,20,fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+        const int cell=(content-48)/int(trainingTracks.size());
+        for (size_t i=0;i<trainingTracks.size();++i) {
+            const auto& track=trainingTracks[i];
+            const unsigned value=trainingValue(i);
+            int tier=0;while (tier<3 && value>=track.goals[size_t(tier)]) ++tier;
+            const int x=contentLeft+24+int(i)*cell,cy=top+84;
+            const double rise=waveStyle() ? pageEnter(80.0+70.0*double(i)) : 1.0;
+            const COLORREF tone=tier ? tiers[tier-1] : faint;
+            trophyMedal(dc,x+28,cy,20,tier>0,tone,rise);
+            text(dc,track.name,x+60,cy-26,cell-68,22,fonts.strong,tier ? ink : muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const std::wstring line=tier>=3 ? std::wstring(L"Gold \u00b7 ")+std::to_wstring(value)+L" "+track.unit :
+                std::to_wstring(value)+L" of "+std::to_wstring(track.goals[size_t(tier)])+L" for "+tierNames[tier];
+            text(dc,line,x+60,cy-3,cell-68,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const unsigned from=tier ? track.goals[size_t(tier-1)] : 0u;
+            const double fraction=tier>=3 ? 1.0 : double(value-from)/double(track.goals[size_t(tier)]-from);
+            xmbProgress(dc,x+60,cy+22,cell-76,4,fraction,tier<3 ? tiers[tier] : tiers[2],rise);
+            // Three small pips under the medal show which tiers are lit.
+            for (int t=0;t<3;++t) xmbStatusDisc(dc,x+16+t*12,cy+34,4,t<tier,tiers[t]);
+        }
+    }
     void paintChallenges(HDC dc,int content,bool main) {
         const int right=contentLeft+content;
         const auto stamp=int64_t(std::time(nullptr));
         const auto week=achievements::circuit_week(stamp);
         const auto month=achievements::challenge_month(stamp);
         const auto &drill=achievements::weekly_drill(achievementGame,week);
-        panelBox(dc,contentLeft,challengesTop,right,achievementsTop-16);
+        panelBox(dc,contentLeft,challengesTop,right,trainingTop-16);
         // Daily fight: one short goal a day, with the streak of days in a row shown as lit pips.
         const auto day=achievements::challenge_day(stamp);
         const auto &fight=achievements::daily_challenge(achievementGame,day);
@@ -9875,6 +9914,7 @@ struct Window {
             text(dc,L"Disc hash "+wide(retroHash)+(retroGame ? L" \u00b7 game "+std::to_wstring(retroGame) : std::wstring()),
                  contentLeft+24,416,content-48,20,fonts.caption,faint,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         paintChallenges(dc,content,main);
+        paintTrainingBadges(dc,content);
         panelBox(dc,contentLeft,achievementsTop,right,retroTop()-16);
         heading(dc,L"Built-in",contentLeft+24,achievementsTop+16,content-48);
         text(dc,main ? L"Tracked in the game on this PC." : L"Tracked separately for your active profile.",contentLeft+140,achievementsTop+19,content-164,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
