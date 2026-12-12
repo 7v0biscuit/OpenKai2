@@ -388,7 +388,7 @@ enum Id {
     DiscHealthScan = 3070, DiscHealthB1, DiscHealthB2, DiscHealthB3, OpenPlayStats,
     ProfileShelf2 = 3080, ProfileShelf3, ProfileSeal,
     WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset, FriendNickname, FriendNote, FriendNoteSave, FriendNoteClear, CopyInviteCode, SaveBugReport,
-    OpenScreenshots, ScreenshotOpen, ScreenshotReveal, ScreenshotCopy, ScreenshotFolder,
+    OpenScreenshots, ScreenshotOpen, ScreenshotReveal, ScreenshotCopy, ScreenshotFolder, ShareMatchCard,
     FeatureSwitchFirst = 3100
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
@@ -1602,6 +1602,7 @@ struct Window {
         {OpenNotifications,L"Notifications",L"friend requests invitations online"},
         {OpenAchievements,L"Achievements",L"trophies retroachievements points unlocks hardcore"},
         {OpenPlayStats,L"Play history",L"game stats playtime hours sessions last played"},
+        {ShareMatchCard,L"Share match card",L"match card image share rival opponent picture vs"},
         {OpenScreenshots,L"Screenshots",L"gallery pictures captures images photos in game quick menu"},
         {OpenWaveHome,L"Wave home",L"home menu ps3 wave bar categories"}
         };
@@ -7267,7 +7268,7 @@ struct Window {
                                                           {DiscHealthScan,L"Check discs"},{DiscHealthB1,L"Choose Budokai 1 ISO"},
                                                           {DiscHealthB2,L"Choose Budokai 2 ISO"},{DiscHealthB3,L"Choose Budokai 3 ISO"},
                                                           {OpenLogs, L"Open logs folder"},{SaveBugReport, L"Save bug report"},
-                                                          {ScreenshotOpen, L"Open"},{ScreenshotReveal, L"Show in folder"},{ScreenshotCopy, L"Copy"},{ScreenshotFolder, L"Open folder"},
+                                                          {ScreenshotOpen, L"Open"},{ScreenshotReveal, L"Show in folder"},{ScreenshotCopy, L"Copy"},{ScreenshotFolder, L"Open folder"},{ShareMatchCard, L"Share card"},
                                                           {OverlayDefaults, L"Reset overlay"},
                                                           {SplitStyleAdd, L"Add split row"},
                                                           {SplitStyleReset, L"Use default"},
@@ -8023,6 +8024,8 @@ struct Window {
                 row({DevRoomAdmission,DevRotateRoomInvites,DevCloseWaitingRoom},894);
                 row({ModResetPolicy,ModCopyAudit,ModOpenBlocked},940);
             }
+        } else if(page==playStatsPage) {
+            if (!matchOpponents().empty()) position(ShareMatchCard,right-24-140,matchListTop+10,140,32);
         } else if(page==screenshotsPage) {
             const int keys[]={ScreenshotOpen,ScreenshotReveal,ScreenshotCopy,ScreenshotFolder};
             const int span=std::min(content-48,560);
@@ -8930,7 +8933,7 @@ struct Window {
             L"Review invitations, manage sender filters and protect rooms you host.",
             L"Save your favorite card looks and try new launcher palettes.",
             L"Compare playtime and sessions across all five titles.",
-            L"Pictures from the in-game quick menu, newest first."};
+            L"Pictures from the in-game quick menu and match cards, newest first."};
         static_assert(std::size(subtitles)==std::size(pageTitles));
         const RECT tile{p(contentLeft),p(28),p(contentLeft+40),p(68)};
         const int icon=page==achievementsPage ? OpenAchievements : page==playStatsPage ? HistoryIcon : page==screenshotsPage ? CameraIcon : page==appearancePage ? PaletteIcon : page==helpPage ? OpenHelp : (page==developerPage || page==moderationPage) ? SettingsTab : page==profileSetupPage || page==profileGalleryPage || isProfilePage(page) || page==playerPage ? HomeProfile : page==finderPage ? FindAction : page==notificationsPage ? OpenNotifications :
@@ -10167,6 +10170,155 @@ struct Window {
             g.FillPath(&accent,&bar);
         }
     }
+    // The opponent a match card is about: the player being viewed, or else the latest opponent.
+    std::string matchCardOpponent() const {
+        if (page==playerPage) return recentSeen(viewedPlayer) ? viewedPlayer : std::string();
+        const auto rows=matchOpponents();
+        return rows.empty() ? std::string() : rows.front().id;
+    }
+    // Draws a 1200 by 630 match card in the XMB style, saves it beside the screenshots and copies it.
+    std::optional<std::filesystem::path> saveMatchCard(const std::string& opponentId) {
+        using namespace Gdiplus;
+        const auto profile=activeProfile();
+        if (!profile) return std::nullopt;
+        constexpr int W=1200,H=630;
+        const auto color=[](COLORREF c,BYTE a=255){return Color(a,GetRValue(c),GetGValue(c),GetBValue(c));};
+        const auto you=wide(profile->name),them=wide(knownName(opponentId).empty() ? opponentId : knownName(opponentId));
+        const bool rival=isRival(opponentId);
+        const unsigned together=matchesWith(opponentId);
+        const COLORREF mine=orange,theirs=rival ? RGB(255,112,96) : RGB(96,170,255);
+        Bitmap card(W,H,PixelFormat32bppRGB);
+        {
+            Graphics g(&card);
+            g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.SetPixelOffsetMode(PixelOffsetModeHalf);
+            LinearGradientBrush sky(PointF(0,-1),PointF(0,float(H)+1),color(waveSkyTop()),color(waveSkyLow()));
+            Color stops[]{color(waveSkyTop()),color(waveSkyMid()),color(waveSkyLow())};
+            REAL at[]{0.f,.58f,1.f};
+            sky.SetInterpolationColors(stops,at,3);
+            g.FillRectangle(&sky,0,0,W,H);
+            // Soft XMB ribbons across the sky.
+            for (int k=0;k<5;++k) {
+                std::vector<PointF> wave;
+                for (int x=-40;x<=W+40;x+=40)
+                    wave.emplace_back(float(x),float(H*0.62+std::sin(x*0.006+k*0.9)*(38+k*9)+k*10));
+                Pen ribbon(Color(BYTE(22+k*7),255,255,255),1.2f+k*0.7f);
+                g.DrawCurve(&ribbon,wave.data(),int(wave.size()),0.6f);
+            }
+            // A few stars, the same for each pair of players.
+            uint32_t seed=2166136261u;
+            for (char c:profile->id+opponentId) seed=(seed^uint8_t(c))*16777619u;
+            for (int i=0;i<46;++i) {
+                seed=seed*1664525u+1013904223u;
+                const float x=float(seed%W),y=float((seed>>12)%(H*55/100)),r=0.8f+float((seed>>24)%16)/10.f;
+                SolidBrush star(Color(BYTE(70+(seed>>8)%120),255,255,255));
+                g.FillEllipse(&star,x-r,y-r,r*2,r*2);
+            }
+            // A warm bloom behind the VS.
+            GraphicsPath bloom;bloom.AddEllipse(600.f-190,300.f-150,380.f,300.f);
+            PathGradientBrush glow(&bloom);
+            glow.SetCenterColor(color(mix(mine,RGB(255,255,255),90),110));
+            int edges=1;Color clear=color(mine,0);glow.SetSurroundColors(&clear,&edges);
+            g.FillPath(&glow,&bloom);
+            // Two glass discs, one for each player.
+            for (int side=0;side<2;++side) {
+                const float cx=side ? 900.f : 300.f,cy=268.f,r=104.f;
+                const COLORREF tone=side ? theirs : mine;
+                GraphicsPath halo;halo.AddEllipse(cx-r-40,cy-r-40,(r+40)*2,(r+40)*2);
+                PathGradientBrush aura(&halo);aura.SetCenterColor(color(tone,90));
+                Color outer=color(tone,0);int count=1;aura.SetSurroundColors(&outer,&count);
+                g.FillPath(&aura,&halo);
+                LinearGradientBrush face(PointF(0,cy-r-1),PointF(0,cy+r+1),color(mix(tone,RGB(255,255,255),70)),color(mix(tone,RGB(8,14,40),110)));
+                g.FillEllipse(&face,cx-r,cy-r,r*2,r*2);
+                LinearGradientBrush sheen(PointF(0,cy-r-1),PointF(0,cy+r*.12f),Color(90,255,255,255),Color(0,255,255,255));
+                sheen.SetWrapMode(WrapModeTileFlipXY);
+                g.FillEllipse(&sheen,cx-r*.8f,cy-r*.96f,r*1.6f,r*1.05f);
+                Pen ring(Color(210,255,255,255),3.f);
+                g.DrawEllipse(&ring,cx-r,cy-r,r*2,r*2);
+            }
+            // The glass strip along the bottom.
+            GraphicsPath strip;roundedShape(strip,48.f,492.f,float(W-96),96.f,40.f);
+            LinearGradientBrush glass(PointF(0,491),PointF(0,589),Color(176,16,28,66),Color(204,8,16,42));
+            glass.SetWrapMode(WrapModeTileFlipXY);
+            g.FillPath(&glass,&strip);
+            Pen rim(Color(90,255,255,255),1.5f);
+            g.DrawPath(&rim,&strip);
+            SolidBrush lit(color(mine));
+            g.FillRectangle(&lit,48.f+20.f,512.f,4.f,56.f);
+        }
+        {
+            Graphics g(&card);
+            const HDC dc=g.GetHDC();
+            SetBkMode(dc,TRANSPARENT);
+            const auto face=[&](int size,const wchar_t* family,int weight){return CreateFontW(-size,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+                                                                                    CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,family);};
+            const HFONT brand=face(40,fonts.displayFace,FW_NORMAL),names=face(48,fonts.displayFace,FW_NORMAL),versus=face(116,fonts.displayFace,FW_NORMAL),
+                        letter=face(104,fonts.displayFace,FW_NORMAL),line=face(24,fonts.strongFace,FW_SEMIBOLD),small=face(18,fonts.strongFace,FW_SEMIBOLD);
+            const auto write=[&](const std::wstring& value,RECT box,HFONT font,COLORREF ink,UINT format,bool shadow=true){
+                const auto old=SelectObject(dc,font);
+                if (shadow) {
+                    RECT drop=box;OffsetRect(&drop,3,3);
+                    SetTextColor(dc,RGB(4,10,26));
+                    DrawTextW(dc,value.c_str(),int(value.size()),&drop,format|DT_NOPREFIX);
+                }
+                SetTextColor(dc,ink);
+                DrawTextW(dc,value.c_str(),int(value.size()),&box,format|DT_NOPREFIX);
+                SelectObject(dc,old);
+            };
+            write(L"OPENKAI2",{48,34,600,84},brand,RGB(250,246,236),DT_LEFT|DT_SINGLELINE|DT_VCENTER);
+            write(L"MATCH CARD",{W-400,44,W-48,76},small,RGB(214,228,250),DT_RIGHT|DT_SINGLELINE|DT_VCENTER,false);
+            const auto initial=[](const std::wstring& name){return name.empty() ? std::wstring(L"?") : std::wstring(1,wchar_t(std::towupper(name.front())));};
+            write(initial(you),{300-104,268-104,300+104,268+104},letter,RGB(255,255,255),DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+            write(initial(them),{900-104,268-104,900+104,268+104},letter,RGB(255,255,255),DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+            write(L"VS",{450,190,750,350},versus,RGB(255,240,214),DT_CENTER|DT_SINGLELINE|DT_VCENTER);
+            write(you,{60,396,540,456},names,RGB(250,246,236),DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
+            write(them,{660,396,1140,456},names,RGB(250,246,236),DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
+            std::wstring left=together ? matchCount(together)+L" together" : std::wstring(L"First match together");
+            if (rival) left=L"Rivals \u00b7 "+left;
+            if (const auto* style=profileStyle(profile->id); style && style->fighter && style->fighter<=fighter_count) {
+                const auto f=style->fighterMatches.find(style->fighter);
+                const uint32_t played=f==style->fighterMatches.end() ? 0u : f->second;
+                left+=L"   \u00b7   "+wide(fighter_names[style->fighter-1u])+L" "+wide(mastery_names[mastery_rank(played)]);
+            }
+            write(left,{92,500,W-360,580},line,RGB(250,246,236),DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS,false);
+            std::wstring when=L"Played recently";
+            if (const auto seen=recentSeen(opponentId); seen>0) {
+                const ULONGLONG ticks=(ULONGLONG(seen)+11644473600ULL)*10000000ULL;
+                FILETIME utc{DWORD(ticks),DWORD(ticks>>32)},local{};
+                SYSTEMTIME at{};
+                if (FileTimeToLocalFileTime(&utc,&local) && FileTimeToSystemTime(&local,&at)) {
+                    wchar_t date[64]{};
+                    if (GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,0,&at,L"d MMM yyyy",date,64,nullptr)) when=L"Played "+std::wstring(date);
+                }
+            }
+            write(when,{W-360,500,W-80,580},line,RGB(214,228,250),DT_RIGHT|DT_SINGLELINE|DT_VCENTER,false);
+            for (const HFONT font:{brand,names,versus,letter,line,small}) DeleteObject(font);
+            g.ReleaseHDC(dc);
+        }
+        UINT count=0,size=0;
+        if (GetImageEncodersSize(&count,&size)!=Ok || !size) return std::nullopt;
+        std::vector<BYTE> codecs(size);
+        auto* list=reinterpret_cast<ImageCodecInfo*>(codecs.data());
+        GetImageEncoders(count,size,list);
+        const CLSID* png=nullptr;
+        for (UINT i=0;i<count;++i) if (wcscmp(list[i].MimeType,L"image/png")==0) png=&list[i].Clsid;
+        if (!png) return std::nullopt;
+        SYSTEMTIME now{};GetLocalTime(&now);
+        wchar_t name[64];
+        swprintf(name,std::size(name),L"OpenKai2 match %04u-%02u-%02u %02u-%02u-%02u.png",now.wYear,now.wMonth,now.wDay,now.wHour,now.wMinute,now.wSecond);
+        std::error_code ignored;
+        const auto folder=screenshotFolder();
+        std::filesystem::create_directories(folder,ignored);
+        const auto path=folder/name;
+        if (card.Save(path.c_str(),png,nullptr)!=Ok) return std::nullopt;
+        HBITMAP bitmap=nullptr;
+        if (card.GetHBITMAP(Color(0,0,0),&bitmap)==Ok && bitmap) {
+            bool copied=false;
+            if (OpenClipboard(hwnd)) {EmptyClipboard();copied=SetClipboardData(CF_BITMAP,bitmap)!=nullptr;CloseClipboard();}
+            if (!copied) DeleteObject(bitmap);
+        }
+        return path;
+    }
     // Screenshot gallery: the pictures the in-game quick menu saves, as a grid of glass tiles.
     struct Screenshot {
         std::filesystem::path path;
@@ -10208,6 +10360,9 @@ struct Window {
     static std::wstring screenshotLabel(const std::filesystem::path& path) {
         auto name=path.stem().wstring();
         if (name.rfind(L"OpenKai2 ",0)==0) name=name.substr(9);
+        const bool match=name.rfind(L"match ",0)==0;
+        if (match) name=name.substr(6);
+        if (match && name.size()>=19 && name[4]==L'-' && name[13]==L'-' && name[16]==L'-') {name[13]=L':';name[16]=L':';return L"Match card \u00b7 "+name.substr(0,10)+L" \u00b7 "+name.substr(11);}
         if (name.size()>=19 && name[4]==L'-' && name[13]==L'-' && name[16]==L'-') {name[13]=L':';name[16]=L':';name.insert(10,L" \u00b7");}
         return name;
     }
@@ -10478,7 +10633,7 @@ struct Window {
         const unsigned total=style ? style->matches : 0u;
         if (total)
             text(dc,matchCount(total)+L" played"+(rows.empty() ? std::wstring() : L"  \u00b7  last "+std::to_wstring(rows.size())+(rows.size()==1 ? L" opponent" : L" opponents")),
-                 left+width/2,matchListTop+14,width/2,20,fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                 left+width/2,matchListTop+14,width/2-(rows.empty() ? 0 : 152),20,fonts.caption,muted,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if (rows.empty()) {
             waveEmpty(dc,contentLeft,contentLeft+content,matchListTop+30,bottom,L"No online matches yet",
                       L"Opponents you fight online are listed here.",int(OnlineTab));
@@ -19249,6 +19404,7 @@ struct Window {
     }
     bool pageActionEnabled(int id) const {
         if (id==ScreenshotOpen || id==ScreenshotReveal || id==ScreenshotCopy) return selectedScreenshot<screenshots.size();
+        if (id==ShareMatchCard) return !matchCardOpponent().empty();
         if ((id>=PlayBudokai2 && id<=PlayBudokai3Original) || id==ContinueGame) return !busy() && !running() && !room && (id!=ContinueGame || settings.lastPlayed>0);
         if (id==VerifySelectedIso) return !candidateIso.empty() && !busy() && !running();
         if (id==UndoSettings) return !settingsUndo.empty();
@@ -19319,12 +19475,12 @@ struct Window {
             add({{CopyCreatorCard,L"Copy creator card"},{OpenDeveloperStudio,L"Developer Studio"},{OpenModeration,L"Room moderation"}});
             break;
         case profileGalleryPage: add({{OpenAppearance,L"Appearance Studio"},{GalleryPopout,L"Open preview card"},{GalleryApply,L"Use selected look"}});break;
-        case playerPage: add({{PlayerCopyId,L"Copy player ID"},{CopyPlayerSummary,L"Copy player summary"},{OpenOnlineFriends,L"Friends"}});break;
+        case playerPage: add({{PlayerCopyId,L"Copy player ID"},{CopyPlayerSummary,L"Copy player summary"},{ShareMatchCard,L"Share match card"},{OpenOnlineFriends,L"Friends"}});break;
         case notificationsPage: add({{OpenHistoryAlert,L"Open selected alert"},{CopySelectedAlert,L"Copy selected alert"},{UndoAlertClear,L"Undo cleared alerts"},
                                      {SocialGuide,L"Social Guide"},{ProfileSectionPrivacy,L"Notification preferences"}});break;
         case helpPage: add({{DiscHealthScan,L"Check all game discs"},{CopySetup,L"Copy setup summary"},
                             {SaveBugReport,L"Save bug report"},{OpenLogs,L"Open logs folder"},{OpenIsoFolder,L"Open ISO folder"}});break;
-        case playStatsPage: add({{OpenAchievements,L"Open achievements"},{OpenScreenshots,L"Screenshots"},{OpenOnlinePeople,L"Online players"}});break;
+        case playStatsPage: add({{ShareMatchCard,L"Share latest match card"},{OpenAchievements,L"Open achievements"},{OpenScreenshots,L"Screenshots"},{OpenOnlinePeople,L"Online players"}});break;
         case screenshotsPage: add({{ScreenshotOpen,L"Open selected picture"},{ScreenshotReveal,L"Show selected picture in folder"},
                                    {ScreenshotCopy,L"Copy selected picture"},{ScreenshotFolder,L"Open screenshots folder"},{OpenPlayStats,L"Play history"}});break;
         case achievementsPage: add({{OpenPlayStats,L"Open play history"},{RaRefresh,L"Refresh RetroAchievements"},{RaOpenSet,L"Open achievement set"},
@@ -19590,6 +19746,15 @@ struct Window {
                 loadScreenshots();
                 layout();
             }
+            return;
+        }
+        if (id==ShareMatchCard && notification==BN_CLICKED) {
+            const auto opponent=matchCardOpponent();
+            const auto saved=opponent.empty() ? std::nullopt : saveMatchCard(opponent);
+            status=saved ? L"Match card saved and copied." : L"The match card could not be made.";
+            error=!saved;
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if ((id==ScreenshotOpen || id==ScreenshotReveal || id==ScreenshotCopy || id==ScreenshotFolder) && notification==BN_CLICKED) {
