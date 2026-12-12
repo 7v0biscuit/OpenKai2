@@ -111,6 +111,8 @@ private:
     int detailGrab_=-1;
     bool detailHot_=false, richDetails_=false;
     LONG_PTR detailKey_=-1;
+    ULONGLONG fadeStarted_=0;
+    void fade_step();
     int clockStyle_=0;
     // Filling the screen is the Guide's own, so it behaves the same everywhere; the bounds to return to.
     bool filled_=false;

@@ -53,7 +53,8 @@ void borderless(HWND hwnd) {
         extend(hwnd,&shadow);
     }
 }
-constexpr UINT_PTR clock_timer=41;
+constexpr UINT_PTR clock_timer=41, fade_timer=42;
+constexpr ULONGLONG fade_length=170;
 bool people_tab(GuideTab tab) {
     return tab==GuideTab::friends || tab==GuideTab::players || tab==GuideTab::messages;
 }
@@ -232,12 +233,38 @@ void Guide::show(HWND anchor,bool overlay,HFONT font,COLORREF accent,GuideTab ta
         const LONG y=restore ? std::clamp(desktopBounds_.top,work.top,work.bottom-height) : work.top+(work.bottom-work.top-height)/2;
         SetWindowPos(hwnd_,overlay ? HWND_TOPMOST : HWND_NOTOPMOST,x,y,width,height,SWP_NOACTIVATE);
     }
+    // Opening, the Guide fades in over the launcher like an XMB panel; it is a layered window only while it fades.
+    const bool fading=motion_ && !IsWindowVisible(hwnd_);
+    if (fading) {
+        SetWindowLongPtrW(hwnd_,GWL_EXSTYLE,GetWindowLongPtrW(hwnd_,GWL_EXSTYLE)|WS_EX_LAYERED);
+        SetLayeredWindowAttributes(hwnd_,0,0,LWA_ALPHA);
+    }
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     switch_to(tab);
+    if (fading) {
+        // Everything paints once while still clear, so the fade starts from the finished window.
+        RedrawWindow(hwnd_,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        fadeStarted_=GetTickCount64();
+        SetTimer(hwnd_,fade_timer,15,nullptr);
+    }
     SetForegroundWindow(hwnd_);
     SetFocus(item(first_tab + int(tab_)));
     active_=contains(GetForegroundWindow());
     update_cadence(true);
+}
+
+void Guide::fade_step() {
+    if (!hwnd_ || !fadeStarted_) return;
+    const double t=std::clamp(double(GetTickCount64()-fadeStarted_)/double(fade_length),0.0,1.0);
+    const double eased=1.0-std::pow(1.0-t,3);
+    if (t>=1.0) {
+        KillTimer(hwnd_,fade_timer);
+        fadeStarted_=0;
+        SetWindowLongPtrW(hwnd_,GWL_EXSTYLE,GetWindowLongPtrW(hwnd_,GWL_EXSTYLE)&~WS_EX_LAYERED);
+        RedrawWindow(hwnd_,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_FRAME);
+        return;
+    }
+    SetLayeredWindowAttributes(hwnd_,0,BYTE(std::lround(255*eased)),LWA_ALPHA);
 }
 
 void Guide::remember_window_bounds() {
@@ -1926,6 +1953,7 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         self->active_=false;
         self->hwnd_=nullptr;
         self->filled_=false;
+        self->fadeStarted_=0;
         self->captionHot_=self->captionDown_=caption_none;
         self->display_=nullptr;
         break;
@@ -2001,15 +2029,16 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
             return 0;
         }
         break;
-    case WM_CAPTURECHANGED:
-        if (self->detailGrab_>=0) {self->detailGrab_=-1;InvalidateRect(handle,&self->detailStrip_,FALSE);}
-        break;
     case WM_TIMER:
+        if (wp==fade_timer) {self->fade_step();return 0;}
         if (wp==clock_timer) {
             const auto area=self->clock_area();
             InvalidateRect(handle,&area,FALSE);
             return 0;
         }
+        break;
+    case WM_CAPTURECHANGED:
+        if (self->detailGrab_>=0) {self->detailGrab_=-1;InvalidateRect(handle,&self->detailStrip_,FALSE);}
         break;
     case WM_ACTIVATE:
         self->active_=LOWORD(wp)!=WA_INACTIVE;
