@@ -305,6 +305,9 @@ int main() {
             activity.waveCustomSky = {0x010203, -1, 0xffffff};
             write_settings(path, activity);
             require(read_settings(path).waveCustomSky == activity.waveCustomSky, "Wave sky colors did not persist");
+            activity.cardAccent = true;
+            write_settings(path, activity);
+            require(read_settings(path).cardAccent, "The card colors accent did not persist");
         }
         {
             const auto legacyPath=root / "settings.ini";

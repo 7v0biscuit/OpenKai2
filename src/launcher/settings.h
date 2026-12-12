@@ -168,6 +168,8 @@ struct Settings {
     unsigned launcherClock = 0, waveRibbons = 0, waveTemplate = 0;
     // Wave editor: your own deep, middle and highlight sky colours (0xRRGGBB), or -1 to follow the chosen sky.
     std::array<int32_t, 3> waveCustomSky{-1, -1, -1};
+    // Accent colour follows the active profile's player card instead of launcherAccent.
+    bool cardAccent = false;
     std::string raUser, raToken, gameCover;
     std::array<std::string,5> gameCovers;
     bool raHardcore = false, achievementsPaused = false;

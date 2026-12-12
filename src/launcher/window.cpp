@@ -3171,7 +3171,7 @@ struct Window {
     }
     static COLORREF layoutColor(uint32_t color) {return RGB(color>>16,color>>8,color);}
     COLORREF designAccent(const ui::LauncherLayout& design) const {
-        return settings.launcherAccent || settings.launcherColors[1]>=0 ? orange : layoutColor(design.accent);
+        return shownAccent() || settings.launcherColors[1]>=0 ? orange : layoutColor(design.accent);
     }
     bool motionEnabled() const {return settings.feature("reduce_motion")==0;}
     bool animateAmbient() const {
@@ -7318,7 +7318,8 @@ struct Window {
             for (const auto &accent : accents)
                 colors.push_back(accent.name);
             combo(LauncherTheme, names, int(std::min(settings.launcherTheme, theme_count - 1u)));
-            combo(LauncherAccent, colors, int(std::min(settings.launcherAccent, accent_count - 1u)));
+            colors.push_back(L"Card colors");
+            combo(LauncherAccent, colors, settings.cardAccent ? int(accent_count) : int(std::min(settings.launcherAccent, accent_count - 1u)));
         }
         combo(StartPage, {L"Home", L"Last page used"}, int(std::min(settings.startPage, 1u)));
         combo(RandomizerMode, {L"Off", L"On"}, settings.randomizer ? 1 : 0);
@@ -11364,11 +11365,20 @@ struct Window {
             FreeLibrary(module);
         }
     }
+    // "Card colors" takes the accent from the active profile's player card.
+    unsigned shownAccent() const {
+        if (settings.cardAccent)
+            if (const auto profile=activeProfile())
+                if (const auto* style=profileStyle(profile->id)) return std::min(style->accent,accent_count-1u);
+        return settings.launcherAccent;
+    }
+    unsigned appliedAccent=0;
     void applyLauncherPalette() {
         wavePalette=waveStyle();
         const auto* design=launcherLayout();
         waveTint=design ? layoutColor(design->background) : waveSkyTop();
-        apply_theme(settings.launcherTheme,settings.launcherAccent,settings.launcherColors);
+        appliedAccent=shownAccent();
+        apply_theme(settings.launcherTheme,appliedAccent,settings.launcherColors);
         if (const auto profile=profileSky()) {
             background=(*profile)[0];
             sidebar=mix(background,(*profile)[1],78);
@@ -11517,7 +11527,7 @@ struct Window {
         const auto chosen = SendMessageW(list, LB_GETCURSEL, 0, 0);
         const auto top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
         SendMessageW(list, LB_RESETCONTENT, 0, 0);
-        const auto look = make_theme(settings.launcherTheme, settings.launcherAccent, settings.launcherColors);
+        const auto look = make_theme(settings.launcherTheme, shownAccent(), settings.launcherColors);
         for (unsigned role = 0; role < color_role_count; ++role) {
             if (waveStyle() && !wave_color_role(role)) continue;
             const COLORREF color = shown_role_color(role, colorOf(look.*(color_roles[role].member)));
@@ -14734,7 +14744,7 @@ struct Window {
         ShowWindow(hwnd, SW_MINIMIZE);
     }
     void cycleTimer() {
-        const bool want=motionEnabled() && settings.launcherAccent==rgb_accent;
+        const bool want=motionEnabled() && shownAccent()==rgb_accent;
         if (want != cycling) {
             cycling = want;
             if (want)
@@ -14787,6 +14797,7 @@ struct Window {
     ULONGLONG slowTick = 0;
     void timer() {
         SYSTEMTIME local{};GetLocalTime(&local);const unsigned minute=local.wHour*60u+local.wMinute;
+        if (settings.cardAccent && shownAccent()!=appliedAccent) restyle();
         if(minute!=displayedMinute) {if(waveStyle() && settings.waveSky==0 && minute%60==0 && displayedMinute!=~0u)restyle();displayedMinute=minute;RECT header{};GetClientRect(hwnd,&header);header.bottom=p(shellHeader);(pageDirty=true),InvalidateRect(hwnd,&header,FALSE);}
         slowTick = GetTickCount64();
         onlineTick();
@@ -18361,7 +18372,7 @@ struct Window {
             {FpsCounter,settings.fpsCounter ? 1 : 0},
             {RandomizerMode,settings.randomizer ? 1 : 0},{SpeedrunRandomizer,settings.randomizer ? 1 : 0},
             {LoadTimes,settings.ps2LoadTimes ? 1 : 0},{RunAhead,int(std::min(settings.runAhead,2u))},{HighFrameRate,int(std::clamp(settings.highFrameRate,1u,4u)-1u)},{GameplayMode,int(std::min(settings.gameplay,4u))},{LauncherTheme,int(settings.launcherTheme)},
-            {LauncherAccent,int(settings.launcherAccent)},{StartPage,int(settings.startPage)},
+            {LauncherAccent,settings.cardAccent ? int(accent_count) : int(settings.launcherAccent)},{StartPage,int(settings.startPage)},
             {DiscordActivity,settings.discord_activity_choice()},{LauncherHints,settings.helpHints ? 0 : 1},{LauncherInterface,int(settings.launcherInterface)},{WaveSky,int(settings.waveSky)},{WaveEmblem,settings.waveEmblem ? int(settings.waveBallStars) : 0},
             {LauncherClock,int(settings.launcherClock)},{WaveRibbons,galaxyIndex(settings.waveRibbons)},{WaveTemplateChoice,int(settings.waveTemplate)}};
         for (auto [id,value] : choices) SendMessageW(controls[id],CB_SETCURSEL,value,0);
@@ -19969,7 +19980,7 @@ struct Window {
                 message = std::wstring(color_roles[row].name) + L" follows the theme again.";
             } else {
                 static COLORREF saved[16]{};
-                const auto look = make_theme(settings.launcherTheme, settings.launcherAccent, settings.launcherColors);
+                const auto look = make_theme(settings.launcherTheme, shownAccent(), settings.launcherColors);
                 for (unsigned i = 0; i < 16 && i < color_role_count; ++i)
                     if (!saved[i])
                         saved[i] = colorOf(look.*(color_roles[i + 6u < color_role_count ? i + 6u : i].member));
@@ -20103,7 +20114,8 @@ struct Window {
         if ((id == LauncherTheme || id == LauncherAccent || id == StartPage || id==DiscordActivity || id==LauncherHints) && notification == CBN_SELCHANGE) {
             auto next=settings;
             next.launcherTheme = unsigned(std::max(0, selected(LauncherTheme)));
-            next.launcherAccent = unsigned(std::max(0, selected(LauncherAccent)));
+            if (const int accent=std::max(0, selected(LauncherAccent)); accent>=int(accent_count)) next.cardAccent=true;
+            else {next.cardAccent=false;next.launcherAccent=unsigned(accent);}
             next.startPage = unsigned(std::max(0, selected(StartPage)));
             const int discordChoice = selected(DiscordActivity);
             next.discordPresence = discordChoice > 0;
@@ -20111,14 +20123,15 @@ struct Window {
             next.helpHints=selected(LauncherHints)==0;
             if(hoverHints)SendMessageW(hoverHints,TTM_ACTIVATE,next.helpHints,0);
             if(id==LauncherTheme) {
-                next.launcherAccent=0;next.launcherColors=no_custom_colors();
+                next.launcherAccent=0;next.cardAccent=false;next.launcherColors=no_custom_colors();
                 SendMessageW(controls[LauncherAccent],CB_SETCURSEL,0,0);
             }
             next.lastPage = unsigned(std::clamp(navigationPage(), 0, int(tab_count) - 1));
             const auto message=id==LauncherHints ? (next.helpHints ? L"Hover hints on." : L"Hover hints off. Keyboard shortcuts still work.") : id==DiscordActivity ? (discordChoice == 2 ? L"Sharing launcher and game activity." : discordChoice == 1 ? L"Sharing game activity only." : L"Discord activity off.") :
                              id == StartPage ? (next.startPage ? L"The launcher opens on the last page you used." : L"The launcher opens at Home.")
                                              : L"Theme " + std::wstring(themes[next.launcherTheme].name) + L" with " +
-                                                   (next.launcherAccent ? std::wstring(accents[next.launcherAccent].name) + L" accents." : L"its own accent color.");
+                                                   (next.cardAccent ? std::wstring(L"the accent from your player card.") :
+                                                    next.launcherAccent ? std::wstring(accents[next.launcherAccent].name) + L" accents." : L"its own accent color.");
             commitPreferences(std::move(next),message);
             if (id == DiscordActivity)
                 syncDiscordPresence();

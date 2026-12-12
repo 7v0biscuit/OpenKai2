@@ -261,6 +261,11 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> marker;
             waveDefault = marker == 1;
         }
+        else if (key == "launcher_card_accent") {
+            unsigned value = 0;
+            row >> value;
+            s.cardAccent = value == 1;
+        }
         else if (key == "launcher_wave_custom") {
             for (auto &value : s.waveCustomSky) {
                 int32_t read = -1;
@@ -731,6 +736,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         << "\nlauncher_window " << s.windowLeft << ' ' << s.windowTop << ' ' << s.windowWidth << ' '
         << s.windowHeight << ' ' << s.windowMaximized << "\nlauncher_skin " << s.launcherTheme << ' ' << s.launcherAccent << ' ' << s.startPage << ' ' << s.lastPage
         << "\nlauncher_motion 0 " << s.helpHints << "\nlauncher_interface " << s.launcherInterface << "\nlauncher_wave_default 1\nlauncher_wave " << s.waveSky << ' ' << s.waveEmblem << ' ' << s.launcherClock << ' ' << s.waveRibbons
+        << "\nlauncher_card_accent " << (s.cardAccent ? 1 : 0)
         << "\nlauncher_wave_custom " << s.waveCustomSky[0] << ' ' << s.waveCustomSky[1] << ' ' << s.waveCustomSky[2]
         << "\nwave_ball_stars " << s.waveBallStars
         << "\nwave_template " << s.waveTemplate
