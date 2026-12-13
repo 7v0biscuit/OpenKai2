@@ -18820,7 +18820,7 @@ struct Window {
             const float x=float(client.left)+.5f,y=float(client.top)+.5f,w=float(client.right-client.left)-1.f,h=float(client.bottom-client.top)-1.f;
             const float radius=float(p(10));
             GraphicsPath shape;roundedShape(shape,x,y,w,h,radius*2);
-            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),tone(BYTE(hot ? 238 : 228),RGB(30,38,64)),tone(BYTE(hot ? 246 : 238),RGB(9,12,25)));
+            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),tone(255,hot ? RGB(34,43,72) : RGB(30,38,64)),tone(255,RGB(9,12,25)));
             g.FillPath(&face,&shape);
             g.SetClip(&shape);
             GraphicsPath wash;wash.AddEllipse(x-float(p(96)),y-float(p(80)),float(p(250)),float(p(230)));
