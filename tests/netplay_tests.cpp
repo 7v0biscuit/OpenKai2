@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "mqtt.h"
 #include "online.h"
+#include "profile_choices.h"
 #include <functional>
 #include <optional>
 #include "netplay.h"
@@ -357,6 +358,24 @@ void service_format() {
                 parsed->backdrop == 14 && parsed->title == 31 && parsed->frame_color == 15 && parsed->featured == 29 &&
                 parsed->achievements == 0x3ff1c002c11ull && parsed->shelf[0] == 7 && parsed->shelf[1] == 63 && parsed->seal == 5 && payload.rfind("5\t", 0) == 0,
             "profile cards round trip, showcase shelf included");
+    for (unsigned frame=openkai2::public_frame_count;frame<openkai2::frame_count;++frame) {
+        auto roleCard=card;
+        roleCard.frame=frame;
+        roleCard.name_effect=46;
+        const auto received=on::parse_card(owner.id,on::format_card(owner,roleCard));
+        require(received && received->frame==frame && received->name_effect==46 &&
+                received->backdrop==card.backdrop && received->title==card.title,
+                "An exclusive frame or effect changed the signed card format");
+        const auto ownerRole=openkai2::frame_role(frame);
+        require(ownerRole && openkai2::frame_allowed(frame,ownerRole) &&
+                openkai2::frame_allowed(frame,openkai2::identity::Tag::developer) &&
+                !openkai2::frame_allowed(frame,std::nullopt) &&
+                openkai2::visible_frame(frame,std::nullopt)==frame%openkai2::public_frame_count,
+                "An exclusive frame did not enforce its role or preserve a public fallback");
+        for (auto role:openkai2::identity::all_tags)
+            require(openkai2::frame_allowed(frame,role)==(role==ownerRole || role==openkai2::identity::Tag::developer),
+                    "A different creator or moderator role could use the frame");
+    }
     require(!on::parse_card(owner.id, "1\t5\t\tBU\tx\t27\t\tsig"), "first-format cards are refused");
     require(!on::parse_card(on::make_profile(on::new_seed(), "Other").id, payload), "a card signed by someone else is refused");
     require(on::format_flair(owner, 1).empty() && !on::can_use_flair(owner), "only the developer key can publish a name effect");
@@ -378,7 +397,16 @@ void service_format() {
                 on::effect_tag(43) == openkai2::identity::Tag::developer &&
                 on::effect_tag(44) == openkai2::identity::Tag::developer &&
                 on::effect_tag(45) == openkai2::identity::Tag::developer &&
-                !on::effect_tag(46) && !on::effect_tag(0) &&
+                on::effect_tag(46) == openkai2::identity::Tag::kick &&
+                on::effect_tag(49) == openkai2::identity::Tag::kick &&
+                on::effect_tag(50) == openkai2::identity::Tag::developer &&
+                on::effect_tag(52) == openkai2::identity::Tag::twitch &&
+                on::effect_tag(54) == openkai2::identity::Tag::youtube &&
+                on::effect_tag(56) == openkai2::identity::Tag::tob &&
+                !on::effect_tag(on::name_effect_count+1) && !on::effect_tag(0) &&
+                on::tag_allows(openkai2::identity::Tag::kick,46) &&
+                !on::tag_allows(openkai2::identity::Tag::kick,52) &&
+                !on::tag_allows(openkai2::identity::Tag::tob,46) &&
                 !on::tag_allows(openkai2::identity::Tag::twitch,35) &&
                 !on::tag_allows(openkai2::identity::Tag::youtube,41) &&
                 on::tag_allows(openkai2::identity::Tag::developer, 30) && on::tag_allows(openkai2::identity::Tag::developer, 6) &&

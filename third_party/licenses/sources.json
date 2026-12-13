@@ -1,4 +1,5 @@
 {
+  "minimp3.txt": "https://github.com/lieff/minimp3/blob/4d4fc5c9cf7446eab24f14dde6e322891dc82135/LICENSE",
   "ffmpeg-lgpl.txt": "https://github.com/FFmpeg/FFmpeg/blob/b08d7969c550a804a59511c7b83f2dd8cc0499b8/COPYING.LGPLv2.1",
   "ffmpeg-license.md": "https://github.com/FFmpeg/FFmpeg/blob/b08d7969c550a804a59511c7b83f2dd8cc0499b8/LICENSE.md",
   "libjxl.txt": "https://github.com/libjxl/libjxl/blob/538c140df1e5390ce51b90a81058c53ca5af5aad/LICENSE",

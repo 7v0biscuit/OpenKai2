@@ -64,7 +64,7 @@ function(openkai2_attach_generated_sources)
         target_link_libraries(openkai2_retro PUBLIC winhttp)
     endif()
     target_link_libraries(ps2EntryRunner PRIVATE openkai2_retro)
-    add_library(openkai2_launcher_model STATIC "${project_root}/src/launcher/settings.cpp" "${project_root}/src/speedrun_images.cpp"
+    add_library(openkai2_launcher_model STATIC "${project_root}/src/launcher/settings.cpp" "${project_root}/src/launcher/home_music.cpp" "${project_root}/src/speedrun_images.cpp"
         "${project_root}/src/launcher/saves.cpp" "${project_root}/src/launcher/content_unlock.cpp" "${project_root}/src/launcher/session.cpp" "${project_root}/src/launcher/update.cpp" "${project_root}/src/launcher/speedrun_session.cpp")
     target_link_libraries(openkai2_launcher_model PUBLIC openkai2_disc)
     target_compile_features(openkai2_launcher_model PUBLIC cxx_std_17)

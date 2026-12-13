@@ -29,8 +29,8 @@ The **[DEV]** tag is reserved for the OpenKai2 developer, whose profile is
 **[DEV] Biscuit**. Adding a [DEV] name asks for the developer key; without it the
 tag is removed, and other players' games check the key's signature too.
 
-**[TTV]**, **[YT]** and **[ToB]** are name tags handed out by the developer as key
-files. Type a name with the tag, such as `[TTV] Joint`, and the launcher asks for
+Developers can assign **[TTV]**, **[YT]**, **[ToB]**, and **[KICK]** through the
+player's profile menu. These tags also support legacy key files. Type a name with the tag, such as `[TTV] Joint`, and the launcher asks for
 that tag's key file once. After that any profile can carry the tag with any name.
 **Rename** on the Profile page renames the active profile and keeps its tag:
 `[TTV] Biscuit` can become `[TTV] Joint` or `[TTV] Slender` by typing only the new
@@ -242,13 +242,18 @@ In Powering up, Ginyu Force, Dynamite Kick and Kid Buu rampage the letters of
 the name move as well as change color. The **Name color** list previews every
 color and effect in its own colors.
 
-The effects appear only when that tag's key is installed and a profile with the
-tag is active. The tag label is drawn in the tag's color and the avatar gets an
-animated ring that blends smoothly through the effect's colors. Each effect is
-signed with the tag's key and checked by every launcher before it is shown, so
-other profiles cannot use or fake them. A player with a verified effect also gets
-a **Verified** badge in their tag's color on their profile. Older launchers show
-effects they do not know as a plain name.
+The effects and role badges appear for verified accounts with either an
+assigned role or a tag key. Each role has its own animated colors and three
+exclusive profile frames. Older launchers show the corresponding public
+frame. **[DEV]** can equip every role's frames and effects.
+
+| Role | Exclusive frames | New animated colors |
+| --- | --- | --- |
+| **[DEV]** | Helios Command, Blueprint Citadel, Founder Nova | Cobalt prism, Amber lattice |
+| **[TTV]** | Violet Broadcast, Amethyst Echo, Orchid Lens | Violet veil, Orchid refraction |
+| **[YT]** | Crimson Premiere, Scarlet Signal, Redshift Archive | Crimson signal, Coral flash |
+| **[ToB]** | Jade Sentinel, Tidal Beacon, Verdigris Ward | Jade relay, Tidal glass |
+| **[KICK]** | Lime Circuit, Emerald Trail, Ion Surge | Lime current, Emerald filament, Glacier flare, Chartreuse arc |
 
 Each tag has a profile theme: verified **[DEV]**, **[TTV]**, **[YT]** and
 **[ToB]** players get a tinted card with a glowing edge and the theme name on

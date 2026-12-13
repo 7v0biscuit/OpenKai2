@@ -49,3 +49,6 @@ not supplied. The native runtime requires the user's original USA ISO.
 
 Music time stretching uses SoundTouch by Olli Parviainen, licensed under
 LGPL-2.1-or-later. Its source and license are in third_party/soundtouch.
+
+Launcher MP3 decoding uses minimp3 under CC0 1.0 Universal. The source is
+in third_party/minimp3 and the license is in third_party/licenses/minimp3.txt.

@@ -53,10 +53,26 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         {RGB(196,150,74),RGB(255,244,214),RGB(255,224,140),12},  // Nova Crown
         {RGB(116,82,186),RGB(236,222,255),RGB(255,190,230),-9},  // Galactic Arms
         {RGB(138,170,206),RGB(246,252,255),RGB(214,240,255),26}, // Diamond Dust
+        {RGB(193,112,45),RGB(255,235,180),RGB(255,173,54),17},
+        {RGB(46,103,177),RGB(224,250,255),RGB(111,205,255),-19},
+        {RGB(165,108,71),RGB(255,232,190),RGB(255,163,95),12},
+        {RGB(134,80,205),RGB(244,222,255),RGB(203,146,255),16},
+        {RGB(95,83,188),RGB(217,228,255),RGB(144,174,255),-15},
+        {RGB(156,72,170),RGB(255,223,255),RGB(234,131,231),21},
+        {RGB(185,49,77),RGB(255,223,228),RGB(255,111,129),24},
+        {RGB(182,70,45),RGB(255,234,207),RGB(255,150,94),-18},
+        {RGB(142,46,85),RGB(255,213,238),RGB(249,123,186),14},
+        {RGB(45,142,118),RGB(218,255,240),RGB(91,237,190),13},
+        {RGB(32,121,167),RGB(219,250,255),RGB(93,213,255),-21},
+        {RGB(64,140,119),RGB(226,255,223),RGB(144,231,165),18},
+        {RGB(77,153,57),RGB(235,255,204),RGB(156,250,93),21},
+        {RGB(35,161,116),RGB(213,255,232),RGB(112,244,157),-17},
+        {RGB(85,146,89),RGB(231,255,221),RGB(191,255,137),25},
     }};
     const auto& finish=finishes[frame];
     const double seconds=clock/1000.0;
-    const float turn=float(std::fmod(seconds*finish.speed,360.0));
+    const auto spin=[&](float rate) { return float(std::fmod(seconds*finish.speed*rate,360.0)); };
+    const float turn=spin(1.f);
     const auto at=[&](float radius,float angle) {
         return PointF(x+scale*radius*std::cos(angle*rad),y+scale*radius*std::sin(angle*rad));
     };
@@ -123,7 +139,9 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
     arc(65.8f,RGB(255,255,255),120,1.5f,-158.f,62.f);
     arc(65.8f,RGB(255,255,255),200,1.f,-142.f,26.f);
     arc(65.9f,hot,80,4.4f,turn,46);
-    arc(65.9f,light,230,1.6f,turn+12,20);
+    arc(65.9f,light,215,1.6f,turn+12,20);
+    // Cool reflected light on the inside edge adds depth against bright portraits.
+    arc(63.6f,detail::mix(edge,light,110),105,.8f,51,70);
     if (!detailed) {
         halo(hot,40,5.f);
         glowDot(at(65.9f,turn+22),5.f,hot,170);
@@ -131,6 +149,36 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
     }
 
     const auto pulse=[&](double rate,double offset) { return float(.5+.5*std::sin(seconds*rate+offset)); };
+    if (frame>=public_frame_count) {
+        const unsigned variant=(frame-public_frame_count)%exclusive_frames_per_role;
+        const auto role=*frame_role(frame);
+        const int marks=role==identity::Tag::developer ? 8 : role==identity::Tag::twitch ? 6 :
+            role==identity::Tag::youtube ? 3 : role==identity::Tag::tob ? 4 : 5;
+        halo(hot,44,9.f);
+        for (int mark=0;mark<marks;++mark) {
+            const float step=360.f/float(marks);
+            const float angle=float(mark)*step-90.f;
+            const float drift=spin(variant==1 ? -.5f : .5f);
+            if (variant==0) {
+                arc(73.f,edge,170,2.5f,angle+5.f,step*.63f);
+                sparkle(at(76.f,angle),mark==0 ? 4.6f : 2.f,light,int(155+65*pulse(1.5,mark)));
+            } else if (variant==1) {
+                arc(72.f,light,118,1.2f,angle+drift,step*.75f);
+                arc(77.f,hot,90,2.3f,angle-drift,step*.52f);
+                glowDot(at(77.f,angle-drift+step*.45f),5.f,hot,180);
+            } else {
+                const PointF crest=at(83.f,angle);
+                const PointF left=at(72.f,angle-step*.22f);
+                const PointF right=at(72.f,angle+step*.22f);
+                Pen wire(color(light,138),std::max(.75f,1.15f*scale));
+                wire.SetLineJoin(LineJoinRound);
+                const PointF points[]{left,crest,right};
+                g.DrawLines(&wire,points,3);
+                sparkle(crest,4.f,hot,int(135+95*pulse(1.8,mark*.9)));
+            }
+        }
+        return;
+    }
     switch (frame) {
     case 0: { // Solar Orbit: a tilted orbit around the portrait with a bright mote running along it.
         halo(hot,55,10.f);
@@ -161,14 +209,14 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         halo(hot,70,14.f);
         outsidePortrait([&] {
             for (int ray=0;ray<22;++ray) {
-                const float angle=float(ray)*360.f/22.f+turn*.25f+(ray%2 ? 6.f : 0.f);
+                const float angle=float(ray)*360.f/22.f+spin(.25f)+(ray%2 ? 6.f : 0.f);
                 const float length=5.f+14.f*pulse(1.7+ray*.61,ray*1.9)*(ray%3==0 ? 1.f : .55f);
                 LinearGradientBrush beam(at(66.f,angle),at(67.f+length,angle),color(RGB(255,250,240),230),color(hot,0));beam.SetWrapMode(WrapModeTileFlipXY);
                 Pen pen(&beam,std::max(.6f,(ray%3==0 ? 1.7f : 1.f)*scale));pen.SetEndCap(LineCapRound);
                 g.DrawLine(&pen,at(66.5f,angle),at(67.f+length,angle));
             }
             for (int piece=0;piece<9;++piece) {
-                const float start=float(piece)*40.f-turn*.6f;
+                const float start=float(piece)*40.f-spin(.6f);
                 arc(78.f+2.f*std::sin(float(piece)*1.7f),light,int(70+110*pulse(1.3,piece)),1.2f,start,22.f);
             }
         });
@@ -217,7 +265,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         halo(light,40,8.f);
         arc(71.f,light,45,1.f,0,360);
         for (int star=0;star<2;++star) {
-            const float angle=turn*1.4f+float(star)*180.f;
+            const float angle=spin(1.4f)+float(star)*180.f;
             const COLORREF hue=star ? RGB(170,214,255) : hot;
             for (int step=1;step<10;++step) arc(71.f,hue,150-step*14,3.f-float(step)*.22f,angle-float(step)*5.f,5.5f);
             glowDot(at(71.f,angle),star ? 8.f : 10.f,hue,200);
@@ -226,7 +274,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         break;
     }
     case 5: { // Comet Trail: a comet circles with a long tapering tail.
-        const float head=turn*1.2f;
+        const float head=spin(1.2f);
         for (int step=0;step<26;++step) {
             const float fade=1.f-float(step)/26.f;
             arc(73.f-float(step)*.12f,step<4 ? light : hot,int(200*fade*fade),.6f+4.f*fade,head-float(step)*4.4f-4.5f,5.f);
@@ -262,7 +310,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
                 glowDot(at(67.f,angle),6.f,hot,200);
             }
         });
-        const float beat=float(std::pow(std::max(0.0,std::sin(seconds*5.0)),8.0));
+        const float beat=float(std::pow(std::max(0.0,std::sin(seconds*2.7)),3.0));
         arc(66.f,hot,int(60+180*beat),2.5f+2.f*beat,0,360);
         arc(74.f,light,int(40+80*beat),1.f,0,360);
         break;
@@ -281,7 +329,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
     case 8: { // Star Atlas: a constellation drawn round the ring, its stars twinkling.
         std::array<PointF,9> stars{};
         for (size_t i=0;i<stars.size();++i) {
-            const float angle=-150.f+float(i)*40.f+turn*.5f;
+            const float angle=-150.f+float(i)*40.f+spin(.5f);
             stars[i]=at(74.f+5.f*std::sin(float(i)*2.4f),angle);
         }
         halo(light,35,8.f);
@@ -318,12 +366,12 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         halo(edge,60,12.f);
         outsidePortrait([&] {
             for (int puff=0;puff<10;++puff) {
-                const float angle=float(puff)*36.f+turn*(puff%2 ? .7f : -.5f);
+                const float angle=float(puff)*36.f+spin(puff%2 ? .7f : -.5f);
                 const float size=10.f+5.f*pulse(.8+puff*.13,puff);
                 glowDot(at(73.f+3.f*std::sin(float(puff)),angle),size,puff%3 ? edge : hot,110);
             }
         });
-        for (int star=0;star<5;++star) sparkle(at(77.f,float(star)*72.f+turn*.8f),2.4f,light,int(120+120*pulse(2.6,star)));
+        for (int star=0;star<5;++star) sparkle(at(77.f,float(star)*72.f+spin(.8f)),2.4f,light,int(120+120*pulse(2.6,star)));
         break;
     }
     case 11: { // Solar Wind: streams curl away from the ring as if blown off a sun.
@@ -391,7 +439,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         halo(light,30,8.f);
         for (int mote=0;mote<24;++mote) {
             const float radius=69.f+float(mote%5)*4.f;
-            const float angle=float(mote)*15.f+turn*(1.f+float(mote%3)*.35f)*(mote%2 ? 1.f : -.6f);
+            const float angle=float(mote)*15.f+spin((1.f+float(mote%3)*.35f)*(mote%2 ? 1.f : -.6f));
             sparkle(at(radius,angle),mote%4==0 ? 4.f : 2.2f,mote%4==0 ? hot : light,int(110+140*pulse(3.0+mote*.3,mote)));
         }
         break;

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -15,8 +18,11 @@ struct HomeMusicTrack {
     std::vector<int16_t> samples;
 };
 
+bool home_music_is_mp3(const std::filesystem::path &path);
+HomeMusicTrack load_launcher_music(const std::filesystem::path &path);
+
 inline HomeMusicTrack load_home_music(const std::filesystem::path &path) {
-    constexpr size_t limit = 32 * 1024 * 1024;
+    constexpr std::streamoff limit = 32 * 1024 * 1024;
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     const std::streamoff size = file.tellg();
     if (size < 12 || size > limit) throw std::runtime_error("Choose a WAV file smaller than 32 MB");
@@ -32,7 +38,8 @@ inline HomeMusicTrack load_home_music(const std::filesystem::path &path) {
     if (tag(0)!="RIFF" || tag(8)!="WAVE" || dword(4)!=bytes.size()-8)
         throw std::runtime_error("The file is not a valid RIFF WAV");
     HomeMusicTrack track;
-    bool format=false;
+    unsigned bytesPerSample=0;
+    bool floatingPoint=false;
     size_t start=0,length=0;
     size_t pos=12;
     for (; pos+8<=bytes.size();) {
@@ -40,14 +47,26 @@ inline HomeMusicTrack load_home_music(const std::filesystem::path &path) {
         if (chunk>bytes.size()-begin || (chunk&1)>bytes.size()-begin-chunk)
             throw std::runtime_error("The WAV file is incomplete");
         if (tag(pos)=="fmt ") {
-            if (format || chunk<16 || word(begin)!=1 || word(begin+14)!=16)
-                throw std::runtime_error("Choose an uncompressed 16-bit PCM WAV file");
+            if (bytesPerSample || chunk<16)
+                throw std::runtime_error("The WAV has an invalid format header");
+            auto encoding=word(begin);
+            const auto bits=word(begin+14);
+            if (encoding==0xfffeu && chunk>=40 && word(begin+16)>=22) {
+                constexpr std::array<unsigned char,12> waveSubtype{0,0,0x10,0,0x80,0,0,0xaa,0,0x38,0x9b,0x71};
+                if (std::equal(waveSubtype.begin(),waveSubtype.end(),bytes.begin()+begin+28))
+                    encoding=dword(begin+24);
+            }
+            floatingPoint=encoding==3u;
+            if (!((encoding==1u && (bits==8u || bits==16u || bits==24u || bits==32u)) ||
+                  (floatingPoint && bits==32u)))
+                throw std::runtime_error("Choose an uncompressed PCM or 32-bit float WAV");
+            bytesPerSample=bits/8;
             track.channels=word(begin+2);
             track.rate=dword(begin+4);
+            const unsigned frameSize=bytesPerSample*track.channels;
             if ((track.channels!=1 && track.channels!=2) || track.rate<8000 || track.rate>96000 ||
-                word(begin+12)!=2*track.channels || dword(begin+8)!=2*track.channels*track.rate)
+                word(begin+12)!=frameSize || dword(begin+8)!=frameSize*track.rate)
                 throw std::runtime_error("Choose a mono or stereo WAV file at 8–96 kHz");
-            format=true;
         } else if (tag(pos)=="data" && !start) {
             start=begin;
             length=chunk;
@@ -55,12 +74,22 @@ inline HomeMusicTrack load_home_music(const std::filesystem::path &path) {
         pos=begin+chunk+(chunk&1);
     }
     if (pos!=bytes.size()) throw std::runtime_error("The WAV file has an incomplete chunk header");
-    if (!format || !length || length%(2*track.channels))
+    if (!bytesPerSample || !length || length%(bytesPerSample*track.channels))
         throw std::runtime_error("The WAV file has no complete audio samples");
-    track.samples.reserve(length/2);
-    for (size_t pos=start;pos<start+length;pos+=2) {
-        const int value=int(word(pos));
-        track.samples.push_back(int16_t(value<32768 ? value : value-65536));
+    track.samples.reserve(length/bytesPerSample);
+    for (size_t pos=start;pos<start+length;pos+=bytesPerSample) {
+        if (floatingPoint) {
+            const auto raw=dword(pos);
+            float sample;
+            std::memcpy(&sample,&raw,sizeof(sample));
+            track.samples.push_back(std::isfinite(sample) ?
+                int16_t(std::lround(std::clamp(sample,-1.f,1.f)*32767.f)) : 0);
+        } else if (bytesPerSample==1) {
+            track.samples.push_back(int16_t((int(bytes[pos])-128)*256));
+        } else {
+            const int sample=int(word(pos+bytesPerSample-2));
+            track.samples.push_back(int16_t(sample<32768 ? sample : sample-65536));
+        }
     }
     return track;
 }

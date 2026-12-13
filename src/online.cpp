@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "online.h"
 #include "dev_identity.h"
+#include "profile_choices.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -244,7 +245,9 @@ std::string format_card(const Profile &profile, const Card &card) {
                              std::to_string(card.playstyle % 64u) + '\t' + std::to_string(card.matches % 10000000u) + '\t' +
                              std::to_string(std::clamp<int64_t>(card.since, 0, 9999999999)) + '\t' + clean(card.about, 480) + '\t' +
                              (picture_bytes(card.picture) ? to_base64(card.picture) : std::string()) + '\t' +
-                             std::to_string((card.frame % 16u) + (card.backdrop % 16u) * 16u + (card.title % 64u) * 256u) + '\t' +
+                             std::to_string((card.frame<frame_count ? card.frame%public_frame_count : 0u) +
+                                 (card.backdrop % 16u) * 16u + (card.title % 64u) * 256u +
+                                 (frame_role(card.frame) ? 16384u : 0u)) + '\t' +
                              hex_text(card.achievements) + '\t' + hex_text((card.frame_color % 16u) + (card.featured % 64u) * 16u +
                                  (card.name_effect<=name_effect_count ? card.name_effect*1024u : 0u)) + '\t' +
                              hex_text((card.shelf[0] % 64u) + (card.shelf[1] % 64u) * 64u + (card.seal % 16u) * 4096u);
@@ -276,7 +279,10 @@ std::optional<Card> parse_card(const std::string &id, const std::string &payload
     Card card;
     if (third) {
         const unsigned look = unsigned(std::stoul(f[12]));
-        card.frame = look % 16u;
+        card.frame = look % public_frame_count;
+        // Format 5 leaves bit 14 free. Legacy clients keep the same public frame fallback.
+        if (fifth && (look & 16384u) && card.frame+public_frame_count<frame_count)
+            card.frame+=public_frame_count;
         card.backdrop = (look / 16u) % 16u;
         card.title = (look / 256u) % 64u;
         card.achievements = uint64_t(std::stoull(f[13], nullptr, 16));
@@ -311,19 +317,21 @@ std::optional<Card> parse_card(const std::string &id, const std::string &payload
     return card;
 }
 
-std::vector<unsigned> own_effects(identity::Tag tag) {
+const std::vector<unsigned> &own_effects(identity::Tag tag) {
+    static const std::vector<unsigned> developer{1,2,3,4,5,15,16,17,27,31,32,33,34,35,36,43,44,45,50,51};
+    static const std::vector<unsigned> twitch{6,7,8,18,19,20,28,37,38,52,53};
+    static const std::vector<unsigned> youtube{9,10,11,21,22,23,29,39,40,54,55};
+    static const std::vector<unsigned> tob{12,13,14,24,25,26,30,41,42,56,57};
+    static const std::vector<unsigned> kick{46,47,48,49};
+    static const std::vector<unsigned> none;
     switch (tag) {
-    case identity::Tag::developer:
-        return {1u, 2u, 3u, 4u, 5u, 15u, 16u, 17u, 27u, 31u, 32u, 33u, 34u, 35u, 36u, 43u, 44u, 45u};
-    case identity::Tag::twitch:
-        return {6u, 7u, 8u, 18u, 19u, 20u, 28u, 37u, 38u};
-    case identity::Tag::youtube:
-        return {9u, 10u, 11u, 21u, 22u, 23u, 29u, 39u, 40u};
-    case identity::Tag::tob:
-        return {12u, 13u, 14u, 24u, 25u, 26u, 30u, 41u, 42u};
-    case identity::Tag::kick: return {};
+    case identity::Tag::developer: return developer;
+    case identity::Tag::twitch: return twitch;
+    case identity::Tag::youtube: return youtube;
+    case identity::Tag::tob: return tob;
+    case identity::Tag::kick: return kick;
     }
-    return {};
+    return none;
 }
 
 std::vector<unsigned> tag_effects(identity::Tag tag) {
@@ -337,13 +345,15 @@ std::vector<unsigned> tag_effects(identity::Tag tag) {
 }
 
 bool tag_allows(identity::Tag tag, unsigned effect) {
-    const auto effects = tag_effects(tag);
-    return effect && std::find(effects.begin(), effects.end(), effect) != effects.end();
+    if (tag==identity::Tag::developer)
+        return effect && effect<=name_effect_count;
+    const auto& effects=own_effects(tag);
+    return std::find(effects.begin(),effects.end(),effect)!=effects.end();
 }
 
 std::optional<identity::Tag> effect_tag(unsigned effect) {
     for (const auto tag : identity::all_tags) {
-        const auto effects = own_effects(tag);
+        const auto& effects = own_effects(tag);
         if (std::find(effects.begin(), effects.end(), effect) != effects.end())
             return tag;
     }
@@ -698,13 +708,19 @@ bool Directory::tagged(const std::string &id) const {
 
 unsigned Directory::flair(const std::string &id) const {
     std::lock_guard lock(mutex_);
-    const auto found = flairs_.find(id);
-    if (found!=flairs_.end()) return found->second;
-    const auto role=roles_.find(id);
-    const auto card=cards_.find(id);
-    if (!client_.connected() || role==roles_.end() || !role->second.role || card==cards_.end()) return 0u;
-    const auto effect=card->second.name_effect;
-    return tag_allows(*role->second.role,effect) ? effect : 0u;
+    const auto signedFlair=flairs_.find(id);
+    const auto assigned=roles_.find(id);
+    const auto player=players_.find(id);
+    const auto name=id==profile_.id ? profile_.name : player!=players_.end() ? player->second.name : std::string{};
+    if (signedFlair!=flairs_.end() && identity::claimed_tag(name)==identity::Tag::developer)
+        return signedFlair->second;
+    if (client_.connected() && assigned!=roles_.end() && assigned->second.role) {
+        const auto card=cards_.find(id);
+        if (card!=cards_.end() && tag_allows(*assigned->second.role,card->second.name_effect))
+            return card->second.name_effect;
+        return 0u;
+    }
+    return signedFlair!=flairs_.end() ? signedFlair->second : 0u;
 }
 
 uint64_t Directory::card_revision(const std::string &id) const {

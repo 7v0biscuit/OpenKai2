@@ -228,6 +228,8 @@ Settings read_settings(const std::filesystem::path &file) {
     std::map<std::string,std::pair<std::string,std::string>> friendNotes;
     std::map<std::string,bool> profileAlerts;
     std::map<std::string,unsigned> profileRequests;
+    std::map<std::string,std::pair<unsigned,unsigned>> roleStyles;
+    std::map<std::pair<std::string,unsigned>,std::pair<unsigned,unsigned>> savedRoleStyles;
     std::map<std::string,unsigned> profileEffects;
     std::map<std::string,std::string> profileLinks;
     std::map<std::string,std::tuple<unsigned,unsigned,uint32_t,int64_t,std::string>> profileMore;
@@ -642,6 +644,18 @@ Settings read_settings(const std::filesystem::path &file) {
             if (!row) throw std::runtime_error("Invalid saved profile look");
             s.savedLooks.push_back(std::move(look));
         }
+        else if (key=="profile_role_style" || key=="saved_profile_role_style") {
+            std::string owner;
+            unsigned slot=0,frame=0,effect=0;
+            row >> std::quoted(owner);
+            if (key=="saved_profile_role_style") row >> slot;
+            row >> frame >> effect;
+            if (row.fail() || (frame && !frame_role(frame)) ||
+                (effect && (effect<=online::legacy_name_effect_count || effect>online::name_effect_count)))
+                throw std::runtime_error("Invalid role style");
+            if (key=="saved_profile_role_style") savedRoleStyles[{owner,slot}]={frame,effect};
+            else roleStyles[owner]={frame,effect};
+        }
         else if (key == "profile_look") {
             std::string id;std::array<unsigned,8> look{};
             row >> std::quoted(id) >> look[0] >> look[1] >> look[2];
@@ -810,6 +824,16 @@ Settings read_settings(const std::filesystem::path &file) {
     }
     if (!waveDefault)
         s.launcherInterface = 1;
+    for (auto& style:s.profileStyles)
+        if (const auto role=roleStyles.find(style.id);role!=roleStyles.end()) {
+            if (role->second.first) style.frame=role->second.first;
+            if (role->second.second) style.nameEffect=role->second.second;
+        }
+    for (auto& look:s.savedLooks)
+        if (const auto role=savedRoleStyles.find({look.owner,look.slot});role!=savedRoleStyles.end()) {
+            if (role->second.first) look.style.frame=role->second.first;
+            if (role->second.second) look.style.nameEffect=role->second.second;
+        }
     validate_settings(s);
     if (s.hdTextures && s.internalScale == 1)
         s.internalScale = 2;
@@ -951,8 +975,12 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         if (style.friendRequests)
             out << "profile_friend_requests " << std::quoted(style.id) << ' ' << style.friendRequests << '\n';
         out << "profile_alerts " << std::quoted(style.id) << ' ' << style.friendAlerts << '\n';
-        if (style.nameEffect)
+        if (style.nameEffect && style.nameEffect<=online::legacy_name_effect_count)
             out << "profile_effect " << std::quoted(style.id) << ' ' << style.nameEffect << '\n';
+        if (style.frame>=public_frame_count || style.nameEffect>online::legacy_name_effect_count)
+            out << "profile_role_style " << std::quoted(style.id) << ' '
+                << (frame_role(style.frame) ? style.frame : 0u) << ' '
+                << (style.nameEffect>online::legacy_name_effect_count ? style.nameEffect : 0u) << '\n';
         if (!style.link.empty())
             out << "profile_link " << std::quoted(style.id) << ' ' << std::quoted(style.link) << '\n';
         out << "profile_more " << std::quoted(style.id) << ' ' << style.region << ' ' << style.playstyle << ' ' << style.matches << ' ' << style.since << ' ' << std::quoted(style.about) << '\n';
@@ -963,16 +991,22 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
             out << '\n';
         }
         if (style.frame || style.backdrop || style.title || style.frameColor || style.featured || style.shelf[0] || style.shelf[1] || style.seal)
-            out << "profile_look " << std::quoted(style.id) << ' ' << style.frame << ' ' << style.backdrop << ' ' << style.title << ' '
+            out << "profile_look " << std::quoted(style.id) << ' ' << style.frame%public_frame_count << ' ' << style.backdrop << ' ' << style.title << ' '
                 << style.frameColor << ' ' << style.featured << ' ' << style.shelf[0] << ' ' << style.shelf[1] << ' ' << style.seal << '\n';
         out << "profile_options " << std::quoted(style.id) << ' ' << style.pictureFit << ' ' << style.notifications << '\n';
         if(!style.image.empty())out << "profile_image " << std::quoted(style.id) << ' ' << std::quoted(style.image) << ' ' << std::quoted(style.imageName) << '\n';
         out << "profile_style " << std::quoted(style.id) << ' ' << style.accent << ' ' << std::quoted(style.initials) << ' ' << std::quoted(style.tagline) << '\n';
     }
-    for (const auto& look:s.savedLooks)
-        out<<"saved_profile_look "<<std::quoted(look.owner)<<' '<<look.slot<<' '<<std::quoted(look.name)<<' '
-           <<look.style.frame<<' '<<look.style.frameColor<<' '<<look.style.backdrop<<' '<<look.style.accent<<' '
-           <<look.style.nameColor<<' '<<look.style.nameEffect<<'\n';
+    for (const auto& look:s.savedLooks) {
+        const auto& style=look.style;
+        const bool roleEffect=style.nameEffect>online::legacy_name_effect_count;
+        out << "saved_profile_look " << std::quoted(look.owner) << ' ' << look.slot << ' ' << std::quoted(look.name) << ' '
+            << style.frame%public_frame_count << ' ' << style.frameColor << ' ' << style.backdrop << ' ' << style.accent << ' '
+            << style.nameColor << ' ' << (roleEffect ? 0u : style.nameEffect) << '\n';
+        if (style.frame>=public_frame_count || roleEffect)
+            out << "saved_profile_role_style " << std::quoted(look.owner) << ' ' << look.slot << ' '
+                << (frame_role(style.frame) ? style.frame : 0u) << ' ' << (roleEffect ? style.nameEffect : 0u) << '\n';
+    }
     for (const auto& style : s.splitStyles)
         out << "split_style " << std::quoted(style.run) << ' ' << style.index << ' ' << std::quoted(style.name) << ' '
             << std::quoted(style.image) << ' ' << std::quoted(style.imageName) << '\n';

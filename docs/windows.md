@@ -195,9 +195,12 @@ a profile also disables mods that were installed after it was saved. Missing
 enabled mods are listed in the result count.
 
 Use **Settings → Launcher → Home music** to play the built-in ambient loop
-or a custom mono or stereo 16-bit PCM WAV file. Use **Choose WAV** on the
-setting row or **Choose home music** in Quick Access to replace it. Playback stops when you leave
-home or start a game.
+or a custom MP3 or uncompressed WAV file up to 32 MB. Use **Choose audio** on
+the setting row or **Choose home music** in Quick Access. The track starts
+when the launcher opens at Home, including during the startup wave. Choose
+**Play track at startup → Also at startup** to hear the first few seconds
+when the launcher opens on another page. The Home loop stops when you leave
+Home or start a game.
 
 Use **Profile → Privacy → Incoming friend requests** to accept requests
 from everyone, hide requests from people you already declined during this

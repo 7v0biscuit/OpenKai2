@@ -347,6 +347,30 @@ int main() {
         s.modProfiles.push_back({"Story \"extras\"",{{"B3 roster",true},{"alternate",false}}});
         write_settings(root / "settings.ini", s);
         {
+            auto exclusive=s;
+            exclusive.profileStyles.front().frame=30;
+            exclusive.profileStyles.front().nameEffect=49;
+            exclusive.savedLooks.front().style.frame=29;
+            exclusive.savedLooks.front().style.nameEffect=48;
+            exclusive.features[feature_index("startup_track")]=1;
+            const auto file=root/"roles.ini";
+            write_settings(file,exclusive);
+            const auto saved=read_settings(file);
+            require(saved.profileStyles.front().frame==30 && saved.profileStyles.front().nameEffect==49 &&
+                    saved.savedLooks.front().style.frame==29 && saved.savedLooks.front().style.nameEffect==48 &&
+                    saved.feature("startup_track")==1,"Role styles or startup audio settings were lost");
+            std::ifstream input(file);
+            std::ofstream legacy(root/"legacy-roles.ini");
+            for (std::string row;std::getline(input,row);)
+                if (row.rfind("profile_role_style ",0)!=0 && row.rfind("saved_profile_role_style ",0)!=0)
+                    legacy<<row<<'\n';
+            legacy.close();
+            const auto fallback=read_settings(root/"legacy-roles.ini");
+            require(fallback.profileStyles.front().frame==14 && fallback.profileStyles.front().nameEffect==0 &&
+                    fallback.savedLooks.front().style.frame==13 && fallback.savedLooks.front().style.nameEffect==0,
+                    "An older runner did not get a usable public appearance");
+        }
+        {
             const auto path = root / "discord.ini";
             std::ofstream(path) << "version 1\ndiscord_presence 0\n";
             require(read_settings(path).discord_activity_choice() == 0, "An older Discord opt-out was lost");
@@ -521,7 +545,7 @@ int main() {
         require(read.profileStyles[0].frame==15 && read.profileStyles[0].backdrop==14 && read.profileStyles[0].title==31 &&
                 read.profileStyles[0].frameColor==11 && read.profileStyles[0].featured==29 && read.profileStyles[0].shelf[0]==12 && read.profileStyles[0].shelf[1]==40 && read.profileStyles[0].seal==4 &&
                 read.profileStyles[1].frame==0 && read.profileStyles[1].title==0 && read.profileStyles[1].frameColor==0,"Profile frames, card designs or titles did not round-trip");
-        auto badFrame=s;badFrame.profileStyles[0].frame=16;rejects([&]{validate_settings(badFrame);});
+        auto badFrame=s;badFrame.profileStyles[0].frame=openkai2::frame_count;rejects([&]{validate_settings(badFrame);});
         auto badFrameColor=s;badFrameColor.profileStyles[0].frameColor=openkai2::frame_color_count;rejects([&]{validate_settings(badFrameColor);});
         require(read.raUser=="Goku Son" && read.raToken=="tok\"en" && read.raHardcore && read.achievementsPaused,
                 "RetroAchievements sign-in or the achievement pause did not round-trip");

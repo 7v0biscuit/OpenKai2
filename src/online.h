@@ -82,7 +82,8 @@ struct Card {
     unsigned seal = 0;
 };
 inline constexpr size_t card_picture_limit = 9000;
-inline constexpr unsigned name_effect_count = 45;
+inline constexpr unsigned legacy_name_effect_count = 45;
+inline constexpr unsigned name_effect_count = 57;
 std::optional<identity::Tag> effect_tag(unsigned effect);
 bool tag_allows(identity::Tag tag, unsigned effect);
 std::vector<unsigned> tag_effects(identity::Tag tag);

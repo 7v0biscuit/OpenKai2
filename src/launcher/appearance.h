@@ -20,7 +20,7 @@ struct AppearanceLook {
 
 inline std::string profile_look_code(const AppearanceLook& look) {
     std::ostringstream out;
-    out<<"OK2-P1 "<<look.frame<<' '<<look.frameColor<<' '<<look.backdrop<<' '<<look.accent<<' '<<look.nameColor;
+    out<<"OK2-P1 "<<visible_frame(look.frame,std::nullopt)<<' '<<look.frameColor<<' '<<look.backdrop<<' '<<look.accent<<' '<<look.nameColor;
     return out.str();
 }
 
@@ -30,7 +30,7 @@ inline std::optional<AppearanceLook> parse_profile_look_code(const std::string& 
     std::string version, extra;
     AppearanceLook look;
     if (!(in>>version>>look.frame>>look.frameColor>>look.backdrop>>look.accent>>look.nameColor) ||
-        version!="OK2-P1" || (in>>extra) || !look.valid()) return std::nullopt;
+        version!="OK2-P1" || (in>>extra) || !look.valid() || look.frame>=public_frame_count) return std::nullopt;
     return look;
 }
 }

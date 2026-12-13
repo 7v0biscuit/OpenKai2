@@ -62,7 +62,27 @@ inline double sweep(double t, size_t index, size_t count, double speed, double w
 }
 
 inline Rgb effect_color(unsigned effect, size_t index, size_t count, double ms, Rgb fallback) {
-    const double t = ms / 1000.0, i = double(index);
+    const double t = ms / 1350.0, i = double(index);
+    struct RolePalette { Rgb shadow, color, light; double rate; };
+    static constexpr RolePalette exclusive[] = {
+        {{40,172,70},{112,245,121},{227,255,191},1.1},  // Kick Lime Current
+        {{46,168,111},{91,222,155},{210,255,230},0.9},
+        {{82,185,139},{140,228,255},{231,254,255},0.8},
+        {{124,177,48},{194,237,77},{248,255,194},1.0},
+        {{76,126,231},{141,219,255},{238,252,255},0.8},  // Developer Cobalt Prism
+        {{181,89,53},{243,164,94},{255,241,204},1.0},
+        {{107,73,201},{170,143,248},{234,220,255},0.8}, // Twitch Violet Veil
+        {{126,70,178},{212,141,238},{255,224,246},1.0},
+        {{208,53,68},{252,122,107},{255,228,197},1.1}, // YouTube Crimson Signal
+        {{159,62,99},{233,132,155},{255,230,232},0.8},
+        {{31,157,143},{107,227,211},{223,255,248},0.9}, // ToB Jade Relay
+        {{50,133,170},{125,216,232},{227,255,249},0.8},
+    };
+    if (effect>=46 && effect<46+sizeof(exclusive)/sizeof(exclusive[0])) {
+        const auto& palette=exclusive[effect-46];
+        const double phase=.74*smooth(wave(t*palette.rate-i*.35))+.26*sweep(t,index,count,.25,2.2);
+        return blend3(palette.shadow,palette.color,palette.light,phase);
+    }
     switch (effect) {
     case 1: return hue(t * 64.0 - i * 16.0, 0.55);
     case 2: return blend3(rgb(255, 150, 48), rgb(255, 226, 150), rgb(72, 170, 255), wave(t * 2.0 - i * 0.42));
@@ -148,11 +168,11 @@ inline Rgb effect_color(unsigned effect, size_t index, size_t count, double ms, 
 }
 
 inline double effect_lift(unsigned effect, size_t index, double ms) {
-    const double t = ms / 1000.0, i = double(index);
+    const double t = ms / 1350.0, i = double(index);
     switch (effect) {
     case 27: return std::sin(t * 5.0 - i * 0.6) * 1.5;
-    case 28: return std::sin(t * 4.0 - i * 0.7) * 2.5;
-    case 29: return -std::fabs(std::sin(t * 3.4 - i * 0.45)) * 3.0;
+    case 28: return std::sin(t * 4.0 - i * 0.7) * 1.8;
+    case 29: return -std::fabs(std::sin(t * 3.4 - i * 0.45)) * 2.0;
     case 30: return std::sin(t * 7.0 + i * 2.3) * 1.2 + std::sin(t * 11.0 - i * 1.1) * 0.5;
     default: return 0.0;
     }

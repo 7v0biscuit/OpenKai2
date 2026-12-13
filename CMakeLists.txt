@@ -167,7 +167,7 @@ if(BUILD_TESTING)
     add_test(NAME asynchronous_presentation COMMAND openkai2_presenter_tests)
 endif()
 
-add_library(openkai2_launcher_model STATIC src/launcher/settings.cpp src/speedrun_images.cpp src/launcher/saves.cpp src/launcher/content_unlock.cpp src/launcher/session.cpp src/launcher/update.cpp src/launcher/speedrun_session.cpp)
+add_library(openkai2_launcher_model STATIC src/launcher/settings.cpp src/launcher/home_music.cpp src/speedrun_images.cpp src/launcher/saves.cpp src/launcher/content_unlock.cpp src/launcher/session.cpp src/launcher/update.cpp src/launcher/speedrun_session.cpp)
 target_link_libraries(openkai2_launcher_model PUBLIC openkai2_disc)
 target_compile_features(openkai2_launcher_model PUBLIC cxx_std_17)
 if(WIN32)

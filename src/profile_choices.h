@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include "dev_identity.h"
 #include <array>
 
 namespace openkai2 {
@@ -30,12 +31,32 @@ inline constexpr std::array<const char *, 8> region_names = {"North America East
 inline constexpr unsigned region_count = unsigned(region_names.size());
 inline constexpr std::array<const char *, 4> playstyle_names = {"Casual", "Competitive", "Learning", "Speedrunner"};
 inline constexpr unsigned playstyle_count = unsigned(playstyle_names.size());
-inline constexpr std::array<const char *, 16> frame_names = {
+inline constexpr unsigned public_frame_count=16;
+inline constexpr unsigned exclusive_frames_per_role=3;
+inline constexpr std::array<const char *, 31> frame_names = {
     "Solar Orbit", "Supernova", "Corona", "Prominence",
     "Binary Stars", "Comet Trail", "Pulsar", "Shockwave",
     "Star Atlas", "Starfall", "Nebula Halo", "Solar Wind",
-    "Stardust Disk", "Nova Crown", "Galactic Arms", "Diamond Dust"};
+    "Stardust Disk", "Nova Crown", "Galactic Arms", "Diamond Dust",
+    "Helios Command", "Blueprint Citadel", "Founder Nova",
+    "Violet Broadcast", "Amethyst Echo", "Orchid Lens",
+    "Crimson Premiere", "Scarlet Signal", "Redshift Archive",
+    "Jade Sentinel", "Tidal Beacon", "Verdigris Ward",
+    "Lime Circuit", "Emerald Trail", "Ion Surge"};
 inline constexpr unsigned frame_count = unsigned(frame_names.size());
+static_assert(frame_count==public_frame_count+exclusive_frames_per_role*std::size(identity::all_tags));
+inline constexpr std::optional<identity::Tag> frame_role(unsigned frame) {
+    if (frame<public_frame_count || frame>=frame_count)
+        return std::nullopt;
+    return identity::all_tags[(frame-public_frame_count)/exclusive_frames_per_role];
+}
+inline constexpr bool frame_allowed(unsigned frame,std::optional<identity::Tag> role) {
+    return frame<frame_count && (frame<public_frame_count || (role &&
+        (*role==identity::Tag::developer || frame_role(frame)==role)));
+}
+inline constexpr unsigned visible_frame(unsigned frame,std::optional<identity::Tag> role) {
+    return frame_allowed(frame,role) ? frame : frame<frame_count ? frame%public_frame_count : 0u;
+}
 inline constexpr std::array<const char *, 16> backdrop_names = {
     "Solar Orbit", "Supernova", "Corona", "Solar Prominence",
     "Nova Remnant", "Stellar Nursery", "Binary Dance", "Comet Pass",
