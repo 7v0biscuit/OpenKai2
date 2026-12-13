@@ -700,11 +700,12 @@ struct SmoothArt {
     std::optional<Gdiplus::Bitmap> source;std::optional<Gdiplus::Graphics> graphics;
     // `centred` keeps GDI+'s default pixel grid (whole numbers at pixel centres) for callers written for it;
     // otherwise the high quality grid of smoothDrawing is used.
-    SmoothArt(HDC into,RECT r,bool centred,int pad=2,int fixedSamples=0):dc(into),area{r.left-pad,r.top-pad,r.right+pad,r.bottom+pad} {
+    // `always` supersamples on Windows too, for detailed art whose thin lines need more than GDI+ edge smoothing.
+    SmoothArt(HDC into,RECT r,bool centred,int pad=2,int fixedSamples=0,bool always=false):dc(into),area{r.left-pad,r.top-pad,r.right+pad,r.bottom+pad} {
         const int width=std::max(1L,area.right-area.left),height=std::max(1L,area.bottom-area.top);
         const auto direct=[&]{graphics.emplace(dc);
             if(centred){GdiFlush();graphics->SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);}else smoothDrawing(*graphics);};
-        if(!hardEdgedGdiplus()){direct();return;}
+        if(!always && !hardEdgedGdiplus()){direct();return;}
         samples=fixedSamples>0 ? fixedSamples : width*height<=6400 ? 4 : width*height<=60000 ? 2 : 1;
         if(samples==1){direct();return;}
         source.emplace(width*samples,height*samples,PixelFormat32bppPARGB);
@@ -5449,8 +5450,9 @@ struct Window {
             });
         }
         using namespace Gdiplus;
-        Graphics graphics(dc);
-        graphics.SetSmoothingMode(SmoothingModeAntiAlias);
+        // Drawn at twice the size and averaged down, so the thin strands and streaks stay smooth on every PC.
+        SmoothArt art(dc,area,false,0,2,true);
+        auto& graphics=art.g();
         graphics.IntersectClip(Rect(area.left,area.top,area.right-area.left,area.bottom-area.top));
         const float width=float(area.right-area.left),height=float(area.bottom-area.top);
         const float x=float(area.left),y=float(area.top);
@@ -5458,37 +5460,96 @@ struct Window {
         const double seconds=profileClock()/1000.;
         const auto tint=mix(accent,layoutColor(banner.bright),190);
         const auto glow=[&](int alpha) {return Color(BYTE(alpha),GetRValue(tint),GetGValue(tint),GetBValue(tint));};
-        // The animated layer follows the shape of the artwork underneath it.
+        // The moving layer follows the kind of scene underneath it: motes on orbits, echoes of a blast,
+        // sparks off a sun or falling streaks, over two faint XMB light strands.
         using P=ui::StarPattern;
-        std::array<float,4> path{};
-        switch (banner.pattern) {
-        case P::wave: path={.76f,.15f,1.20f,.45f}; break;
-        case P::clusters: path={.70f,.33f,.55f,.25f}; break;
-        case P::spiral: path={.96f,.79f,-.16f,.31f}; break;
-        case P::dust: path={.34f,.18f,.41f,.58f}; break;
-        case P::folds: path={.48f,.02f,.19f,.73f}; break;
-        case P::fan: path={.78f,.65f,.14f,.08f}; break;
-        case P::filaments: path={.42f,.81f,.16f,.54f}; break;
-        case P::streams: path={.66f,.57f,.54f,.22f}; break;
-        }
+        const auto kind=banner.pattern;
         const float drift=float(std::sin(seconds*.86+design*.8))*height*(.035f+banner.bend*.04f);
-        for (int strand=0;strand<3;++strand) {
-            const float gap=float(strand-1)*height*.079f;
-            Pen filament(glow(strand==1 ? 133 : 78),std::max(1.f,float(p(1))*(strand==1 ? 1.45f : .86f)));
-            graphics.DrawBezier(&filament,x,y+height*path[0]+gap,
-                x+width*.32f,y+height*path[1]+gap+drift,
-                x+width*.69f,y+height*path[2]+gap-drift,
-                x+width,y+height*path[3]+gap);
+        const float lift=kind==P::comet || kind==P::starfall ? .30f : .62f;
+        for (int strand=0;strand<2;++strand) {
+            const float gap=float(strand)*height*.07f;
+            Pen filament(glow(strand==0 ? 92 : 52),std::max(1.f,float(p(1))*(strand==0 ? 1.2f : .8f)));
+            graphics.DrawBezier(&filament,x,y+height*(lift+.12f)+gap,
+                x+width*.32f,y+height*(lift-.1f)+gap+drift,
+                x+width*.69f,y+height*(lift+.18f)+gap-drift,
+                x+width,y+height*(lift-.02f)+gap);
+        }
+        const auto dot=[&](float cx,float cy,float r,int alpha) {
+            if (alpha<=0 || r<=0) return;
+            GraphicsPath halo;halo.AddEllipse(cx-r*3.f,cy-r*3.f,r*6.f,r*6.f);
+            PathGradientBrush bloom(&halo);bloom.SetCenterColor(glow(std::min(255,alpha*2/3)));
+            int one=1;Color clear=glow(0);bloom.SetSurroundColors(&clear,&one);
+            graphics.FillPath(&bloom,&halo);
+            SolidBrush core(Color(BYTE(std::min(255,alpha)),255,255,255));
+            graphics.FillEllipse(&core,cx-r*.6f,cy-r*.6f,r*1.2f,r*1.2f);
+        };
+        const float unit=std::min(width,height);
+        switch (kind) {
+        case P::orbit: case P::binary: {
+            // Light motes travel tilted orbits around the right side of the area.
+            const float cx=x+width*.62f,cy=y+height*.55f;
+            for (int ring=0;ring<3;++ring) {
+                const float a=width*(.18f+.16f*float(ring)),b=a*.3f;
+                const float t=float(seconds*(.5-.12*ring)+ring*2.1);
+                const float px=cx+a*std::cos(t)*std::cos(banner.angle)-b*std::sin(t)*std::sin(banner.angle);
+                const float py=cy+a*std::cos(t)*std::sin(banner.angle)+b*std::sin(t)*std::cos(banner.angle);
+                dot(px,py,float(p(2))*(std::sin(t)>0 ? 1.f : .7f),std::sin(t)>0 ? 220 : 120);
+            }
+            break;
+        }
+        case P::supernova: case P::remnant: case P::shockwave: case P::bloom: case P::pulsar: {
+            // An echo of the blast grows out from the light and fades.
+            const float cx=x+width*.6f,cy=y+height*.5f;
+            for (int echo=0;echo<2;++echo) {
+                const float phase=float(std::fmod(seconds*.28+echo*.5,1.0));
+                const float r=unit*(.12f+phase*.9f);
+                Pen ring(glow(int(150*(1.f-phase)*(1.f-phase))),std::max(1.f,float(p(1))*(1.6f-phase)));
+                graphics.DrawEllipse(&ring,cx-r,cy-r,r*2,r*2);
+            }
+            dot(cx,cy,float(p(2))*(1.2f+.3f*float(std::sin(seconds*(kind==P::pulsar ? 9. : 2.)))),230);
+            break;
+        }
+        case P::corona: case P::prominence: case P::wind: {
+            // Sparks lift off the sun's edge and drift outward.
+            for (int spark=0;spark<6;++spark) {
+                const uint32_t seed=design*977u+unsigned(spark)*131u;
+                const float phase=float(std::fmod(seconds*(.16+ui::dustRandom(seed)*.1)+ui::dustRandom(seed+1),1.0));
+                const float sx=kind==P::prominence ? x+width*(.15f+ui::dustRandom(seed+2)*.8f) : x+width*(1.f-phase*.8f);
+                const float sy=kind==P::prominence ? y+height*(1.f-phase*.75f) : y+height*(.2f+ui::dustRandom(seed+2)*.65f)+float(std::sin(phase*6+spark))*height*.05f;
+                dot(sx,sy,float(p(1))*1.3f,int(200*std::sin(phase*3.14159f)));
+            }
+            break;
+        }
+        case P::comet: case P::starfall: {
+            // Streaks fall along the scene's slant.
+            for (int streak=0;streak<(kind==P::starfall ? 3 : 2);++streak) {
+                const uint32_t seed=design*733u+unsigned(streak)*197u;
+                const float phase=float(std::fmod(seconds*.35+ui::dustRandom(seed),1.0));
+                const float length=unit*.5f,dx=-std::cos(banner.angle),dy=-std::sin(banner.angle);
+                const float hx=x+width*(.25f+ui::dustRandom(seed+1)*.7f)-dx*phase*width*.3f;
+                const float hy=y+height*(.15f+ui::dustRandom(seed+2)*.6f)-dy*phase*width*.3f;
+                const int alpha=int(210*std::sin(phase*3.14159f));
+                LinearGradientBrush tail(PointF(hx,hy),PointF(hx+dx*length,hy+dy*length+.01f),glow(alpha),glow(0));
+                Pen trail(&tail,std::max(1.f,float(p(1))*1.2f));
+                graphics.DrawLine(&trail,hx,hy,hx+dx*length,hy+dy*length);
+                dot(hx,hy,float(p(1))*1.2f,alpha);
+            }
+            break;
+        }
+        default: break;
         }
         SolidBrush star(glow(180));
-        for (unsigned i=0;i<7;++i) {
+        for (unsigned i=0;i<8;++i) {
             const uint32_t seed=design*1739u+i*611u;
             const float phase=float(std::sin(seconds*(.72+i*.077)+ui::dustRandom(seed+17)*6.28f));
-            const float sx=x+width*(.13f+ui::dustRandom(seed)*.84f);
+            const float sx=x+width*(.08f+ui::dustRandom(seed)*.88f);
             const float sy=y+height*(.10f+ui::dustRandom(seed+1)*.84f);
-            star.SetColor(glow(int(93+phase*62)));
-            const float size=float(p(i%3==0 ? 2 : 1));
-            graphics.FillRectangle(&star,sx,sy,size,size);
+            if (phase>.6f) dot(sx,sy,float(p(1))*(.6f+phase*.5f),int(90+phase*110));
+            else {
+                star.SetColor(glow(int(93+phase*62)));
+                const float size=float(p(i%3==0 ? 2 : 1));
+                graphics.FillEllipse(&star,sx-size/2,sy-size/2,size,size);
+            }
         }
     }
     void paintProfileCover(HDC dc,RECT area,unsigned design,COLORREF accent,COLORREF base) {
@@ -5499,8 +5560,8 @@ struct Window {
             return Gdiplus::Color(opacity,GetRValue(color),GetGValue(color),GetBValue(color));
         };
         paintBackdrop(dc,area,design,accent);
-        Gdiplus::Graphics g(dc);
-        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        SmoothArt art(dc,area,false,0,2,true);
+        auto& g=art.g();
         g.IntersectClip(Gdiplus::RectF(left,top,w,h));
         const auto shadow=RGB(8,13,28);
         Gdiplus::LinearGradientBrush scrim(Gdiplus::PointF(left,top),Gdiplus::PointF(left+w,top),
@@ -5513,14 +5574,28 @@ struct Window {
         lower.SetInterpolationColors(fade,stops,int(std::size(stops)));
         g.FillRectangle(&lower,left,top,w,h);
         const auto shine=mix(accent,RGB(222,240,255),150);
-        Gdiplus::Pen seam(tint(shine,140),float(std::max(1,p(1))));
-        const float shoulder=h*.13f;
-        const Gdiplus::PointF edgeFrame[]{{left+p(12),top+h*.23f},{left+p(12),top+shoulder},
-            {left+p(12)+shoulder,top+p(6)},{left+w*.47f,top+p(6)}};
-        g.DrawLines(&seam,edgeFrame,int(std::size(edgeFrame)));
-        const Gdiplus::PointF trim[]{{left+w*.76f,top+h-p(6)},{left+w-p(10)-shoulder,top+h-p(6)},
-            {left+w-p(10),top+h-p(6)-shoulder},{left+w-p(10),top+h*.66f}};
-        g.DrawLines(&seam,trim,int(std::size(trim)));
+        // Two orbits of light sweep across the cover, brightest on the right, with a star riding the inner one.
+        for (int ring=0;ring<2;++ring) {
+            const float ox=left+w*.64f,oy=top+h*(.70f+.08f*float(ring)),rx=w*(.52f+.1f*float(ring)),ry=h*(.46f+.12f*float(ring));
+            Gdiplus::LinearGradientBrush fade(Gdiplus::PointF(left-1.f,top),Gdiplus::PointF(left+w+1.f,top),tint(shine,0),tint(shine,0));
+            const Gdiplus::Color stops[]{tint(shine,0),tint(shine,ring ? 50 : 120),tint(shine,ring ? 90 : 190),tint(shine,ring ? 20 : 60)};
+            const float at[]{0.f,.35f,.72f,1.f};
+            fade.SetInterpolationColors(stops,at,4);
+            Gdiplus::Pen orbit(&fade,float(std::max(1,p(1)))*(ring ? .8f : 1.2f));
+            g.DrawArc(&orbit,ox-rx,oy-ry,rx*2,ry*2,186.f,150.f);
+            if (ring) continue;
+            const float angle=(186.f+150.f*.74f)*3.14159265f/180.f;
+            const float sx=ox+rx*std::cos(angle),sy=oy+ry*std::sin(angle),r=float(p(5)),thin=float(std::max(1,p(1)))*.7f;
+            for (int k=3;k>=1;--k) {
+                Gdiplus::SolidBrush bloom(tint(shine,BYTE(26*k)));
+                const float spread=r*.55f*float(4-k);
+                g.FillEllipse(&bloom,sx-spread,sy-spread,spread*2,spread*2);
+            }
+            Gdiplus::SolidBrush white(tint(RGB(255,255,255),235));
+            const Gdiplus::PointF upright[]{{sx,sy-r},{sx+thin,sy},{sx,sy+r},{sx-thin,sy}};
+            const Gdiplus::PointF level[]{{sx-r,sy},{sx,sy-thin},{sx+r,sy},{sx,sy+thin}};
+            g.FillPolygon(&white,upright,4);g.FillPolygon(&white,level,4);
+        }
         Gdiplus::LinearGradientBrush edge(Gdiplus::PointF(left,top),Gdiplus::PointF(left+w,top),
             tint(accent,36),tint(mix(accent,ink,125),210));
         g.FillRectangle(&edge,left,top+h-float(p(2)),w,float(std::max(1,p(2))));
@@ -5731,16 +5806,15 @@ struct Window {
             box(dc,{p(left),p(197),p(width-left),p(255)},mix(base,raised,64),mix(base,accent,56),12);
             text(dc,detail,left+15,206,inner-30,43,fonts.body,ink,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
             if (fighter && fighter<=fighter_count)
-                profileMetric(dc,left,266,col,L"MAIN FIGHTER",wide(fighter_names[fighter-1]),accent,base,55);
+                profileMetric(dc,left,266,col,L"MAIN FIGHTER",wide(fighter_names[fighter-1]),accent,base,60);
             if (shared) {
                 const auto level=profileLevel(shared->matches);
                 const int metricLeft=fighter && fighter<=fighter_count ? other : left;
                 profileMetric(dc,metricLeft,266,col,L"MATCH PROGRESS",
-                              L"Level "+std::to_wstring(level)+L" · "+std::to_wstring(shared->matches)+L" matches",accent,base,55);
-                const LONG x=p(metricLeft+12),length=p(col-24);
-                const LONG progress=level>=99 ? length : LONG(int64_t(length)*(shared->matches%5u)/5u);
-                fill(dc,{x,p(316),x+length,p(318)},mix(base,accent,72));
-                if (progress>0) fill(dc,{x,p(316),x+progress,p(318)},accent);
+                              L"Level "+std::to_wstring(level)+L" · "+std::to_wstring(shared->matches)+L" matches",accent,base,60);
+                const double progress=level>=99 ? 1.0 : double(shared->matches%5u)/5.0;
+                xmbProgress(dc,float(p(metricLeft+12)),float(p(314)),float(p(col-24)),float(std::max(3,p(4))),progress,
+                            mix(accent,RGB(255,255,255),60),accent);
             }
         }
     }
@@ -6450,7 +6524,7 @@ struct Window {
                 });
         }
         const int edge=radius*3/2+p(3);
-        SmoothArt art(dc,{cx-edge,cy-edge,cx+edge+1,cy+edge+1},true,2,2);
+        SmoothArt art(dc,{cx-edge,cy-edge,cx+edge+1,cy+edge+1},true,2,3,true);
         auto& g=art.g();
         profile_art::paint_frame(g,float(cx),float(cy),float(radius)/64.f,frame,tone,tint,profileClock(),
                                  radius>=p(21));
@@ -6503,7 +6577,7 @@ struct Window {
     static COLORREF lighterTone(COLORREF c) {return RGB((GetRValue(c)+255)/2,(GetGValue(c)+255)/2,(GetBValue(c)+255)/2);}
     void paintBackdrop(HDC dc,RECT area,unsigned design,COLORREF) {
         if (design>=backdrop_count || IsRectEmpty(&area)) return;
-        constexpr int artWidth=512,artHeight=168;
+        constexpr int artWidth=768,artHeight=252;
         auto& pixels=profileBannerTextures[design];
         if (pixels.empty()) pixels=ui::renderGalaxyBanner(design,artWidth,artHeight);
         BITMAPINFO art{};
@@ -11847,11 +11921,11 @@ struct Window {
         }
         const double heightScale=waveLevel("wave_height"),glow=waveLevel("wave_glow");
         const double rise=startupWave ? .28*(1.0-waveEnter)*(1.0-waveEnter) : 0.0;
-        // Sample only the light strands, leaving cached panels and text alone.
-        const int step=std::max(1,width/420);
+        // Only the light strands are drawn here, leaving cached panels and text alone. Every column is placed
+        // on its own and spread over a few rows with a soft profile, so the strands stay smooth with no steps.
         for (unsigned strand=0;strand<3;++strand) {
-            for (int px=0;px<width;px+=step) {
-                const double x=double(px)/width, shift=strand*0.055;
+            for (int px=0;px<width;++px) {
+                const double x=(double(px)+.5)/width, shift=strand*0.055;
                 double y=0.72+shift+0.09*std::sin(x*6.5-phase+strand*0.36);
                 switch (effect) {
                 case 7: y=0.68+shift-0.26*x+0.044*std::sin(x*6.5-phase);break;
@@ -11861,14 +11935,15 @@ struct Window {
                 case 11: y=0.51+shift+0.19*x+0.025*std::sin(phase+x*11.0+strand);break;
                 default: break;
                 }
-                const float opacity=float((0.085+0.048*std::sin(x*5.4-phase+strand))*(1.0-x*0.35));
+                const float opacity=float((0.085+0.048*std::sin(x*5.4-phase+strand))*(1.0-x*0.35)*glow);
                 const double pos=(.65+(y-.65)*heightScale-navigationSwell*std::sin(x*3.14159)+rise)*height;
-                const int py=int(pos);
-                const float partial=float(pos-py);
-                for (int dx=0;dx<step;++dx) {
-                    particle(px+dx,py,float(opacity*glow)*(1.f-partial));
-                    particle(px+dx,py+1,float(opacity*glow)*partial);
+                const int centre=int(std::floor(pos));
+                float weights[4]{},total=0.f;
+                for (int row=0;row<4;++row) {
+                    const float distance=float(double(centre-1+row)+.5-pos);
+                    weights[row]=std::exp(-distance*distance/.55f);total+=weights[row];
                 }
+                for (int row=0;row<4;++row) particle(px,centre-1+row,opacity*weights[row]/total);
             }
         }
         if(!moving)return;

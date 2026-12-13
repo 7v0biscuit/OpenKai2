@@ -315,13 +315,17 @@ left (Player card, Picture, About me, Privacy and Users) with your card shown
 above the options. Users holds switching, adding, renaming and removing
 profiles.
 
-- **Frame**: sixteen picture frames with moving reflections, from Accent ring and
-  Orbit to Gravity wave and Stardust.
+- **Frame**: sixteen animated frames inspired by the sun and deep space, from
+  Solar Orbit, Supernova and Corona to Comet Trail, Pulsar, Nova Crown and
+  Diamond Dust. Each has its own motion, such as orbiting lights, solar flares,
+  supernova rays or falling stars, and none covers your picture.
 - **Frame color**: keep the frame's own colors or tint it gold, silver, Super
   Saiyan Blue, Namek green and more.
-- **Card design**: sixteen card designs with their own animated ribbon colors and motion,
-  such as Midnight sky, Andromeda, Rose nebula, Emerald nebula, Milky Way, Twin
-  suns, Supernova, Ringed planet, Starfall and Black hole.
+- **Card design**: sixteen space card designs with their own animated ribbon
+  colors and motion: Solar Orbit, Supernova, Corona, Solar Prominence, Nova
+  Remnant, Stellar Nursery, Binary Dance, Comet Pass, Pulsar Beam, Milky Way,
+  Spiral Galaxy, Rose Nebula, Shockwave, Starfall, Solar Wind and Star Cluster.
+  A saved card keeps its slot, so it shows the new design in that slot.
 - **Title**: forty-one titles. Most unlock with your level; some need an
   achievement, including the speedrun and skill titles. Four developer titles
   (OpenKai2 Developer, Lead Developer, Grand Kai of Code and Bug Slayer) are

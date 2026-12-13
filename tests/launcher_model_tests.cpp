@@ -606,6 +606,7 @@ int main() {
                     layout.visibleFields[3][0]==12+int(feature_index("home_music")),
                     "Searching all settings did not show both game and home music");
             layout.filter(L"go to display");require(layout.sections[0]==ui::SettingsLayout::top,"Settings search rejected navigation words");
+            layout.filter(L"profile banner colors");require(layout.sections[3]>=0 && layout.results()==1,"Settings search missed a setting by its own label");
             ui::DockLayout dock(width+72,600,6);require(dock.left>=20 && dock.left+6*dock.cell<=width+52 && dock.top+74<600,"Dock leaves the window");
         }
         auto invalidImage=s;invalidImage.profileStyles[0].image="../outside.gif";rejects([&]{validate_settings(invalidImage);});

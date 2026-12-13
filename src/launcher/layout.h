@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include <cwctype>
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -354,9 +355,14 @@ struct SettingsLayout {
             if (section>=0 && group!=size_t(section)) continue;
             const std::wstring_view category=names[group];
             for (int index=0;index<fields[group];++index) {
-                const std::wstring_view words=entry(group,size_t(index)).terms;
+                const auto field=entry(group,size_t(index));
+                const std::wstring_view words=field.terms;
+                // The label counts too, so a search for a setting's own name always finds it.
+                std::wstring label(field.label);
+                for (auto& letter:label) letter=wchar_t(std::towlower(letter));
                 if (std::all_of(terms.begin(),terms.end(),[&](const auto& term) {
-                    return category.find(term)!=std::wstring_view::npos || words.find(term)!=std::wstring_view::npos;
+                    return category.find(term)!=std::wstring_view::npos || words.find(term)!=std::wstring_view::npos ||
+                           label.find(term)!=std::wstring::npos;
                 })) visibleFields[group][count++]=index;
             }
             if (count>0) {

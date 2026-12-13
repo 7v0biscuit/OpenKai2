@@ -31,16 +31,16 @@ inline constexpr unsigned region_count = unsigned(region_names.size());
 inline constexpr std::array<const char *, 4> playstyle_names = {"Casual", "Competitive", "Learning", "Speedrunner"};
 inline constexpr unsigned playstyle_count = unsigned(playstyle_names.size());
 inline constexpr std::array<const char *, 16> frame_names = {
-    "Wave Glass", "Diffraction", "Silver Brackets", "Amber Lattice",
-    "Twin Flare", "Gold Filaments", "Rose Refraction", "Star Diadem",
-    "Prism Wave", "Ember Current", "Jade Aurora", "Comet Trace",
-    "Star Atlas", "Cobalt Facets", "Nova Crown", "Diamond Dust"};
+    "Solar Orbit", "Supernova", "Corona", "Prominence",
+    "Binary Stars", "Comet Trail", "Pulsar", "Shockwave",
+    "Star Atlas", "Starfall", "Nebula Halo", "Solar Wind",
+    "Stardust Disk", "Nova Crown", "Galactic Arms", "Diamond Dust"};
 inline constexpr unsigned frame_count = unsigned(frame_names.size());
 inline constexpr std::array<const char *, 16> backdrop_names = {
-    "Blue Wave", "Midnight Clusters", "Violet Andromeda", "Rose Dust",
-    "Jade Curtains", "Gilded Spiral", "Crimson Filaments", "Glacier Bloom",
-    "Iris Wave", "Milky Way", "Amber Starfield", "Chromatic Stream",
-    "Magenta Burst", "Opal Nebula", "Icefall", "Copper Veil"};
+    "Solar Orbit", "Supernova", "Corona", "Solar Prominence",
+    "Nova Remnant", "Stellar Nursery", "Binary Dance", "Comet Pass",
+    "Pulsar Beam", "Milky Way", "Spiral Galaxy", "Rose Nebula",
+    "Shockwave", "Starfall", "Solar Wind", "Star Cluster"};
 inline constexpr unsigned backdrop_count = unsigned(backdrop_names.size());
 struct TitleChoice {
     const char *name;
