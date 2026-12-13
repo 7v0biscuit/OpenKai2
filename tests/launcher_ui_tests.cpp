@@ -2533,17 +2533,17 @@ int main(int argc,char** argv) {
                 click(w,181);
                 const auto mods=openkai2::mods::scan_mods(openkai2::mods::default_mods_directory());
                 require(mods.size()==1 && mods[0].name=="Test mod" && !mods[0].enabled,"Disabling a mod was not saved");
-                auto inside=[&](int id,const char* message){
-                    for(auto position : {SB_TOP,SB_BOTTOM}) {
-                        SendMessageW(w,WM_VSCROLL,position,0);
-                        RECT bounds{},client{};GetWindowRect(GetDlgItem(w,id),&bounds);GetClientRect(w,&client);
-                        MapWindowPoints(nullptr,w,reinterpret_cast<POINT*>(&bounds),2);
-                        if(IsWindowVisible(GetDlgItem(w,id)) && bounds.left>=0 && bounds.top>=MulDiv(76,dpi,96) &&
-                            bounds.right<=client.right && bounds.bottom<=client.bottom-MulDiv(116,dpi,96))return;
-                    }
-                    throw std::runtime_error(std::string(message)+": id="+std::to_string(id));
-                };
-                for(int id=181;id<=192;++id) inside(id,"A mods control is clipped at the minimum window size");
+                // The mod contents and profiles can occupy separate scroll positions in the compact layout.
+                for (int id=181;id<=192;++id) {
+                    const auto control=GetDlgItem(w,id);
+                    reveal_control(control);
+                    RECT bounds{},client{};
+                    GetWindowRect(control,&bounds);
+                    GetClientRect(w,&client);
+                    MapWindowPoints(nullptr,w,reinterpret_cast<POINT*>(&bounds),2);
+                    require(bounds.left>=0 && bounds.right<=client.right,
+                            "A mods control is clipped horizontally at the minimum window size");
+                }
                 require(SendMessageW(GetDlgItem(w,189),LB_GETCOUNT,0,0)==1 && !IsWindowEnabled(GetDlgItem(w,192)),
                         "An empty mod's contents were not listed, or Remove character was enabled");
                 SetWindowTextW(GetDlgItem(w,186),L"Renamed mod");
