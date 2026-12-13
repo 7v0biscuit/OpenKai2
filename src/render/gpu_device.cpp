@@ -28,6 +28,12 @@ struct VulkanHost final:Host {
         std::string error;auto made=make_vulkan_compute(error);if(!made)throw std::runtime_error("Vulkan renderer: "+error);return made;
     }
 };
+struct D3d12Host final:Host {
+    std::unique_ptr<Compute> keeper;
+    std::unique_ptr<Compute> create()override{
+        std::string error;auto made=make_d3d12_compute(error);if(!made)throw std::runtime_error("Direct3D 12 renderer: "+error);return made;
+    }
+};
 }
 struct Device::Impl {
     Context context;Api api;std::string description;std::thread thread;
@@ -41,7 +47,9 @@ Device::Device(Context context):m(std::make_unique<Impl>(std::move(context))) {
     m->thread=std::thread([this,ready]{
         try {
             std::unique_ptr<Host> host;
-            if(m->context.vulkan){
+            if(m->context.d3d12){
+                auto d3d12=std::make_unique<D3d12Host>();d3d12->keeper=d3d12->create();m->description=d3d12->keeper->description();host=std::move(d3d12);
+            }else if(m->context.vulkan){
                 auto vulkan=std::make_unique<VulkanHost>();vulkan->keeper=vulkan->create();m->description=vulkan->keeper->description();host=std::move(vulkan);
             }else{
                 m->context.bind();m->api.load(m->context.resolve);
@@ -62,7 +70,7 @@ Device::Device(Context context):m(std::make_unique<Impl>(std::move(context))) {
                 }
                 try{RuntimeWorkTimer busy(RuntimeWork::gpuDevice);job(*host);}catch(...){std::lock_guard lock(m->mutex);if(!m->failure)m->failure=std::current_exception();}
             }
-            if(!m->context.vulkan)m->api.Finish();
+            if(!m->context.vulkan && !m->context.d3d12)m->api.Finish();
             host.reset();
         }catch(...){
             const auto error=std::current_exception();
@@ -116,8 +124,10 @@ namespace {
 }
 #endif
 bool initialize_vulkan(std::string& error){Context c;c.vulkan=true;return initialize_device(std::move(c),error);}
+bool initialize_d3d12(std::string& error){Context c;c.d3d12=true;return initialize_device(std::move(c),error);}
 bool initialize_headless(std::string& error){
     if(const char* renderer=std::getenv("OPENKAI2_RENDERER");renderer && std::string(renderer)=="vulkan")return initialize_vulkan(error);
+    if(const char* renderer=std::getenv("OPENKAI2_RENDERER");renderer && std::string(renderer)=="d3d12")return initialize_d3d12(error);
 #ifdef _WIN32
     error="Headless EGL validation is available on Linux";return false;
 #else

@@ -133,7 +133,7 @@ int createProfile(openkai2::launcher::Settings& preferences,const std::string& n
 }
 
 void usage() {
-    std::cout << "Usage: OpenKai2 [--renderer=auto|gpu|vulkan|cpu] [--fps-limit=0..240] <path-to-Budokai-2-USA.iso>\n"
+    std::cout << "Usage: OpenKai2 [--renderer=auto|gpu|vulkan|d3d12|cpu] [--fps-limit=0..240] <path-to-Budokai-2-USA.iso>\n"
               << "Host display limit defaults to 240; 0 is unlimited. Game timing stays at its original rate.\n"
               << "The original game ISO is required on every boot. A local profile is also required to play.\n"
               << "OpenKai2 --create-profile NAME creates the first local profile without a network connection.\n"

@@ -7664,10 +7664,11 @@ struct Window {
         std::vector<std::wstring> resolutions;
         for (auto [w, h] : sizes)
             resolutions.push_back(std::to_wstring(w) + L" × " + std::to_wstring(h));
-        combo(Renderer, {L"Automatic", L"OpenGL (GPU)", L"Vulkan (GPU)", L"Software (CPU)"},
+        combo(Renderer, {L"Automatic", L"OpenGL (GPU)", L"Vulkan (GPU)", L"Software (CPU)", L"Direct3D 12 (GPU)"},
               settings.renderer == "gpu"      ? 1
               : settings.renderer == "vulkan" ? 2
               : settings.renderer == "cpu"    ? 3
+              : settings.renderer == "d3d12"  ? 4
                                               : 0);
         combo(Fps, fps, int(std::find(rates.begin(), rates.end(), settings.fps) - rates.begin()));
         combo(Resolution, resolutions,
@@ -20259,7 +20260,7 @@ struct Window {
         Settings next=settings;
         switch (id) {
         case Renderer: {
-            static constexpr const char* renderers[]{"auto","gpu","vulkan","cpu"};
+            static constexpr const char* renderers[]{"auto","gpu","vulkan","cpu","d3d12"};
             next.renderer=renderers[choice];
             break;
         }
@@ -20335,7 +20336,7 @@ struct Window {
         const auto resolution=std::find(sizes.begin(),sizes.end(),size);
         const auto rate=std::find(rates.begin(),rates.end(),settings.fps);
         const std::pair<int,int> choices[] = {
-            {Renderer,settings.renderer=="gpu" ? 1 : settings.renderer=="vulkan" ? 2 : settings.renderer=="cpu" ? 3 : 0},
+            {Renderer,settings.renderer=="gpu" ? 1 : settings.renderer=="vulkan" ? 2 : settings.renderer=="cpu" ? 3 : settings.renderer=="d3d12" ? 4 : 0},
             {Resolution,int(resolution-sizes.begin())},{Fps,int(rate-rates.begin())},
             {WindowMode,int(settings.windowMode)},{Aspect,int(settings.aspect)},
             {Vsync,settings.vsync ? 1 : 0},{Audio,audioChoice()},{ImageEffect,int(std::min(settings.imageEffect,6u))},{ColorCorrection,int(std::min(settings.colorCorrection,5u))},{HudLayout,int(std::min(settings.hudLayout,1u))},{Brightness,int(std::min(settings.brightness,3u))},

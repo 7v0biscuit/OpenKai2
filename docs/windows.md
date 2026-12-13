@@ -363,6 +363,9 @@ execution. These are inclusive host timings, not a game-FPS counter; nested
 stages must not be added together.
 With the renderer set to **Automatic**, OpenKai2 uses the Vulkan compute
 renderer when the graphics card supports it, then OpenGL 4.3, then the CPU.
+Choosing **Direct3D 12 (GPU)** runs the same compute renderer through Direct3D 12
+on a graphics card with shader model 6.0; if Direct3D 12 cannot start, the game
+falls back to Vulkan, then OpenGL, and the startup log records why.
 It rasterizes game primitives on the GPU, with a software compatibility path
 for unsupported or overlapping buffer states. Stable 60 game FPS remains
 unverified. See [GPU rendering](graphics.md) for renderer selection, requirements,

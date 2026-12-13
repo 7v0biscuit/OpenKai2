@@ -728,6 +728,10 @@ int main() {
             vulkan.renderer = "vulkan";
             write_settings(root / "vulkan.ini", vulkan);
             require(read_settings(root / "vulkan.ini").renderer == "vulkan", "Vulkan renderer setting was not kept");
+            auto direct = s;
+            direct.renderer = "d3d12";
+            write_settings(root / "d3d12.ini", direct);
+            require(read_settings(root / "d3d12.ini").renderer == "d3d12", "Direct3D 12 renderer setting was not kept");
             vulkan.overlayColors = {10, 7, 9, 5};
             vulkan.overlayDecimals = 1;
             write_settings(root / "vulkan.ini", vulkan);

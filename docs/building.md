@@ -81,6 +81,11 @@ python tools/native/package-windows.py \
     --output dist/OpenKai2-windows-x64.zip
 ```
 
+The Direct3D 12 renderer is built when `glslangValidator`, `spirv-cross` and
+`dxc` (the DirectX Shader Compiler) are found; set `OPENKAI2_DXC_DIR` to the
+folder holding `dxc` if it is not on `PATH`. Without them the executable is
+built without Direct3D 12 and the other renderers are unchanged.
+
 `--upstream` is a clean PS2Recomp checkout at the pinned revision. Both
 executables must come from the same OpenKai2 commit; the packager checks the
 revision stamped into each one. See [Budokai 2.5 gameplay](budokai-2.5.md).

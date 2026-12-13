@@ -351,7 +351,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         }
         const bool serving = game.serving && game.serving();
         if (positional.size() != 1u || positional[0] == "--help" || positional[0] == "-h") {
-            std::cerr << "Usage: OpenKai2 [--original] " << (game.variantFlag.empty() ? "" : "[" + game.variantFlag + "] ") << "[--renderer=auto|vulkan|opengl|cpu] [--fps-limit=N] <" << game.name << " USA ISO>\n";
+            std::cerr << "Usage: OpenKai2 [--original] " << (game.variantFlag.empty() ? "" : "[" + game.variantFlag + "] ") << "[--renderer=auto|vulkan|d3d12|opengl|cpu] [--fps-limit=N] <" << game.name << " USA ISO>\n";
             return 2;
         }
         const std::filesystem::path image = positional[0];

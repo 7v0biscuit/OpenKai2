@@ -1,7 +1,7 @@
 # Internal resolution and HD textures
 
 Both settings are on the launcher's **Settings** page and apply the next time
-the game starts. They need the **GPU (OpenGL)** or **Vulkan** renderer; the CPU
+the game starts. They need the **GPU (OpenGL)**, **Vulkan** or **Direct3D 12** renderer; the CPU
 renderer always draws at the PS2's native resolution.
 
 ## Internal resolution

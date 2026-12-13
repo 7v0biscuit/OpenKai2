@@ -61,5 +61,7 @@ class Compute {
 
 std::unique_ptr<Compute> make_vulkan_compute(std::string &error);
 bool vulkan_available() noexcept;
+std::unique_ptr<Compute> make_d3d12_compute(std::string &error);
+bool d3d12_available() noexcept;
 
 }
