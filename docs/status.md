@@ -22,6 +22,16 @@ The game runs its recompiled EE code through PS2Recomp. Thread scheduling,
 interrupts, DMA and the IOP preserve the console's execution model. Guest
 instruction and callback checks use the supported executable as their reference.
 
+The IOP modules on each disc (the IRX files for sound, streaming, memory cards
+and controllers) are compiled to native code when the build is given the disc
+image. Every instruction in their code sections becomes its own native
+function, with relocated address fields taken from the loaded word. The
+runtime checks each instruction word before running its native function, so
+modified or unknown code runs on the IOP interpreter. A component test runs
+every generated function against the interpreter from random states, and
+600 frames of Budokai 2 replayed from one save point gave the same machine
+state on every frame with either path.
+
 VU1 microprograms use PCSX2's microVU backend. Reference comparisons cover
 registers, flags, memory, timing, continuation state and graphics packets. See
 [Vector execution](vector-runtime.md) for the implementation and diagnostics.

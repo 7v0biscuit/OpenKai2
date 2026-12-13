@@ -243,6 +243,7 @@ function(openkai2_attach_generated_sources)
         "${project_root}/tools/native/patches/kernel-interrupts.patch"
         "${project_root}/tools/native/patches/triangle-offsets.patch"
         "${project_root}/tools/native/patches/iop-critical-sections.patch"
+        "${project_root}/tools/native/patches/iop-native-modules.patch"
         "${project_root}/tools/native/prepare-overlays.py")
     get_target_property(iop_sources ps2_iop SOURCES)
     set(overlay_iop_sources "")
@@ -260,6 +261,20 @@ function(openkai2_attach_generated_sources)
     target_compile_definitions(ps2_iop PRIVATE OPENKAI2_SPU2_PCM=1)
     target_sources(ps2_iop PRIVATE "${project_root}/src/cdvd_rpc.cpp")
     target_include_directories(ps2_iop BEFORE PRIVATE "${overlay_dir}")
+    set(OPENKAI2_IOP_DISC "" CACHE FILEPATH "Game disc image whose IOP modules are translated to native code")
+    set(iop_native_dir "${CMAKE_BINARY_DIR}/openkai2-iop-native")
+    set(iop_native_arguments --output "${iop_native_dir}")
+    if(OPENKAI2_IOP_DISC)
+        list(APPEND iop_native_arguments --disc "${OPENKAI2_IOP_DISC}")
+    endif()
+    execute_process(COMMAND "${Python3_EXECUTABLE}"
+        "${project_root}/tools/native/iop-native-modules.py" ${iop_native_arguments}
+        COMMAND_ERROR_IS_FATAL ANY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${project_root}/tools/native/iop-native-modules.py")
+    file(GLOB iop_native_sources "${iop_native_dir}/*.cpp")
+    target_sources(ps2_iop PRIVATE "${overlay_dir}/emulator/core/iop_native_modules.cpp" ${iop_native_sources})
+    set_source_files_properties(${iop_native_sources} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
     foreach(test IN ITEMS ps2_iop_emulator_tests ps2_iop_import_tests
             ps2_iop_compatibility_tests ps2_iop_import_version_tests)
         if(TARGET ${test})
@@ -290,6 +305,10 @@ function(openkai2_attach_generated_sources)
     add_executable(openkai2_iop_pipeline_tests "${project_root}/tests/iop_pipeline_tests.cpp")
     target_link_libraries(openkai2_iop_pipeline_tests PRIVATE openkai2_guest_checks)
     add_test(NAME iop_import_pipeline COMMAND openkai2_iop_pipeline_tests)
+    add_executable(openkai2_iop_native_tests "${project_root}/tests/iop_native_tests.cpp")
+    target_include_directories(openkai2_iop_native_tests PRIVATE "${overlay_dir}" "${project_root}/src")
+    target_link_libraries(openkai2_iop_native_tests PRIVATE ps2_iop)
+    add_test(NAME iop_native_modules COMMAND openkai2_iop_native_tests)
     add_executable(openkai2_iop_wait_tests "${project_root}/tests/iop_wait_tests.cpp")
     target_link_libraries(openkai2_iop_wait_tests PRIVATE openkai2_guest_checks)
     add_test(NAME iop_wait_diagnostics COMMAND openkai2_iop_wait_tests)

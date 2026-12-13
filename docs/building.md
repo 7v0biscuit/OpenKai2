@@ -68,11 +68,23 @@ game executable from your own disc, then compiles the runtime:
 
 ```
 python tools/native/cross-windows.py --game budokai2 --elf SLUS_207.79 \
+    --disc Budokai-2-USA.iso \
     --upstream PS2Recomp --toolchain llvm-mingw-20251104-ucrt-ubuntu-22.04-x86_64 \
     --work-dir work
 python tools/native/cross-windows.py --game budokai3 --elf SLUS_209.98 \
+    --disc Budokai-3-USA.iso \
     --upstream PS2Recomp --toolchain llvm-mingw-20251104-ucrt-ubuntu-22.04-x86_64 \
     --work-dir work
+```
+
+`--disc` is optional. With it, the build also compiles the sound, memory card
+and controller modules (the IRX files under `MODULES` on the disc) that the
+PS2's I/O processor runs: each of their instructions becomes a native
+function, and the runtime checks every instruction word before using it, so
+a different disc falls back to the interpreter instead of misbehaving. Linux
+builds take the same disc through the CMake option `OPENKAI2_IOP_DISC`.
+
+```
 python tools/native/package-windows.py \
     --binary work/windows-budokai2/ps2xRuntime/ps2EntryRunner.exe \
     --budokai3-binary work/windows-budokai3/ps2xRuntime/ps2EntryRunner.exe \
