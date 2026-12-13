@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Windows development prerelease.** [v0.9.6.1](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.6.1) refreshes the launcher with animated profile frames, redesigned trophy seals, console-style notifications and music that carries on across tabs. Every game can use Direct3D 12, Vulkan or OpenGL. Pick a title on Play to load its disc and supported settings. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
+> **Windows development prerelease.** [v0.9.7](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.7) runs the sound, memory card and controller code on each disc as native code in every game, so all of Budokai 1, 2 and 3 (and 1.5 and 2.5) now runs natively. Every game can use Direct3D 12, Vulkan or OpenGL. Pick a title on Play to load its disc and supported settings. The launcher supports Budokai 2, Budokai 2.5, Budokai 1, Budokai 1.5, and the original Budokai 3 with their respective disc images. Dragon World has been completed through all nine stages and the ending in playtesting. [Dragon World validation](docs/dragon-world-validation.md)
 
 ## Quick start
 
