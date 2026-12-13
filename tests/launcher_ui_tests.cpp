@@ -669,7 +669,8 @@ int main(int argc,char** argv) {
             std::cout<<"Hidden Guide host, in-game window layering, game-specific trophies, and Escape return passed.\n";
             return 0;
         }
-        if (argc==2 && std::string(argv[1])=="--online-hub") {
+        const bool friendRequestPolicyOnly=argc==2 && std::string(argv[1])=="--friend-request-policy";
+        if (friendRequestPolicyOnly || (argc==2 && std::string(argv[1])=="--online-hub")) {
             namespace online=openkai2::online;
             struct LocalService {
                 std::atomic<bool> stop{false};
@@ -721,13 +722,15 @@ int main(int argc,char** argv) {
             wave.onlineFriends.push_back({taken.id,friendProfile.id,friendProfile.name});
             const auto blocked=online::make_profile(online::new_seed(),"Blocked profile");
             wave.blockedPlayers={{owner.id,blocked.id,blocked.name},{secondary.id,recipient.id,recipient.name}};
-            Settings::ProfileStyle privateRequests;
-            privateRequests.id=secondary.id;
-            privateRequests.friendRequests=Settings::ProfileStyle::nobody;
-            wave.profileStyles.push_back(privateRequests);
-            privateRequests.id=taken.id;
-            privateRequests.friendRequests=Settings::ProfileStyle::hide_repeats;
-            wave.profileStyles.push_back(privateRequests);
+            if (friendRequestPolicyOnly) {
+                Settings::ProfileStyle privateRequests;
+                privateRequests.id=secondary.id;
+                privateRequests.friendRequests=Settings::ProfileStyle::nobody;
+                wave.profileStyles.push_back(privateRequests);
+                privateRequests.id=owner.id;
+                privateRequests.friendRequests=Settings::ProfileStyle::hide_repeats;
+                wave.profileStyles.push_back(privateRequests);
+            }
             write_settings(settings_path(),wave);
             std::exception_ptr failure;
             std::thread driver([&] {
@@ -746,6 +749,37 @@ int main(int argc,char** argv) {
                         SendMessageW(window,WM_COMMAND,MAKEWPARAM(id,note),LPARAM(ctl(id)));
                         waitForUi();
                     };
+                    if (friendRequestPolicyOnly) {
+                        constexpr int acceptNotice=260, dismissNotice=261, notifications=1210;
+                        const auto verifyInvite=[&](const std::string& id) {
+                            require(hostDirectory.send_friend(id,online::FriendKind::request) &&
+                                    hostDirectory.invite(id,publicRoomId,"f00dfeedcafe1234"),
+                                    "Could not send the privacy test request and invite");
+                            wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},
+                                       "The friend request policy also hid a match invitation");
+                            wchar_t action[48]{};
+                            GetWindowTextW(ctl(acceptNotice),action,int(std::size(action)));
+                            require(std::wstring(action)==L"Join match","A filtered friend request was visible");
+                            command(dismissNotice);
+                            require(!IsWindowVisible(ctl(noticePlayer)),"A filtered request remained after dismissing the invite");
+                        };
+                        wait_until([&]{return hostDirectory.player(owner.id).has_value();},"The first profile did not connect");
+                        command(notifications);
+                        require(hostDirectory.send_friend(owner.id,online::FriendKind::request),
+                                "Could not send the first friend request");
+                        wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},"The first friend request was hidden");
+                        command(dismissNotice);
+                        wait_until([&]{return !IsWindowVisible(ctl(noticePlayer));},"Declining left a request visible");
+                        verifyInvite(owner.id);
+                        command(1343);
+                        SendMessageW(ctl(246),CB_SETCURSEL,1,0);
+                        command(246,CBN_SELCHANGE);
+                        wait_until([&]{return hostDirectory.player(secondary.id).has_value();},"The second profile did not connect");
+                        command(notifications);
+                        verifyInvite(secondary.id);
+                        PostMessageW(window,WM_CLOSE,0,0);
+                        return;
+                    }
                     const auto scrollToActions=[&] {
                         SendMessageW(window,WM_VSCROLL,SB_BOTTOM,0);
                         waitForUi();
@@ -997,16 +1031,23 @@ int main(int argc,char** argv) {
                     const auto toastAccentRow=[&] {
                         const auto popup=toast();
                         RECT bounds{};GetClientRect(popup,&bounds);
-                        const auto dc=GetDC(popup);
-                        std::vector<COLORREF> colors;
-                        for (int x=20;x<bounds.right-20;x+=8) colors.push_back(GetPixel(dc,x,bounds.bottom-3));
-                        ReleaseDC(popup,dc);
-                        return colors;
+                        if (bounds.right<48 || bounds.bottom<12) return std::vector<uint32_t>{};
+                        const RECT sample{bounds.right/4,bounds.bottom-7,bounds.right*3/4,bounds.bottom-3};
+                        return window_pixels(popup,sample);
                     };
-                    std::this_thread::sleep_for(std::chrono::milliseconds(310));
-                    const auto firstAccent=toastAccentRow();
+                    std::vector<uint32_t> firstAccent;
+                    auto stableSince=std::chrono::steady_clock::now();
+                    wait_until([&]{
+                        auto current=toastAccentRow();
+                        const auto now=std::chrono::steady_clock::now();
+                        if (current!=firstAccent || current.empty()) {
+                            firstAccent=std::move(current);
+                            stableSince=now;
+                        }
+                        return now-stableSince>=std::chrono::milliseconds(275);
+                    },"The notification accent did not settle",std::chrono::seconds(4));
                     std::this_thread::sleep_for(std::chrono::milliseconds(275));
-                    require(!firstAccent.empty() && firstAccent==toastAccentRow(),"A settled notification continued to change its pixels");
+                    require(firstAccent==toastAccentRow(),"A settled notification continued to change its pixels");
                     SendMessageW(toast(),WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(20,45));
                     wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},"Clicking the request did not open the inbox");
                     require(!IsWindowVisible(toast()),"The notification was still open inside the inbox");
@@ -1141,18 +1182,6 @@ int main(int argc,char** argv) {
                     switchProfile(1,secondary.name);
                     require(!IsWindowEnabled(ctl(1344)) && !IsWindowVisible(ctl(noticePlayer)),
                             "Another local profile could see the original profile's notification data");
-                    wait_until([&]{return hostDirectory.player(secondary.id).has_value();},
-                               "The secondary profile did not connect");
-                    require(hostDirectory.send_friend(secondary.id,online::FriendKind::request) &&
-                            hostDirectory.invite(secondary.id,publicRoomId,"f00dfeedcafe1234"),
-                            "Could not send the privacy test request and invite");
-                    wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},
-                               "The friend request policy also hid a match invitation");
-                    wchar_t noticeAction[48]{};
-                    GetWindowTextW(ctl(260),noticeAction,int(std::size(noticeAction)));
-                    require(std::wstring(noticeAction)==L"Join match",
-                            "A new friend request was shown despite the No one policy");
-                    command(261);
                     switchProfile(0,owner.name);
                     require(IsWindowEnabled(ctl(1344)),"Switching back discarded the original profile's history");
                     switchProfile(2,taken.name);
@@ -1183,25 +1212,16 @@ int main(int argc,char** argv) {
                             std::any_of(renamed.onlineFriends.begin(),renamed.onlineFriends.end(),[&](const auto& entry) {
                                 return entry.owner==taken.id && entry.id==friendProfile.id;
                             }),"Name repair removed the profile key or saved friends");
-                    command(1210);
-                    require(hostDirectory.send_friend(taken.id,online::FriendKind::request),
-                            "Could not send the first repeat-policy request");
-                    wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},"The first friend request was hidden");
-                    command(261);
-                    wait_until([&]{return !IsWindowVisible(ctl(noticePlayer));},"Declining left the request visible");
-                    require(hostDirectory.send_friend(taken.id,online::FriendKind::request) &&
-                            hostDirectory.invite(taken.id,publicRoomId,"f00dfeedcafe1234"),
-                            "Could not send the repeat request and invite");
-                    wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},"The repeat policy hid a match invitation");
-                    GetWindowTextW(ctl(260),noticeAction,int(std::size(noticeAction)));
-                    require(std::wstring(noticeAction)==L"Join match","A declined sender's repeat request became visible");
                 } catch (...) {failure=std::current_exception();}
                 if (window) PostMessageW(window,WM_CLOSE,0,0);
             });
             try {run_window();} catch (...) {driver.join();throw;}
             driver.join();
             if (failure) std::rethrow_exception(failure);
-            std::cout<<"Separate network pages, live rooms, passwords, friend cards and the Friends window passed.\n";
+            if (friendRequestPolicyOnly)
+                std::cout<<"Per-profile friend request filters preserved match invitations.\n";
+            else
+                std::cout<<"Separate network pages, live rooms, passwords, friend cards and the Friends window passed.\n";
             return 0;
         }
         if (argc==2 && std::string(argv[1])=="--wave-templates") {

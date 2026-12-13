@@ -54,10 +54,11 @@ function(openkai2_add_launcher_ui project_root enable_tests)
         set_tests_properties(launcher_native_interaction PROPERTIES TIMEOUT 90)
         add_test(NAME launcher_wave_templates COMMAND openkai2_launcher_ui_tests --wave-templates)
         add_test(NAME launcher_online_hub COMMAND openkai2_launcher_ui_tests --online-hub)
+        add_test(NAME launcher_friend_request_policy COMMAND openkai2_launcher_ui_tests --friend-request-policy)
         add_test(NAME launcher_controller_keyboard COMMAND openkai2_launcher_ui_tests --controller-keyboard)
         add_test(NAME launcher_game_guide COMMAND openkai2_launcher_ui_tests --game-guide)
         add_test(NAME launcher_settings_preferences COMMAND openkai2_launcher_ui_tests --settings-preferences)
-        set_tests_properties(launcher_native_interaction launcher_wave_templates launcher_online_hub launcher_game_guide launcher_controller_keyboard launcher_settings_preferences
+        set_tests_properties(launcher_native_interaction launcher_wave_templates launcher_online_hub launcher_friend_request_policy launcher_game_guide launcher_controller_keyboard launcher_settings_preferences
             PROPERTIES RUN_SERIAL TRUE TIMEOUT 90)
     endif()
 endfunction()
