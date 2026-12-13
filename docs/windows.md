@@ -194,6 +194,16 @@ apply it later. **Vanilla (all mods off)** disables the installed mods. Applying
 a profile also disables mods that were installed after it was saved. Missing
 enabled mods are listed in the result count.
 
+Use **Settings → Launcher → Home music** to play the built-in ambient loop
+or a custom mono or stereo 16-bit PCM WAV file. Use **Choose WAV** on the
+setting row or **Choose home music** in Quick Access to replace it. Playback stops when you leave
+home or start a game.
+
+Use **Profile → Privacy → Incoming friend requests** to accept requests
+from everyone, hide requests from people you already declined during this
+session, or hide all new friend requests. Match invitations have separate
+controls.
+
 In **Settings → Launcher**, choose Xbox or PlayStation controller button
 hints. The XMB switches back to keyboard hints when you use the keyboard
 or mouse. **Keyboard only** keeps those hints visible with either input.

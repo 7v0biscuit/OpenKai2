@@ -10,6 +10,7 @@
 #include "launcher/saves.h"
 #include "launcher/session.h"
 #include "launcher/settings.h"
+#include "launcher/home_music.h"
 #include "launcher/online_browser.h"
 #include "launcher/bug_report.h"
 #include "launcher/tournament.h"
@@ -396,7 +397,7 @@ enum Id {
     OpenGettingStarted = 3200, StartStep1, StartStep2, StartStep3, StartStep4, StartStep5, HideGettingStarted,
     MarkMatchWon, MarkMatchLost, OpenTournament, TournamentNames, TournamentStart, TournamentShuffle, TournamentClear,
     OpenSettingsHistory, HistoryOpenSetting, HistoryShowAll, HistoryClear,
-    ModProfileChoice, ModProfileName, ModProfileSave, ModProfileApply, ModProfileRemove
+    ModProfileChoice, ModProfileName, ModProfileSave, ModProfileApply, ModProfileRemove, HomeMusicChoose, ProfileRequestPolicy
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
 constexpr bool isFeatureSwitch(int id) {return id>=FeatureSwitchFirst && id<FeatureSwitchFirst+int(feature_count);}
@@ -634,6 +635,59 @@ private:
         for (double sample : mix) put(uint16_t(int16_t(std::clamp(sample * level, -1.0, 1.0) * 32767)), 2);
     }
 };
+class HomeMusicPlayback {
+public:
+    ~HomeMusicPlayback() {stop();}
+
+    void stop() {
+        if (!device) return;
+        waveOutReset(device);
+        if (header.dwFlags&WHDR_PREPARED) waveOutUnprepareHeader(device,&header,sizeof(header));
+        waveOutClose(device);
+        device=nullptr;
+        header={};
+    }
+
+    void prepare(HomeMusicTrack track,int volume) {
+        stop();
+        format={};
+        format.wFormatTag=WAVE_FORMAT_PCM;
+        format.nChannels=WORD(track.channels);
+        format.nSamplesPerSec=track.rate;
+        format.wBitsPerSample=16;
+        format.nBlockAlign=WORD(2*track.channels);
+        format.nAvgBytesPerSec=track.rate*format.nBlockAlign;
+        for (auto &sample:track.samples) sample=int16_t(int(sample)*volume/400);
+        samples=std::move(track.samples);
+    }
+
+    bool start() {
+        stop();
+        if (samples.empty() || waveOutOpen(&device,WAVE_MAPPER,&format,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR) {
+            device=nullptr;
+            return false;
+        }
+        header.lpData=reinterpret_cast<char*>(samples.data());
+        header.dwBufferLength=DWORD(samples.size()*sizeof(int16_t));
+        if (waveOutPrepareHeader(device,&header,sizeof(header))!=MMSYSERR_NOERROR) {
+            stop();
+            return false;
+        }
+        header.dwFlags|=WHDR_BEGINLOOP|WHDR_ENDLOOP;
+        header.dwLoops=0xffffffffu;
+        if (waveOutWrite(device,&header,sizeof(header))!=MMSYSERR_NOERROR) {
+            stop();
+            return false;
+        }
+        return true;
+    }
+private:
+    HWAVEOUT device{};
+    WAVEFORMATEX format{};
+    WAVEHDR header{};
+    std::vector<int16_t> samples;
+};
+
 bool hardEdgedGdiplus() {
     static const bool wine=GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"wine_get_version")!=nullptr;
     return wine;
@@ -1089,7 +1143,7 @@ auto preferences(Settings &s) {
     return std::tie(s.music, s.cpuDifficulty, s.audio, s.volume, s.fpsCounter, s.randomizer, s.ps2LoadTimes, s.runAhead,
         s.hudLayout, s.speedrun, s.permadeath, s.autoBackups, s.backupInterval, s.launcherTheme, s.launcherAccent,
         s.launcherColors, s.startPage, s.discordPresence, s.discordLauncherActivity, s.helpHints, s.launcherInterface,
-        s.waveSky, s.waveEmblem, s.waveBallStars, s.launcherClock, s.waveRibbons, s.waveTemplate, s.features, s.gameCover, s.gameCovers);
+        s.waveSky, s.waveEmblem, s.waveBallStars, s.launcherClock, s.waveRibbons, s.waveTemplate, s.features, s.gameCover, s.gameCovers, s.homeMusicFile);
 }
 template<class... T> auto preferenceValues(const std::tuple<T&...>& values) {
     return std::apply([](const auto&... fields) {return std::make_tuple(fields...);},values);
@@ -1313,6 +1367,7 @@ struct Window {
         std::map<std::string,std::chrono::steady_clock::time_point> mutedInviteSenders;
         unsigned filteredInvites=0, filteredRequests=0;
         bool pauseFriendRequests=false, throttleInvites=false;
+        std::deque<std::string> declinedRequests;
         std::map<std::string,std::chrono::steady_clock::time_point> lastInviteArrival;
         bool inviteOnlyRooms=false;
         bool friendsOnlyInvites=false;
@@ -1591,6 +1646,7 @@ struct Window {
         {SettingsDisplay,L"Display settings",L"window resolution aspect ratio frame rate fps cap high frame rate smooth 120 240 vsync volume audio fullscreen"},
         {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom rtx lighting color correction grading brightness gamma"},
         {SettingsGame,L"Game settings",L"gameplay budokai 1 1.5 3 2.5 story cpu difficulty music textures randomizer load times fps counter run ahead input lag latency hud layout capsules safe area"},
+        {HomeMusicChoose,L"Choose home music",L"select custom WAV audio ambient music file"},
         {SettingsLauncher,L"Launcher settings",L"theme accent colors start page discord activity home layout templates wave glass deck orbit prism strata midnight console"},
         {OpenColors,L"Theme colors",L"custom colours palette background text panel accent"},
         {ArrangeTabs, L"Arrange tabs", L"dock navigation order hide"},
@@ -4389,7 +4445,7 @@ struct Window {
     static auto profileFields(const Settings::ProfileStyle& style) {
         return std::tie(style.initials,style.tagline,style.about,style.link,style.image,style.imageName,
             style.accent,style.pictureFit,style.availability,style.notifications,style.nameColor,style.nameEffect,
-            style.fighter,style.friendAlerts,style.region,style.playstyle,
+            style.fighter,style.friendAlerts,style.friendRequests,style.region,style.playstyle,
             style.frame,style.backdrop,style.title,style.frameColor,style.featured,style.shelf,style.seal);
     }
     Settings::ProfileStyle readProfileEditor() {
@@ -4410,6 +4466,7 @@ struct Window {
         draft.nameEffect=chosenEffect();
         draft.fighter=unsigned(std::max(0,selected(ProfileFighter)));
         draft.friendAlerts=selected(ProfileFriendAlerts)!=1;
+        draft.friendRequests=unsigned(std::max(0,selected(ProfileRequestPolicy)));
         draft.region=unsigned(std::max(0,selected(ProfileRegion)));
         draft.playstyle=unsigned(std::max(0,selected(ProfilePlaystyle)));
         draft.frame=unsigned(std::max(0,selected(ProfileFrame)));
@@ -4449,7 +4506,7 @@ struct Window {
         const std::pair<int,unsigned> choices[]={
             {ProfileAccent,style.accent},{ProfileFit,style.pictureFit},{ProfileAvailability,style.availability},
             {ProfileNotifications,!style.notifications},{ProfileFighter,style.fighter},
-            {ProfileFriendAlerts,!style.friendAlerts},{ProfileRegion,style.region},{ProfilePlaystyle,style.playstyle},
+            {ProfileFriendAlerts,!style.friendAlerts},{ProfileRequestPolicy,style.friendRequests},{ProfileRegion,style.region},{ProfilePlaystyle,style.playstyle},
             {ProfileFrame,style.frame},{ProfileBackdrop,style.backdrop},{ProfileTitle,style.title},
             {ProfileFrameColor,style.frameColor},{ProfileFeatured,style.featured},{ProfileShelf2,style.shelf[0]},{ProfileShelf3,style.shelf[1]},{ProfileSeal,style.seal},{ProfileLookPreset,0}
         };
@@ -5099,7 +5156,7 @@ struct Window {
         int rowY(int top,int index) const {return top+76+index*waveOptionRow;}
     };
     static int profileSectionRows(unsigned section,bool tagged) {
-        switch(section){case 0:return 9;case 1:return 3;case 2:return tagged ? 6 : 5;case 3:return 3;default:return 5;}
+        switch(section){case 0:return 9;case 1:return 3;case 2:return tagged ? 6 : 5;case 3:return 4;default:return 5;}
     }
     ProfileWave profileWave(int content,bool tagged) const {
         ProfileWave g{};
@@ -7401,6 +7458,7 @@ struct Window {
                                                           {SplitImageRemove, L"Remove image"},
                                                           {ClearImage, L"Crisp"},
                                                           {CoverChoose, L"Choose cover…"},
+                                                          {HomeMusicChoose,L"Choose WAV…"},
                                                           {PreviewWaveTemplate, L"Preview layout"},
                                                           {CoverRemove, L"Remove"},
                                                           {ProfileSectionCard, L"Player card"},
@@ -7590,6 +7648,8 @@ struct Window {
         {std::vector<std::wstring> names{L"Theme default"};for(const auto& choice:name_style::name_colors)names.emplace_back(choice.name);names.emplace_back(L"Custom color\u2026");combo(ProfileNameColor,names,0);}
         {std::vector<std::wstring> names{L"No main fighter"};for(const auto* name:fighter_names)names.push_back(wide(name));combo(ProfileFighter,names,0);}
         combo(ProfileFriendAlerts,{L"Tell me",L"Don't tell me"},0);
+        combo(ProfileRequestPolicy,{L"Everyone",L"Hide repeats this session",L"No one"},0);
+        hint(ProfileRequestPolicy,L"Hide new requests from everyone or from people whose request you already declined this session.");
         {std::vector<std::wstring> names{L"Not shown"};for(const auto* name:region_names)names.push_back(wide(name));combo(ProfileRegion,names,0);}
         {std::vector<std::wstring> names{L"Not shown"};for(const auto* name:playstyle_names)names.push_back(wide(name));combo(ProfilePlaystyle,names,0);}
         edit(ProfileAbout,L"A few words about you, your mains or when you play");
@@ -8347,7 +8407,7 @@ struct Window {
                     if(tagged)row(ProfileLink,5,true);
                     break;
                 case 3:
-                    row(ProfileAvailability,0);row(ProfileNotifications,1);row(ProfileFriendAlerts,2);
+                    row(ProfileAvailability,0);row(ProfileNotifications,1);row(ProfileFriendAlerts,2);row(ProfileRequestPolicy,3);
                     break;
                 default: {
                     row(OnlineProfile,0);
@@ -8385,7 +8445,8 @@ struct Window {
             position(ProfilePlaystyle,second,650,half,40);
             position(ProfileAvailability,side,730,half,40);
             position(ProfileNotifications,second,730,half,40);
-            position(ProfileFriendAlerts,side,810,half,40);
+            position(ProfileFriendAlerts,second,810,half,40);
+            position(ProfileRequestPolicy,side,810,half,40);
             const int actions[]={ProfileSave,ProfilePreview,ProfileReset,ProfileDiscard};
             for (int i=0;i<int(std::size(actions));++i) {
                 const auto cell=ui::actionCell(side,width,872,i,int(std::size(actions)),40);
@@ -8812,6 +8873,10 @@ struct Window {
                         const int preview=std::min(112,cell.width/2-5);
                         position(WaveTemplateChoice,cell.x,cell.y,cell.width-preview-10,cell.height);
                         position(PreviewWaveTemplate,cell.x+cell.width-preview,cell.y,preview,cell.height);
+                    } else if (id==featureSwitchId(feature_index("home_music")) && cell.width>=174) {
+                        const int picker=std::min(116,cell.width/2-5);
+                        position(id,cell.x,cell.y,cell.width-picker-10,cell.height);
+                        position(HomeMusicChoose,cell.x+cell.width-picker,cell.y,picker,cell.height);
                     } else if(id==CoverChoose) {
                         const int selector=(cell.width-16)*44/100;
                         const int action=(cell.width-16-selector)/2;
@@ -12229,7 +12294,7 @@ struct Window {
         case 0:rows={L"Style preset",L"Frame",L"Frame colour",L"Card design",L"Title",L"Showcase shelf",L"Avatar accent",L"Name colour",L"Trophy seal"};break;
         case 1:rows={L"Picture",L"Framing",L"Initials"};break;
         case 2:rows={L"Main fighter",L"Tagline",L"About me",L"Region",L"Playstyle"};if(perks)rows.push_back(wide(identity::tag_label(*heldTag()))+L" channel link");break;
-        case 3:rows={L"Availability",L"Invites & requests",L"Friends coming online"};break;
+        case 3:rows={L"Availability",L"Invites & requests",L"Friends coming online",L"Incoming friend requests"};break;
         default:rows={L"Active user",L"Profile name",L"Manage profiles",L"Copy look from",L"Profile ID"};break;
         }
         for(size_t i=0;i<rows.size();++i)waveRow(dc,g.area+24,g.right-24,g.rowY(g.editTop,int(i)),label,rows[i],ink);
@@ -12330,7 +12395,7 @@ struct Window {
         caps(dc,L"PLAYSTYLE",second,626,half);
         caps(dc,L"ONLINE AVAILABILITY",side,706,half);
         caps(dc,L"INVITES & FRIEND REQUESTS",second,706,half);
-        caps(dc,L"PLAYER CARD ONLINE",side,786,half);
+        caps(dc,L"INCOMING FRIEND REQUESTS",side,786,half);
         caps(dc,L"FRIENDS COMING ONLINE",second,786,half);
         text(dc,L"Availability is shared online. Quiet mode and Do not disturb keep requests in Notifications without desktop alerts.",side,922,width,40,fonts.caption,muted,DT_WORDBREAK|DT_NOPREFIX);
         caps(dc,L"COPY APPEARANCE FROM ANOTHER PROFILE",side,966,width);
@@ -16134,6 +16199,8 @@ struct Window {
         refreshEnabled();
     }
     void launch() {
+        homeMusic.stop();
+        homeMusicAttempt.reset();
         if (!active_profile_index(settings))
             throw std::runtime_error(profile_required);
         wchar_t exe[32768]{};
@@ -16246,9 +16313,15 @@ struct Window {
         const bool enabled = settings.discordPresence && settings.discordLauncherActivity && !running() && !closing;
         if (enabled) {
             using discord::Scene;
-            const Scene scene = page == onlinePage || page == hostPage || peoplePage() ? Scene::rooms
-                              : page == speedrunPage || page == overlayPage ? Scene::speedrun_setup
-                              : page == modsPage || page == importPage ? Scene::mods
+            const Scene scene = room ? (roomHost ? Scene::hosting_room : Scene::joining_room)
+                              : networkPage(page) ? Scene::rooms
+                              : page==speedrunPage || page==overlayPage ? Scene::speedrun_setup
+                              : page==modsPage || page==importPage ? Scene::mods
+                              : isProfilePage(page) || page==appearancePage || page==profileGalleryPage ? Scene::profile
+                              : page==achievementsPage ? Scene::achievements
+                              : page==screenshotsPage ? Scene::screenshots
+                              : page==tournamentPage ? Scene::local_tournament
+                              : isSettingsPage(page) || page==settingsHistoryPage || page==controlsPage ? Scene::settings
                               : Scene::launcher;
             presence.update(scene);
         }
@@ -16264,6 +16337,48 @@ struct Window {
     }
     // When frames keep the message queue busy, Windows never gets round to the 75 ms WM_TIMER,
     // so the animation message runs the slow tick itself once it is overdue.
+    HomeMusicPlayback homeMusic;
+    std::optional<std::tuple<unsigned,unsigned,std::filesystem::path>> homeMusicAttempt,homeMusicSource;
+
+    void syncHomeMusic() {
+        const auto mode=settings.feature("home_music");
+        if (!mode || !settings.audio || !settings.volume || closing || picking || running() ||
+            signingIn || !appActive || !IsWindowVisible(hwnd) || IsIconic(hwnd) ||
+            (page!=wavePage && page!=0)) {
+            homeMusic.stop();
+            homeMusicAttempt.reset();
+            return;
+        }
+        const auto file=mode==2 ? settings.homeMusicFile : std::filesystem::path{};
+        const auto key=std::make_tuple(mode,settings.volume,file);
+        if (homeMusicAttempt==key) return;
+        homeMusicAttempt=key;
+        homeMusic.stop();
+        try {
+            if (homeMusicSource!=key) {
+                auto track=mode==2 ? load_home_music(file) : make_home_music();
+                homeMusic.prepare(std::move(track),int(settings.volume));
+                homeMusicSource=key;
+            }
+            if (!homeMusic.start())
+                status=L"Home music could not open an audio device.";
+        } catch (const std::exception &error) {
+            status=L"Home music: "+wide(error.what());
+        }
+    }
+
+    bool chooseHomeMusic(Settings &next) {
+        static constexpr COMDLG_FILTERSPEC types[]={{L"PCM WAV files (*.wav)",L"*.wav"},{L"All files",L"*.*"}};
+        const auto file=chooseFile(false,L"",types,L"wav",L"Choose home music");
+        if (file.empty()) return false;
+        load_home_music(file);
+        homeMusicSource.reset();
+        homeMusicAttempt.reset();
+        next.homeMusicFile=file;
+        next.features[feature_index("home_music")]=2;
+        return true;
+    }
+
     ULONGLONG slowTick = 0;
     void timer() {
         SYSTEMTIME local{};GetLocalTime(&local);const unsigned minute=local.wHour*60u+local.wMinute;
@@ -16271,6 +16386,7 @@ struct Window {
         if (sessionRecap && page==wavePage && !animateAmbient() && motionTicks()-sessionRecap->shown>=sessionRecapLife) InvalidateRect(hwnd,nullptr,FALSE);
         if (page==screenshotsPage && screenshotsPending) {pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);}
         watchSettings();
+        syncHomeMusic();
         if(minute!=displayedMinute) {if(waveStyle() && settings.waveSky==0 && minute%60==0 && displayedMinute!=~0u)restyle();displayedMinute=minute;RECT header{};GetClientRect(hwnd,&header);header.bottom=p(shellHeader);(pageDirty=true),InvalidateRect(hwnd,&header,FALSE);}
         slowTick = GetTickCount64();
         onlineTick();
@@ -18572,6 +18688,9 @@ struct Window {
     }
     void noticesArrived() {
         std::vector<std::pair<std::wstring, std::wstring>> alerts;
+        const auto profile=activeProfile();
+        const auto style=profile ? profileStyle(profile->id) : nullptr;
+        const unsigned policy=style ? style->friendRequests : Settings::ProfileStyle::everyone;
         {
             std::lock_guard lock(onlineShared->mutex);
             auto &queue = onlineShared->notices;
@@ -18592,6 +18711,15 @@ struct Window {
                         alerts.emplace_back(L"Friend added", wide(message.from_name) + L" accepted your friend request.");
                     } else if (message.kind == online::FriendKind::remove)
                         setFriend(message.from_id, message.from_name, false);
+                    continue;
+                }
+                if (!it->invite && (policy==Settings::ProfileStyle::nobody ||
+                    (policy==Settings::ProfileStyle::hide_repeats &&
+                        std::find(onlineShared->declinedRequests.begin(),onlineShared->declinedRequests.end(),
+                                  it->friendMessage.from_id)!=onlineShared->declinedRequests.end()))) {
+                    if (directory) directory->clear_friend(it->friendMessage.from_id);
+                    it=queue.erase(it);
+                    ++onlineShared->filteredRequests;
                     continue;
                 }
                 if (!it->invite && isFriend(it->friendMessage.from_id)) {
@@ -18658,8 +18786,15 @@ struct Window {
                 if (directory)
                     directory->send_friend(message.from_id, online::FriendKind::accept);
                 status = wide(message.from_name) + L" is now your friend.";
-            } else
+            } else {
+                std::lock_guard lock(onlineShared->mutex);
+                auto &declined=onlineShared->declinedRequests;
+                if (std::find(declined.begin(),declined.end(),message.from_id)==declined.end()) {
+                    if (declined.size()==128) declined.pop_front();
+                    declined.push_back(message.from_id);
+                }
                 status = L"Friend request declined.";
+            }
         }
         refreshOnlineLists();
         layout();
@@ -20583,8 +20718,7 @@ struct Window {
         }
         if (id == ClearSettingsSearch && notification == BN_CLICKED) { SetWindowTextW(controls[SettingsSearch], L""); SetFocus(controls[SettingsSearch]); return; }
         if (id>=ProfileSectionCard && id<=ProfileSectionUsers && notification==BN_CLICKED) {
-            page=profileDestinations[size_t(id-ProfileSectionCard)];
-            layout();(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
+            openProfile(profileDestinations[size_t(id-ProfileSectionCard)]);
             for(int chip=ProfileSectionCard;chip<=ProfileSectionUsers;++chip)InvalidateRect(controls[chip],nullptr,FALSE);
             return;
         }
@@ -20768,7 +20902,7 @@ struct Window {
         }
         if (notification==CBN_SELCHANGE && isProfilePage(page) &&
             (id==ProfileFighter || id==ProfileFit || id==ProfileAccent ||
-             id==ProfileAvailability || id==ProfileNotifications || id==ProfileFriendAlerts ||
+             id==ProfileAvailability || id==ProfileNotifications || id==ProfileFriendAlerts || id==ProfileRequestPolicy ||
              id==ProfileRegion || id==ProfilePlaystyle)) {
             refreshProfileDraft();
             return;
@@ -20827,6 +20961,8 @@ struct Window {
                     return;
                 }
                 applyCardLook(updated);
+                const auto oldProfile=profileStyle(profile->id);
+                const bool requestPolicyChanged=updated.friendRequests!=(oldProfile ? oldProfile->friendRequests : Settings::ProfileStyle::everyone);
                 Settings next=settings;
                 const auto existing=std::find_if(next.profileStyles.begin(),next.profileStyles.end(),
                     [&](const auto& style){return style.id==profile->id;});
@@ -20838,6 +20974,7 @@ struct Window {
                 loadProfileEditor(profile->id);
                 refreshEnabled();
                 publishCard();
+                if (requestPolicyChanged) noticesArrived();
                 if (settings.feature("profile_sky")) restyle();
                 status=directory && directory->connected() ? L"Profile saved. Players online now see your card." : L"Profile saved. Players will see your card when you go online.";
                 error=false;
@@ -21298,6 +21435,14 @@ struct Window {
                                                 : L"Automatic updates are off. Use Check now to look for a release.";
             updateError = false;
             refreshEnabled();
+            return;
+        }
+        if (id==HomeMusicChoose && notification==BN_CLICKED) {
+            auto next=settings;
+            if (chooseHomeMusic(next)) {
+                commitPreferences(std::move(next),L"Custom home music saved.");
+                syncOptions();
+            }
             return;
         }
         if (id == CoverChoose || id == CoverRemove) {
@@ -21772,6 +21917,11 @@ struct Window {
             const auto& feature=feature_switches[index];
             next.features[index]=feature.slider ? unsigned((SendMessageW(controls.at(id),TBM_GETPOS,0,0)+3)%5) :
                 unsigned(std::clamp(selected(id),0,int(feature.count)-1));
+            if (feature.key=="home_music" && next.features[index]==2 && next.homeMusicFile.empty()) {
+                try {
+                    if (!chooseHomeMusic(next)) {syncOptions();return;}
+                } catch (...) {syncOptions();throw;}
+            }
             if (next.features[index]==settings.features[index]) return;
             commitPreferences(std::move(next));
             applyFeatureSwitch(index);
@@ -23326,6 +23476,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
+            self->homeMusic.stop();
             self->guide.reset();
             if (self->guideHotkey) UnregisterHotKey(hwnd,Window::guideShortcut);
             self->stopFrameClock();

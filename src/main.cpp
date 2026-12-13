@@ -303,6 +303,9 @@ int main(int argc, char* argv[]) {
         openkai2::launcher::SessionLock gameSession;
         openkai2::DiscordPresence presence;
         using openkai2::discord::Scene;
+        using openkai2::discord::Game;
+        const bool hybridLaunch=!fightEngine.program.empty() && !fightEngine.disc.empty();
+        presence.set_game(hybridLaunch ? Game::budokai25 : Game::budokai2);
         presence.update(Scene::budokai2_start);
         presence.enable(preferences.discordPresence);
         presence.watch_enabled([]{return openkai2::launcher::read_settings(openkai2::launcher::settings_path()).discordPresence;});
@@ -329,7 +332,6 @@ int main(int argc, char* argv[]) {
         std::cout << "[disc] Verified " << disc.files.size() << " files (" << disc.bytes_verified
                   << " bytes); refreshed " << disc.files_repaired << " cached files.\n"
                   << "[disc] ISO SHA-256: " << disc.image_sha256 << std::endl;
-        const bool hybridLaunch=!fightEngine.program.empty() && !fightEngine.disc.empty();
         const auto category=online.enabled || hybridLaunch ? openkai2::speedrun::Category::off : openkai2::speedrun::Category(preferences.speedrun);
         const bool speedrun=category!=openkai2::speedrun::Category::off;
         const bool hardcore=!preferences.raToken.empty() && preferences.raHardcore && !online.enabled && !preferences.achievementsPaused;

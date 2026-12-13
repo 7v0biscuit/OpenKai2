@@ -391,10 +391,19 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         set_graphics_settings(display);
         set_renderer_preference(renderer);
         set_asynchronous_raster(true);
-        std::optional<DiscordPresence> presence(std::in_place);
-        presence->update(game.starting);
-        presence->enable(preferences.discordPresence && !serving);
-        presence->watch_enabled([] { return launcher::read_settings(launcher::settings_path()).discordPresence; });
+        std::optional<DiscordPresence> presence;
+        if (!serving) {
+            using PresenceGame = discord::Game;
+            const auto presenceGame = gameMode == achievements::Game::budokai15 ? PresenceGame::budokai15
+                                    : gameMode == achievements::Game::budokai1 ? PresenceGame::budokai1
+                                    : gameMode == achievements::Game::budokai3 ? PresenceGame::budokai3
+                                    : PresenceGame::budokai25;
+            presence.emplace();
+            presence->set_game(presenceGame);
+            presence->update(game.starting);
+            presence->enable(preferences.discordPresence);
+            presence->watch_enabled([] { return launcher::read_settings(launcher::settings_path()).discordPresence; });
+        }
         use_full_host_performance();
         std::cout << "[build] source_revision=" OPENKAI2_SOURCE_REVISION " renderer=" << renderer << " presentation=async" << std::endl;
         std::cout << "[" << game.tag << "] " << (original ? game.name + " original gameplay" : variant ? game.variantMode : game.mode) << " renderer=" << renderer << " size=" << display.width << 'x'
@@ -506,7 +515,8 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
                                 original || hardcore || run_ahead_frames() ? 1u : high_frame_rate_limit(preferences.highFrameRate, fpsLimit));
         std::cout << "[cdvd:timing] game reads " << (eeDisc.enabled() ? "take PS2 drive time (4x DVD CAV, 30/100 ms seeks)"
                                                                        : "are as fast as this PC allows") << std::endl;
-        presence->update(game.playing);
+        if (presence)
+            presence->update(game.playing);
         std::thread([] {
             for (;;) {
                 std::this_thread::sleep_for(std::chrono::seconds(10));

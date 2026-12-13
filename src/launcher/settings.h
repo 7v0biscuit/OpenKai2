@@ -17,7 +17,7 @@ namespace openkai2::launcher {
 struct Settings {
     std::filesystem::path iso;
     std::filesystem::path importIso;
-    std::filesystem::path budokai1Iso;
+    std::filesystem::path budokai1Iso, homeMusicFile;
     unsigned fps = 240, width = 1280, height = 720;
     unsigned windowMode = 0;
     unsigned antialiasing = 0;
@@ -168,6 +168,8 @@ struct Settings {
         unsigned seal = 0;
         // Online matches played while each fighter was your main (fighter number to matches). Kept on this PC.
         std::map<unsigned,uint32_t> fighterMatches;
+        enum RequestPolicy : unsigned { everyone, hide_repeats, nobody };
+        unsigned friendRequests = everyone;
     };
     std::vector<ProfileStyle> profileStyles;
     struct SavedLook {

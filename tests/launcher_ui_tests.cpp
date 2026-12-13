@@ -704,7 +704,8 @@ int main(int argc,char** argv) {
             require(recipientDirectory.open(service,recipient,application_version,issue),"Friend request recipient could not connect");
             require(privateRoom.open(service,{online::new_id(),"Locked Arena",host.name,"127.0.0.1",application_version,9,true,false},issue),
                     "Locked room could not register");
-            require(publicRoom.open(service,{online::new_id(),"Open Arena",host.name,"127.0.0.1",application_version,9,false,false},issue),
+            const auto publicRoomId=online::new_id();
+            require(publicRoom.open(service,{publicRoomId,"Open Arena",host.name,"127.0.0.1",application_version,9,false,false},issue),
                     "Open room could not register");
             Settings wave;
             wave.autoUpdates=false;wave.discordPresence=false;wave.onlineLobby=service;
@@ -720,6 +721,13 @@ int main(int argc,char** argv) {
             wave.onlineFriends.push_back({taken.id,friendProfile.id,friendProfile.name});
             const auto blocked=online::make_profile(online::new_seed(),"Blocked profile");
             wave.blockedPlayers={{owner.id,blocked.id,blocked.name},{secondary.id,recipient.id,recipient.name}};
+            Settings::ProfileStyle privateRequests;
+            privateRequests.id=secondary.id;
+            privateRequests.friendRequests=Settings::ProfileStyle::nobody;
+            wave.profileStyles.push_back(privateRequests);
+            privateRequests.id=taken.id;
+            privateRequests.friendRequests=Settings::ProfileStyle::hide_repeats;
+            wave.profileStyles.push_back(privateRequests);
             write_settings(settings_path(),wave);
             std::exception_ptr failure;
             std::thread driver([&] {
@@ -1130,6 +1138,18 @@ int main(int argc,char** argv) {
                     switchProfile(1,secondary.name);
                     require(!IsWindowEnabled(ctl(1344)) && !IsWindowVisible(ctl(noticePlayer)),
                             "Another local profile could see the original profile's notification data");
+                    wait_until([&]{return hostDirectory.player(secondary.id).has_value();},
+                               "The secondary profile did not connect");
+                    require(hostDirectory.send_friend(secondary.id,online::FriendKind::request) &&
+                            hostDirectory.invite(secondary.id,publicRoomId,"f00dfeedcafe1234"),
+                            "Could not send the privacy test request and invite");
+                    wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},
+                               "The friend request policy also hid a match invitation");
+                    wchar_t noticeAction[48]{};
+                    GetWindowTextW(ctl(260),noticeAction,int(std::size(noticeAction)));
+                    require(std::wstring(noticeAction)==L"Join match",
+                            "A new friend request was shown despite the No one policy");
+                    command(261);
                     switchProfile(0,owner.name);
                     require(IsWindowEnabled(ctl(1344)),"Switching back discarded the original profile's history");
                     switchProfile(2,taken.name);
@@ -1160,6 +1180,18 @@ int main(int argc,char** argv) {
                             std::any_of(renamed.onlineFriends.begin(),renamed.onlineFriends.end(),[&](const auto& entry) {
                                 return entry.owner==taken.id && entry.id==friendProfile.id;
                             }),"Name repair removed the profile key or saved friends");
+                    command(1210);
+                    require(hostDirectory.send_friend(taken.id,online::FriendKind::request),
+                            "Could not send the first repeat-policy request");
+                    wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},"The first friend request was hidden");
+                    command(261);
+                    wait_until([&]{return !IsWindowVisible(ctl(noticePlayer));},"Declining left the request visible");
+                    require(hostDirectory.send_friend(taken.id,online::FriendKind::request) &&
+                            hostDirectory.invite(taken.id,publicRoomId,"f00dfeedcafe1234"),
+                            "Could not send the repeat request and invite");
+                    wait_until([&]{return IsWindowVisible(ctl(noticePlayer));},"The repeat policy hid a match invitation");
+                    GetWindowTextW(ctl(260),noticeAction,int(std::size(noticeAction)));
+                    require(std::wstring(noticeAction)==L"Join match","A declined sender's repeat request became visible");
                 } catch (...) {failure=std::current_exception();}
                 if (window) PostMessageW(window,WM_CLOSE,0,0);
             });
@@ -1506,7 +1538,7 @@ int main(int argc,char** argv) {
                     require(game.launcherTheme==Settings{}.launcherTheme && game.launcherInterface==Settings{}.launcherInterface &&
                             game.fps==117 && game.onlineLobby==initial.onlineLobby && game.onlineProfiles==initial.onlineProfiles,
                             "Launcher reset changed game settings, profiles or the lobby");
-                    for (const auto key:{"reduce_motion","status_colors","high_contrast","seasonal_sky","profile_sky","text_size","coldboot","clean_feed","controller_glyphs"}) {
+                    for (const auto key:{"reduce_motion","status_colors","high_contrast","seasonal_sky","profile_sky","text_size","coldboot","clean_feed","controller_glyphs","home_music"}) {
                         const int control=3100+int(feature_index(key));
                         choose(control,1);
                         require(saved().feature(key)==1,"The launcher feature switch did not persist");
@@ -1555,6 +1587,19 @@ int main(int argc,char** argv) {
                     command(applyModProfile);
                     wait_until([&]{return openkai2::mods::enabled_mod_folders(modFolder).size()==1;},
                                "Applying a saved profile did not restore its active mods");
+                    constexpr int requestPolicy=3224, saveProfile=1010;
+                    command(1342);
+                    wait_until([&]{
+                        SendMessageW(window,WM_VSCROLL,SB_BOTTOM,0);
+                        return IsWindowVisible(ctl(requestPolicy));
+                    },"The incoming friend request setting could not be reached from Profile privacy");
+                    choose(requestPolicy,2);
+                    command(saveProfile);
+                    wait_until([&]{
+                        const auto copy=saved();
+                        return !copy.profileStyles.empty() && copy.profileStyles.front().friendRequests==Settings::ProfileStyle::nobody;
+                    },"The No one friend request policy did not stick after saving the profile");
+
                 } catch (...) {failure=std::current_exception();}
                 if (window) PostMessageW(window,WM_CLOSE,0,0);
             });

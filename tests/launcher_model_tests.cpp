@@ -2,6 +2,7 @@
 #include "graphics_settings.h"
 #include "launcher/saves.h"
 #include "launcher/settings.h"
+#include "launcher/home_music.h"
 #include "launcher/layout.h"
 #include "launcher/controller_navigation.h"
 #include "launcher/frame_trace.h"
@@ -192,12 +193,12 @@ int main() {
                 "retroachievements \"goku\" \"abc123token\" 1\nonline \"Goku\" \"203.0.113.9\" 7000 2\n"
                 "online_room \"Room\" \"hunter2\" 1 \"\"\nonline_keys 0123abcd\nonline_friend_note p f \"Baldy\" \"secret note\"\n"
                 "profile_style \"id9\" 3 4\ngame_tile_cover 2 \"C:/Users/Goku/cover.png\"\n"
-                "overlay_custom 6 1 \"My run\" \"\"\nfeature coldboot 1\n";
+                "overlay_custom 6 1 \"My run\" \"\"\nfeature coldboot 1\nhome_music_file \"C:/Users/Goku/Music.wav\"\n";
             const auto clean=report::redact_settings(ini);
             for (const char* leak:{"abc123token","203.0.113.9","hunter2","0123abcd","Baldy","secret note","Goku","id9","My run"})
                 require(clean.find(leak)==std::string::npos,(std::string("A bug report kept a private value: ")+leak).c_str());
             for (const char* kept:{"version 3\n","iso [set]\n","import_iso [empty]\n","renderer \"vulkan\"\n","online [removed]\n",
-                                   "game_tile_cover 2 [set]\n","overlay_custom 6 1 \"[text]\" \"\"\n","feature coldboot 1\n"})
+                                   "game_tile_cover 2 [set]\n","home_music_file [set]\n","overlay_custom 6 1 \"[text]\" \"\"\n","feature coldboot 1\n"})
                 require(clean.find(kept)!=std::string::npos,(std::string("A bug report lost a useful setting: ")+kept).c_str());
             require(report::scrub_folders("open C:\\USERS\\goku\\AppData\\x.log and c:/users/goku/a",{{"C:/Users/Goku","%USERPROFILE%"}})==
                         "open %USERPROFILE%\\AppData\\x.log and %USERPROFILE%/a","A bug report kept the Windows user folder");
@@ -340,6 +341,9 @@ int main() {
         s.recentPlayers={{std::string(64,'a'),std::string(64,'f'),"Rival \"R\"",1763351000}};
         s.onlineRoomFilter=2;s.onlinePlayerFilter=1;
         s.splitStyles={{"any.txt",0,"Raditz",std::string(64,'c')+".gif","My image.gif"},{"tournament-novice.txt",0,"First round",{},{} }};
+        s.homeMusicFile=root/"ambient.wav";
+        s.features[feature_index("home_music")]=2;
+        s.profileStyles.front().friendRequests=Settings::ProfileStyle::hide_repeats;
         s.modProfiles.push_back({"Story \"extras\"",{{"B3 roster",true},{"alternate",false}}});
         write_settings(root / "settings.ini", s);
         {
@@ -370,6 +374,25 @@ int main() {
             std::ofstream(legacyPath,std::ios::trunc)<<legacy;
         }
         auto read = read_settings(root / "settings.ini");
+        require(read.homeMusicFile==s.homeMusicFile && read.feature("home_music")==2,
+                "Custom home music did not survive a settings round trip");
+        require(read.profileStyles.front().friendRequests==Settings::ProfileStyle::hide_repeats &&
+                read.profileStyles[1].friendRequests==Settings::ProfileStyle::everyone,
+                "Friend request policies were not saved separately for each profile");
+        {
+            const char wav[]="RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0"
+                             "\x80\x3e\0\0\x02\0\x10\0" "data\x04\0\0\0\0\x80\xff\x7f";
+            std::ofstream(s.homeMusicFile,std::ios::binary).write(wav,sizeof(wav)-1);
+            const auto track=load_home_music(s.homeMusicFile);
+            require(track.rate==8000 && track.channels==1 && track.samples==std::vector<int16_t>{-32768,32767},
+                    "The WAV reader did not preserve sample values");
+            std::ofstream(s.homeMusicFile,std::ios::binary).write(wav,sizeof(wav)-3);
+            rejects([&]{load_home_music(s.homeMusicFile);});
+            const auto ambient=make_home_music();
+            require(ambient.channels==1 && ambient.samples.size()==8*ambient.rate && ambient.samples.front()==0 &&
+                    std::any_of(ambient.samples.begin(),ambient.samples.end(),[](int16_t sample){return sample!=0;}),
+                    "The generated ambient loop did not contain music");
+        }
         {
             const auto path=root/"settings-concurrent.ini";
             Settings first,second;
@@ -579,8 +602,9 @@ int main() {
             layout.filter(L"texture filtering");require(layout.sections[1]==ui::SettingsLayout::top && layout.sections[0]<0 && layout.sections[2]<0,"Settings search did not reflow its card");
             require(layout.results()==1 && layout.visibleFields[1][0]==2,"Settings search showed unrelated controls");
             layout.filter(L"music",0);require(layout.results()==0,"Settings search ignored its current section");
-            layout.filter(L"music");require(layout.results()==1 && layout.visibleFields[2][0]==2,
-                    "Searching all settings did not find the right control");
+            layout.filter(L"music");require(layout.results()==2 && layout.visibleFields[2][0]==2 &&
+                    layout.visibleFields[3][0]==12+int(feature_index("home_music")),
+                    "Searching all settings did not show both game and home music");
             layout.filter(L"go to display");require(layout.sections[0]==ui::SettingsLayout::top,"Settings search rejected navigation words");
             ui::DockLayout dock(width+72,600,6);require(dock.left>=20 && dock.left+6*dock.cell<=width+52 && dock.top+74<600,"Dock leaves the window");
         }

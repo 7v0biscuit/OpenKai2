@@ -11,11 +11,14 @@ namespace discord {
 enum class Scene {
     launcher, rooms, speedrun_setup, mods,
     budokai2_start, budokai2, menus, dragon_world, tournament, battle,
-    speedrun, online_connecting, online_match, online_finished, budokai3_start, budokai3, budokai1_start, budokai1
+    speedrun, online_connecting, online_match, online_finished, budokai3_start, budokai3, budokai1_start, budokai1,
+    hosting_room, joining_room, profile, achievements, screenshots, settings, local_tournament, results
 };
+enum class Game { unspecified, budokai1, budokai15, budokai2, budokai25, budokai3 };
 struct Activity {
     Scene scene = Scene::launcher;
     std::string category;
+    Game game = Game::unspecified;
 };
 inline constexpr char application_id[] = "1565006652468625510";
 inline constexpr char image_asset[] = "openkai2";
@@ -33,6 +36,7 @@ class DiscordPresence {
     void enable(bool enabled);
     void watch_enabled(std::function<bool()> reader);
     void update(discord::Scene scene, std::string category = {});
+    void set_game(discord::Game game);
     PresenceStatus status() const noexcept;
 
   private:

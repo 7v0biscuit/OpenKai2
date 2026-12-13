@@ -45,35 +45,59 @@ struct ActivityText {
 };
 
 ActivityText describe(const discord::Activity &activity) {
-    constexpr auto budokai2 = "Dragon Ball Z: Budokai 2";
-    constexpr auto budokai3 = "Dragon Ball Z: Budokai 3";
-    constexpr auto budokai1 = "Dragon Ball Z: Budokai";
     constexpr auto quick_start = "#quick-start";
     constexpr auto online = "/blob/main/docs/online.md";
     constexpr auto speedrun = "/blob/main/docs/speedrun.md";
     constexpr auto mods = "/blob/main/docs/modding.md";
+    constexpr auto windows = "/blob/main/docs/windows.md";
     constexpr auto budokai3_guide = "/blob/main/docs/budokai-2.5.md";
     constexpr auto budokai1_guide = "/blob/main/docs/budokai-1.md";
+    constexpr auto budokai15_guide = "/blob/main/docs/budokai-1.5.md";
+    using discord::Game;
     using discord::Scene;
+    Game game=activity.game;
+    if (game==Game::unspecified) {
+        if (activity.scene==Scene::budokai1_start || activity.scene==Scene::budokai1) game=Game::budokai1;
+        else if (activity.scene==Scene::budokai3_start || activity.scene==Scene::budokai3) game=Game::budokai3;
+        else game=Game::budokai2;
+    }
+    const char *title="Dragon Ball Z: Budokai 2";
+    const char *guide=quick_start;
+    switch (game) {
+    case Game::budokai1: title="Dragon Ball Z: Budokai"; guide=budokai1_guide; break;
+    case Game::budokai15: title="Dragon Ball Z: Budokai 1.5"; guide=budokai15_guide; break;
+    case Game::budokai25: title="Dragon Ball Z: Budokai 2.5"; guide=budokai3_guide; break;
+    case Game::budokai3: title="Dragon Ball Z: Budokai 3"; guide=budokai3_guide; break;
+    default: break;
+    }
+    constexpr auto launcher="OpenKai2 Launcher";
     switch (activity.scene) {
-    case Scene::rooms: return {"OpenKai2 Launcher", "Browsing online play", online};
-    case Scene::speedrun_setup: return {"OpenKai2 Launcher", "Setting up a speedrun", speedrun};
-    case Scene::mods: return {"OpenKai2 Launcher", "Managing mods", mods};
-    case Scene::budokai2_start: return {budokai2, "Verifying and starting the game", quick_start};
-    case Scene::budokai2: return {budokai2, "Playing offline", quick_start};
-    case Scene::menus: return {budokai2, "In the game menus", quick_start};
-    case Scene::dragon_world: return {budokai2, "Exploring Dragon World", quick_start};
-    case Scene::tournament: return {budokai2, "World Tournament", quick_start};
-    case Scene::battle: return {budokai2, "In an offline battle", quick_start};
-    case Scene::speedrun: return {budokai2, activity.category.empty() ? "Speedrun" : "Speedrun | " + activity.category, speedrun};
-    case Scene::online_connecting: return {budokai2, "Connecting to online versus", online};
-    case Scene::online_match: return {budokai2, "Playing online versus", online};
-    case Scene::online_finished: return {budokai2, "Online match ended", online};
-    case Scene::budokai3_start: return {budokai3, "Starting the development build", budokai3_guide};
-    case Scene::budokai3: return {budokai3, "Playing the development build", budokai3_guide};
-    case Scene::budokai1_start: return {budokai1, "Starting the development build", budokai1_guide};
-    case Scene::budokai1: return {budokai1, "Playing the development build", budokai1_guide};
-    case Scene::launcher: return {"OpenKai2 Launcher", "At the launcher", quick_start};
+    case Scene::rooms: return {launcher, "Browsing online play", online};
+    case Scene::hosting_room: return {launcher, "Hosting an online lobby", online};
+    case Scene::joining_room: return {launcher, "Joining an online lobby", online};
+    case Scene::speedrun_setup: return {launcher, "Setting up a speedrun", speedrun};
+    case Scene::mods: return {launcher, "Managing mods", mods};
+    case Scene::profile: return {launcher, "Customizing a player card", windows};
+    case Scene::achievements: return {launcher, "Browsing achievements", windows};
+    case Scene::screenshots: return {launcher, "Browsing screenshots", windows};
+    case Scene::settings: return {launcher, "Adjusting settings", windows};
+    case Scene::local_tournament: return {launcher, "Running a local tournament", windows};
+    case Scene::budokai2_start:
+    case Scene::budokai3_start:
+    case Scene::budokai1_start: return {title, "Verifying and starting the game", guide};
+    case Scene::budokai2:
+    case Scene::budokai3:
+    case Scene::budokai1: return {title, "Playing offline", guide};
+    case Scene::menus: return {title, "In the game menus", guide};
+    case Scene::dragon_world: return {title, "Exploring Dragon World", guide};
+    case Scene::tournament: return {title, "World Tournament", guide};
+    case Scene::battle: return {title, "In an offline battle", guide};
+    case Scene::results: return {title, "Viewing battle results", guide};
+    case Scene::speedrun: return {title, activity.category.empty() ? "Speedrun" : "Speedrun | " + activity.category, speedrun};
+    case Scene::online_connecting: return {title, "Connecting to online versus", online};
+    case Scene::online_match: return {title, "Playing online versus", online};
+    case Scene::online_finished: return {title, "Online match ended", online};
+    case Scene::launcher: return {launcher, "At the launcher", quick_start};
     }
     return {"OpenKai2", "Playing", quick_start};
 }
@@ -84,7 +108,7 @@ discord::Scene discord::offline_scene(const speedrun::GuestState &state) {
     if (state.tournament || state.tiers || state.entrants || state.bracket || state.champion)
         return Scene::tournament;
     if (state.battle)
-        return Scene::battle;
+        return state.battle_over ? Scene::results : Scene::battle;
     if (state.main_menu || state.title_menu || state.press_start)
         return Scene::menus;
     return Scene::budokai2;
@@ -335,10 +359,18 @@ void DiscordPresence::watch_enabled(std::function<bool()> reader) {
 void DiscordPresence::update(discord::Scene scene, std::string category) {
     std::lock_guard lock(m->mutex);
     if (m->activity.scene != scene || m->activity.category != category) {
-        m->activity = {scene, std::move(category)};
+        m->activity.scene=scene;
+        m->activity.category=std::move(category);
         ++m->revision;
         m->changed.notify_all();
     }
+}
+void DiscordPresence::set_game(discord::Game game) {
+    std::lock_guard lock(m->mutex);
+    if (m->activity.game==game) return;
+    m->activity.game=game;
+    ++m->revision;
+    m->changed.notify_all();
 }
 PresenceStatus DiscordPresence::status() const noexcept { return m->connection.load(); }
 }

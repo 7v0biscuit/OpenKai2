@@ -40,7 +40,7 @@ inline std::string mask_quoted(std::string_view line) {
 // notes, profile details and file paths removed, keeping the options that help find a bug.
 inline std::string redact_settings(std::string_view text) {
     static constexpr std::string_view removed[] = {"online", "retroachievements", "profile_", "saved_profile"};
-    static constexpr std::string_view paths[] = {"iso", "import_iso", "budokai1_iso", "game_cover"};
+    static constexpr std::string_view paths[] = {"iso", "import_iso", "budokai1_iso", "game_cover", "home_music_file"};
     static constexpr std::string_view kept[] = {"renderer", "game_preset"};
     std::string out;
     size_t begin = 0;

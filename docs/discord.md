@@ -20,15 +20,16 @@ Discord is closed.
 
 ## Activity cards
 
-- **Launcher.** Shows whether you're at the launcher, browsing online play,
-  preparing a speedrun, or managing mods. The launcher pauses its presence
-  while the game runs and resumes after the game closes.
-- **Budokai 2.** Shows when the game is starting, at the menus, in Dragon World,
-  in World Tournament, or in an offline battle. Speedrun sessions show their
-  category. Online versus shows when the match is connecting, playing, or
-  finished.
-- **Budokai 3 source build.** Shows Budokai 3 as a development build while
-  starting and playing. [Budokai 3 development notes](budokai-2.5.md)
+- **Launcher.** Shows when you're hosting or joining a lobby, customizing
+  your player card, browsing achievements or screenshots, preparing a speedrun,
+  managing mods, or using a local tournament or settings. Launcher activity
+  pauses during play and resumes after the game closes.
+- **Budokai 2 and 2.5.** Each uses its own title. The card can show the menus,
+  Dragon World, World Tournament, an offline battle, or its results. Speedrun
+  sessions show their category. Online versus shows when the match is
+  connecting, playing, or finished.
+- **Budokai, Budokai 1.5, and Budokai 3.** Each shows its own title and whether
+  it is starting or playing offline.
 
 Cards include elapsed session time, the OpenKai2 icon, and links to the Windows
 downloads and the relevant guide. They contain no player names, room codes,

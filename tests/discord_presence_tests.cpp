@@ -84,11 +84,15 @@ void send(HANDLE pipe, unsigned op, const std::string &text) {
 int main() {
     try {
         using openkai2::discord::Scene;
+        using openkai2::discord::Game;
+        using openkai2::discord::Activity;
         openkai2::speedrun::GuestState guest;
         guest.main_menu = true;
         require(openkai2::discord::offline_scene(guest) == Scene::menus, "Menu activity was not recognized");
         guest.battle = true;
         require(openkai2::discord::offline_scene(guest) == Scene::battle, "Offline battle was not recognized");
+        guest.battle_over = true;
+        require(openkai2::discord::offline_scene(guest) == Scene::results, "Battle results were not recognized");
         guest.tournament = true;
         require(openkai2::discord::offline_scene(guest) == Scene::tournament, "Tournament should take precedence over a battle");
         guest = {};
@@ -99,6 +103,21 @@ int main() {
         require(b3.find("Dragon Ball Z: Budokai 3") != std::string::npos &&
                 b3.find("docs/budokai-2.5.md") != std::string::npos,
                 "Budokai 3 did not get its own title and guide");
+        const Activity hybrid{Scene::dragon_world, {}, Game::budokai25};
+        const auto b25 = openkai2::discord::activity_payload(42, &hybrid, 100, 3);
+        require(b25.find("Dragon Ball Z: Budokai 2.5") != std::string::npos &&
+                b25.find("Exploring Dragon World") != std::string::npos,
+                "Budokai 2.5 lost its name in Dragon World");
+        const Activity variant{Scene::budokai1, {}, Game::budokai15};
+        const auto b15 = openkai2::discord::activity_payload(42, &variant, 100, 4);
+        require(b15.find("Dragon Ball Z: Budokai 1.5") != std::string::npos &&
+                b15.find("docs/budokai-1.5.md") != std::string::npos,
+                "Budokai 1.5 did not get its own title and guide");
+        const Activity hosting{Scene::hosting_room, {}};
+        const auto room = openkai2::discord::activity_payload(42, &hosting, 100, 5);
+        require(room.find("Hosting an online lobby") != std::string::npos &&
+                room.find("docs/online.md") != std::string::npos,
+                "Hosting did not get its own activity card");
 
         const auto base = L"\\\\?\\pipe\\OpenKai2.DiscordTest." + std::to_wstring(GetCurrentProcessId());
         Handle server{CreateNamedPipeW(base.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
@@ -141,6 +160,7 @@ int main() {
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
             PeekNamedPipe(server.h, nullptr, 0, nullptr, &available, nullptr);
             require(!available, "Unchanged activity was repeatedly sent");
+            presence.set_game(Game::budokai25);
             presence.update(Scene::dragon_world);
             presence.update(Scene::speedrun, "Test \"category\"\n");
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -148,7 +168,8 @@ int main() {
             require(!available, "Activity updates were not rate limited");
             activity = read_frame(server.h);
             require(activity.second.find("Speedrun | Test \\\"category\\\"\\u000a") != std::string::npos &&
-                    activity.second.find("docs/speedrun.md") != std::string::npos,
+                    activity.second.find("docs/speedrun.md") != std::string::npos &&
+                    activity.second.find("Dragon Ball Z: Budokai 2.5") != std::string::npos,
                     "Latest game activity did not replace launcher state with escaped text");
             allowed = false;
             activity = read_frame(server.h);

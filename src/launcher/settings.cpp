@@ -142,7 +142,7 @@ void validate_settings(const Settings &s) {
     if (s.profileStyles.size() > 32) throw std::runtime_error("Too many profile appearances");
     for (const auto& style : s.profileStyles) {
         if (style.id.size()!=64 || !std::all_of(style.id.begin(),style.id.end(),[](unsigned char c){return std::isxdigit(c)!=0;}) ||
-            !profileIds.insert(style.id).second || style.accent>=accent_count || style.pictureFit>3 || style.availability>2 || (style.nameColor && (style.nameColor>>24)!=1u) || style.fighter>fighter_count || style.sharing>2 || style.nameEffect>online::name_effect_count || style.frame>=frame_count || style.backdrop>=backdrop_count || style.title>=title_count || style.frameColor>=frame_color_count || style.featured>63 || style.shelf[0]>63 || style.shelf[1]>63 || style.seal>=trophy_seal_count || style.link.size()>120 || style.link.find_first_of("\r\n\" ")!=std::string::npos || style.region>region_count || style.playstyle>playstyle_count || style.about.size()>480 || style.about.find_first_of("\r\n")!=std::string::npos || style.since<0 || style.initials.size()>8 || style.tagline.size()>192 ||
+            !profileIds.insert(style.id).second || style.accent>=accent_count || style.pictureFit>3 || style.availability>2 || (style.nameColor && (style.nameColor>>24)!=1u) || style.fighter>fighter_count || style.sharing>2 || style.nameEffect>online::name_effect_count || style.friendRequests>Settings::ProfileStyle::nobody || style.frame>=frame_count || style.backdrop>=backdrop_count || style.title>=title_count || style.frameColor>=frame_color_count || style.featured>63 || style.shelf[0]>63 || style.shelf[1]>63 || style.seal>=trophy_seal_count || style.link.size()>120 || style.link.find_first_of("\r\n\" ")!=std::string::npos || style.region>region_count || style.playstyle>playstyle_count || style.about.size()>480 || style.about.find_first_of("\r\n")!=std::string::npos || style.since<0 || style.initials.size()>8 || style.tagline.size()>192 ||
             style.initials.find_first_of("\r\n")!=std::string::npos || style.tagline.find_first_of("\r\n")!=std::string::npos ||
             !speedrun::valid_image_file(style.image) || style.imageName.size()>1024 || style.imageName.find_first_of("\r\n")!=std::string::npos)
             throw std::runtime_error("Invalid profile appearance");
@@ -227,6 +227,7 @@ Settings read_settings(const std::filesystem::path &file) {
     std::map<std::string,int64_t> friendSeen;
     std::map<std::string,std::pair<std::string,std::string>> friendNotes;
     std::map<std::string,bool> profileAlerts;
+    std::map<std::string,unsigned> profileRequests;
     std::map<std::string,unsigned> profileEffects;
     std::map<std::string,std::string> profileLinks;
     std::map<std::string,std::tuple<unsigned,unsigned,uint32_t,int64_t,std::string>> profileMore;
@@ -318,6 +319,11 @@ Settings read_settings(const std::filesystem::path &file) {
             row >> s.waveSky >> s.waveEmblem;
             if (!row.fail() && (row >> std::ws, !row.eof()))
                 row >> s.launcherClock >> s.waveRibbons;
+        }
+        else if (key == "home_music_file") {
+            std::string path;
+            row >> std::quoted(path);
+            s.homeMusicFile=std::filesystem::u8path(path);
         }
         else if (key == "feature") {
             std::string name;
@@ -674,6 +680,12 @@ Settings read_settings(const std::filesystem::path &file) {
             std::string id;unsigned effect=0;row >> std::quoted(id) >> effect;
             if(row.fail() || !profileEffects.emplace(id,effect).second)throw std::runtime_error("Duplicate profile effect");
         }
+        else if (key == "profile_friend_requests") {
+            std::string id;unsigned policy=0;
+            row >> std::quoted(id) >> policy;
+            if (row.fail() || !profileRequests.emplace(id,policy).second)
+                throw std::runtime_error("Invalid friend request policy");
+        }
         else if (key == "profile_alerts") {
             std::string id;bool alerts=true;row >> std::quoted(id) >> alerts;
             if(row.fail() || !profileAlerts.emplace(id,alerts).second)throw std::runtime_error("Duplicate profile alerts");
@@ -773,6 +785,14 @@ Settings read_settings(const std::filesystem::path &file) {
         if(found==s.profileStyles.end()) {s.profileStyles.push_back({id,{},{},0,{},{}});found=std::prev(s.profileStyles.end());}
         found->nameEffect=effect;
     }
+    for (const auto &[id,policy]:profileRequests) {
+        auto found=std::find_if(s.profileStyles.begin(),s.profileStyles.end(),[&](const auto& style){return style.id==id;});
+        if (found==s.profileStyles.end()) {
+            s.profileStyles.push_back({id,{},{},0,{},{}});
+            found=std::prev(s.profileStyles.end());
+        }
+        found->friendRequests=policy;
+    }
     for(const auto& [id,alerts]:profileAlerts) {
         auto found=std::find_if(s.profileStyles.begin(),s.profileStyles.end(),[&](const auto& style){return style.id==id;});
         if(found==s.profileStyles.end()) {s.profileStyles.push_back({id,{},{},0,{},{}});found=std::prev(s.profileStyles.end());}
@@ -852,6 +872,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         for (const auto &entry : profile.entries)
             out << ' ' << std::quoted(entry.id) << ' ' << entry.enabled;
     }
+    if (!s.homeMusicFile.empty()) out << "\nhome_music_file " << std::quoted(path_utf8(s.homeMusicFile));
     if (s.lastGame<s.gameTime.size()) out << "\nlast_game " << s.lastGame;
     for (size_t game=0;game<s.gameTime.size();++game) {
         const auto& time=s.gameTime[game];
@@ -927,6 +948,8 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
     out << "home_friend_scope " << s.homeFriendScope << '\n';
     for (const auto& style : s.profileStyles) {
         out << "profile_availability " << std::quoted(style.id) << ' ' << style.availability << '\n';
+        if (style.friendRequests)
+            out << "profile_friend_requests " << std::quoted(style.id) << ' ' << style.friendRequests << '\n';
         out << "profile_alerts " << std::quoted(style.id) << ' ' << style.friendAlerts << '\n';
         if (style.nameEffect)
             out << "profile_effect " << std::quoted(style.id) << ' ' << style.nameEffect << '\n';
