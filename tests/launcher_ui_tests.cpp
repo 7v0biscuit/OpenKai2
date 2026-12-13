@@ -8,6 +8,7 @@
 #include "speedrun_images.h"
 #include "speedrun_items.h"
 #include "online.h"
+#include "profile_choices.h"
 #include "split_image_test_data.h"
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -1298,13 +1299,18 @@ int main(int argc,char** argv) {
                     command(1572); // Compare saved and candidate card designs.
                     const auto galleryDesign=GetDlgItem(w,1573);
                     wait_until([&]{return IsWindowVisible(galleryDesign);},"The card gallery did not open");
-                    require(SendMessageW(galleryDesign,CB_GETCOUNT,0,0)==16,"The gallery omitted card designs");
+                    require(SendMessageW(galleryDesign,CB_GETCOUNT,0,0)==openkai2::backdrop_count,"The gallery omitted card designs");
                     const auto galleryFrame=GetDlgItem(w,1662);
-                    require(IsWindowVisible(galleryFrame) && SendMessageW(galleryFrame,CB_GETCOUNT,0,0)==16,
+                    require(IsWindowVisible(galleryFrame) && SendMessageW(galleryFrame,CB_GETCOUNT,0,0)==openkai2::frame_count,
                             "The card gallery omitted frame previews");
                     SendMessageW(galleryDesign,CB_SETCURSEL,13,0);
                     command(1573,CBN_SELCHANGE);
                     require(!IsWindowEnabled(GetDlgItem(w,1574)),"The gallery allowed an unchanged look");
+                    SendMessageW(galleryFrame,CB_SETCURSEL,openkai2::public_frame_count,0);
+                    command(1662,CBN_SELCHANGE);
+                    require(SendMessageW(galleryFrame,CB_GETCURSEL,0,0)==13 &&
+                            !IsWindowEnabled(GetDlgItem(w,1574)),
+                            "An unverified profile could equip an exclusive gallery frame");
                     SendMessageW(galleryFrame,CB_SETCURSEL,4,0);
                     command(1662,CBN_SELCHANGE);
                     require(IsWindowEnabled(GetDlgItem(w,1574)),"A frame-only change did not enable Apply");
