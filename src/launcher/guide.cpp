@@ -26,14 +26,11 @@ COLORREF blend(COLORREF base,COLORREF accent,int weight) {
                (GetGValue(base)*(255-weight)+GetGValue(accent)*weight)/255,
                (GetBValue(base)*(255-weight)+GetBValue(accent)*weight)/255);
 }
-// Keeps a sky colour dark enough for white text, as the XMB home does under its labels.
 COLORREF dim(COLORREF color,int limit) {
     const int light=(GetRValue(color)*3+GetGValue(color)*6+GetBValue(color))/10;
     if (light<=limit) return color;
     return RGB(GetRValue(color)*limit/light,GetGValue(color)*limit/light,GetBValue(color)*limit/light);
 }
-// Rounded corners on Windows 11 and a shadow from the window manager; older systems and Wine ignore what
-// they don't support.
 void borderless(HWND hwnd) {
     using Setter=HRESULT (WINAPI *)(HWND,DWORD,LPCVOID,DWORD);
     struct Margins { int left,right,top,bottom; };
@@ -146,7 +143,6 @@ struct Guide::Artwork {
             return true;
         }
     };
-    // One glittering star: where it sits, how big, and the rhythm it twinkles to.
     struct Twinkle { float x,y,size,phase,speed; int brightness; bool spark; };
     Bitmap scene, frame;
     std::vector<Twinkle> stars;
@@ -172,7 +168,6 @@ void Guide::set_sky(COLORREF top,COLORREF middle,COLORREF horizon) {
 }
 
 void Guide::apply_field() {
-    // Panel bodies are a dark glass of the sky's middle so text fields sit flush inside them.
     field_=blend(blend(dim(skyTop_,40),dim(skyMiddle_,92),120),RGB(3,7,18),128);
     input_=blend(field_,RGB(225,236,255),26);
     if (fieldBrush_) DeleteObject(fieldBrush_);
@@ -205,8 +200,6 @@ void Guide::show(HWND anchor,bool overlay,HFONT font,COLORREF accent,GuideTab ta
         type.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
         type.lpszClassName = window_class;
         RegisterClassW(&type);
-        // Borderless: the sky fills the whole window and the header acts as its title bar. The sizing frame
-        // stays in the style so the window still snaps, resizes from its edges and keeps its shadow.
         hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_CONTROLPARENT | (overlay ? WS_EX_TOPMOST : 0), window_class,
                                 L"OpenKai2 Guide", WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN,
                                 CW_USEDEFAULT, CW_USEDEFAULT, 960, 580, nullptr, nullptr, type.hInstance, this);
@@ -233,7 +226,6 @@ void Guide::show(HWND anchor,bool overlay,HFONT font,COLORREF accent,GuideTab ta
         const LONG y=restore ? std::clamp(desktopBounds_.top,work.top,work.bottom-height) : work.top+(work.bottom-work.top-height)/2;
         SetWindowPos(hwnd_,overlay ? HWND_TOPMOST : HWND_NOTOPMOST,x,y,width,height,SWP_NOACTIVATE);
     }
-    // Opening, the Guide fades in over the launcher like an XMB panel; it is a layered window only while it fades.
     const bool fading=motion_ && !IsWindowVisible(hwnd_);
     if (fading) {
         SetWindowLongPtrW(hwnd_,GWL_EXSTYLE,GetWindowLongPtrW(hwnd_,GWL_EXSTYLE)|WS_EX_LAYERED);
@@ -242,7 +234,6 @@ void Guide::show(HWND anchor,bool overlay,HFONT font,COLORREF accent,GuideTab ta
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     switch_to(tab);
     if (fading) {
-        // Everything paints once while still clear, so the fade starts from the finished window.
         RedrawWindow(hwnd_,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);
         fadeStarted_=GetTickCount64();
         SetTimer(hwnd_,fade_timer,15,nullptr);
@@ -429,7 +420,6 @@ void Guide::jump_to_latest() {
     refresh();
 }
 
-// The filter button cycles through these three scopes on each tab that has one.
 constexpr const wchar_t* filter_labels[guide_tab_count][3]{
     {L"",L"",L""},{L"All",L"Online",L"In a game"},{L"All",L"Unread",L"Can reply"},
     {L"All",L"In progress",L"Completed"},{L"All",L"In a game",L"Friends"}
@@ -565,8 +555,6 @@ void Guide::build() {
     SendMessageW(item(list), LB_SETITEMHEIGHT, 0, MulDiv(46,window_dpi(hwnd_),96));
     static const auto rich=LoadLibraryW(L"Msftedit.dll");
     richDetails_=rich!=nullptr;
-    // ES_DISABLENOSCROLL keeps the rich text's scroll bar, and so its line width, fixed; the bar itself is cut
-    // away by a window region in layout and the pane's rail stands in for it.
     make(details, rich ? L"RICHEDIT50W" : L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL |
          (rich ? ES_DISABLENOSCROLL : 0));
     if (rich) {
@@ -654,7 +642,6 @@ void Guide::layout() {
     }
     footer_={margin,h-p(38),w-margin,h-p(8)};
     {
-        // The quick menu keys sit on the header's second line, right-aligned under the clock and close key.
         const int keyGap=p(8),keyRight=w-p(16),keyWidth=std::clamp((keyRight-std::max(p(240),w*42/100))/3-keyGap,p(74),p(112));
         quickLeft_=quick ? keyRight-3*keyWidth-2*keyGap : 0;
         for (int i=0;i<3;++i)
@@ -680,7 +667,6 @@ void Guide::layout() {
     const int searchLeft=trophySearch ? detailLeft : rosterLeft;
     const int searchRight=trophySearch ? detailRight : rosterRight;
     SendMessageW(item(search),EM_SETCUEBANNER,TRUE,LPARAM(trophySearch ? L"Search trophies and challenges" : L"Search name or profile ID"));
-    // Wide enough for the longest scope on this tab, so the button never cuts its own label short.
     int scopeWidth=p(trophySearch ? 112 : 78);
     if (const HDC measure=GetDC(hwnd_)) {
         const auto previous=SelectObject(measure,labelFont_ ? labelFont_ : font_);
@@ -694,7 +680,6 @@ void Guide::layout() {
     }
     scopeWidth=std::min(scopeWidth,std::max(p(78),(searchRight-searchLeft)*2/5));
     const int searchEnd=searchRight-scopeWidth-p(7);
-    // Text fields sit inset in rounded wells painted behind them (see build_scene).
     place(search,searchLeft+p(8),contentTop+p(5),searchEnd-searchLeft-p(31)-p(16),p(20),roster || trophySearch);
     place(clear_search,searchEnd-p(27),contentTop,p(27),p(30),roster || trophySearch);
     place(filter_button,searchRight-scopeWidth,contentTop,scopeWidth,p(30),roster || trophySearch);
@@ -872,7 +857,6 @@ void rounded(GraphicsPath& path,float x,float y,float w,float h,float r) {
     path.CloseFigure();
 }
 
-// The XMB home's sky, reduced to its gradient: the glittering stars are drawn over it every frame.
 void paint_sky(HDC dc,int width,int height,COLORREF top,COLORREF middle,COLORREF horizon) {
     Graphics art(dc);
     const float w=float(width),h=float(height);
@@ -901,7 +885,6 @@ void Guide::update_fonts() {
     const auto title=CreateFontIndirectW(&spec);
     spec.lfHeight=-MulDiv(11,dpi,96);
     const auto keys=CreateFontIndirectW(&spec);
-    // The launcher's display face, shared with the XMB home's category and item names.
     LOGFONTW display{};
     display.lfCharSet=DEFAULT_CHARSET;
     display.lfQuality=CLEARTYPE_QUALITY;
@@ -992,16 +975,12 @@ void Guide::animation_frame() {
     const auto now=visual_time();
     if (animationAt_) animationSeconds_+=std::min(.12,double(now-animationAt_)/1'000'000.0);
     animationAt_=now;
-    // The whole sky glitters, so every frame repaints the window directly, clipped around its controls.
-    // Painting here instead of invalidating keeps the window from staying dirty, which would starve the
-    // controls' own paints at high frame rates.
     if (const HDC dc=GetDCEx(hwnd_,nullptr,DCX_CACHE|DCX_CLIPCHILDREN)) {
         RECT client{};
         GetClientRect(hwnd_,&client);
         paint(dc,client);
         ReleaseDC(hwnd_,dc);
     }
-    // The selected tab and roster row carry a drifting light, so they redraw with the sky.
     if (const auto chosen=item(first_tab+int(tab_)))
         RedrawWindow(chosen,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
     if (const auto roster=item(list); roster && IsWindowVisible(roster)) {
@@ -1023,8 +1002,6 @@ void Guide::animation_frame() {
     }
 }
 
-// Every star keeps its own rhythm; its light swells sharply near the peak so the field glitters rather
-// than pulsing together, and the brightest stars flash a four-point glint as they crest.
 void Guide::paint_stars(HDC dc,double seconds,RECT area) {
     if (!art_ || art_->stars.empty()) return;
     Graphics art(dc);
@@ -1077,8 +1054,6 @@ void Guide::build_scene(HDC reference) {
     const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
     paint_sky(dc,width,height,skyTop_,skyMiddle_,skyHorizon_);
     {
-        // Scatter the star field over open sky only: never under the panels, the tab strip or the footer,
-        // so no star is cut off by a control drawn on top of it.
         std::vector<RECT> covered{rosterPanel_,detailPanel_,navigation_,footer_};
         for (auto& r:covered) InflateRect(&r,p(6),p(6));
         const auto open=[&](float x,float y){
@@ -1106,7 +1081,6 @@ void Guide::build_scene(HDC reference) {
     {
         Graphics canvas(dc);
         canvas.SetSmoothingMode(SmoothingModeAntiAlias);
-        // A hairline of light under the header, brightest in the middle like the XMB's horizon.
         LinearGradientBrush line(PointF(0,0),PointF(float(width),0),Color(0,255,255,255),Color(0,255,255,255));
         Color stops[]{Color(0,255,255,255),Color(90,235,244,255),Color(0,255,255,255)};
         REAL places[]{0.f,.5f,1.f};
@@ -1117,7 +1091,6 @@ void Guide::build_scene(HDC reference) {
             const float x=float(bounds.left),y=float(bounds.top),w=float(bounds.right-bounds.left),h=float(bounds.bottom-bounds.top);
             const float radius=float(p(12)),head=float(p(38));
             for (int k=4;k>=1;--k) {
-                // Soft depth beneath the glass, spreading as it falls away.
                 GraphicsPath shadow;
                 const float spread=float(p(k*2));
                 rounded(shadow,x-spread*.5f,y+spread,w+spread,h,radius+spread);
@@ -1147,7 +1120,6 @@ void Guide::build_scene(HDC reference) {
         panel(rosterPanel_,tab==GuideTab::messages ? L"Conversations" : tab==GuideTab::friends ? L"Your friends" : L"Player directory");
         panel(detailPanel_,tab==GuideTab::messages ? L"Conversation" : tab==GuideTab::notifications ? L"Recent alerts" :
               tab==GuideTab::achievements ? L"Progress" : L"Player details");
-        // Text fields get rounded wells in the input colour so their square edges disappear.
         for (const int id:{int(search),int(compose)}) {
             const auto control=item(id);
             if (!control || !IsWindowVisible(control)) continue;
@@ -1163,7 +1135,6 @@ void Guide::build_scene(HDC reference) {
             canvas.DrawPath(&rim,&well);
         }
         if (!IsRectEmpty(&footer_)) {
-            // The key hints sit on a strip of dark glass so they stay readable over the bright horizon of the sky.
             const float x=float(footer_.left)+.5f,y=float(footer_.top+p(3))+.5f,w=float(footer_.right-footer_.left)-1.f,h=float(footer_.bottom-footer_.top-p(6))-1.f;
             if (w>4 && h>4) {
                 GraphicsPath strip;
@@ -1176,7 +1147,6 @@ void Guide::build_scene(HDC reference) {
             }
         }
         if (!filled_) {
-            // With no system frame, a hairline of glass marks the window's edge against whatever is behind it.
             LinearGradientBrush edgeLight(PointF(0,-1),PointF(0,float(height)+1),Color(170,214,230,255),Color(70,120,170,230));
             Pen edge(&edgeLight,1.f);
             canvas.SetSmoothingMode(SmoothingModeNone);
@@ -1195,7 +1165,6 @@ void Guide::build_scene(HDC reference) {
     art_->width=width;
     art_->height=height;
     art_->key=key;
-    // Keys and tabs copy the scene behind them, so any that painted from the old scene paint again.
     EnumChildWindows(hwnd_,[](HWND child,LPARAM)->BOOL{InvalidateRect(child,nullptr,FALSE);return TRUE;},0);
 }
 
@@ -1307,8 +1276,6 @@ RECT Guide::clock_area() const {
     return {std::max(0L,sizing.left-p(196)),sizing.top-p(4),sizing.left-p(16),sizing.bottom+p(4)};
 }
 
-// Glass discs in the XMB style: a faint rim at rest, lit when the pointer is over them, and the close
-// button warms to red as it lights.
 void Guide::paint_caption(HDC dc) {
     const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
     if (clockStyle_!=3) {
@@ -1410,7 +1377,6 @@ Guide::Rail Guide::roster_rail() const {
     return rail;
 }
 
-// The Friends window's rail: a faint track and a lit glass thumb that widens under the pointer.
 void Guide::paint_rail(HDC dc,const RECT& clip) {
     const auto rail=roster_rail();
     if (!rail.usable) return;
@@ -1456,7 +1422,6 @@ void Guide::roster_moved() {
     InvalidateRect(roster,count ? &strip : nullptr,FALSE);
 }
 
-// An empty roster shows the tab's own icon on a lit glass disc with a line on what would fill it.
 void Guide::paint_empty_roster(HDC dc,const RECT& area) {
     flat(dc,area,field_);
     const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
@@ -1490,8 +1455,9 @@ void Guide::paint_empty_roster(HDC dc,const RECT& area) {
     const bool searching=!query_.empty();
     const wchar_t* title=searching ? L"No one matches" : tab_==GuideTab::messages ? L"No conversations yet" :
         tab_==GuideTab::friends ? L"No friends yet" : L"No players listed";
-    const wchar_t* line=searching ? L"Try another name or profile ID." : tab_==GuideTab::messages ? L"Messages from friends appear here." :
-        tab_==GuideTab::friends ? L"Add friends on Online to see them here." : L"Players appear here once you're online.";
+    const wchar_t* line=searching ? L"Try another name or profile ID." : tab_==GuideTab::messages ? L"Pick a friend on the Friends tab and choose Message to start one." :
+        tab_==GuideTab::friends ? L"Open Players, choose someone and add them. Friends show here with what they're playing." :
+        L"Players appear here once you're online. Go online from the Online tab.";
     const int textTop=cy+int(r)+p(16);
     label(dc,title,{area.left+p(10),textTop,area.right-p(10),textTop+p(22)},labelFont_,ink,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
     label(dc,line,{area.left+p(10),textTop+p(22),area.right-p(10),textTop+p(62)},font_,RGB(176,196,228),DT_CENTER|DT_WORDBREAK);
@@ -1750,7 +1716,6 @@ void Guide::paint(HDC dc,const RECT& dirty) {
     const bool ready=art_ && art_->width>0;
     const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
     RECT clip{};
-    // Compose into the frame buffer and present once, so the glittering stars never flicker.
     const HDC screen=dc;
     if (ready) {
         dc=art_->frame.dc;
@@ -1821,14 +1786,12 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
     const auto tone=tabButton ? blend(tab_color(GuideTab(item.CtlID-first_tab)),accent_,90) :
                     item.CtlID==quick_quit && quitArmed_ ? RGB(255,128,104) : accent_;
     const auto p=[dpi=fontDpi_](int n){return MulDiv(n,dpi,96);};
-    // Controls sit on the scene behind them, so the sky and glass show through like on the XMB.
     if (!roster && art_ && art_->width>0) {
         POINT origin{row.left,row.top};
         MapWindowPoints(item.hwndItem,hwnd_,&origin,1);
         BitBlt(dc,row.left,row.top,row.right-row.left,row.bottom-row.top,art_->scene.dc,origin.x,origin.y,SRCCOPY);
     } else flat(dc,row,roster && item.itemID%2 ? blend(field_,RGB(255,255,255),6) : field_);
     const auto band=[&](double strength) {
-        // The XMB selection: a white glow that fades to the right, with fine rims above and below.
         Graphics art(dc);
         const float x=float(row.left),y=float(row.top),w=float(row.right-row.left),h=float(row.bottom-row.top);
         const auto alpha=[strength](int value){return BYTE(std::clamp(int(value*strength),0,255));};
@@ -1839,7 +1802,6 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
         art.FillRectangle(&rim,x,y+h-1,w,1.f);
         SolidBrush bar(shade_of(tone,alpha(255)));
         art.FillRectangle(&bar,x,y,float(std::max(2,p(3))),h);
-        // A glassy upper sheen, softly fading down and to the right.
         for (int k=0;k<6;++k) {
             const double fall=1.0-k/6.0;
             const BYTE peak=alpha(int(44*fall*fall));
@@ -1847,7 +1809,6 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
             art.FillRectangle(&sheen,x,y+h*.5f/6*k,w,h*.5f/6+.5f);
         }
         if (strength>=1.0 && requestedRate_) {
-            // The same drifting light as the XMB home's selected row.
             const double cycle=std::fmod(animationSeconds_*.42+double(item.CtlID%7)*.31,2.4);
             if (cycle<1.4) {
                 const float centre=x+w*float(cycle/1.4)*1.2f-w*.1f,half=std::max(float(p(30)),w*.16f);
@@ -1921,7 +1882,6 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
         return;
     }
     {
-        // Buttons are rounded glass keys: quiet when idle, lit in the accent when focused or ready.
         Graphics art(dc);
         art.SetSmoothingMode(SmoothingModeAntiAlias);
         GraphicsPath shape;
@@ -1937,7 +1897,6 @@ void Guide::paint_item(const DRAWITEMSTRUCT& item) {
         Pen rim(lift ? shade_of(blend(tone,RGB(255,255,255),90),220) : Color(disabled ? 40 : 78,235,242,255),1.f);
         art.DrawPath(&rim,&shape);
         if (!disabled && !pressed) {
-            // A fine sheen along the top and light gathering on the lower lip, as on the launcher's keys.
             const float x=float(row.left),w=float(row.right-row.left),r=float(p(7));
             const auto line=[&](float ly,Color mid){
                 LinearGradientBrush brush(PointF(x,0),PointF(x+w,0),Color(0,255,255,255),Color(0,255,255,255));
@@ -1982,8 +1941,6 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         break;
     case WM_ERASEBKGND: return 1;
     case WM_NCCALCSIZE:
-        // The client area takes the whole window. Maximized, it keeps to the work area rather than spilling
-        // past the screen by the width of the hidden frame.
         if (wp) {
             if (IsZoomed(handle)) {
                 auto& params=*reinterpret_cast<NCCALCSIZE_PARAMS*>(lp);
@@ -1994,13 +1951,11 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         }
         break;
     case WM_NCACTIVATE:
-        // Keeps the system from drawing a caption over the borderless window as it gains or loses focus.
         return DefWindowProcW(handle,message,wp,-1);
     case WM_NCLBUTTONDBLCLK:
         if (wp==HTCAPTION) {self->toggle_fill();return 0;}
         break;
     case WM_EXITSIZEMOVE:
-        // Dragging the filled window away hands it back its own size on the next toggle.
         if (self->filled_) {
             RECT now{};
             GetWindowRect(handle,&now);
@@ -2111,7 +2066,6 @@ LRESULT CALLBACK Guide::procedure(HWND handle, UINT message, WPARAM wp, LPARAM l
         else if (id==quick_shot && event==BN_CLICKED) self->action_(GuideAction::quick_screenshot,self->tab_,{},L"");
         else if (id==quick_launcher && event==BN_CLICKED) self->action_(GuideAction::quick_launcher,self->tab_,{},L"");
         else if (id==quick_quit && event==BN_CLICKED) {
-            // Quitting ends the fight, so the key asks for a second press within four seconds.
             if (!self->quitArmed_) self->arm_quit(true);
             else {
                 self->arm_quit(false);

@@ -347,6 +347,16 @@ int main() {
         s.modProfiles.push_back({"Story \"extras\"",{{"B3 roster",true},{"alternate",false}}});
         write_settings(root / "settings.ini", s);
         {
+            std::filesystem::copy_file(root/"settings.ini",root/"damaged.ini",std::filesystem::copy_options::overwrite_existing);
+            std::ofstream(root/"damaged.ini",std::ios::app)<<"volume 250\nfrobnicate 1\nrenderer teleport\n";
+            rejects([&]{read_settings(root/"damaged.ini");});
+            const auto salvaged=read_settings(root/"damaged.ini",true);
+            require(salvaged.onlineProfiles==s.onlineProfiles && salvaged.onlineKeys==s.onlineKeys &&
+                    salvaged.profileStyles.size()==s.profileStyles.size() && salvaged.savedLooks.size()==s.savedLooks.size() &&
+                    salvaged.volume==s.volume && salvaged.renderer==s.renderer && salvaged.homeMusicFile==s.homeMusicFile,
+                    "A damaged settings file must keep profiles and every readable setting");
+        }
+        {
             auto exclusive=s;
             exclusive.profileStyles.front().frame=30;
             exclusive.profileStyles.front().nameEffect=49;
@@ -413,9 +423,17 @@ int main() {
             std::ofstream(s.homeMusicFile,std::ios::binary).write(wav,sizeof(wav)-3);
             rejects([&]{load_home_music(s.homeMusicFile);});
             const auto ambient=make_home_music();
-            require(ambient.channels==1 && ambient.samples.size()==8*ambient.rate && ambient.samples.front()==0 &&
-                    std::any_of(ambient.samples.begin(),ambient.samples.end(),[](int16_t sample){return sample!=0;}),
-                    "The generated ambient loop did not contain music");
+            const size_t ambientFrames=ambient.samples.size()/2;
+            const auto jump=[&](size_t a,size_t b){return std::abs(int(ambient.samples[a])-int(ambient.samples[b]));};
+            int loopJump=0,typicalJump=0;
+            for (size_t channel=0;channel<2;++channel) {
+                loopJump=std::max(loopJump,jump((ambientFrames-1)*2+channel,channel));
+                typicalJump=std::max(typicalJump,jump(1000*2+channel,1001*2+channel));
+            }
+            require(ambient.channels==2 && ambient.samples.size()==48*2*size_t(ambient.rate) && loopJump<=std::max(64,typicalJump*3) &&
+                    std::any_of(ambient.samples.begin(),ambient.samples.end(),[](int16_t sample){return sample!=0;}) &&
+                    ambient.samples[0]!=ambient.samples[1],
+                    "The generated ambient loop must be stereo music that repeats without a click");
         }
         {
             const auto path=root/"settings-concurrent.ini";
@@ -626,8 +644,9 @@ int main() {
             layout.filter(L"texture filtering");require(layout.sections[1]==ui::SettingsLayout::top && layout.sections[0]<0 && layout.sections[2]<0,"Settings search did not reflow its card");
             require(layout.results()==1 && layout.visibleFields[1][0]==2,"Settings search showed unrelated controls");
             layout.filter(L"music",0);require(layout.results()==0,"Settings search ignored its current section");
-            layout.filter(L"music");require(layout.results()==2 && layout.visibleFields[2][0]==2 &&
-                    layout.visibleFields[3][0]==12+int(feature_index("home_music")),
+            layout.filter(L"music");require(layout.results()==3 && layout.visibleFields[2][0]==2 &&
+                    layout.visibleFields[3][0]==12+int(feature_index("home_music")) &&
+                    layout.visibleFields[3][1]==12+int(feature_index("music_tabs")),
                     "Searching all settings did not show both game and home music");
             layout.filter(L"go to display");require(layout.sections[0]==ui::SettingsLayout::top,"Settings search rejected navigation words");
             layout.filter(L"profile banner colors");require(layout.sections[3]>=0 && layout.results()==1,"Settings search missed a setting by its own label");

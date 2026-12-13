@@ -62,7 +62,6 @@ std::optional<unsigned> gameplay_named(const std::string &name) {
         if (name == names[i]) return i;
     return std::nullopt;
 }
-// Cuts text to a byte limit without splitting a UTF-8 character, and drops line breaks and other control characters.
 std::string clip_utf8(const std::string& value,size_t limit) {
     std::string clean;
     for (const unsigned char c : value) if (c>=32 && c!=127) clean.push_back(char(c));
@@ -218,7 +217,35 @@ bool apply_theme_pack(const std::string &text, Settings &s) {
     return true;
 }
 
-Settings read_settings(const std::filesystem::path &file) {
+Settings kept_profiles(const Settings &from) {
+    Settings kept;
+    kept.iso=from.iso;
+    kept.importIso=from.importIso;
+    kept.budokai1Iso=from.budokai1Iso;
+    kept.onlineName=from.onlineName;
+    kept.onlineProfiles=from.onlineProfiles;
+    kept.onlineKeys=from.onlineKeys;
+    kept.profileStyles=from.profileStyles;
+    kept.savedLooks=from.savedLooks;
+    kept.onlineFriends=from.onlineFriends;
+    for (int attempt=0;attempt<3;++attempt) {
+        try {
+            validate_settings(kept);
+            return kept;
+        } catch (const std::exception &) {
+            if (attempt==0) {kept.profileStyles.clear();kept.savedLooks.clear();}
+            else if (attempt==1) kept.onlineFriends.clear();
+        }
+    }
+    Settings names;
+    names.onlineName=kept.onlineName;
+    names.onlineProfiles=kept.onlineProfiles;
+    names.onlineKeys=kept.onlineKeys;
+    if (names.onlineProfiles.size()>32) names.onlineProfiles.resize(32);
+    if (names.onlineKeys.size()>32) names.onlineKeys.resize(32);
+    return names;
+}
+Settings read_settings(const std::filesystem::path &file, bool salvage) {
     Settings s;
     std::vector<std::array<std::string,3>> profileImages;
     std::map<std::string,std::pair<unsigned,bool>> profileOptions;
@@ -273,477 +300,483 @@ Settings read_settings(const std::filesystem::path &file) {
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#')
             continue;
-        std::istringstream row(line);
-        std::string key;
-        row >> key;
-        bool known = true;
-        if (key == "version") {
-            unsigned v = 0;
-            row >> v;
-            if (v != 1)
-                throw std::runtime_error("Unsupported settings version");
-            version = true;
-        } else if (key == "iso") {
-            std::string p;
-            row >> std::quoted(p);
-            s.iso = std::filesystem::u8path(p);
-        } else if (key == "import_iso") {
-            std::string p;
-            row >> std::quoted(p);
-            s.importIso = std::filesystem::u8path(p);
-        } else if (key == "budokai1_iso") {
-            std::string p;
-            row >> std::quoted(p);
-            s.budokai1Iso = std::filesystem::u8path(p);
-        } else if (key == "launcher_motion") {
-            bool legacyMotion;
-            row >> legacyMotion >> s.helpHints;
-        } else if (key == "launcher_interface")
-            row >> s.launcherInterface;
-        else if (key == "launcher_wave_default") {
-            unsigned marker = 0;
-            row >> marker;
-            waveDefault = marker == 1;
-        }
-        else if (key == "launcher_card_accent") {
-            unsigned value = 0;
-            row >> value;
-            s.cardAccent = value == 1;
-        }
-        else if (key == "launcher_wave_custom") {
-            for (auto &value : s.waveCustomSky) {
-                int32_t read = -1;
-                row >> read;
-                value = row.fail() || read < -1 || read > 0xffffff ? -1 : read;
+        std::optional<Settings> before;
+        if (salvage) before=s;
+        try {
+            std::istringstream row(line);
+            std::string key;
+            row >> key;
+            bool known = true;
+            if (key == "version") {
+                unsigned v = 0;
+                row >> v;
+                if (v != 1)
+                    throw std::runtime_error("Unsupported settings version");
+                version = true;
+            } else if (key == "iso") {
+                std::string p;
+                row >> std::quoted(p);
+                s.iso = std::filesystem::u8path(p);
+            } else if (key == "import_iso") {
+                std::string p;
+                row >> std::quoted(p);
+                s.importIso = std::filesystem::u8path(p);
+            } else if (key == "budokai1_iso") {
+                std::string p;
+                row >> std::quoted(p);
+                s.budokai1Iso = std::filesystem::u8path(p);
+            } else if (key == "launcher_motion") {
+                bool legacyMotion;
+                row >> legacyMotion >> s.helpHints;
+            } else if (key == "launcher_interface")
+                row >> s.launcherInterface;
+            else if (key == "launcher_wave_default") {
+                unsigned marker = 0;
+                row >> marker;
+                waveDefault = marker == 1;
             }
-        }
-        else if (key == "launcher_wave") {
-            row >> s.waveSky >> s.waveEmblem;
-            if (!row.fail() && (row >> std::ws, !row.eof()))
-                row >> s.launcherClock >> s.waveRibbons;
-        }
-        else if (key == "home_music_file") {
-            std::string path;
-            row >> std::quoted(path);
-            s.homeMusicFile=std::filesystem::u8path(path);
-        }
-        else if (key == "feature") {
-            std::string name;
-            unsigned value = 0;
-            if (row >> name >> value) {
-                const auto index = feature_index(name);
-                if (index < feature_count && value < feature_switches[index].count) s.features[index] = value;
-            }
-        }
-        else if (key == "mod_profile") {
-            mods::ModProfile profile;
-            size_t count = 0;
-            if (!(row >> std::quoted(profile.name) >> count) || count > mods::ModProfile::max_entries ||
-                s.modProfiles.size() >= mods::ModProfile::max_profiles)
-                throw std::runtime_error("Invalid mod profile size");
-            for (size_t index = 0; index < count; ++index) {
-                mods::ModProfile::Entry entry{};
-                row >> std::quoted(entry.id) >> entry.enabled;
-                profile.entries.push_back(std::move(entry));
-            }
-            s.modProfiles.push_back(std::move(profile));
-        }
-        else if (key == "wave_ball_stars") {
-            unsigned stars = 0;
-            if (row >> stars && stars >= 1 && stars <= 7)
-                s.waveBallStars = stars;
-        }
-        else if (key == "wave_template") {
-            unsigned choice = 0;
-            if (row >> choice) s.waveTemplate = unsigned(ui::waveTemplateIndex(choice));
-        }
-        else if (key == "game_cover")
-            row >> std::quoted(s.gameCover);
-        else if (key == "game_tile_cover") {
-            unsigned game=0; std::string file;
-            if (row >> game >> std::quoted(file); row && game<s.gameCovers.size() && speedrun::valid_image_file(file))
-                s.gameCovers[game]=std::move(file);
-        }
-        else if (key == "retroachievements")
-            row >> std::quoted(s.raUser) >> std::quoted(s.raToken) >> s.raHardcore;
-        else if (key == "achievements_paused")
-            row >> s.achievementsPaused >> s.achievementsPausedAt;
-        else if (key == "home_cursor") {
-            row >> s.homeCategory;
-            for (auto &item : s.homeItems) row >> item;
-            if (!row || s.homeCategory > 5) { s.homeCategory = 0; s.homeItems = {}; }
-            for (auto &item : s.homeItems) if (item > 15) item = 0;
-        }
-        else if (key == "play_time") {
-            row >> s.playSeconds >> s.lastPlayed >> s.sessions;
-            if (s.playSeconds < 0 || s.lastPlayed < 0 || s.sessions < 0) s.playSeconds = s.lastPlayed = s.sessions = 0;
-        }
-        else if (key == "last_game") {
-            unsigned game;
-            if (row >> game && game<s.gameTime.size()) s.lastGame=game;
-        }
-        else if (key == "game_time") {
-            size_t game;
-            Settings::GameTime time;
-            if (row >> game >> time.seconds >> time.lastPlayed >> time.sessions &&
-                game<s.gameTime.size() && time.seconds>=0 && time.lastPlayed>=0 && time.sessions>=0)
-                s.gameTime[game]=time;
-        }
-        else if (key == "fps")
-            row >> s.fps;
-        else if (key == "width")
-            row >> s.width;
-        else if (key == "height")
-            row >> s.height;
-        else if (key == "window_mode")
-            row >> s.windowMode;
-        else if (key == "antialiasing")
-            row >> s.antialiasing;
-        else if (key == "texture_filter")
-            row >> s.textureFilter;
-        else if (key == "upscaler")
-            row >> s.upscaler;
-        else if (key == "aspect")
-            row >> s.aspect;
-        else if (key == "internal_scale")
-            row >> s.internalScale;
-        else if (key == "hd_textures")
-            row >> s.hdTextures;
-        else if (key == "music")
-            row >> s.music;
-        else if (key == "vsync")
-            row >> s.vsync;
-        else if (key == "audio")
-            row >> s.audio;
-        else if (key == "cpu_difficulty")
-            row >> s.cpuDifficulty;
-        else if (key == "volume")
-            row >> s.volume;
-        else if (key == "auto_backups") {
-            row >> s.autoBackups;
-            // Accept autosave settings written by earlier development builds.
-            if (row && !row.eof() && (row >> std::ws, !row.eof()))
-                row >> s.backupInterval;
-        }
-        else if (key == "backup_interval")
-            row >> s.backupInterval;
-        else if (key == "auto_updates")
-            row >> s.autoUpdates;
-        else if (key == "discord_presence")
-            row >> s.discordPresence;
-        else if (key == "discord_launcher_activity")
-            row >> s.discordLauncherActivity;
-        else if (key == "update_channel")
-            row >> s.updateChannel;
-        else if (key == "renderer")
-            row >> std::quoted(s.renderer);
-        else if (key == "launcher_window")
-            row >> s.windowLeft >> s.windowTop >> s.windowWidth >> s.windowHeight >> s.windowMaximized;
-        else if (key == "launcher_look" || key == "launcher_style" || key == "launcher_theme" || key == "launcher_scheme" || key == "launcher_skin") {
-            row >> s.launcherTheme >> s.launcherAccent >> s.startPage >> s.lastPage;
-            if (key == "launcher_look")
-                s.launcherTheme = legacy_theme(s.launcherTheme);
-            if (key == "launcher_look" || key == "launcher_style")
-                s.launcherTheme = retired_theme(s.launcherTheme);
-            if (key != "launcher_skin")
-                s.launcherTheme = picture_theme(s.launcherTheme);
-            if (key != "launcher_scheme" && key != "launcher_skin")
-                s.launcherAccent = retired_accent(s.launcherAccent);
-        }
-        else if (key == "launcher_colors") {
-            for (unsigned role = 0; role < color_role_count; ++role) {
-                int32_t value = -1;
-                if (!(row >> value))
-                    break;
-                s.launcherColors[role] = value;
-            }
-            row.clear();
-        }
-        else if (key == "launcher_views") {
-            auto &view=s.views;
-            row >> view.players >> view.friends >> view.mods >> view.saves >> view.backupOrder >> view.notifications;
-            if (!row)
-                throw std::runtime_error("Invalid settings value: " + key);
-            view.players=std::min(view.players,4u);
-            view.friends=std::min(view.friends,1u);
-            view.mods=std::min(view.mods,3u);
-            view.saves=std::min(view.saves,1u);
-            view.backupOrder=std::min(view.backupOrder,2u);
-            view.notifications=std::min(view.notifications,3u);
-        }
-        else if (key == "launcher_pins") {
-            for (unsigned pin=0;row>>pin;) {
-                if (pin>0 && pin<=65535 && s.launcherPins.size()<Settings::launcher_pin_limit &&
-                    std::find(s.launcherPins.begin(),s.launcherPins.end(),pin)==s.launcherPins.end())
-                    s.launcherPins.push_back(pin);
-            }
-            row.clear();
-        }
-        else if (key == "launcher_tabs") {
-            std::vector<unsigned> values;
-            for (unsigned value = 0; row >> value;)
-                values.push_back(value);
-            row.clear();
-            while (values.size() >= 2u && values.size() < tab_count + 1u)
-                values.insert(values.end() - 1, unsigned(values.size() - 1u));
-            if (values.size() != tab_count + 1u)
-                throw std::runtime_error("Invalid settings value: " + key);
-            std::copy(values.begin(), values.begin() + tab_count, s.tabOrder.begin());
-            s.hiddenTabs = values.back();
-        }
-        else if (key == "controls_keys" || key == "controls_alternate" || key == "controls_pad") {
-            auto &target = key == "controls_keys" ? s.controls.keys : key == "controls_alternate" ? s.controls.alternate : s.controls.pad;
-            for (auto &value : target)
+            else if (key == "launcher_card_accent") {
+                unsigned value = 0;
                 row >> value;
-        }
-        else if (key == "game_controls") {
-            unsigned game=0;
-            input::Bindings preset;
-            row >> game;
-            for (auto* codes:{&preset.keys,&preset.alternate,&preset.pad})
-                for (auto& value:*codes) row >> value;
-            if (row && game<s.controlPresets.size() && input::valid(preset))
-                s.controlPresets[game]=preset;
-        }
-        else if (key == "graphics_profile") {
-            unsigned profile = 0;
-            row >> profile;
-            graphicsProfile = profile >= 2u;
-        }
-        else if (key == "launcher_tab_layout") {
-            unsigned layout = 0;
-            row >> layout;
-            tabLayout = layout >= 2u;
-        }
-        else if (key == "speedrun")
-            row >> s.speedrun >> s.permadeath;
-        else if (key == "fps_counter")
-            row >> s.fpsCounter;
-        else if (key == "randomizer")
-            row >> s.randomizer;
-        else if (key == "gameplay")
-            row >> s.gameplay;
-        else if (key == "ps2_load_times")
-            row >> s.ps2LoadTimes;
-        else if (key == "run_ahead")
-            row >> s.runAhead;
-        else if (key == "high_frame_rate")
-            row >> s.highFrameRate;
-        else if (key == "image_effect")
-            row >> s.imageEffect;
-        else if (key == "color_correction")
-            row >> s.colorCorrection;
-        else if (key == "hud_layout")
-            row >> s.hudLayout;
-        else if (key == "brightness")
-            row >> s.brightness;
-        else if (key == "seen_version") {
-            row >> s.seenVersion;
-            if (s.seenVersion.size() > 32 || s.seenVersion.find_first_not_of("0123456789.") != std::string::npos) s.seenVersion.clear();
-        }
-        else if (key == "getting_started") {
-            row >> s.gettingStarted;
-            if (row.fail()) s.gettingStarted = 0;
-            s.gettingStarted &= 15u;
-        }
-        else if (key == "display_game") {
-            row >> s.displayGame;
-            if (row.fail() || s.displayGame > 4) s.displayGame = 0;
-        }
-        else if (key == "game_preset") {
-            unsigned game = 0;
-            Settings::DisplayPreset p;
-            p.saved = true;
-            row >> game >> p.fps >> p.width >> p.height >> p.windowMode >> p.antialiasing >> p.textureFilter >> p.upscaler >>
-                p.aspect >> p.internalScale >> p.hdTextures >> p.imageEffect >> p.colorCorrection >> p.brightness >> p.vsync >>
-                std::quoted(p.renderer);
-            if (!row.fail() && !row.eof() && (row >> std::ws, !row.eof())) row >> p.highFrameRate;
-            if (!row.fail() && game < s.gamePresets.size()) {
-                // A preset that would not pass the usual checks is dropped instead of breaking the file.
-                Settings check;
-                check.apply_display(p);
-                try { validate_settings(check); s.gamePresets[game] = p; } catch (const std::exception &) {}
+                s.cardAccent = value == 1;
             }
-        }
-        else if (key == "overlay")
-        {
-            row >> s.overlayItems >> s.overlayCorner >> s.overlaySize >> s.overlayBackground >> s.overlaySplits;
-            s.overlayItems |= speedrun::overlay_required;
-        }
-        else if (key == "overlay_custom")
-            row >> s.overlayMargin >> s.overlayShape >> std::quoted(s.overlayTitle) >> std::quoted(s.overlaySplitNames);
-        else if (key == "split_style") {
-            Settings::SplitStyle style;
-            row >> std::quoted(style.run) >> style.index >> std::quoted(style.name) >> std::quoted(style.image) >> std::quoted(style.imageName);
-            s.splitStyles.push_back(std::move(style));
-        }
-        else if (key == "overlay_style") {
-            for (auto &color : s.overlayColors)
-                row >> color;
-            row >> s.overlayDecimals;
-        }
-        else if (key == "online")
-            row >> std::quoted(s.onlineName) >> std::quoted(s.onlineAddress) >> s.onlinePort >> s.onlineDelay;
-        else if (key == "online_room")
-            row >> std::quoted(s.onlineRoom) >> std::quoted(s.onlinePassword) >> s.onlineListed >> std::quoted(s.onlineLobby);
-        else if (key == "online_visibility")
-            row >> s.onlineVisibility;
-        else if (key == "home_friend_scope")
-            row >> s.homeFriendScope;
-        else if (key == "online_filters")
-            row >> s.onlineRoomFilter >> s.onlinePlayerFilter;
-        else if (key == "profile_availability") {
-            std::string id;unsigned availability;row >> std::quoted(id) >> availability;
-            if(!profileAvailability.emplace(id,availability).second)throw std::runtime_error("Duplicate profile availability");
-        }
-        else if (key == "profile_options") {
-            std::string id;unsigned fit;bool notifications;
-            row >> std::quoted(id) >> fit >> notifications;
-            if (!profileOptions.emplace(id,std::make_pair(fit,notifications)).second)
-                throw std::runtime_error("Duplicate profile options");
-        }
-        else if (key == "profile_card") {
-            std::string id;std::array<unsigned,3> card{};row >> std::quoted(id) >> card[0] >> card[1] >> card[2];
-            if(!row || !profileCards.emplace(id,card).second)throw std::runtime_error("Duplicate profile card");
-        }
-        else if (key == "profile_image") {
-            std::array<std::string,3> image;
-            row >> std::quoted(image[0]) >> std::quoted(image[1]) >> std::quoted(image[2]);
-            profileImages.push_back(std::move(image));
-        }
-        else if (key == "profile_style") {
-            Settings::ProfileStyle style;
-            row >> std::quoted(style.id) >> style.accent >> std::quoted(style.initials) >> std::quoted(style.tagline);
-            s.profileStyles.push_back(std::move(style));
-        }
-        else if (key == "online_friend_note") {
-            std::string owner,id,nickname,note;row >> owner >> id >> std::quoted(nickname) >> std::quoted(note);
-            if(!row.fail())friendNotes[owner+' '+id]={clip_utf8(nickname,Settings::friend_nickname_limit),clip_utf8(note,Settings::friend_note_limit)};
-        }
-        else if (key == "online_friend_seen") {
-            std::string owner,id;int64_t seen=0;row >> owner >> id >> seen;
-            if(!row.fail() && seen>0)friendSeen[owner+' '+id]=seen;
-        }
-        else if (key == "profile_mastery") {
-            std::string id;row >> std::quoted(id);
-            auto& counts=profileMastery[id];
-            unsigned fighter=0;uint32_t matches=0;
-            while (row >> fighter >> matches) if (fighter && fighter<=fighter_count && matches) counts[fighter]=matches;
-            row.clear();
-        }
-        else if (key == "profile_more") {
-            std::string id;std::tuple<unsigned,unsigned,uint32_t,int64_t,std::string> more;
-            row >> std::quoted(id) >> std::get<0>(more) >> std::get<1>(more) >> std::get<2>(more) >> std::get<3>(more) >> std::quoted(std::get<4>(more));
-            if(row.fail() || !profileMore.emplace(id,more).second)throw std::runtime_error("Duplicate profile details");
-        }
-        else if (key == "saved_profile_look") {
-            Settings::SavedLook look;
-            row>>std::quoted(look.owner)>>look.slot>>std::quoted(look.name)
-               >>look.style.frame>>look.style.frameColor>>look.style.backdrop>>look.style.accent
-               >>look.style.nameColor>>look.style.nameEffect;
-            if (!row) throw std::runtime_error("Invalid saved profile look");
-            s.savedLooks.push_back(std::move(look));
-        }
-        else if (key=="profile_role_style" || key=="saved_profile_role_style") {
-            std::string owner;
-            unsigned slot=0,frame=0,effect=0;
-            row >> std::quoted(owner);
-            if (key=="saved_profile_role_style") row >> slot;
-            row >> frame >> effect;
-            if (row.fail() || (frame && !frame_role(frame)) ||
-                (effect && (effect<=online::legacy_name_effect_count || effect>online::name_effect_count)))
-                throw std::runtime_error("Invalid role style");
-            if (key=="saved_profile_role_style") savedRoleStyles[{owner,slot}]={frame,effect};
-            else roleStyles[owner]={frame,effect};
-        }
-        else if (key == "profile_look") {
-            std::string id;std::array<unsigned,8> look{};
-            row >> std::quoted(id) >> look[0] >> look[1] >> look[2];
-            if(!row.fail() && (row >> std::ws, !row.eof()))row >> look[3] >> look[4];
-            if(!row.fail() && (row >> std::ws, !row.eof()))row >> look[5] >> look[6];
-            if(!row.fail() && (row >> std::ws, !row.eof()))row >> look[7];
-            if(row.fail() || !profileLooks.emplace(id,look).second)throw std::runtime_error("Duplicate profile look");
-        }
-        else if (key == "online_rival") {
-            Settings::Rival entry;
-            row >> entry.owner >> entry.id >> entry.matches;
-            if (!row.fail() && entry.matches && s.rivals.size() < 2000)
-                s.rivals.push_back(entry);
-        }
-        else if (key == "online_meeting") {
-            Settings::Meeting entry;
-            row >> entry.owner >> entry.id >> entry.at >> entry.ping >> entry.delay >> entry.relayed >> entry.result;
-            if (!row.fail() && entry.result <= 2 && entry.ping < 100000 && entry.delay < 1000 && s.meetings.size() < Settings::meetings_limit)
-                s.meetings.push_back(entry);
-        }
-        else if (key == "online_blocked" || key == "online_recent") {
-            Settings::Friend entry;
-            if (key == "online_recent")
-                row >> entry.owner >> entry.id >> entry.seen >> std::quoted(entry.name);
-            else
+            else if (key == "launcher_wave_custom") {
+                for (auto &value : s.waveCustomSky) {
+                    int32_t read = -1;
+                    row >> read;
+                    value = row.fail() || read < -1 || read > 0xffffff ? -1 : read;
+                }
+            }
+            else if (key == "launcher_wave") {
+                row >> s.waveSky >> s.waveEmblem;
+                if (!row.fail() && (row >> std::ws, !row.eof()))
+                    row >> s.launcherClock >> s.waveRibbons;
+            }
+            else if (key == "home_music_file") {
+                std::string path;
+                row >> std::quoted(path);
+                s.homeMusicFile=std::filesystem::u8path(path);
+            }
+            else if (key == "feature") {
+                std::string name;
+                unsigned value = 0;
+                if (row >> name >> value) {
+                    const auto index = feature_index(name);
+                    if (index < feature_count && value < feature_switches[index].count) s.features[index] = value;
+                }
+            }
+            else if (key == "mod_profile") {
+                mods::ModProfile profile;
+                size_t count = 0;
+                if (!(row >> std::quoted(profile.name) >> count) || count > mods::ModProfile::max_entries ||
+                    s.modProfiles.size() >= mods::ModProfile::max_profiles)
+                    throw std::runtime_error("Invalid mod profile size");
+                for (size_t index = 0; index < count; ++index) {
+                    mods::ModProfile::Entry entry{};
+                    row >> std::quoted(entry.id) >> entry.enabled;
+                    profile.entries.push_back(std::move(entry));
+                }
+                s.modProfiles.push_back(std::move(profile));
+            }
+            else if (key == "wave_ball_stars") {
+                unsigned stars = 0;
+                if (row >> stars && stars >= 1 && stars <= 7)
+                    s.waveBallStars = stars;
+            }
+            else if (key == "wave_template") {
+                unsigned choice = 0;
+                if (row >> choice) s.waveTemplate = unsigned(ui::waveTemplateIndex(choice));
+            }
+            else if (key == "game_cover")
+                row >> std::quoted(s.gameCover);
+            else if (key == "game_tile_cover") {
+                unsigned game=0; std::string file;
+                if (row >> game >> std::quoted(file); row && game<s.gameCovers.size() && speedrun::valid_image_file(file))
+                    s.gameCovers[game]=std::move(file);
+            }
+            else if (key == "retroachievements")
+                row >> std::quoted(s.raUser) >> std::quoted(s.raToken) >> s.raHardcore;
+            else if (key == "achievements_paused")
+                row >> s.achievementsPaused >> s.achievementsPausedAt;
+            else if (key == "home_cursor") {
+                row >> s.homeCategory;
+                for (auto &item : s.homeItems) row >> item;
+                if (!row || s.homeCategory > 5) { s.homeCategory = 0; s.homeItems = {}; }
+                for (auto &item : s.homeItems) if (item > 15) item = 0;
+            }
+            else if (key == "play_time") {
+                row >> s.playSeconds >> s.lastPlayed >> s.sessions;
+                if (s.playSeconds < 0 || s.lastPlayed < 0 || s.sessions < 0) s.playSeconds = s.lastPlayed = s.sessions = 0;
+            }
+            else if (key == "last_game") {
+                unsigned game;
+                if (row >> game && game<s.gameTime.size()) s.lastGame=game;
+            }
+            else if (key == "game_time") {
+                size_t game;
+                Settings::GameTime time;
+                if (row >> game >> time.seconds >> time.lastPlayed >> time.sessions &&
+                    game<s.gameTime.size() && time.seconds>=0 && time.lastPlayed>=0 && time.sessions>=0)
+                    s.gameTime[game]=time;
+            }
+            else if (key == "fps")
+                row >> s.fps;
+            else if (key == "width")
+                row >> s.width;
+            else if (key == "height")
+                row >> s.height;
+            else if (key == "window_mode")
+                row >> s.windowMode;
+            else if (key == "antialiasing")
+                row >> s.antialiasing;
+            else if (key == "texture_filter")
+                row >> s.textureFilter;
+            else if (key == "upscaler")
+                row >> s.upscaler;
+            else if (key == "aspect")
+                row >> s.aspect;
+            else if (key == "internal_scale")
+                row >> s.internalScale;
+            else if (key == "hd_textures")
+                row >> s.hdTextures;
+            else if (key == "music")
+                row >> s.music;
+            else if (key == "vsync")
+                row >> s.vsync;
+            else if (key == "audio")
+                row >> s.audio;
+            else if (key == "cpu_difficulty")
+                row >> s.cpuDifficulty;
+            else if (key == "volume")
+                row >> s.volume;
+            else if (key == "auto_backups") {
+                row >> s.autoBackups;
+                if (row && !row.eof() && (row >> std::ws, !row.eof()))
+                    row >> s.backupInterval;
+            }
+            else if (key == "backup_interval")
+                row >> s.backupInterval;
+            else if (key == "auto_updates")
+                row >> s.autoUpdates;
+            else if (key == "discord_presence")
+                row >> s.discordPresence;
+            else if (key == "discord_launcher_activity")
+                row >> s.discordLauncherActivity;
+            else if (key == "update_channel")
+                row >> s.updateChannel;
+            else if (key == "renderer")
+                row >> std::quoted(s.renderer);
+            else if (key == "launcher_window")
+                row >> s.windowLeft >> s.windowTop >> s.windowWidth >> s.windowHeight >> s.windowMaximized;
+            else if (key == "launcher_look" || key == "launcher_style" || key == "launcher_theme" || key == "launcher_scheme" || key == "launcher_skin") {
+                row >> s.launcherTheme >> s.launcherAccent >> s.startPage >> s.lastPage;
+                if (key == "launcher_look")
+                    s.launcherTheme = legacy_theme(s.launcherTheme);
+                if (key == "launcher_look" || key == "launcher_style")
+                    s.launcherTheme = retired_theme(s.launcherTheme);
+                if (key != "launcher_skin")
+                    s.launcherTheme = picture_theme(s.launcherTheme);
+                if (key != "launcher_scheme" && key != "launcher_skin")
+                    s.launcherAccent = retired_accent(s.launcherAccent);
+            }
+            else if (key == "launcher_colors") {
+                for (unsigned role = 0; role < color_role_count; ++role) {
+                    int32_t value = -1;
+                    if (!(row >> value))
+                        break;
+                    s.launcherColors[role] = value;
+                }
+                row.clear();
+            }
+            else if (key == "launcher_views") {
+                auto &view=s.views;
+                row >> view.players >> view.friends >> view.mods >> view.saves >> view.backupOrder >> view.notifications;
+                if (!row)
+                    throw std::runtime_error("Invalid settings value: " + key);
+                view.players=std::min(view.players,4u);
+                view.friends=std::min(view.friends,1u);
+                view.mods=std::min(view.mods,3u);
+                view.saves=std::min(view.saves,1u);
+                view.backupOrder=std::min(view.backupOrder,2u);
+                view.notifications=std::min(view.notifications,3u);
+            }
+            else if (key == "launcher_pins") {
+                for (unsigned pin=0;row>>pin;) {
+                    if (pin>0 && pin<=65535 && s.launcherPins.size()<Settings::launcher_pin_limit &&
+                        std::find(s.launcherPins.begin(),s.launcherPins.end(),pin)==s.launcherPins.end())
+                        s.launcherPins.push_back(pin);
+                }
+                row.clear();
+            }
+            else if (key == "launcher_tabs") {
+                std::vector<unsigned> values;
+                for (unsigned value = 0; row >> value;)
+                    values.push_back(value);
+                row.clear();
+                while (values.size() >= 2u && values.size() < tab_count + 1u)
+                    values.insert(values.end() - 1, unsigned(values.size() - 1u));
+                if (values.size() != tab_count + 1u)
+                    throw std::runtime_error("Invalid settings value: " + key);
+                std::copy(values.begin(), values.begin() + tab_count, s.tabOrder.begin());
+                s.hiddenTabs = values.back();
+            }
+            else if (key == "controls_keys" || key == "controls_alternate" || key == "controls_pad") {
+                auto &target = key == "controls_keys" ? s.controls.keys : key == "controls_alternate" ? s.controls.alternate : s.controls.pad;
+                for (auto &value : target)
+                    row >> value;
+            }
+            else if (key == "game_controls") {
+                unsigned game=0;
+                input::Bindings preset;
+                row >> game;
+                for (auto* codes:{&preset.keys,&preset.alternate,&preset.pad})
+                    for (auto& value:*codes) row >> value;
+                if (row && game<s.controlPresets.size() && input::valid(preset))
+                    s.controlPresets[game]=preset;
+            }
+            else if (key == "graphics_profile") {
+                unsigned profile = 0;
+                row >> profile;
+                graphicsProfile = profile >= 2u;
+            }
+            else if (key == "launcher_tab_layout") {
+                unsigned layout = 0;
+                row >> layout;
+                tabLayout = layout >= 2u;
+            }
+            else if (key == "speedrun")
+                row >> s.speedrun >> s.permadeath;
+            else if (key == "fps_counter")
+                row >> s.fpsCounter;
+            else if (key == "randomizer")
+                row >> s.randomizer;
+            else if (key == "gameplay")
+                row >> s.gameplay;
+            else if (key == "ps2_load_times")
+                row >> s.ps2LoadTimes;
+            else if (key == "run_ahead")
+                row >> s.runAhead;
+            else if (key == "high_frame_rate")
+                row >> s.highFrameRate;
+            else if (key == "image_effect")
+                row >> s.imageEffect;
+            else if (key == "color_correction")
+                row >> s.colorCorrection;
+            else if (key == "hud_layout")
+                row >> s.hudLayout;
+            else if (key == "brightness")
+                row >> s.brightness;
+            else if (key == "seen_version") {
+                row >> s.seenVersion;
+                if (s.seenVersion.size() > 32 || s.seenVersion.find_first_not_of("0123456789.") != std::string::npos) s.seenVersion.clear();
+            }
+            else if (key == "getting_started") {
+                row >> s.gettingStarted;
+                if (row.fail()) s.gettingStarted = 0;
+                s.gettingStarted &= 15u;
+            }
+            else if (key == "display_game") {
+                row >> s.displayGame;
+                if (row.fail() || s.displayGame > 4) s.displayGame = 0;
+            }
+            else if (key == "game_preset") {
+                unsigned game = 0;
+                Settings::DisplayPreset p;
+                p.saved = true;
+                row >> game >> p.fps >> p.width >> p.height >> p.windowMode >> p.antialiasing >> p.textureFilter >> p.upscaler >>
+                    p.aspect >> p.internalScale >> p.hdTextures >> p.imageEffect >> p.colorCorrection >> p.brightness >> p.vsync >>
+                    std::quoted(p.renderer);
+                if (!row.fail() && !row.eof() && (row >> std::ws, !row.eof())) row >> p.highFrameRate;
+                if (!row.fail() && game < s.gamePresets.size()) {
+                    Settings check;
+                    check.apply_display(p);
+                    try { validate_settings(check); s.gamePresets[game] = p; } catch (const std::exception &) {}
+                }
+            }
+            else if (key == "overlay")
+            {
+                row >> s.overlayItems >> s.overlayCorner >> s.overlaySize >> s.overlayBackground >> s.overlaySplits;
+                s.overlayItems |= speedrun::overlay_required;
+            }
+            else if (key == "overlay_custom")
+                row >> s.overlayMargin >> s.overlayShape >> std::quoted(s.overlayTitle) >> std::quoted(s.overlaySplitNames);
+            else if (key == "split_style") {
+                Settings::SplitStyle style;
+                row >> std::quoted(style.run) >> style.index >> std::quoted(style.name) >> std::quoted(style.image) >> std::quoted(style.imageName);
+                s.splitStyles.push_back(std::move(style));
+            }
+            else if (key == "overlay_style") {
+                for (auto &color : s.overlayColors)
+                    row >> color;
+                row >> s.overlayDecimals;
+            }
+            else if (key == "online")
+                row >> std::quoted(s.onlineName) >> std::quoted(s.onlineAddress) >> s.onlinePort >> s.onlineDelay;
+            else if (key == "online_room")
+                row >> std::quoted(s.onlineRoom) >> std::quoted(s.onlinePassword) >> s.onlineListed >> std::quoted(s.onlineLobby);
+            else if (key == "online_visibility")
+                row >> s.onlineVisibility;
+            else if (key == "home_friend_scope")
+                row >> s.homeFriendScope;
+            else if (key == "online_filters")
+                row >> s.onlineRoomFilter >> s.onlinePlayerFilter;
+            else if (key == "profile_availability") {
+                std::string id;unsigned availability;row >> std::quoted(id) >> availability;
+                if(!profileAvailability.emplace(id,availability).second)throw std::runtime_error("Duplicate profile availability");
+            }
+            else if (key == "profile_options") {
+                std::string id;unsigned fit;bool notifications;
+                row >> std::quoted(id) >> fit >> notifications;
+                if (!profileOptions.emplace(id,std::make_pair(fit,notifications)).second)
+                    throw std::runtime_error("Duplicate profile options");
+            }
+            else if (key == "profile_card") {
+                std::string id;std::array<unsigned,3> card{};row >> std::quoted(id) >> card[0] >> card[1] >> card[2];
+                if(!row || !profileCards.emplace(id,card).second)throw std::runtime_error("Duplicate profile card");
+            }
+            else if (key == "profile_image") {
+                std::array<std::string,3> image;
+                row >> std::quoted(image[0]) >> std::quoted(image[1]) >> std::quoted(image[2]);
+                profileImages.push_back(std::move(image));
+            }
+            else if (key == "profile_style") {
+                Settings::ProfileStyle style;
+                row >> std::quoted(style.id) >> style.accent >> std::quoted(style.initials) >> std::quoted(style.tagline);
+                s.profileStyles.push_back(std::move(style));
+            }
+            else if (key == "online_friend_note") {
+                std::string owner,id,nickname,note;row >> owner >> id >> std::quoted(nickname) >> std::quoted(note);
+                if(!row.fail())friendNotes[owner+' '+id]={clip_utf8(nickname,Settings::friend_nickname_limit),clip_utf8(note,Settings::friend_note_limit)};
+            }
+            else if (key == "online_friend_seen") {
+                std::string owner,id;int64_t seen=0;row >> owner >> id >> seen;
+                if(!row.fail() && seen>0)friendSeen[owner+' '+id]=seen;
+            }
+            else if (key == "profile_mastery") {
+                std::string id;row >> std::quoted(id);
+                auto& counts=profileMastery[id];
+                unsigned fighter=0;uint32_t matches=0;
+                while (row >> fighter >> matches) if (fighter && fighter<=fighter_count && matches) counts[fighter]=matches;
+                row.clear();
+            }
+            else if (key == "profile_more") {
+                std::string id;std::tuple<unsigned,unsigned,uint32_t,int64_t,std::string> more;
+                row >> std::quoted(id) >> std::get<0>(more) >> std::get<1>(more) >> std::get<2>(more) >> std::get<3>(more) >> std::quoted(std::get<4>(more));
+                if(row.fail() || !profileMore.emplace(id,more).second)throw std::runtime_error("Duplicate profile details");
+            }
+            else if (key == "saved_profile_look") {
+                Settings::SavedLook look;
+                row>>std::quoted(look.owner)>>look.slot>>std::quoted(look.name)
+                   >>look.style.frame>>look.style.frameColor>>look.style.backdrop>>look.style.accent
+                   >>look.style.nameColor>>look.style.nameEffect;
+                if (!row) throw std::runtime_error("Invalid saved profile look");
+                s.savedLooks.push_back(std::move(look));
+            }
+            else if (key=="profile_role_style" || key=="saved_profile_role_style") {
+                std::string owner;
+                unsigned slot=0,frame=0,effect=0;
+                row >> std::quoted(owner);
+                if (key=="saved_profile_role_style") row >> slot;
+                row >> frame >> effect;
+                if (row.fail() || (frame && !frame_role(frame)) ||
+                    (effect && (effect<=online::legacy_name_effect_count || effect>online::name_effect_count)))
+                    throw std::runtime_error("Invalid role style");
+                if (key=="saved_profile_role_style") savedRoleStyles[{owner,slot}]={frame,effect};
+                else roleStyles[owner]={frame,effect};
+            }
+            else if (key == "profile_look") {
+                std::string id;std::array<unsigned,8> look{};
+                row >> std::quoted(id) >> look[0] >> look[1] >> look[2];
+                if(!row.fail() && (row >> std::ws, !row.eof()))row >> look[3] >> look[4];
+                if(!row.fail() && (row >> std::ws, !row.eof()))row >> look[5] >> look[6];
+                if(!row.fail() && (row >> std::ws, !row.eof()))row >> look[7];
+                if(row.fail() || !profileLooks.emplace(id,look).second)throw std::runtime_error("Duplicate profile look");
+            }
+            else if (key == "online_rival") {
+                Settings::Rival entry;
+                row >> entry.owner >> entry.id >> entry.matches;
+                if (!row.fail() && entry.matches && s.rivals.size() < 2000)
+                    s.rivals.push_back(entry);
+            }
+            else if (key == "online_meeting") {
+                Settings::Meeting entry;
+                row >> entry.owner >> entry.id >> entry.at >> entry.ping >> entry.delay >> entry.relayed >> entry.result;
+                if (!row.fail() && entry.result <= 2 && entry.ping < 100000 && entry.delay < 1000 && s.meetings.size() < Settings::meetings_limit)
+                    s.meetings.push_back(entry);
+            }
+            else if (key == "online_blocked" || key == "online_recent") {
+                Settings::Friend entry;
+                if (key == "online_recent")
+                    row >> entry.owner >> entry.id >> entry.seen >> std::quoted(entry.name);
+                else
+                    row >> entry.owner >> entry.id >> std::quoted(entry.name);
+                auto& list = key == "online_blocked" ? s.blockedPlayers : s.recentPlayers;
+                if (!row.fail() && list.size() < 2000)
+                    list.push_back(entry);
+            }
+            else if (key == "profile_link") {
+                std::string id,link;row >> std::quoted(id) >> std::quoted(link);
+                if(row.fail() || !profileLinks.emplace(id,link).second)throw std::runtime_error("Duplicate profile link");
+            }
+            else if (key == "profile_effect") {
+                std::string id;unsigned effect=0;row >> std::quoted(id) >> effect;
+                if(row.fail() || !profileEffects.emplace(id,effect).second)throw std::runtime_error("Duplicate profile effect");
+            }
+            else if (key == "profile_friend_requests") {
+                std::string id;unsigned policy=0;
+                row >> std::quoted(id) >> policy;
+                if (row.fail() || !profileRequests.emplace(id,policy).second)
+                    throw std::runtime_error("Invalid friend request policy");
+            }
+            else if (key == "profile_alerts") {
+                std::string id;bool alerts=true;row >> std::quoted(id) >> alerts;
+                if(row.fail() || !profileAlerts.emplace(id,alerts).second)throw std::runtime_error("Duplicate profile alerts");
+            }
+            else if (key == "online_friend") {
+                Settings::Friend entry;
                 row >> entry.owner >> entry.id >> std::quoted(entry.name);
-            auto& list = key == "online_blocked" ? s.blockedPlayers : s.recentPlayers;
-            if (!row.fail() && list.size() < 2000)
-                list.push_back(entry);
-        }
-        else if (key == "profile_link") {
-            std::string id,link;row >> std::quoted(id) >> std::quoted(link);
-            if(row.fail() || !profileLinks.emplace(id,link).second)throw std::runtime_error("Duplicate profile link");
-        }
-        else if (key == "profile_effect") {
-            std::string id;unsigned effect=0;row >> std::quoted(id) >> effect;
-            if(row.fail() || !profileEffects.emplace(id,effect).second)throw std::runtime_error("Duplicate profile effect");
-        }
-        else if (key == "profile_friend_requests") {
-            std::string id;unsigned policy=0;
-            row >> std::quoted(id) >> policy;
-            if (row.fail() || !profileRequests.emplace(id,policy).second)
-                throw std::runtime_error("Invalid friend request policy");
-        }
-        else if (key == "profile_alerts") {
-            std::string id;bool alerts=true;row >> std::quoted(id) >> alerts;
-            if(row.fail() || !profileAlerts.emplace(id,alerts).second)throw std::runtime_error("Duplicate profile alerts");
-        }
-        else if (key == "online_friend") {
-            Settings::Friend entry;
-            row >> entry.owner >> entry.id >> std::quoted(entry.name);
-            if (!row.fail() && s.onlineFriends.size() < 2000)
-                s.onlineFriends.push_back(entry);
-        } else if (key == "online_keys") {
-            s.onlineKeys.clear();
-            std::string rest;
-            std::getline(row, rest);
-            row.clear();
-            std::istringstream keys(rest);
-            std::string value;
-            while (keys >> value)
-                s.onlineKeys.push_back(value);
-            row.setstate(std::ios::eofbit);
-        }
-        else if (key == "online_profiles") {
-            s.onlineProfiles.clear();
-            std::string rest;
-            std::getline(row, rest);
-            row.clear();
-            std::istringstream names(rest);
-            std::string name;
-            while (names >> std::quoted(name))
-                s.onlineProfiles.push_back(name);
-            if (!names.eof())
-                throw std::runtime_error("Invalid settings value: " + key);
-            row.setstate(std::ios::eofbit);
-        }
-        else
-            known = false;
-        if (known) {
-            if (row.fail())
-                throw std::runtime_error("Invalid settings value: " + key);
-            row >> std::ws;
-            if (!row.eof())
-                throw std::runtime_error("Invalid settings row: " + key);
+                if (!row.fail() && s.onlineFriends.size() < 2000)
+                    s.onlineFriends.push_back(entry);
+            } else if (key == "online_keys") {
+                s.onlineKeys.clear();
+                std::string rest;
+                std::getline(row, rest);
+                row.clear();
+                std::istringstream keys(rest);
+                std::string value;
+                while (keys >> value)
+                    s.onlineKeys.push_back(value);
+                row.setstate(std::ios::eofbit);
+            }
+            else if (key == "online_profiles") {
+                s.onlineProfiles.clear();
+                std::string rest;
+                std::getline(row, rest);
+                row.clear();
+                std::istringstream names(rest);
+                std::string name;
+                while (names >> std::quoted(name))
+                    s.onlineProfiles.push_back(name);
+                if (!names.eof())
+                    throw std::runtime_error("Invalid settings value: " + key);
+                row.setstate(std::ios::eofbit);
+            }
+            else
+                known = false;
+            if (known) {
+                if (row.fail())
+                    throw std::runtime_error("Invalid settings value: " + key);
+                row >> std::ws;
+                if (!row.eof())
+                    throw std::runtime_error("Invalid settings row: " + key);
+            }
+            if (salvage) validate_settings(s);
+        } catch (const std::exception &) {
+            if (!salvage) throw;
+            s=std::move(*before);
         }
     }
-    if (!version)
+    if (!version && !salvage)
         throw std::runtime_error("Missing settings version");
     if (!tabLayout) {
         auto &order = s.tabOrder;
@@ -756,7 +789,10 @@ Settings read_settings(const std::filesystem::path &file) {
     }
     std::set<std::string> imageIds;
     for (const auto& image : profileImages) {
-        if(!imageIds.insert(image[0]).second)throw std::runtime_error("Duplicate profile image");
+        if(!imageIds.insert(image[0]).second) {
+            if (salvage) continue;
+            throw std::runtime_error("Duplicate profile image");
+        }
         auto found=std::find_if(s.profileStyles.begin(),s.profileStyles.end(),[&](const auto& style){return style.id==image[0];});
         if(found==s.profileStyles.end()) {
             s.profileStyles.push_back({image[0],{},{},0,{},{}});
@@ -834,7 +870,15 @@ Settings read_settings(const std::filesystem::path &file) {
             if (role->second.first) look.style.frame=role->second.first;
             if (role->second.second) look.style.nameEffect=role->second.second;
         }
-    validate_settings(s);
+    if (salvage) {
+        try {
+            validate_settings(s);
+        } catch (const std::exception &) {
+            s = kept_profiles(s);
+        }
+    } else {
+        validate_settings(s);
+    }
     if (s.hdTextures && s.internalScale == 1)
         s.internalScale = 2;
     if (!graphicsProfile && s.internalScale == 1 && !s.hdTextures)

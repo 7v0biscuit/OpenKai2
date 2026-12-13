@@ -96,16 +96,101 @@ inline HomeMusicTrack load_home_music(const std::filesystem::path &path) {
 
 inline HomeMusicTrack make_home_music() {
     HomeMusicTrack track;
-    constexpr int seconds=8;
-    constexpr double tau=6.283185307179586;
-    const size_t length=track.rate*seconds;
-    track.samples.resize(length);
-    for (size_t i=0;i<length;++i) {
-        const double phase=tau*double(i)/length;
-        const double breath=0.65+0.20*std::sin(phase)+0.15*std::sin(2*phase);
-        const double chord=0.49*std::sin(528*phase)+0.28*std::sin(792*phase)+0.14*std::sin(1056*phase)
-                          +0.09*std::sin(1320*phase);
-        track.samples[i]=int16_t(3800*breath*chord);
+    track.rate=32000;
+    track.channels=2;
+    constexpr double tau=6.283185307179586,pi=3.141592653589793;
+    constexpr int chords=4,notes=5,voices=3;
+    constexpr double span=12.0,fade=4.0;
+    constexpr int voicing[chords][notes]={{50,57,61,64,69},{47,54,57,62,66},{43,50,54,59,64},{45,52,55,59,62}};
+    const double rate=double(track.rate);
+    const size_t frames=size_t(span*chords*rate);
+    std::vector<float> left(frames),right(frames);
+    constexpr size_t tableSize=4096;
+    std::array<float,tableSize+1> pad{},pure{};
+    for (size_t i=0;i<=tableSize;++i) {
+        const double phase=tau*double(i)/double(tableSize);
+        pad[i]=float(std::sin(phase)+.22*std::sin(2*phase)+.07*std::sin(3*phase));
+        pure[i]=float(std::sin(phase));
+    }
+    const auto lookup=[&](const std::array<float,tableSize+1>& table,double cycles) {
+        const double position=(cycles-std::floor(cycles))*double(tableSize);
+        const size_t index=size_t(position);
+        const float part=float(position-double(index));
+        return table[index]+(table[index+1]-table[index])*part;
+    };
+    const auto hz=[](double note){return 440.0*std::pow(2.0,(note-69.0)/12.0);};
+    const auto wrap=[&](double seconds){
+        const double total=double(frames);
+        double index=std::fmod(seconds*rate,total);
+        if (index<0) index+=total;
+        return size_t(index)%frames;
+    };
+    for (int chord=0;chord<chords;++chord) {
+        const double begin=double(chord)*span-fade/2,length=span+fade;
+        const size_t count=size_t(length*rate);
+        const size_t first=wrap(begin);
+        struct Voice { double frequency,offset; float left,right,level; };
+        std::vector<Voice> voiceList;
+        for (int note=0;note<notes;++note)
+            for (int voice=0;voice<voices;++voice) {
+                const double pan=std::clamp(-.45+.9*double(note)/double(notes-1)+.22*double(voice-1),-.8,.8);
+                const double angle=(pan+1.0)*pi/4.0;
+                voiceList.push_back({hz(voicing[chord][note])*(1.0+.0021*double(voice-1)),.13*double(note*voices+voice+chord*7),
+                                     float(std::cos(angle)),float(std::sin(angle)),note==0 ? .1f : .075f});
+            }
+        const double bass=hz(voicing[chord][0]-12);
+        for (size_t i=0;i<count;++i) {
+            const double t=double(i)/rate;
+            const double envelope=t<fade ? .5-.5*std::cos(pi*t/fade) : t>length-fade ? .5-.5*std::cos(pi*(length-t)/fade) : 1.0;
+            float l=0,r=0;
+            for (size_t v=0;v<voiceList.size();++v) {
+                const auto& voice=voiceList[v];
+                const float swell=1.f+.25f*lookup(pure,t*(.07+.013*double(v%notes))+voice.offset);
+                const float value=lookup(pad,voice.frequency*t+voice.offset)*voice.level*swell;
+                l+=value*voice.left;
+                r+=value*voice.right;
+            }
+            const float low=lookup(pure,bass*t)*.16f;
+            const size_t at=(first+i)%frames;
+            left[at]+=float(envelope)*(l+low);
+            right[at]+=float(envelope)*(r+low);
+        }
+    }
+    uint32_t seed=0x2b7e1516u;
+    const auto random=[&]{seed=seed*1664525u+1013904223u;return double(seed>>8)/double(1u<<24);};
+    for (int chord=0;chord<chords;++chord)
+        for (int hit=0;hit<7;++hit) {
+            if (random()<.25) continue;
+            const double when=double(chord)*span+double(hit)*1.7+random()*.5;
+            const int note=voicing[chord][1+int(random()*double(notes-1))]+(random()<.6 ? 12 : 24);
+            const double frequency=hz(note);
+            const double pan=random()*1.2-.6;
+            const float level=float(.05+.035*random());
+            const size_t count=size_t(4.0*rate);
+            const size_t first=wrap(when);
+            for (int echo=0;echo<4;++echo) {
+                const float gain=level*(echo==0 ? 1.f : echo==1 ? .38f : echo==2 ? .18f : .08f);
+                const double side=echo%2 ? -pan : pan;
+                const float toLeft=float(std::cos((side+1.0)*pi/4.0)),toRight=float(std::sin((side+1.0)*pi/4.0));
+                const size_t shift=size_t(double(echo)*.42*rate);
+                for (size_t i=0;i<count;++i) {
+                    const double t=double(i)/rate;
+                    const double attack=std::min(1.0,t/.004);
+                    const double value=attack*std::exp(-t/1.1)*(lookup(pure,frequency*t)+.35*std::exp(-t/.4)*lookup(pure,2.0*frequency*t)+
+                                                               .18*std::exp(-t/.25)*lookup(pure,3.01*frequency*t));
+                    const size_t at=(first+shift+i)%frames;
+                    left[at]+=gain*float(value)*toLeft;
+                    right[at]+=gain*float(value)*toRight;
+                }
+            }
+        }
+    float peak=0;
+    for (size_t i=0;i<frames;++i) peak=std::max({peak,std::abs(left[i]),std::abs(right[i])});
+    const float scale=peak>0 ? .6f*32767.f/peak : 0.f;
+    track.samples.resize(frames*2);
+    for (size_t i=0;i<frames;++i) {
+        track.samples[i*2]=int16_t(std::lround(left[i]*scale));
+        track.samples[i*2+1]=int16_t(std::lround(right[i]*scale));
     }
     return track;
 }

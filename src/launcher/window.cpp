@@ -393,7 +393,6 @@ enum Id {
     WaveSkyDeep, WaveSkyMiddle, WaveSkyHighlight, WaveSkyPreset, FriendNickname, FriendNote, FriendNoteSave, FriendNoteClear, CopyInviteCode, SaveBugReport,
     OpenScreenshots, ScreenshotOpen, ScreenshotReveal, ScreenshotCopy, ScreenshotFolder, ShareMatchCard,
     FeatureSwitchFirst = 3100,
-    // Ids after the feature switch block, so the two ranges never meet.
     OpenGettingStarted = 3200, StartStep1, StartStep2, StartStep3, StartStep4, StartStep5, HideGettingStarted,
     MarkMatchWon, MarkMatchLost, OpenTournament, TournamentNames, TournamentStart, TournamentShuffle, TournamentClear,
     OpenSettingsHistory, HistoryOpenSetting, HistoryShowAll, HistoryClear,
@@ -536,8 +535,6 @@ bool contour(HDC dc, RECT r, Distance distance, COLORREF face, COLORREF outline,
         }
     return true;
 }
-// Rounds the corners of a square picture: keeps what was under each corner of `r` before `draw` ran and
-// brings it back outside a smooth arc of `radius` afterwards. Works on the launcher's own drawing surfaces.
 template<class Draw>
 void roundedPicture(HDC dc,RECT r,int radius,bool top,bool bottom,Draw draw) {
     const auto& list=surfaces();
@@ -589,10 +586,6 @@ void sampledVector(HDC dc,RECT area,Draw draw) {
     }
     resolveSamples(dc,area,source,samples);
 }
-// Windows draws GDI+ shapes on a window with anti-aliasing. Wine (and so Proton and Steam Deck) draws
-// them with hard stair-stepped edges, which turns circles into octagons and pills into lozenges.
-// Soft navigation sounds in the style of a console menu, made at start-up from sine tones, so the launcher
-// ships no sound files. Each is a short mono 16-bit WAV kept in memory.
 class MenuSounds {
 public:
     enum Kind { move, category, confirm, back, startup, count };
@@ -620,7 +613,6 @@ private:
             const size_t first = size_t(tone.start * rate), length = size_t(tone.length * rate);
             for (size_t i = 0; i < length && first + i < frames; ++i) {
                 const double t = double(i) / rate;
-                // A 2 ms rise and an exponential fall keep each tone free of clicks.
                 const double envelope = std::min(1.0, t / 0.002) * std::exp(-5.5 * t / tone.length);
                 mix[first + i] += std::sin(2 * 3.14159265358979 * tone.hz * t) * envelope;
             }
@@ -640,12 +632,25 @@ public:
     ~HomeMusicPlayback() {stop();}
 
     void stop() {
-        if (!device) return;
-        waveOutReset(device);
-        if (header.dwFlags&WHDR_PREPARED) waveOutUnprepareHeader(device,&header,sizeof(header));
-        waveOutClose(device);
-        device=nullptr;
-        header={};
+        if (worker.joinable()) {
+            quit=true;
+            SetEvent(wake);
+            worker.join();
+        }
+        if (device) {
+            waveOutReset(device);
+            for (auto &header:headers)
+                if (header.dwFlags&WHDR_PREPARED) waveOutUnprepareHeader(device,&header,sizeof(header));
+            waveOutClose(device);
+            device=nullptr;
+        }
+        if (wake) {
+            CloseHandle(wake);
+            wake=nullptr;
+        }
+        headers={};
+        quit=false;
+        paused=false;
     }
 
     void prepare(HomeMusicTrack track) {
@@ -662,47 +667,107 @@ public:
 
     bool start(bool loop) {
         stop();
-        if (samples.empty() || waveOutOpen(&device,WAVE_MAPPER,&format,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR) {
+        const size_t channels=std::max<size_t>(1,format.nChannels);
+        if (samples.size()<channels) return false;
+        wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+        if (!wake || waveOutOpen(&device,WAVE_MAPPER,&format,reinterpret_cast<DWORD_PTR>(wake),0,CALLBACK_EVENT)!=MMSYSERR_NOERROR) {
             device=nullptr;
-            return false;
-        }
-        header.lpData=reinterpret_cast<char*>(samples.data());
-        const size_t length=loop ? samples.size() : std::min(samples.size(),size_t(format.nSamplesPerSec)*format.nChannels*3);
-        header.dwBufferLength=DWORD(length*sizeof(int16_t));
-        if (waveOutPrepareHeader(device,&header,sizeof(header))!=MMSYSERR_NOERROR) {
             stop();
             return false;
         }
-        if (loop) {
-            header.dwFlags|=WHDR_BEGINLOOP|WHDR_ENDLOOP;
-            header.dwLoops=0xffffffffu;
+        const size_t total=samples.size()/channels;
+        const size_t chunk=std::max<size_t>(256,format.nSamplesPerSec/40);
+        for (size_t i=0;i<headers.size();++i) {
+            blocks[i].assign(chunk*channels,0);
+            headers[i]={};
+            headers[i].lpData=reinterpret_cast<char*>(blocks[i].data());
+            headers[i].dwBufferLength=DWORD(blocks[i].size()*sizeof(int16_t));
+            if (waveOutPrepareHeader(device,&headers[i],sizeof(headers[i]))!=MMSYSERR_NOERROR) {
+                stop();
+                return false;
+            }
         }
-        if (waveOutWrite(device,&header,sizeof(header))!=MMSYSERR_NOERROR) {
-            stop();
-            return false;
-        }
+        looping=loop;
+        frames=loop ? total : std::min(total,size_t(format.nSamplesPerSec)*3);
+        position=0;
+        level=0.f;
+        target=volume.load();
+        worker=std::thread([this] {run();});
         return true;
     }
+
+    void hold(bool held) {
+        if (!device || paused==held) return;
+        paused=held;
+        target=held ? 0.f : volume.load();
+        SetEvent(wake);
+    }
+
+    void setVolume(float value) {
+        volume=std::clamp(value,0.f,1.f);
+        if (device && !paused) {
+            target=volume.load();
+            SetEvent(wake);
+        }
+    }
+
+    bool open() const {return device!=nullptr;}
 private:
+    bool fill(WAVEHDR &header,std::vector<int16_t> &block) {
+        const size_t channels=std::max<size_t>(1,format.nChannels);
+        const float goal=target.load();
+        if (level<=0.f && goal<=0.f) return false;
+        if (!looping && position>=frames) return false;
+        const float rate=float(format.nSamplesPerSec);
+        const float step=std::max(volume.load(),.02f)/(rate*.2f);
+        const float tail=rate*.25f;
+        const size_t count=block.size()/channels;
+        for (size_t frame=0;frame<count;++frame) {
+            level=level<goal ? std::min(goal,level+step) : std::max(goal,level-step);
+            float gain=level;
+            if (!looping) gain*=position<frames ? std::min(1.f,float(frames-position)/tail) : 0.f;
+            for (size_t c=0;c<channels;++c) {
+                const float value=position<frames ? float(samples[position*channels+c])*gain : 0.f;
+                block[frame*channels+c]=int16_t(std::clamp(std::lround(value),-32768l,32767l));
+            }
+            if (position<frames && ++position>=frames && looping) position=0;
+        }
+        header.dwFlags&=~WHDR_DONE;
+        return waveOutWrite(device,&header,sizeof(header))==MMSYSERR_NOERROR;
+    }
+
+    void run() {
+        while (!quit) {
+            bool queued=false;
+            for (size_t i=0;i<headers.size();++i) {
+                if (headers[i].dwFlags&WHDR_INQUEUE) {queued=true;continue;}
+                if (fill(headers[i],blocks[i])) queued=true;
+            }
+            WaitForSingleObject(wake,queued ? 40 : INFINITE);
+        }
+    }
+
     HWAVEOUT device{};
+    HANDLE wake{};
     WAVEFORMATEX format{};
-    WAVEHDR header{};
+    std::array<WAVEHDR,5> headers{};
+    std::array<std::vector<int16_t>,5> blocks;
     std::vector<int16_t> samples;
+    std::thread worker;
+    std::atomic<bool> quit{false};
+    std::atomic<float> target{0.f},volume{.25f};
+    float level=0.f;
+    size_t frames=0,position=0;
+    bool looping=false,paused=false;
 };
 
 bool hardEdgedGdiplus() {
     static const bool wine=GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"wine_get_version")!=nullptr;
     return wine;
 }
-// Smooth GDI+ drawing for small shapes. On Windows this draws straight to `dc` as before. Where GDI+
-// edges come out hard, it draws larger and averages down instead, so circles and rounded edges stay smooth.
-// Anything drawn through `g()` has landed on `dc` once this goes out of scope.
 struct SmoothArt {
     HDC dc;RECT area;int samples=1;
     std::optional<Gdiplus::Bitmap> source;std::optional<Gdiplus::Graphics> graphics;
-    // `centred` keeps GDI+'s default pixel grid (whole numbers at pixel centres) for callers written for it;
-    // otherwise the high quality grid of smoothDrawing is used.
-    // `always` supersamples on Windows too, for detailed art whose thin lines need more than GDI+ edge smoothing.
     SmoothArt(HDC into,RECT r,bool centred,int pad=2,int fixedSamples=0,bool always=false):dc(into),area{r.left-pad,r.top-pad,r.right+pad,r.bottom+pad} {
         const int width=std::max(1L,area.right-area.left),height=std::max(1L,area.bottom-area.top);
         const auto direct=[&]{graphics.emplace(dc);
@@ -721,20 +786,29 @@ struct SmoothArt {
     Gdiplus::Graphics& g(){return *graphics;}
     ~SmoothArt(){graphics.reset();if(source && area.right>area.left && area.bottom>area.top)resolveSamples(dc,area,*source,samples);}
 };
-void resolveSamples(HDC dc,RECT area,Gdiplus::Bitmap& source,int samples) {
-    const int width=area.right-area.left,height=area.bottom-area.top;
-    if(width<=0 || height<=0)return;
+std::vector<unsigned char> averageSamples(Gdiplus::Bitmap& source,int width,int height,int samples) {
+    std::vector<unsigned char> pixels;
+    if(width<=0 || height<=0)return pixels;
     Gdiplus::Rect bounds(0,0,width*samples,height*samples);Gdiplus::BitmapData data{};
-    if(source.LockBits(&bounds,Gdiplus::ImageLockModeRead,PixelFormat32bppPARGB,&data)!=Gdiplus::Ok)return;
-    std::vector<unsigned char> pixels(size_t(width)*height*4);
-    for(int y=0;y<height;++y)for(int x=0;x<width;++x)for(int c=0;c<4;++c) {
-        unsigned sum=0;
-        for(int sy=0;sy<samples;++sy)for(int sx=0;sx<samples;++sx)
-            sum+=static_cast<const unsigned char*>(data.Scan0)[(y*samples+sy)*data.Stride+(x*samples+sx)*4+c];
-        const unsigned count=unsigned(samples*samples);
-        pixels[(size_t(y)*width+x)*4+c]=static_cast<unsigned char>((sum+count/2)/count);
+    if(source.LockBits(&bounds,Gdiplus::ImageLockModeRead,PixelFormat32bppPARGB,&data)!=Gdiplus::Ok)return pixels;
+    pixels.resize(size_t(width)*height*4);
+    const unsigned count=unsigned(samples*samples);
+    const auto* scan=static_cast<const unsigned char*>(data.Scan0);
+    for(int y=0;y<height;++y)for(int x=0;x<width;++x) {
+        unsigned sum[4]{};
+        for(int sy=0;sy<samples;++sy) {
+            const unsigned char* row=scan+ptrdiff_t(y*samples+sy)*data.Stride+ptrdiff_t(x*samples)*4;
+            for(int sx=0;sx<samples;++sx)for(int c=0;c<4;++c)sum[c]+=row[sx*4+c];
+        }
+        for(int c=0;c<4;++c)pixels[(size_t(y)*width+x)*4+c]=static_cast<unsigned char>((sum[c]+count/2)/count);
     }
     source.UnlockBits(&data);
+    return pixels;
+}
+void resolveSamples(HDC dc,RECT area,Gdiplus::Bitmap& source,int samples) {
+    const int width=area.right-area.left,height=area.bottom-area.top;
+    auto pixels=averageSamples(source,width,height,samples);
+    if(pixels.empty())return;
     Gdiplus::Bitmap result(width,height,width*4,PixelFormat32bppPARGB,pixels.data());
     Gdiplus::Graphics target(dc);
     target.DrawImage(&result,area.left,area.top,width,height);
@@ -1084,8 +1158,6 @@ LRESULT CALLBACK save_list_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK list_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK player_card_procedure(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK friends_procedure(HWND, UINT, WPARAM, LPARAM);
-// Friends window layout, shared by sizing and painting. Wide windows get a detail column on the
-// right; narrow ones keep the friend actions in a glass strip under the list.
 struct FriendsGeometry {
     RECT header{},search{},edit{},clear{},paste{},filter{},all{},available{},find{},add{},box{},list{},detail{},strip{},footer{};
     RECT keys[4]{};
@@ -1190,11 +1262,9 @@ struct Window {
     std::map<int,double> hoverLevels;
     ULONGLONG hoverTick = 0;
     int headerToolsLeft = 0;
-    // A setting's value slides in from the side it was stepped toward; previous holds the value sliding out.
     struct ValueSlide {LRESULT shown=-1;int direction=0;ULONGLONG start=0;std::wstring previous,current;};
     std::map<HWND,ValueSlide> valueSlides;
     static constexpr double valueSlideTime=210.0;
-    // Where the highlight of each tab row sits, in tab positions, so it can glide from one tab to the next.
     std::array<double,2> tabSlide{-1.0,-1.0};
     void startHover() {
         if (!hwnd) return;
@@ -1397,7 +1467,6 @@ struct Window {
         const auto found=std::find(onlineDestinations.begin(),onlineDestinations.end(),page);
         return found==onlineDestinations.end() ? 0 : int(found-onlineDestinations.begin());
     }
-    // Tab rows whose highlight glides: 0 is the Network page tabs, 1 the Settings page tabs.
     static std::vector<int> tabGroup(int group) {
         std::vector<int> ids;
         if (group==0) ids.assign(onlineTabs.begin(),onlineTabs.end());
@@ -1412,7 +1481,6 @@ struct Window {
         const auto found=std::find(settingsDestinations.begin(),settingsDestinations.end(),page);
         return found==settingsDestinations.end() ? -1 : int(found-settingsDestinations.begin());
     }
-    // How much of the gliding highlight covers tab index, and where its underline crosses that tab (0..1 across it).
     struct TabLight {double lit=0;float lineFrom=0,lineTo=0;};
     TabLight tabLight(int group,int index) {
         const int target=tabTarget(group);
@@ -2071,7 +2139,6 @@ struct Window {
     }
     void frameLoop() {
         using Clock=std::chrono::steady_clock;
-        // The high-resolution timer is available on recent Windows builds.
         constexpr DWORD highResolution=0x00000002;
         HANDLE timer=CreateWaitableTimerExW(nullptr,nullptr,highResolution,TIMER_MODIFY_STATE|SYNCHRONIZE);
         const auto active=[this]{return guideFrameRate || (!framePaused && (frameTasks || glideActive));};
@@ -2631,9 +2698,7 @@ struct Window {
     bool continueShown() const {return settings.feature("continue_tile")==0 && settings.lastPlayed>0;}
     MenuSounds menuSounds;
     void menuSound(MenuSounds::Kind kind) const {if (settings.feature("menu_sounds")==0) menuSounds.play(kind);}
-    // How strongly each game's own colour washes the home sky, indexed from PlayBudokai2.
     std::array<double,5> gameWash{};
-    // The game selected on the home screen (counted from PlayBudokai2), or -1.
     int washedGame() const {
         if (page!=wavePage || signingIn || settings.feature("game_backdrops")!=0 || waveCategories.empty()) return -1;
         const auto& category=waveCategories[size_t(std::clamp(waveCategory,0,int(waveCategories.size())-1))];
@@ -2643,11 +2708,7 @@ struct Window {
             gameplayPlayIds[settings.continue_game()] : category.items[size_t(index)].action;
         return action>=PlayBudokai2 && action<=PlayBudokai3Original ? action-PlayBudokai2 : -1;
     }
-    // Turns the sky toward the selected game's colour, the way the XMB changes its background colour:
-    // the hue shifts most at the top and less toward the bottom.
     void paintGameWash(uint32_t* pixels,int stride,int width,int height) const {
-        // Hue turns from the blue sky, counted from PlayBudokai2: Budokai 2 keeps the XMB blue, 2.5 violet,
-        // 1 sunset orange, 1.5 teal, 3 crimson.
         static constexpr double turns[]={0.0,-48.0,-165.0,40.0,-125.0};
         double total=0,turn=0;
         for (size_t i=0;i<gameWash.size();++i) {total+=gameWash[i];turn+=turns[i]*gameWash[i];}
@@ -2656,7 +2717,6 @@ struct Window {
         const double strength=std::min(1.0,total);
         if (std::fabs(turn)<0.5) return;
         const double c=std::cos(turn*3.14159265358979/180.0),sn=std::sin(turn*3.14159265358979/180.0);
-        // Hue rotation that keeps brightness.
         const double rot[9]={
             .299+.701*c+.168*sn, .587-.587*c+.330*sn, .114-.114*c-.497*sn,
             .299-.299*c-.328*sn, .587+.413*c+.035*sn, .114-.114*c+.292*sn,
@@ -2669,7 +2729,6 @@ struct Window {
             for (int x=0;x<width;++x) {
                 const uint32_t v=line[x];
                 const double pr=v>>16&255,pg=v>>8&255,pb=v&255;
-                // Only the blue sky turns: the Dragon Ball's red stars and warm light keep their colour.
                 const double a=row*std::clamp((pb-pr+12.0)/40.0,0.0,1.0);
                 if (a<=0.002) continue;
                 const double nr=rot[0]*pr+rot[1]*pg+rot[2]*pb,ng=rot[3]*pr+rot[4]*pg+rot[5]*pb,nb=rot[6]*pr+rot[7]*pg+rot[8]*pb;
@@ -2744,12 +2803,10 @@ struct Window {
     int waveCategory=0;
     std::array<int,tab_count> waveItem{};
     double waveCategoryAt=0.0,waveEnter=0.0;
-    // The card the home shows for a while after a game closes: what that session came to.
     struct SessionRecap { unsigned game=0; int64_t played=0; unsigned wins=0,trophies=0,battles=0,xp=0,streak=0; ULONGLONG shown=0; };
     std::optional<SessionRecap> sessionRecap;
     static constexpr ULONGLONG sessionRecapLife=16000;
     bool startupWave=false;
-    // Coldboot clock: 0 to 1 over the whole intro, so the wordmark, the sweep and the menu reveal share one timeline.
     double startupAt=1.0;
     static constexpr double startupSeconds=2.4;
     void beginStartupWave() {
@@ -2880,12 +2937,12 @@ struct Window {
             const std::wstring label=add ? std::wstring(users.empty() ? L"Create profile" : L"New profile") : users[size_t(i)].name;
             const int labelTop=unscale(int(row+size/2))+12;
             const int labelX=unscale(int(cx))-110;
-            if (add) text(dc,label,labelX,labelTop,220,26,focus>0.5 ? fonts.heading : fonts.item,fade(RGB(244,236,220),alpha),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            else nameText(dc,label,labelX,labelTop,220,26,focus>0.5 ? fonts.heading : fonts.item,fade(RGB(244,236,220),alpha),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,users[size_t(i)].id);
+            if (add) text(dc,label,labelX,labelTop,220,38,focus>0.5 ? fonts.heading : fonts.item,fade(RGB(244,236,220),alpha),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            else nameText(dc,label,labelX,labelTop,220,38,focus>0.5 ? fonts.heading : fonts.item,fade(RGB(244,236,220),alpha),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,users[size_t(i)].id);
             if (i==signInChoice) {
                 const std::wstring detail=add ? std::wstring(users.empty() ? L"Takes under a minute" : L"Add someone else") :
                     utf8(users[size_t(i)].name)==settings.onlineName ? std::wstring(L"Last signed in") : std::wstring(L"Press Enter to sign in");
-                text(dc,detail,labelX,labelTop+28,220,20,fonts.caption,fade(RGB(214,204,186),enter),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                text(dc,detail,labelX,labelTop+36,220,20,fonts.caption,fade(RGB(214,204,186),enter),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             }
         }
         const bool compact=logicalWidth<1120;
@@ -3177,7 +3234,7 @@ struct Window {
         if(page==achievementsPage)(pageDirty=true),InvalidateRect(hwnd,nullptr,FALSE);
     }
     ULONGLONG pageEnterAt=0,transitionAt=0;
-    bool controlsSawTransition=false; // glass controls blitted a mid-transition frame behind them
+    bool controlsSawTransition=false;
     int shownPage=-1,transitionDirection=1;
     bool navigatingBack=false;
     std::vector<uint32_t> transitionPixels;
@@ -3329,7 +3386,6 @@ struct Window {
         approach(signInAt,signInChoice);
         for (size_t i=0;i<waveItem.size();++i) approach(waveItemAt[i],waveItem[i]);
         {
-            // The sky's colour change is slower than the cursor, like the XMB's own fades.
             const int game=washedGame();
             const double slow=1.0-std::exp(-dt*6.0);
             for (size_t i=0;i<gameWash.size();++i) {
@@ -3339,7 +3395,6 @@ struct Window {
             }
         }
         if (startupWave) {
-            // The wordmark has the screen first; the menu rises in once it starts to fade.
             startupAt=std::min(1.0,startupAt+dt/startupSeconds);
             waveEnter=std::clamp((startupAt-0.42)/0.5,0.0,1.0);
             if (startupAt>=1.0) {startupWave=false;waveEnter=1.0;}
@@ -3406,6 +3461,11 @@ struct Window {
         return nullptr;
     }
     void waveClick(int x,int y) {
+        if (activeProfile() && !startupWave) {
+            RECT client{};GetClientRect(hwnd,&client);
+            const int rightEdge=unscale(client.right)-48,ux=unscale(x),uy=unscale(y);
+            if (ux>=rightEdge-240 && ux<=rightEdge+4 && uy>=60 && uy<=96) {openProfile(profilePage);return;}
+        }
         const auto* hit=waveHit({x,y});
         if (!hit) return;
         const bool alternate=launcherLayout()!=nullptr;
@@ -3436,7 +3496,6 @@ struct Window {
         const auto shadow=layoutColor(banner.shadow),cloud=layoutColor(banner.cloud),light=layoutColor(banner.bright);
         return std::array<COLORREF,3>{shadow,mix(shadow,cloud,115),mix(cloud,light,50)};
     }
-    // The wave editor's own colours replace the chosen sky one stop at a time.
     std::array<COLORREF,3> waveSkyColors() const {
         auto sky=presetSkyColors();
         for (size_t i=0;i<sky.size();++i)
@@ -3499,14 +3558,10 @@ struct Window {
         }
         paintWaveBall(graphics,width,height,shift);
     }
-    // `shift` moves the orb up by the page header height, so pages drawn below the header show it
-    // exactly where the home screen does instead of sinking it under the footer.
     void paintWaveBall(Gdiplus::Graphics& graphics,int width,int height,int shift=0) {
         if(!settings.waveEmblem)return;
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         int edges=1;
-        // The whole orb stays inside the window and above the footer with a small margin, so its rim
-        // always closes as a full circle and no bar cuts it off.
         const double floor=std::max(height*0.5,double(height-p(dockReserve())));
         const double ballR=std::min(width,int(floor))*0.27,margin=std::max<double>(p(18),ballR*0.10);
         const double ballX=std::min(width*0.84,width-margin-ballR),ballY=std::min(height*0.80,floor-margin-ballR)-shift;
@@ -3534,7 +3589,6 @@ struct Window {
             const double sr=ballR*(stars>=5 ? 0.105 : 0.12);
             Gdiplus::PointF points[10];
             for(int k=0;k<10;++k){const double angle=-1.5708+k*0.6283,r=k%2 ? sr*0.42 : sr;points[k]={Gdiplus::REAL(sx+std::cos(angle)*r),Gdiplus::REAL(sy+std::sin(angle)*r)};}
-            // Stars sit inside the glass: a faint glow behind each one and a face lit from above.
             Gdiplus::GraphicsPath halo;
             halo.AddEllipse(Gdiplus::REAL(sx-sr*1.7),Gdiplus::REAL(sy-sr*1.7),Gdiplus::REAL(sr*3.4),Gdiplus::REAL(sr*3.4));
             Gdiplus::PathGradientBrush haloFill(&halo);
@@ -3550,8 +3604,6 @@ struct Window {
             graphics.DrawPolygon(&starRim,points,10);
         }
         {
-            // Glass rim lit at the upper left, and light gathering along the lower edge as in the XMB orbs.
-            // Each arc fades in and out along its length, so it reads as light on the glass, not a break in the rim.
             const Gdiplus::REAL inset=Gdiplus::REAL(std::max(2,p(3)));
             const auto taper=[&](Gdiplus::REAL pad,float start,float sweep,BYTE peak,BYTE r,BYTE gr,BYTE b,float widthPx){
                 constexpr int steps=64;
@@ -3574,8 +3626,6 @@ struct Window {
         shineFill.SetSurroundColors(&shineEdge,&edges);
         graphics.FillPath(&shineFill,&shine);
     }
-    // A shortcut written as "Ctrl + Shift + K" or "Page Up / Page Down", drawn as glass keycaps with faint joiners.
-    // Logical coordinates; returns the width used.
     int keyCaps(HDC dc,int left,int top,int height,int maximum,const std::wstring& combo) {
         struct Piece {std::wstring textValue;bool key;int width;};
         std::vector<Piece> pieces;
@@ -3641,7 +3691,6 @@ struct Window {
         {
         SmoothArt art(dc,{p(x+10),p(top-5),p(right+12),p(top+27)},true);auto& g=art.g();
         {
-            // A soft XMB glass plate keeps the hints readable over the bright horizon.
             const float px=float(p(x+22-12)),py=float(p(top-5)),pw=float(p(right+12))-px,ph=float(p(32)),pr=ph/2.f;
             Gdiplus::GraphicsPath plate;plate.AddArc(px,py,pr*2,pr*2,90,180);plate.AddArc(px+pw-pr*2,py,pr*2,pr*2,270,180);plate.CloseFigure();
             Gdiplus::SolidBrush shade(Gdiplus::Color(BYTE(int(a)*64/255),12,22,58));g.FillPath(&shade,&plate);
@@ -3719,8 +3768,6 @@ struct Window {
             return Color(BYTE(std::clamp(alpha*strength,0.0,255.0)),GetRValue(accent),GetGValue(accent),GetBValue(accent));
         };
         if (!angled) {
-            // XMB selection: a lit band that eases in at the left and fades toward the right, with a
-            // glassy upper sheen and fine rims that bloom slightly into the sky.
             const float line=float(std::max(1,p(1)));
             const auto band=[&](LinearGradientBrush& brush,const int (&alpha)[4]) {
                 Color stops[]{tone(alpha[0]),tone(alpha[1]),tone(alpha[2]),tone(alpha[3])};
@@ -3752,7 +3799,6 @@ struct Window {
             g.FillRectangle(&rim,x,y,w,line);
             g.FillRectangle(&rim,x,y+h-line,w,line);
             if (animateAmbient() && strength>.5) {
-                // A slow band of light drifts across the selection now and then, like light on the XMB glass.
                 const double cycle=std::fmod(waveSeconds()*.42,2.4);
                 if (cycle<1.4) {
                     const float centre=x+w*float(cycle/1.4)*1.2f-w*.1f,half=std::max(float(p(46)),w*.09f);
@@ -3955,7 +4001,6 @@ struct Window {
         keyHints(dc,right,height-31,{{L"Enter",L"Open"},{L"Ctrl+K",L"Find"}},1.0);
         paintGamePeek(dc,right,height-42);
     }
-    // Which seasonal touch today has, if any. Shared by the sky and the greeting under the brand.
     enum class Season { none, snow, fireworks, embers, petals, fireflies };
     static Season seasonToday(const SYSTEMTIME& today) {
         if ((today.wMonth==1 && today.wDay==1) || (today.wMonth==10 && today.wDay==20)) return Season::fireworks;
@@ -3973,7 +4018,6 @@ struct Window {
         if (today.wMonth==10 && today.wDay==20) return L"Happy birthday, OpenKai2";
         return {};
     }
-    // Seasonal touches drawn as soft points of light, in keeping with the XMB sky.
     void paintSeasonalSky(HDC dc,int width,int height,double elapsed) {
         SYSTEMTIME today{};
         GetLocalTime(&today);
@@ -3988,7 +4032,6 @@ struct Window {
             SolidBrush core(Color(alpha,red,green,blue));art.FillEllipse(&core,x-r,y-r,r*2,r*2);
         };
         if (season==Season::snow) for (int i=0;i<44;++i) {
-            // Three depths: far flakes are small and slow, near ones larger, brighter and quicker.
             const int depth=i%3;
             const double speed=.010+.006*depth;
             const float x=float(width*(.03+.94*unit(i,53,97))+std::sin(elapsed*(.4+.15*depth)+i)*p(6+4*depth));
@@ -4027,15 +4070,12 @@ struct Window {
             for (int i=0;i<16;++i) {
                 const double angle=i*3.14159265/8.0;
                 const float dx=radius*float(std::cos(angle)),dy=radius*float(std::sin(angle));
-                // A short trail behind each spark, fading toward the centre.
                 Pen trail(Color(BYTE(alpha/3),red,218,blue),float(p(1)));
                 art.DrawLine(&trail,x+dx*.72f,y+dy*.72f,x+dx,y+dy);
                 glowDot(x+dx,y+dy,float(p(1))*1.4f,alpha,red,218,blue);
             }
         }
     }
-    // Coldboot intro: a wordmark blooms out of the sky, a band of light sweeps under it,
-    // then both fade while the menu rises in. Any button skips it.
     template<class Fade>
     void paintColdboot(HDC dc,int width,int height,COLORREF accent,const Fade& fade) {
         const double t=startupAt;
@@ -4043,11 +4083,9 @@ struct Window {
         const double show=smooth(0.0,0.22,t)*(1.0-smooth(0.42,0.66,t));
         if (show<0.01) return;
         const int cx=width/2,cy=int(height*0.40);
-        // Soft bloom behind the wordmark, opening as it appears.
         const int bloom=int(p(70)+p(90)*smooth(0.0,0.4,t));
         buffer.frame.halo({LONG(cx-p(120)),LONG(cy),LONG(cx+p(120)),LONG(cy+1)},0,bloom,accent,int(60*show));
         buffer.frame.halo({LONG(cx),LONG(cy),LONG(cx+1),LONG(cy+1)},0,bloom/2,RGB(255,248,232),int(46*show));
-        // The wordmark lifts a little as it settles.
         const int lift=int(p(10)*(1.0-smooth(0.0,0.3,t)));
         HFONT mark=fonts.cardFace(p(72));
         const std::wstring word=L"OpenKai2";
@@ -4057,7 +4095,6 @@ struct Window {
         RECT area{cx-extent.cx/2-p(8),cy-extent.cy/2-p(18)+lift,cx+extent.cx/2+p(8),cy+extent.cy/2-p(18)+lift};
         DrawTextW(dc,word.c_str(),-1,&area,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
         SelectObject(dc,previous);
-        // A thin line of light that opens from the centre, with a bright point sweeping along it.
         const double open=smooth(0.08,0.36,t);
         const int half=int((extent.cx/2+p(40))*open),lineY=area.bottom+p(6);
         if (half>p(2)) {
@@ -4101,7 +4138,6 @@ struct Window {
             paintGalaxy(galaxyFrame.data(),width,width,height,now,false);
             galaxyPaintAt=tick;
         } else if (moving && tick-galaxyPaintAt>=16) {
-            // Expensive background blends run separately from navigation and particles.
             stepHomeGalaxy(kind,width,height,now);
             galaxyPaintAt=tick;
         }
@@ -4204,7 +4240,6 @@ struct Window {
                 const int hitRadius=std::min(int(g.itemGap/2)-1,tile/2+3);
                 waveHits.push_back({{rowLeft,LONG(cy-hitRadius),rowRight,LONG(cy+hitRadius)},shown,j});
             }
-            // Ease between adjacent rows without dropping the highlight at the midpoint.
             const double highlight=focus*focus*(3.0-2.0*focus)*columnAlpha;
             if (highlight>0.01 && selection.right>selection.left)
                 paintWaveSelection(dc,false,selection,accent,highlight);
@@ -4241,7 +4276,6 @@ struct Window {
         }
         text(dc,message,error ? 48 : 64,statusTop,logicalWidth-(compact ? 96 : 748),20,fonts.caption,error ? RGB(255,150,138) : fadeAt(RGB(220,228,246),enter,p(120),p(statusTop+10)),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
-    // A glass card with what the last session came to, rising in after the game closes and fading out on its own.
     void paintSessionRecap(HDC dc,int right,int bottom,COLORREF accent) {
         if (!sessionRecap) return;
         const ULONGLONG age=motionTicks()-sessionRecap->shown;
@@ -4262,7 +4296,6 @@ struct Window {
         const int width=std::min(440,right-48),height=118,left=right-width,lift=int(14.0*(1.0-in));
         const int top=bottom-height+lift;
         {
-            // A dark settle under the glass keeps the figures readable over the brightest part of the sky.
             SmoothArt art(dc,pixels({left,top,width,height}),false);auto& g=art.g();
             Gdiplus::GraphicsPath shape;roundedShape(shape,float(p(left))+.5f,float(p(top))+.5f,float(p(width))-1.f,float(p(height))-1.f,float(p(14)));
             Gdiplus::SolidBrush settle(Gdiplus::Color(BYTE(120*show),12,20,44));g.FillPath(&settle,&shape);
@@ -4280,7 +4313,6 @@ struct Window {
             text(dc,tiles[i].first,x+(i ? 12 : 0),top+44+drop,cell-14,34,fonts.title,mix(under,RGB(255,250,240),int(255*show*rise)),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             text(dc,tiles[i].second,x+(i ? 12 : 0),top+80+drop,cell-14,18,fonts.caption,mix(under,RGB(214,224,246),int(255*show*rise)),DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
-        // A thin line that drains as the card's time runs out.
         const double left_=1.0-double(age)/double(sessionRecapLife);
         xmbProgress(dc,left+20,top+height-10,int((width-40)*show),2,left_,accent,1.0);
     }
@@ -4423,9 +4455,20 @@ struct Window {
         auto old = SelectObject(dc, font);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, color);
-        RECT r{p(x), p(y), p(x + w), p(y + h)};
+        RECT r=lineRoom(dc,{p(x), p(y), p(x + w), p(y + h)},flags);
         DrawTextW(dc, value.c_str(), int(value.size()), &r, flags);
         SelectObject(dc, old);
+    }
+    static RECT lineRoom(HDC dc,RECT r,UINT flags) {
+        if (!(flags&DT_SINGLELINE)) return r;
+        TEXTMETRICW metrics{};
+        if (!GetTextMetricsW(dc,&metrics)) return r;
+        const LONG need=metrics.tmHeight-(r.bottom-r.top);
+        if (need<=0) return r;
+        if (flags&DT_VCENTER) {r.top-=need/2;r.bottom+=need-need/2;}
+        else if (flags&DT_BOTTOM) r.top-=need;
+        else r.bottom+=need;
+        return r;
     }
     void caps(HDC dc, const std::wstring &value, int x, int y, int w, COLORREF color = muted,
               UINT flags = DT_LEFT) {
@@ -4873,6 +4916,7 @@ struct Window {
     void drawName(HDC dc,const std::wstring& value,RECT r,UINT flags,const std::string& id,COLORREF color,
                   unsigned effect=~0u,std::optional<uint32_t> previewColor=std::nullopt) {
         if(effect==~0u)effect=effectOf(id);
+        r=lineRoom(dc,r,flags);
         SetBkMode(dc,TRANSPARENT);
         const auto tag=verifiedTag(id,utf8(value));
         const auto assigned=directory ? directory->assigned_role(id) : std::nullopt;
@@ -5048,7 +5092,6 @@ struct Window {
         for(const auto& entry:settings.rivals)if(entry.owner==profile->id && entry.id==id)return entry.matches;
         return 0;
     }
-    // A rival is an opponent you have fought three or more times.
     bool isRival(const std::string& id) const {return settings.feature("rivals")==0 && matchesWith(id)>=3;}
     std::wstring rivalCaption(const std::string& id) const {
         return L"RIVAL \u00b7 "+std::to_wstring(matchesWith(id))+L" MATCHES";
@@ -5198,7 +5241,6 @@ struct Window {
         }
         return y;
     }
-    // Fighter mastery for your main fighter: five pips that light as you rank up, with the rank and matches beside them.
     void paintMastery(HDC dc,int left,int y,int width,COLORREF accent,COLORREF base,int height=54) {
         const auto profile=activeProfile();
         const auto* style=profile ? profileStyle(profile->id) : nullptr;
@@ -5459,7 +5501,6 @@ struct Window {
             });
         }
         using namespace Gdiplus;
-        // Drawn at twice the size and averaged down, so the thin strands and streaks stay smooth on every PC.
         SmoothArt art(dc,area,false,0,2,true);
         auto& graphics=art.g();
         graphics.IntersectClip(Rect(area.left,area.top,area.right-area.left,area.bottom-area.top));
@@ -5469,8 +5510,6 @@ struct Window {
         const double seconds=profileClock()/1000.;
         const auto tint=mix(accent,layoutColor(banner.bright),190);
         const auto glow=[&](int alpha) {return Color(BYTE(alpha),GetRValue(tint),GetGValue(tint),GetBValue(tint));};
-        // The moving layer follows the kind of scene underneath it: motes on orbits, echoes of a blast,
-        // sparks off a sun or falling streaks, over two faint XMB light strands.
         using P=ui::StarPattern;
         const auto kind=banner.pattern;
         const float drift=float(std::sin(seconds*.86+design*.8))*height*(.035f+banner.bend*.04f);
@@ -5495,7 +5534,6 @@ struct Window {
         const float unit=std::min(width,height);
         switch (kind) {
         case P::orbit: case P::binary: {
-            // Light motes travel tilted orbits around the right side of the area.
             const float cx=x+width*.62f,cy=y+height*.55f;
             for (int ring=0;ring<3;++ring) {
                 const float a=width*(.18f+.16f*float(ring)),b=a*.3f;
@@ -5507,7 +5545,6 @@ struct Window {
             break;
         }
         case P::supernova: case P::remnant: case P::shockwave: case P::bloom: case P::pulsar: {
-            // An echo of the blast grows out from the light and fades.
             const float cx=x+width*.6f,cy=y+height*.5f;
             for (int echo=0;echo<2;++echo) {
                 const float phase=float(std::fmod(seconds*.28+echo*.5,1.0));
@@ -5520,7 +5557,6 @@ struct Window {
             break;
         }
         case P::corona: case P::prominence: case P::wind: {
-            // Sparks lift off the sun's edge and drift outward.
             for (int spark=0;spark<6;++spark) {
                 const uint32_t seed=design*977u+unsigned(spark)*131u;
                 const float phase=float(std::fmod(seconds*(.16+ui::dustRandom(seed)*.1)+ui::dustRandom(seed+1),1.0));
@@ -5531,7 +5567,6 @@ struct Window {
             break;
         }
         case P::comet: case P::starfall: {
-            // Streaks fall along the scene's slant.
             for (int streak=0;streak<(kind==P::starfall ? 3 : 2);++streak) {
                 const uint32_t seed=design*733u+unsigned(streak)*197u;
                 const float phase=float(std::fmod(seconds*.35+ui::dustRandom(seed),1.0));
@@ -5547,7 +5582,6 @@ struct Window {
             break;
         }
         case P::nursery: case P::milkyway: case P::spiral: case P::cluster: {
-            // The dust and three brighter stars follow the scene's own slant.
             for (int i=0;i<3;++i) {
                 const float age=float(seconds*.26+i*2.1);
                 const float radius=.06f*width+float(i)*width*.018f;
@@ -5593,7 +5627,6 @@ struct Window {
         lower.SetInterpolationColors(fade,stops,int(std::size(stops)));
         g.FillRectangle(&lower,left,top,w,h);
         const auto shine=mix(accent,RGB(222,240,255),150);
-        // Two orbits of light sweep across the cover, brightest on the right, with a star riding the inner one.
         for (int ring=0;ring<2;++ring) {
             const float ox=left+w*.64f,oy=top+h*(.70f+.08f*float(ring)),rx=w*(.52f+.1f*float(ring)),ry=h*(.46f+.12f*float(ring));
             Gdiplus::LinearGradientBrush fade(Gdiplus::PointF(left-1.f,top),Gdiplus::PointF(left+w+1.f,top),tint(shine,0),tint(shine,0));
@@ -5680,7 +5713,6 @@ struct Window {
         text(dc,wide(identity::tag_label(role)),x+19,y+2,width-22,20,fonts.label,styleColor(theme.label),
              DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
     }
-    // XMB progress: a rounded glass track and a lit fill whose leading edge glows.
     void xmbProgress(HDC dc,float x,float y,float w,float h,double amount,COLORREF from,COLORREF to) {
         using namespace Gdiplus;
         if (w<4 || h<1) return;
@@ -5710,7 +5742,6 @@ struct Window {
     void profileMetric(HDC dc,int left,int y,int width,const wchar_t* label,const std::wstring& value,
                        COLORREF accent,COLORREF base,int height=49) {
         if (waveStyle()) {
-            // XMB glass tile: a translucent face tinted by the card's accent, lit along the top edge.
             using namespace Gdiplus;
             Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
             const float x=float(p(left))+.5f,top=float(p(y))+.5f,w=float(p(width))-1.f,h=float(p(height))-1.f,d=float(p(16));
@@ -5784,7 +5815,6 @@ struct Window {
         {
             SavedDc clip(dc);
             IntersectClipRect(dc,0,0,client.right,p(cardHeaderHeight));
-            // The page shows through outside the card's rounded corners.
             backdrop(dc,playerCard,client,base);
             box(dc,client,base,mix(border,accent,112),16);
             const int artWidth=std::max(1,int(client.right)-p(16)),artHeight=p(135);
@@ -5796,7 +5826,6 @@ struct Window {
                 paintProfileCover(playerCardArt.dc,art,design,accent,base);
                 playerCardArtKey=artKey;
             }
-            // The cover's top corners follow the card's rim, so no square corner shows inside it.
             roundedPicture(dc,{p(8),p(5),p(8)+artWidth,p(5)+artHeight},p(11),true,false,[&]{
                 BitBlt(dc,p(8),p(5),artWidth,artHeight,playerCardArt.dc,0,0,SRCCOPY);});
             paintProfileRibbon(dc,{p(210),p(62),client.right-p(9),p(135)},accent,design,false);
@@ -5976,7 +6005,6 @@ struct Window {
         static constexpr int panelsTop=374,actionsTop=634,panelsBottom=794;
     };
     static constexpr int friendNotesTop=1226,friendNotesBlock=204,headToHeadBlock=404;
-    // Head to head: your matches with the viewed player, newest first, kept on this PC.
     std::vector<Settings::Meeting> meetingsWith(const std::string& id) const {
         std::vector<Settings::Meeting> rows;
         const auto profile=activeProfile();if(!profile)return rows;
@@ -6090,7 +6118,6 @@ struct Window {
             ellipse(target,p(cx),p(cy),p(radius+5),panel);
             ellipse(target,p(cx),p(cy),p(radius),mix(panel,color,153));
             if (shared) paintFrame(target,p(cx),p(cy),p(radius+5),frame,color,frameTint(tint),false);
-            if (shared && seal) paintTrophySeal(target,p(cx),p(cy),p(radius+5),seal);
             const auto local=own ? profileStyle(id) : nullptr;
             const auto remote=own ? nullptr : remoteCard(id);
             const auto image=local ? profileImage(local->image) :
@@ -6098,6 +6125,7 @@ struct Window {
             if (image) paintRoundPhoto(target,*image,p(cx),p(cy),p(radius-2),fit,
                                       local ? local->image : id,remote ? remote->revision : 0u,own);
             else paintProfileMonogram(target,p(cx),p(cy),p(radius),letters,color);
+            if (shared && seal) paintTrophySeal(target,p(cx),p(cy),p(radius+5),seal);
         };
         if (shown.shared) {
             const int outer=radius*8/5+10;
@@ -6190,7 +6218,6 @@ struct Window {
         if (friendNotesShown()) paintFriendNotes(dc,g,content,trim);
         if (headToHeadShown()) paintHeadToHead(dc,g,content);
     }
-    // Your own nickname and note for a friend. They stay on this PC and are never shared.
     void paintFriendNotes(HDC dc,const PlayerProfileLayout& g,int content,COLORREF trim) {
         const int top=friendNotesTop,bottom=top+friendNotesBlock-24;
         const double rise=waveStyle() ? pageEnter(120.0) : 1.0;
@@ -6204,7 +6231,6 @@ struct Window {
         text(dc,L"NOTE",g.left+24+(content-48)*36/100+26,top+56,200,18,fonts.label,mix(trim,ink,176),DT_SINGLELINE|DT_NOPREFIX);
         if (waveStyle()) xmbProgress(dc,g.left+24,top+50,int((content-48)*rise),2,1.0,mix(trim,ink,90),rise);
     }
-    // The featured trophy first, then the two shelf spots; empty, locked and repeated spots drop out.
     static std::vector<unsigned> showcaseSpots(const online::Card& card,bool developer) {
         std::vector<unsigned> spots;
         for (const unsigned spot:{card.featured,card.shelf[0],card.shelf[1]})
@@ -6212,7 +6238,6 @@ struct Window {
                 std::find(spots.begin(),spots.end(),spot)==spots.end()) spots.push_back(spot);
         return spots;
     }
-    // A glass medal: lit with a soft halo and the trophy pressed into it, or an empty well waiting for one.
     void trophyMedal(HDC dc,int cx,int cy,int radius,bool lit,COLORREF tone,double enter=1.0) {
         if (!lit) {
             xmbStatusDisc(dc,cx,cy,radius,false,tone);
@@ -6586,68 +6611,65 @@ struct Window {
             pixels[target+3]=static_cast<unsigned char>(std::lround(rgba[3]*coverage));
         }
     }
+    struct ArtLayer {std::string key;int width=0,height=0;std::vector<unsigned char> pixels;ULONGLONG used=0;};
+    std::vector<ArtLayer> artLayers;
+    void cachedArt(HDC dc,RECT area,const std::string& key,int samples,const std::function<void(Gdiplus::Graphics&)>& paint) {
+        area={area.left-2,area.top-2,area.right+2,area.bottom+2};
+        const int width=area.right-area.left,height=area.bottom-area.top;
+        if(width<=0 || height<=0)return;
+        auto found=std::find_if(artLayers.begin(),artLayers.end(),[&](const ArtLayer& layer){return layer.key==key && layer.width==width && layer.height==height;});
+        if(found==artLayers.end()) {
+            if(artLayers.size()>=48)artLayers.erase(std::min_element(artLayers.begin(),artLayers.end(),[](const ArtLayer& a,const ArtLayer& b){return a.used<b.used;}));
+            Gdiplus::Bitmap source(width*samples,height*samples,PixelFormat32bppPARGB);
+            {
+                Gdiplus::Graphics g(&source);smoothDrawing(g);
+                g.Clear(Gdiplus::Color(0,0,0,0));
+                g.ScaleTransform(float(samples),float(samples));
+                g.TranslateTransform(float(-area.left)+.5f,float(-area.top)+.5f);
+                paint(g);
+            }
+            artLayers.push_back({key,width,height,averageSamples(source,width,height,samples),0});
+            found=std::prev(artLayers.end());
+        }
+        found->used=motionTicks();
+        if(found->pixels.empty())return;
+        Gdiplus::Bitmap image(width,height,width*4,PixelFormat32bppPARGB,found->pixels.data());
+        Gdiplus::Graphics target(dc);
+        target.DrawImage(&image,area.left,area.top,width,height);
+    }
     void paintFrame(HDC dc,int cx,int cy,int radius,unsigned frame,COLORREF tone,COLORREF tint=CLR_INVALID,bool track=true) {
         if(frame>=frame_count || radius<6)return;
+        const int edge=radius*3/2+p(3);
         if (track) {
             keepProfileMotion();
-            const int edge=radius*3/2+p(3);
             recordMotion(dc,{cx-edge,cy-edge,cx+edge+1,cy+edge+1},
                 [this,cx,cy,radius,frame,tone,tint](HDC target) {
                     paintFrame(target,cx,cy,radius,frame,tone,tint,false);
                 });
         }
-        const int edge=radius*3/2+p(3);
-        // Supersample small rings, where a subpixel engraving would otherwise alias.
         const int samples=radius<p(32) ? 3 : 2;
-        SmoothArt art(dc,{cx-edge,cy-edge,cx+edge+1,cy+edge+1},true,2,samples,true);
-        auto& g=art.g();
-        profile_art::paint_frame(g,float(cx),float(cy),float(radius)/64.f,frame,tone,tint,profileClock(),
-                                 radius>=p(21));
+        const bool detailed=radius>=p(21);
+        const RECT area{cx-edge,cy-edge,cx+edge+1,cy+edge+1};
+        const COLORREF steady=RGB(GetRValue(tone)|15,GetGValue(tone)|15,GetBValue(tone)|15);
+        char key[96];
+        std::snprintf(key,sizeof key,"frame %u %d %d %06lx %08lx %d",frame,radius,samples,static_cast<unsigned long>(steady),static_cast<unsigned long>(tint),int(detailed));
+        cachedArt(dc,area,key,samples,[&](Gdiplus::Graphics& g) {
+            profile_art::paint_frame(g,float(cx),float(cy),float(radius)/64.f,frame,steady,tint,0.0,detailed,1);
+        });
+        SmoothArt art(dc,area,true,2,samples);
+        profile_art::paint_frame(art.g(),float(cx),float(cy),float(radius)/64.f,frame,tone,tint,profileClock(),detailed,2);
     }
-    // A trophy seal around a portrait: two laurel branches rising from a lit medallion under the ring. Pixel coordinates.
     void paintTrophySeal(HDC dc,int cx,int cy,int radius,unsigned seal) {
         if(seal==0 || seal>=trophy_seal_count || radius<p(18))return;
-        using namespace Gdiplus;
-        const auto& choice=trophy_seals[seal];
-        const COLORREF tone=RGB(choice.r,choice.g,choice.b);
-        const float x=float(cx),y=float(cy),ring=float(radius)*1.13f,leafLong=std::max(3.f,float(radius)*.15f),leafWide=leafLong*.44f;
-        const int edge=int(ring+leafLong)+p(4);
-        {
-            SmoothArt art(dc,{cx-edge,cy-edge,cx+edge+1,cy+edge+1},false,2,2);auto& g=art.g();
-            const Color light=drawingColor(mix(tone,RGB(255,255,255),70)),deep=drawingColor(mix(tone,RGB(20,12,8),120));
-            for(const float side:{-1.f,1.f}) {
-                Pen stem(Color(170,GetRValue(tone),GetGValue(tone),GetBValue(tone)),std::max(1.f,float(radius)/40.f));
-                stem.SetStartCap(LineCapRound);stem.SetEndCap(LineCapRound);
-                const float from=90.f+side*16.f,sweep=side*62.f;
-                g.DrawArc(&stem,x-ring,y-ring,ring*2,ring*2,std::min(from,from+sweep),std::abs(sweep));
-                // Leaves grow up the branch in pairs, one leaning out and a smaller one leaning in, shrinking toward the tip.
-                for(int k=0;k<6;++k) {
-                    const float degrees=from+sweep*(float(k)+.35f)/6.f,angle=degrees*3.14159265f/180.f;
-                    const float px=x+std::cos(angle)*ring,py=y+std::sin(angle)*ring;
-                    const float scale=1.f-float(k)*.09f;
-                    for(int lean=0;lean<2;++lean) {
-                        const float size=scale*(lean ? .78f : 1.f);
-                        const float turn=side<0 ? (lean ? degrees+210.f : degrees+150.f) : (lean ? degrees-30.f : degrees+30.f);
-                        const auto state=g.Save();
-                        g.TranslateTransform(px,py);g.RotateTransform(turn);
-                        LinearGradientBrush leaf(PointF(0,-leafLong*size),PointF(0,0),light,deep);
-                        g.FillEllipse(&leaf,-leafWide*size/2,-leafLong*size,leafWide*size,leafLong*size);
-                        g.Restore(state);
-                    }
-                }
-            }
-            const float mr=std::max(4.f,float(radius)*.2f),my=y+float(radius)*1.02f;
-            for(int k=3;k>=1;--k) {
-                const float spread=mr*.16f*float(k);
-                SolidBrush halo(Color(26,GetRValue(tone),GetGValue(tone),GetBValue(tone)));
-                g.FillEllipse(&halo,x-mr-spread,my-mr-spread,(mr+spread)*2,(mr+spread)*2);
-            }
-            LinearGradientBrush disc(PointF(0,my-mr),PointF(0,my+mr),light,deep);
-            g.FillEllipse(&disc,x-mr,my-mr,mr*2,mr*2);
-            Pen rim(Color(170,255,255,255),1.f);g.DrawEllipse(&rim,x-mr+.5f,my-mr+.5f,mr*2-1.f,mr*2-1.f);
-        }
-        const int glyph=std::max(4,int(float(radius)*.14f)),medal=cy+int(float(radius)*1.02f);
-        navigationIcon(dc,OpenAchievements,{cx-glyph,medal-glyph,cx+glyph,medal+glyph},RGB(34,22,10),glyph*2);
+        const int edge=int(float(radius)*1.42f)+p(4),samples=radius<p(40) ? 3 : 2;
+        const RECT area{cx-edge,cy-edge,cx+edge+1,cy+edge+1};
+        char key[64];
+        std::snprintf(key,sizeof key,"seal %u %d %d",seal,radius,samples);
+        cachedArt(dc,area,key,samples,[&](Gdiplus::Graphics& g) {
+            profile_art::paint_seal(g,float(cx),float(cy),float(radius),seal,0.0,1);
+        });
+        SmoothArt art(dc,area,true,2,samples);
+        profile_art::paint_seal(art.g(),float(cx),float(cy),float(radius),seal,profileClock(),2);
     }
     static COLORREF lighterTone(COLORREF c) {return RGB((GetRValue(c)+255)/2,(GetGValue(c)+255)/2,(GetBValue(c)+255)/2);}
     void paintBackdrop(HDC dc,RECT area,unsigned design,COLORREF) {
@@ -6804,8 +6826,6 @@ struct Window {
     void box(HDC dc,RECT rect,COLORREF color,COLORREF outline=border,int radius=10) {
         smoothBox(dc,rect,color,outline,float(p(radius)));
     }
-    // XMB glass key: a translucent face lit from above, a fine rim and a sheen line, brightening
-    // toward the accent on hover. `lit` keys are filled with the accent instead.
     void xmbKey(HDC dc,RECT r,bool enabled,bool pressed,double glow,bool lit,COLORREF accent) {
         if (r.right-r.left<4 || r.bottom-r.top<4) return;
         using namespace Gdiplus;
@@ -6828,7 +6848,7 @@ struct Window {
                 const auto state=g.Save();g.TranslateTransform(0,float(std::max(1,p(2))));
                 SolidBrush drop(Color(70,0,4,16));g.FillPath(&drop,&shape);g.Restore(state);
             }
-            SolidBrush settle(tone(panel,150)); // quiets whatever art sits behind the glass
+            SolidBrush settle(tone(panel,150));
             g.FillPath(&settle,&shape);
             const int upper=!enabled ? 22 : pressed ? 16 : int(58+46*heat),lower=!enabled ? 10 : pressed ? 34 : int(10+18*heat);
             LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(upper),214,230,255),Color(BYTE(lower),170,200,255));
@@ -6837,7 +6857,6 @@ struct Window {
             Pen rim(tone(edge,!enabled ? 52 : int(84+100*heat)),1.f);
             g.DrawPath(&rim,&shape);
             if (enabled) {
-                // Light gathers along the lower lip of the glass, warming toward the accent on hover.
                 const auto lip=mix(RGB(150,196,255),accent,int(170*heat));
                 LinearGradientBrush gather(PointF(x,0),PointF(x+w,0),Color(0,0,0,0),Color(0,0,0,0));
                 Color stops[]{tone(lip,0),tone(lip,int(120+100*heat)),tone(lip,0)};
@@ -6858,7 +6877,6 @@ struct Window {
             g.FillRectangle(&sheen,x+d/2,y+1,w-d,1.f);
         }
     }
-    // XMB focus: a soft white outline with a faint bloom, in place of a hard coloured ring.
     void xmbFocus(HDC dc,RECT r,float radius) {
         using namespace Gdiplus;
         const float x=float(r.left)+.5f,y=float(r.top)+.5f,w=float(r.right-r.left)-1.f,h=float(r.bottom-r.top)-1.f;
@@ -6873,11 +6891,9 @@ struct Window {
         Pen ring(Color(230,240,246,255),float(std::max(1,p(1))*1.4f));
         g.DrawPath(&ring,&shape);
     }
-    // XMB tab: faint rounded glass that brightens to a white glow with an accent underline when chosen.
     void xmbTab(HDC dc,RECT r,bool active,double glow,COLORREF accent) {
         xmbTabFace(dc,r,active ? 1.0 : 0.0,glow,accent,active ? .15f : 0.f,active ? .85f : 0.f,false);
     }
-    // lit is how much of the selection covers this tab; the underline runs from lineFrom to lineTo across it.
     void xmbTabFace(HDC dc,RECT r,double lit,double glow,COLORREF accent,float lineFrom,float lineTo,bool focused) {
         using namespace Gdiplus;
         const float x=float(r.left)+.5f,y=float(r.top)+.5f,w=float(r.right-r.left)-1.f,h=float(r.bottom-r.top)-1.f;
@@ -6892,7 +6908,6 @@ struct Window {
         g.FillPath(&face,&shape);
         if (lit>0.01) {
             g.SetClip(&shape);
-            // The chosen tab carries the Friends window's glass: a gloss on the top half and a soft accent wash below.
             LinearGradientBrush gloss(PointF(0,y-1),PointF(0,y+h*.55f),Color(BYTE(40*lit),235,244,255),Color(0,235,244,255));
             g.FillRectangle(&gloss,x,y,w,h*.55f);
             LinearGradientBrush wash(PointF(0,y+h*.4f),PointF(0,y+h+1),Color(0,GetRValue(accent),GetGValue(accent),GetBValue(accent)),
@@ -6913,7 +6928,6 @@ struct Window {
         };
         fadeLine(y+1,RGB(255,255,255),int(150*strength),x+radius,w-radius*2,1.f);
         if (lineTo>lineFrom) {
-            // The underline keeps one length as it glides, so where it crosses into the next tab only its own part is drawn here.
             const float full=.7f,from=x+w*lineFrom,to=x+w*lineTo;
             const float start=lineFrom>0.f ? from : to-w*full,length=w*full;
             g.SetClip(RectF(from,y,to-from,h));
@@ -6936,7 +6950,6 @@ struct Window {
             rounded.AddArc(x,y,r*2,r*2,180,90);rounded.AddArc(x+w-r*2,y,r*2,r*2,270,90);
             rounded.AddArc(x+w-r*2,y+h-r*2,r*2,r*2,0,90);rounded.AddArc(x,y+h-r*2,r*2,r*2,90,90);rounded.CloseFigure();
             {
-                // Depth: a soft shadow settles under each glass panel.
                 for (int k=3;k>=1;--k) {
                     const Gdiplus::REAL spread=Gdiplus::REAL(p(k*2));
                     Gdiplus::GraphicsPath shade;
@@ -6958,8 +6971,6 @@ struct Window {
             Gdiplus::LinearGradientBrush shine(Gdiplus::PointF(0,y-1),Gdiplus::PointF(0,y+Gdiplus::REAL(p(48))),Gdiplus::Color(BYTE(18+60*(1.0-rise)),255,240,220),Gdiplus::Color(0,255,240,220));
             graphics.FillRectangle(&shine,x,y,w,Gdiplus::REAL(p(48)));
             graphics.ResetClip();
-            // Lit from above like the XMB glass: the rim brightens along the top and settles into a
-            // cool edge lower down, with a fine highlight line across the top.
             Gdiplus::LinearGradientBrush rimLight(Gdiplus::PointF(0,y-1),Gdiplus::PointF(0,y+h+1),Gdiplus::Color(150,196,222,255),Gdiplus::Color(60,110,170,230));
             Gdiplus::Pen edge(&rimLight,float(std::max(1,p(1))));
             graphics.DrawPath(&edge,&rounded);
@@ -7061,13 +7072,11 @@ struct Window {
         SendMessageW(controls[id], LB_SETITEMHEIGHT, 0, p(rowHeight));
         railList(controls[id]);
     }
-    // Lists scroll on a slim XMB rail drawn over their right edge instead of the Windows scroll bar.
     static void railList(HWND list) {
         auto old = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(list, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(list_procedure)));
         SetPropW(list, L"OpenKai2.ListProcedure", reinterpret_cast<HANDLE>(old));
     }
     struct ListRail {bool usable=false;RECT track{};int thumbTop=0,thumbLength=0,top=0,limit=0,visible=1;};
-    // A railed text box scrolls by lines, a railed list by rows.
     static bool railedText(HWND control) {return GetPropW(control,L"OpenKai2.RailText")!=nullptr;}
     static int railLineHeight(HWND control) {
         const auto dc=GetDC(control);
@@ -7141,7 +7150,6 @@ struct Window {
         g.FillPath(&lit,&thumb);
         if (hot) {Pen rim(Color(150,255,255,255),1.f);g.DrawPath(&rim,&thumb);}
     }
-    // Paints the rail over the strip below the last row, which no row draws.
     void paintListGap(HWND list) {
         if (railedText(list)) return;
         RECT client{};GetClientRect(list,&client);
@@ -7158,7 +7166,6 @@ struct Window {
         RestoreDC(dc,saved);
         ReleaseDC(list,dc);
     }
-    // Rows that scroll are moved by blitting, which would carry the old thumb with them.
     void noteListRail(HWND list) {
         static bool checking=false;
         if (checking) return;
@@ -8454,7 +8461,6 @@ struct Window {
             }
             if (friendNotesShown()) {
                 const int inner=content-48,nick=inner*36/100,top=friendNotesTop+78;
-                // Edit fields draw their glass frame a little outside their box, so inset them to line up with the labels.
                 position(FriendNickname,contentLeft+34,top,nick-20,38);
                 position(FriendNote,contentLeft+24+nick+26,top,inner-nick-36,38);
                 position(FriendNoteSave,contentLeft+24+inner-300,top+50,180,36);
@@ -8540,7 +8546,6 @@ struct Window {
                     position(UndoProfileLook,valueLeft+half+10,g.rowY(g.editTop,0)+8,valueWidth-half-10,40);
                     for(int i=0;i<7;++i)row(look[i],i+1);
                     {
-                        // The showcase shelf: three trophy spots side by side on the featured row.
                         const int spot=(valueWidth-20)/3,shelfY=g.rowY(g.editTop,5)+8;
                         position(ProfileFeatured,valueLeft,shelfY,spot,40);
                         position(ProfileShelf2,valueLeft+spot+10,shelfY,spot,40);
@@ -9086,7 +9091,6 @@ struct Window {
         positionToasts(true,true);
         if (pageChanged) {
             pageDirty=true;
-            // Replay paint-time input in order and let Windows draw the settled page once.
             RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|(dispatchingUi ? 0 : RDW_UPDATENOW));
         }
     }
@@ -9109,7 +9113,6 @@ struct Window {
             const int y=where.pageY+shellHeader-pageScroll;
             where.visible=where.wanted && !controlsDeferred && y+where.pageH>shellHeader && y<viewportBottom;
             where.y=p(y+where.adjust);
-            // Once scrolling stops, off-screen controls still need current bounds for focus and accessibility.
             if (!where.visible && !shown && (!where.wanted || scrollGliding)) continue;
             UINT flags=SWP_NOACTIVATE|SWP_NOCOPYBITS|SWP_NOZORDER|SWP_NOSIZE;
             if (where.visible!=shown) flags|=where.visible?SWP_SHOWWINDOW:SWP_HIDEWINDOW;
@@ -9209,7 +9212,6 @@ struct Window {
             text(dc,L"OpenKai2",margin,19,180,28,fonts.brand,ink);
             const std::wstring trail=L"Home  \u203a  "+((waveTrailPage==page || waveTrailPending) && !waveTrail.empty() ? waveTrail : std::wstring(pageTitle(page)));
             text(dc,trail,margin,46,std::max(230,w/2-margin-80),18,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            // The clock reads like the home menu's, in the display face, just left of the header buttons wherever it fits.
             SYSTEMTIME now{};GetLocalTime(&now);
             const auto stamp=dateClock(now);
             const int clockRight=(headerToolsLeft>0 ? headerToolsLeft : w-margin-320)-18;
@@ -9461,8 +9463,6 @@ struct Window {
     void copySetup() {
         const bool copied=copyText(setupSummary());status=copied?L"Setup summary copied.":L"Could not access the clipboard.";error=!copied;
     }
-    // Writes a zip of recent logs, the setup summary and a cleaned copy of settings to the
-    // reports folder, then shows it in Explorer. Nothing is uploaded.
     void saveBugReport() {
         namespace report=openkai2::launcher::report;
         std::vector<std::pair<std::string,std::string>> folders;
@@ -10268,7 +10268,6 @@ struct Window {
     void achievementRowPaint(HDC dc,int top,int content,bool unlocked,const std::wstring& title,const std::wstring& detail,unsigned points,const std::wstring& state,COLORREF tone) {
         const int right=contentLeft+content,cy=top+achievementRow/2;
         if(unlocked && waveStyle()) {
-            // A lit glass medal: soft halo, a gradient face with a fine rim, the trophy pressed into it.
             using namespace Gdiplus;
             const int cx=contentLeft+44;
             {
@@ -10328,7 +10327,6 @@ struct Window {
         text(dc,done ? std::wstring(L"Complete") : challengeAmount(challenge,value),right-250,top+6,120,20,fonts.caption,done ? green : faint,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
         text(dc,L"+"+std::to_wstring(challenge.reward)+L" XP",right-120,top+6,96,22,fonts.strong,done ? tone : muted,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
     }
-    // Training badges: bronze, silver and gold for forms, battles, circuits and daily fights, from this game's own progress.
     struct TrainingTrack { const wchar_t* name; const wchar_t* unit; std::array<unsigned,3> goals; };
     static constexpr std::array<TrainingTrack,4> trainingTracks{{
         {L"Forms",L"drills",{10,50,150}},{L"Battles",L"battles",{25,100,500}},
@@ -10363,7 +10361,6 @@ struct Window {
             const unsigned from=tier ? track.goals[size_t(tier-1)] : 0u;
             const double fraction=tier>=3 ? 1.0 : double(value-from)/double(track.goals[size_t(tier)]-from);
             xmbProgress(dc,x+60,cy+22,cell-76,4,fraction,tier<3 ? tiers[tier] : tiers[2],rise);
-            // Three small pips under the medal show which tiers are lit.
             for (int t=0;t<3;++t) xmbStatusDisc(dc,x+16+t*12,cy+34,4,t<tier,tiers[t]);
         }
     }
@@ -10374,7 +10371,6 @@ struct Window {
         const auto month=achievements::challenge_month(stamp);
         const auto &drill=achievements::weekly_drill(achievementGame,week);
         panelBox(dc,contentLeft,challengesTop,right,trainingTop-16);
-        // Daily fight: one short goal a day, with the streak of days in a row shown as lit pips.
         const auto day=achievements::challenge_day(stamp);
         const auto &fight=achievements::daily_challenge(achievementGame,day);
         const bool fought=achievements::daily_done(companionProgress,day);
@@ -10529,8 +10525,6 @@ struct Window {
             }
         }
     }
-    // A tinted glass capsule with a status dot, matching the Friends window's presence pills.
-    // `right` and `cy` are page units like the rest of the page code; the pill returned is in pixels.
     RECT xmbPill(HDC dc,int right,int cy,const std::wstring& value,COLORREF tone) {
         const int width=p(measure(dc,value,fonts.label)+26),height=p(22);
         right=p(right);cy=p(cy);
@@ -10553,7 +10547,6 @@ struct Window {
         SelectObject(dc,old);
         return pill;
     }
-    // Soft glass behind a list row, brighter for the row that matters most, with the accent bar.
     void xmbRowGlass(HDC dc,RECT row,double amount,bool marked) {
         using namespace Gdiplus;
         const float x=float(row.left)+.5f,y=float(row.top)+.5f,w=float(row.right-row.left)-1.f,h=float(row.bottom-row.top)-1.f;
@@ -10570,7 +10563,6 @@ struct Window {
             g.FillPath(&accent,&bar);
         }
     }
-    // Settings history: what each setting showed before and after a change, newest first, kept on this PC.
     struct SettingChange { int64_t at=0; int id=0; std::wstring label,before,after; };
     std::vector<SettingChange> settingChanges;
     std::map<int,std::wstring> settingShown;
@@ -10638,7 +10630,6 @@ struct Window {
         for (const auto& change:settingChanges)
             out<<change.at<<'\t'<<change.id<<'\t'<<clean(change.label)<<'\t'<<clean(change.before)<<'\t'<<clean(change.after)<<'\n';
     }
-    // Compares what each setting shows now with the last look. Only changes made on a settings page are written down.
     void watchSettings() {
         if (controls.empty() || ++settingWatchTick%8) return;
         const bool record=isSettingsPage(page) || page==colorsPage;
@@ -10759,7 +10750,6 @@ struct Window {
             (void)pill;
         }
     }
-    // Local tournament: a knockout bracket saved beside the settings, never sent anywhere.
     bracket::Bracket tournament;
     bool tournamentLoaded=false;
     int tournamentReturn=wavePage;
@@ -10817,7 +10807,6 @@ struct Window {
         const size_t first=tournament.slots.size()/2;
         return bracketTop+(first ? 56+int(first)*bracketUnit+8 : 200)+24;
     }
-    // The box for one match, in page units. Later rounds sit midway between the two matches that feed them.
     RECT bracketBox(size_t round,size_t match,int content) const {
         const int left=contentLeft+24,width=content-48,rounds=int(tournament.rounds());
         const int champion=200,column=(width-champion)/std::max(1,rounds);
@@ -10871,7 +10860,6 @@ struct Window {
         }
         caps(dc,L"CHAMPION",right-176,bracketTop+18,176);
         const auto champion=tournament.champion();
-        // Elbow lines from each match to the one it feeds, lit once a winner goes through.
         {
             using namespace Gdiplus;
             SmoothArt art(dc,pixels({contentLeft,bracketTop,content,bottom-bracketTop}),false);auto& g=art.g();
@@ -10915,14 +10903,12 @@ struct Window {
                          DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 }
             }
-        // The champion's spot at the end of the final.
         const auto finalBox=bracketBox(rounds-1,0,content);
         const int cx=right-88,cy=(finalBox.top+finalBox.bottom)/2;
         trophyMedal(dc,cx,cy-12,26,!champion.empty(),gold,waveStyle() ? pageEnter(220.0) : 1.0);
         text(dc,champion.empty() ? std::wstring(L"To be decided") : wide(champion),right-176,cy+24,176,28,
              champion.empty() ? fonts.caption : fonts.display,champion.empty() ? faint : gold,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
-    // Getting started: five steps for a new player, each done by what is already set up.
     static constexpr int startTop=124,startRow=96;
     int startReturn=wavePage;
     bool startStepDone(int step) const {
@@ -10960,6 +10946,18 @@ struct Window {
         default: command(gameplayPlayIds[settings.continue_game()],BN_CLICKED); break;
         }
     }
+    bool startClick(int x,int y) {
+        if (unscale(y)<shellHeader) return false;
+        RECT client{};GetClientRect(hwnd,&client);
+        const int content=unscale(client.right)-contentLeft-margin;
+        const int cx=unscale(x),cy=unscale(y)-shellHeader+pageScroll;
+        const int left=contentLeft+16,right=contentLeft+content-24-150-8;
+        if (cx<left || cx>=right || cy<startTop+40 || cy>=startTop+40+5*startRow) return false;
+        const int step=(cy-startTop-40)/startRow;
+        if ((cy-startTop-40)%startRow>=startRow-8) return false;
+        startStep(step);
+        return true;
+    }
     void paintGettingStarted(HDC dc,int content) {
         const int left=contentLeft+24,width=content-48;
         static constexpr const wchar_t* titles[]{L"Create your profile",L"Choose your disc image",L"Check your controls",L"Pick a graphics look",L"Play your first match"};
@@ -10973,9 +10971,31 @@ struct Window {
         const int done=startStepsDone();
         int next=5;
         for (int i=0;i<5;++i) if (!startStepDone(i)) {next=i;break;}
+        static constexpr int icons[]{HomeProfile,ChooseIso,ControlsTab,PaletteIcon,PlayTab};
         const double enter=waveStyle() ? pageEnter() : 1.0;
         panelBox(dc,contentLeft,startTop,contentLeft+content,startTop+40+5*startRow+80);
         caps(dc,done==5 ? L"ALL SET" : L"YOUR FIRST STEPS",left,startTop+16,width/2);
+        {
+            using namespace Gdiplus;
+            const int ringX=left+width-14,ringY=startTop+22;
+            const float r=float(p(11));
+            SmoothArt art(dc,{p(ringX)-p(16),p(ringY)-p(16),p(ringX)+p(16),p(ringY)+p(16)},false);auto& g=art.g();
+            const float x=float(p(ringX)),y=float(p(ringY));
+            Pen track(Color(BYTE(60),220,232,255),float(p(3)));
+            g.DrawEllipse(&track,x-r,y-r,r*2,r*2);
+            const COLORREF tone=done==5 ? green : orange;
+            Pen arc(Color(255,GetRValue(tone),GetGValue(tone),GetBValue(tone)),float(p(3)));
+            arc.SetStartCap(LineCapRound);arc.SetEndCap(LineCapRound);
+            const float sweep=float(360.0*double(done)/5.0*enter);
+            if (sweep>0.5f) g.DrawArc(&arc,x-r,y-r,r*2,r*2,-90.f,std::min(sweep,359.9f));
+        }
+        text(dc,next<5 ? L"Up next  ·  "+std::wstring(titles[next]) : std::wstring(L"Every step done"),left+width/2,startTop+12,width/2-40,20,fonts.caption,done==5 ? green : mix(tones[std::min(next,4)],ink,90),DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        for (int i=0;i<4;++i) {
+            const int cx=left+30,from=startTop+40+i*startRow+(startRow-8)/2,to=from+startRow;
+            const COLORREF tone=startStepDone(i) ? mix(green,panel,90) : mix(panel,ink,70);
+            const double grow=waveStyle() ? pageEnter(55.0*double(i+1)) : 1.0;
+            fill(dc,pixels({cx-1,from+24,2,int(double(to-from-48)*grow)}),tone);
+        }
         for (int i=0;i<5;++i) {
             const int y=startTop+40+i*startRow;
             const bool complete=startStepDone(i),current=i==next;
@@ -10983,6 +11003,7 @@ struct Window {
             const RECT row=pixels({left-8,y,width+16,startRow-8});
             xmbRowGlass(dc,row,current ? 1.0 : complete ? 0.5 : 0.35,current);
             const COLORREF tone=complete ? green : tones[i];
+            if (current) fill(dc,pixels({left-8,y+12,3,startRow-32}),tones[i]);
             const int cx=left+30,cy=y+(startRow-8)/2;
             {
                 using namespace Gdiplus;
@@ -11004,30 +11025,41 @@ struct Window {
                 int edges=1;Color edge(alpha,GetRValue(tone)/2,GetGValue(tone)/2,GetBValue(tone)/2);
                 face.SetSurroundColors(&edge,&edges);
                 g.FillPath(&face,&disc);
+                g.SetClip(&disc);
+                GraphicsPath lustre;lustre.AddEllipse(x-r*1.1f,yy-r*1.55f,r*2.2f,r*1.6f);
+                SolidBrush lustreFill(Color(BYTE(complete || current ? 46 : 22),255,255,255));g.FillPath(&lustreFill,&lustre);
+                g.ResetClip();
                 Pen rim(Color(150,255,255,255),1.f);g.DrawEllipse(&rim,x-r+.5f,yy-r+.5f,r*2-1.f,r*2-1.f);
                 if (complete) {
                     Pen tick(Color(255,255,255,255),float(p(3)));
                     tick.SetStartCap(LineCapRound);tick.SetEndCap(LineCapRound);tick.SetLineJoin(LineJoinRound);
                     const PointF mark[]{{x-r*.42f,yy+r*.02f},{x-r*.1f,yy+r*.34f},{x+r*.44f,yy-r*.3f}};
                     g.DrawLines(&tick,mark,3);
+                } else {
+                    const float bx=x+r*.72f,by=yy+r*.72f,br=float(p(9));
+                    SolidBrush badge(Color(BYTE(245),14,20,40));g.FillEllipse(&badge,bx-br,by-br,br*2,br*2);
+                    Pen badgeRim(Color(BYTE(220),GetRValue(light),GetGValue(light),GetBValue(light)),1.f);g.DrawEllipse(&badgeRim,bx-br,by-br,br*2,br*2);
                 }
             }
-            if (!complete) text(dc,std::to_wstring(i+1),cx-24,cy-14,48,28,fonts.strong,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
-            const int textLeft=left+68,textWidth=width-68-190;
+            if (!complete) {
+                navigationIcon(dc,icons[i],{p(cx-14),p(cy-14),p(cx+14),p(cy+14)},current ? RGB(255,255,255) : mix(RGB(255,255,255),panel,60),p(24));
+                const int bx=cx+int(std::lround(22.0*(0.7+0.3*grow)*.72)),by=cy+int(std::lround(22.0*(0.7+0.3*grow)*.72));
+                text(dc,std::to_wstring(i+1),bx-9,by-9,18,18,fonts.label,RGB(255,255,255),DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
+            }
+            const int textLeft=left+68,textWidth=std::max(80,width-68-190);
             text(dc,titles[i],textLeft,y+18,textWidth,30,fonts.display,complete ? muted : ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-            text(dc,complete ? std::wstring(L"Done") : std::wstring(details[i]),textLeft,y+48,textWidth,20,fonts.caption,complete ? green : muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            const std::wstring line=complete ? L"Done  ·  "+std::wstring(details[i]) : current ? L"Next up  ·  "+std::wstring(details[i]) : std::wstring(details[i]);
+            text(dc,line,textLeft,y+48,textWidth,20,fonts.caption,complete ? green : current ? mix(tones[i],ink,90) : muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
         const int barTop=startTop+40+5*startRow+14;
-        xmbProgress(dc,left,barTop+26,width-230,6,double(done)/5.0,done==5 ? green : orange,enter);
-        text(dc,done==5 ? L"You're ready. Have fun out there." : L"Steps tick off as you go. You can do them in any order.",left,barTop,width-230,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        xmbProgress(dc,left,barTop+26,std::max(80,width-230),6,double(done)/5.0,done==5 ? green : orange,enter);
+        text(dc,done==5 ? L"You're ready. Have fun out there." : L"Steps tick off as you go. Do them in any order, or click a row to start it.",left,barTop,std::max(80,width-230),20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
-    // The opponent a match card is about: the player being viewed, or else the latest opponent.
     std::string matchCardOpponent() const {
         if (page==playerPage) return recentSeen(viewedPlayer) ? viewedPlayer : std::string();
         const auto rows=matchOpponents();
         return rows.empty() ? std::string() : rows.front().id;
     }
-    // Draws a 1200 by 630 match card in the XMB style, saves it beside the screenshots and copies it.
     std::optional<std::filesystem::path> saveMatchCard(const std::string& opponentId) {
         using namespace Gdiplus;
         const auto profile=activeProfile();
@@ -11048,7 +11080,6 @@ struct Window {
             REAL at[]{0.f,.58f,1.f};
             sky.SetInterpolationColors(stops,at,3);
             g.FillRectangle(&sky,0,0,W,H);
-            // Soft XMB ribbons across the sky.
             for (int k=0;k<5;++k) {
                 std::vector<PointF> wave;
                 for (int x=-40;x<=W+40;x+=40)
@@ -11056,7 +11087,6 @@ struct Window {
                 Pen ribbon(Color(BYTE(22+k*7),255,255,255),1.2f+k*0.7f);
                 g.DrawCurve(&ribbon,wave.data(),int(wave.size()),0.6f);
             }
-            // A few stars, the same for each pair of players.
             uint32_t seed=2166136261u;
             for (char c:profile->id+opponentId) seed=(seed^uint8_t(c))*16777619u;
             for (int i=0;i<46;++i) {
@@ -11065,13 +11095,11 @@ struct Window {
                 SolidBrush star(Color(BYTE(70+(seed>>8)%120),255,255,255));
                 g.FillEllipse(&star,x-r,y-r,r*2,r*2);
             }
-            // A warm bloom behind the VS.
             GraphicsPath bloom;bloom.AddEllipse(600.f-190,300.f-150,380.f,300.f);
             PathGradientBrush glow(&bloom);
             glow.SetCenterColor(color(mix(mine,RGB(255,255,255),90),110));
             int edges=1;Color clear=color(mine,0);glow.SetSurroundColors(&clear,&edges);
             g.FillPath(&glow,&bloom);
-            // Two glass discs, one for each player.
             for (int side=0;side<2;++side) {
                 const float cx=side ? 900.f : 300.f,cy=268.f,r=104.f;
                 const COLORREF tone=side ? theirs : mine;
@@ -11087,7 +11115,6 @@ struct Window {
                 Pen ring(Color(210,255,255,255),3.f);
                 g.DrawEllipse(&ring,cx-r,cy-r,r*2,r*2);
             }
-            // The glass strip along the bottom.
             GraphicsPath strip;roundedShape(strip,48.f,492.f,float(W-96),96.f,40.f);
             LinearGradientBrush glass(PointF(0,491),PointF(0,589),Color(176,16,28,66),Color(204,8,16,42));
             glass.SetWrapMode(WrapModeTileFlipXY);
@@ -11170,7 +11197,6 @@ struct Window {
         }
         return path;
     }
-    // Screenshot gallery: the pictures the in-game quick menu saves, as a grid of glass tiles.
     struct Screenshot {
         std::filesystem::path path;
         std::filesystem::file_time_type written;
@@ -11195,7 +11221,6 @@ struct Window {
         }
         std::sort(found.begin(),found.end(),[](const Screenshot& a,const Screenshot& b){return a.written>b.written;});
         if (found.size()>60) found.resize(60);
-        // Keep thumbnails already made for pictures that are still there.
         for (auto& shot:found)
             for (const auto& old:screenshots)
                 if (old.path==shot.path && old.written==shot.written) {shot.thumb=old.thumb;shot.failed=old.failed;}
@@ -11207,7 +11232,6 @@ struct Window {
         pageDirty=true;
         if (hwnd) refreshEnabled();
     }
-    // "OpenKai2 2026-12-12 12-09-15" reads better as a date and a clock time.
     static std::wstring screenshotLabel(const std::filesystem::path& path) {
         auto name=path.stem().wstring();
         if (name.rfind(L"OpenKai2 ",0)==0) name=name.substr(9);
@@ -11244,7 +11268,6 @@ struct Window {
         Gdiplus::Graphics g(thumb.get());
         g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
         g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-        // Cover the 16:9 tile, trimming the longer side evenly.
         const double scale=std::max(double(w)/full.GetWidth(),double(h)/full.GetHeight());
         const float dw=float(full.GetWidth()*scale),dh=float(full.GetHeight()*scale);
         g.DrawImage(&full,Gdiplus::RectF((w-dw)/2,(h-dh)/2,dw,dh));
@@ -11262,7 +11285,6 @@ struct Window {
         text(dc,L"Saved in Pictures\\OpenKai2 on this computer.",left,194,textWidth,20,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         panelBox(dc,contentLeft,screenshotsGrid,contentLeft+content,screenshotsHeight()-24);
         if (screenshots.empty()) {
-            // Empty state: a glass disc with the camera, and how to take the first picture.
             const int cx=contentLeft+content/2,cy=screenshotsGrid+86;
             xmbStatusDisc(dc,cx,cy,30,false,orange);
             navigationIcon(dc,CameraIcon,{p(cx-14),p(cy-14),p(cx+14),p(cy+14)},mix(panel,RGB(255,250,240),230),p(26));
@@ -11280,7 +11302,6 @@ struct Window {
             auto& shot=screenshots[i];
             const auto cell=screenshotTile(i,content);
             if (cell.y+cell.height<viewTop || cell.y>viewBottom) continue;
-            // Make at least one thumbnail per frame, and a few more while time allows.
             if (!shot.thumb && !shot.failed && (!madeThumb || GetTickCount64()-started<40)) {
                 if (!madeThumb) started=GetTickCount64();
                 makeScreenshotThumb(shot,p(grid.tile));
@@ -11305,7 +11326,6 @@ struct Window {
                     fade.SetColorMatrix(&matrix);
                     g.DrawImage(shot.thumb.get(),Gdiplus::Rect(image.left,image.top,image.right-image.left,image.bottom-image.top),
                                 0,0,int(shot.thumb->GetWidth()),int(shot.thumb->GetHeight()),Gdiplus::UnitPixel,&fade);
-                    // A soft top sheen like the XMB glass.
                     Gdiplus::LinearGradientBrush sheen(Gdiplus::PointF(0,float(image.top)),Gdiplus::PointF(0,float(image.top+(image.bottom-image.top)/2)),
                                                       Gdiplus::Color(BYTE(34*appear),255,255,255),Gdiplus::Color(0,255,255,255));
                     g.FillRectangle(&sheen,float(image.left),float(image.top),float(image.right-image.left),float(image.bottom-image.top)/2);
@@ -11329,7 +11349,6 @@ struct Window {
         screenshotsPending=std::any_of(screenshots.begin(),screenshots.end(),[](const Screenshot& s){return !s.thumb && !s.failed;});
         (void)enter;
     }
-    // A row in the online match list opens that player's page.
     bool matchListClick(int x,int y) {
         RECT client{};GetClientRect(hwnd,&client);
         const int content=unscale(client.right)-contentLeft-margin;
@@ -11418,7 +11437,6 @@ struct Window {
             tracked+=settings.gameTime[g].seconds;
             if (settings.gameTime[g].seconds>longest) {longest=settings.gameTime[g].seconds;top=g;}
         }
-        // Summary: the total in large type, then sessions and the most played title.
         panelBox(dc,contentLeft,124,contentLeft+content,262);
         caps(dc,L"TIME PLAYED",left,142,width/2);
         const double enter=waveStyle() ? pageEnter() : 1.0;
@@ -11432,7 +11450,6 @@ struct Window {
             text(dc,gameplayNames[top],left+width/2,162,width/2,44,fonts.title,ink,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
             xmbPill(dc,left+width/2+measure(dc,durationText(longest),fonts.label)+p(26),222,durationText(longest),tones[top]);
         }
-        // One glass row per title in release order, with a bar that grows in as the page opens.
         panelBox(dc,contentLeft,278,contentLeft+content,278+40+5*92);
         caps(dc,L"BY TITLE",left,294,width/2);
         if (settings.sessions && !tracked)
@@ -11474,7 +11491,6 @@ struct Window {
         }
         paintMatchList(dc,content);
     }
-    // The opponents this profile has played online, newest first, with how often you have met.
     std::vector<Settings::Friend> matchOpponents() const {
         std::vector<Settings::Friend> rows;
         const auto profile=activeProfile();if(!profile)return rows;
@@ -11527,7 +11543,6 @@ struct Window {
             text(dc,line,textLeft,y+32+lift,pills-textLeft-8,18,fonts.caption,muted,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
     }
-    // A slim glass track with a lit fill that grows in and a glow at its leading end, logical coordinates.
     void xmbProgress(HDC dc,int left,int top,int width,int height,double fraction,COLORREF tone,double grow=1.0) {
         if (width<=0 || height<=0) return;
         using namespace Gdiplus;
@@ -11554,7 +11569,6 @@ struct Window {
         int edges=1;Color clear(0,GetRValue(light),GetGValue(light),GetBValue(light));halo.SetSurroundColors(&clear,&edges);
         g.FillPath(&halo,&glow);
     }
-    // A round status mark: a lit disc with a tick when done, otherwise a faint glass ring.
     void xmbStatusDisc(HDC dc,int cx,int cy,int radius,bool done,COLORREF tone) {
         using namespace Gdiplus;
         const RECT area{p(cx-radius-6),p(cy-radius-6),p(cx+radius+6),p(cy+radius+6)};
@@ -12003,8 +12017,6 @@ struct Window {
         }
         const double heightScale=waveLevel("wave_height"),glow=waveLevel("wave_glow");
         const double rise=startupWave ? .28*(1.0-waveEnter)*(1.0-waveEnter) : 0.0;
-        // Only the light strands are drawn here, leaving cached panels and text alone. Every column is placed
-        // on its own and spread over a few rows with a soft profile, so the strands stay smooth with no steps.
         for (unsigned strand=0;strand<3;++strand) {
             for (int px=0;px<width;++px) {
                 const double x=(double(px)+.5)/width, shift=strand*0.055;
@@ -12625,7 +12637,6 @@ struct Window {
             box(dc, r, field, focus ? orange : border, 8);
             return;
         }
-        // The same well as the Friends search: a soft drop below, the field face, a lit rim and the XMB focus ring.
         using namespace Gdiplus;
         {
             SmoothArt art(dc,{r.left,r.top,r.right,r.bottom+p(3)},false);auto& g=art.g();
@@ -12963,7 +12974,6 @@ struct Window {
             FreeLibrary(module);
         }
     }
-    // "Card colors" takes the accent from the active profile's player card.
     unsigned shownAccent() const {
         if (settings.cardAccent)
             if (const auto profile=activeProfile())
@@ -13058,7 +13068,6 @@ struct Window {
             updateChecked ? L"You're up to date" : L"Check for a newer version";
         int textLeft=contentLeft+20;
         if (waveStyle()) {
-            // A lit glass disc: a tick when current, the download glyph tinted by what the check found.
             const COLORREF tone=updateError ? red : (release || staged) ? gold : updateChecked ? green : sky;
             const int cx=contentLeft+52,cy=168;
             const bool current=updateChecked && !updateError && !release && !staged && !updating();
@@ -13171,7 +13180,6 @@ struct Window {
              std::max(40, right - 20 - side), 18, fonts.caption, muted, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
     }
     static constexpr int colorsWaveTop=696;
-    // Wave editor: the home sky's three colours in a live strip, with a lit ribbon riding across it.
     void paintWaveEditor(HDC dc,int content) {
         const auto custom=unsigned(std::count_if(settings.waveCustomSky.begin(),settings.waveCustomSky.end(),[](int32_t value){return value>=0;}));
         waveSection(dc,colorsWaveTop,colorsWaveTop+170,content,L"Wave sky",
@@ -13208,7 +13216,6 @@ struct Window {
         }
         g.ResetClip();
         Pen rim(Color(120,218,239,255),1.f);g.DrawPath(&rim,&shape);
-        // A small marker over each stop, filled when that colour is your own.
         for (size_t i=0;i<3;++i) {
             const float cx=x+w*(i==0 ? .08f : i==1 ? .5f : .92f),cy=y+h*.24f,r=float(p(7));
             SolidBrush dot(drawingColor(sky[i]));g.FillEllipse(&dot,cx-r,cy-r,r*2,r*2);
@@ -13577,7 +13584,6 @@ struct Window {
     void waveEmpty(HDC dc,int left,int right,int top,int bottom,const std::wstring& headline,const std::wstring& hint,bool icon) {
         waveEmpty(dc,left,right,top,bottom,headline,hint,icon ? int(OnlineTab) : int(HomeProfile));
     }
-    // An empty list: the subject's icon on a faint glass disc with a soft halo, rising into place with the page.
     void waveEmpty(HDC dc,int left,int right,int top,int bottom,const std::wstring& headline,const std::wstring& hint,int icon) {
         const double enter=waveStyle() ? pageEnter(90) : 1.0;
         const int lift=int(std::lround(10.0*(1.0-enter)));
@@ -13657,8 +13663,6 @@ struct Window {
         }
         if (page==friendsPage) paintFriendFeed(dc,content,hub.height(onlineView()));
     }
-    // What friends are up to, gathered from the presence their cards already share: fights first, then rooms,
-    // then who is online, then when the rest were last seen.
     struct FeedEntry {std::string id;std::wstring name,line,badge;int64_t when=0;int presence=0,rank=0;COLORREF tone=0;};
     std::vector<FeedEntry> friendFeed() const {
         std::vector<FeedEntry> feed;
@@ -14158,7 +14162,6 @@ struct Window {
                 GdiFlush();
                 std::copy(ambient.begin(), ambient.end(), buffer.frame.pixels);
             }
-            // Find an action has its own heading on its panel, which starts where the page title would sit.
             if (page != 0 && page != finderPage)
                 paintHeader(memory, w, content);
             if (page == finderPage) {
@@ -14370,6 +14373,7 @@ struct Window {
             bubble.AddArc(3.f,11.f,6.f,6.f,90.f,90.f);bubble.CloseFigure();g.DrawPath(&pen,&bubble);line(8,11,16,11);
         }
         else if(id==PlayTab){Gdiplus::PointF p[]={{7,4},{21,12},{7,20}};g.FillPolygon(&brush,p,3);}
+        else if(id==ChooseIso){g.DrawEllipse(&pen,2.5f,2.5f,19.f,19.f);g.DrawEllipse(&pen,9.f,9.f,6.f,6.f);g.DrawArc(&pen,5.5f,5.5f,13.f,13.f,195.f,75.f);}
         else if(id==OnlineTab){g.DrawEllipse(&pen,2.f,2.f,20.f,20.f);g.DrawEllipse(&pen,8.f,2.f,8.f,20.f);line(2,12,22,12);}
         else if(id==SavesTab){g.DrawRectangle(&pen,4.f,3.f,16.f,18.f);g.DrawRectangle(&pen,8.f,3.f,8.f,6.f);g.DrawRectangle(&pen,8.f,14.f,8.f,7.f);}
         else if(id==SpeedrunTab){g.DrawEllipse(&pen,4.f,6.f,16.f,16.f);line(9,2,15,2);line(12,2,12,6);line(12,14,15,10);}
@@ -14481,7 +14485,6 @@ struct Window {
             }
             const bool settingsTab=id>=SettingsAll && id<=SettingsLauncher;
             if (waveStyle() && (settingsTab || std::find(onlineTabs.begin(),onlineTabs.end(),id)!=onlineTabs.end())) {
-                // Page tabs share the XMB selection: rounded glass, rims and an accent underline that glides to the chosen tab.
                 const int group=settingsTab ? 1 : 0;
                 const int position=settingsTab ? id-SettingsAll : int(std::find(onlineTabs.begin(),onlineTabs.end(),id)-onlineTabs.begin());
                 const auto light=tabLight(group,position);
@@ -14643,14 +14646,12 @@ struct Window {
         const bool list = item.CtlType == ODT_LISTBOX;
         std::optional<Canvas> rowCanvas;
         if (r.right > r.left && r.bottom > r.top) {rowCanvas.emplace(item.hDC, r);dc = rowCanvas->dc;}
-        // The scroll rail goes over each finished row, before the row reaches the screen.
         struct AfterRow {std::function<void()> paint;~AfterRow(){if (paint) paint();}};
         AfterRow railAfter{list ? std::function<void()>([this,list=item.hwndItem,canvas=dc,row=r]{paintListRail(list,canvas,row);}) : std::function<void()>()};
         const bool friends = item.hwndItem == controls[FriendList];
         const COLORREF base = friends ? panel : list ? field : panel;
         fill(dc, r, base);
         if (chosen && waveStyle()) {
-            // Lists share the home screen's selection: a white glass band with a sheen and blooming rims.
             paintWaveSelection(dc,false,r,RGB(226,236,255),.9);
             const float bar=float(std::max(2,p(3)));
             Gdiplus::Graphics graphics(dc);
@@ -14839,7 +14840,6 @@ struct Window {
         out[0] = wchar_t(towupper(out[0]));
         return out;
     }
-    // A connection meter for room rows: four glass bars, lit from the left by how good the ping is.
     int signalBars(HDC dc,int right,int cy,int level,COLORREF tone) {
         using namespace Gdiplus;
         const int bar=std::max(3,p(4)),gap=std::max(2,p(2)),tall=p(16),width=4*bar+3*gap;
@@ -14859,7 +14859,6 @@ struct Window {
         }
         return width;
     }
-    // A small padlock for password rooms, drawn in the row's tone.
     void padlock(HDC dc,int cx,int cy,int size,COLORREF tone) {
         using namespace Gdiplus;
         SmoothArt art(dc,{cx-size,cy-size-p(2),cx+size,cy+size+p(2)},false);auto& g=art.g();
@@ -14901,8 +14900,7 @@ struct Window {
             avatar(dc, r.left + p(14) + radius, cy, radius, wide(room.host), hostId.empty() ? room.host : hostId, ring, -1, !same);
             const bool friendHost = !hostId.empty() && isFriend(hostId);
             if (waveStyle()) {
-                right -= p(10);  // clear of the list's scroll rail
-                // XMB rows: a lit signal meter with the latency beside it, a padlock for passwords, and plain pills for the rest.
+                right -= p(10);
                 std::wstring access = room.locked ? L"Password" : L"Open";
                 if (!same) {
                     const auto value = room.version.empty() ? std::wstring(L"OTHER VERSION") : L"V" + wide(room.version);
@@ -16497,8 +16495,6 @@ struct Window {
             }
         }
     }
-    // When frames keep the message queue busy, Windows never gets round to the 75 ms WM_TIMER,
-    // so the animation message runs the slow tick itself once it is overdue.
     using HomeMusicKey = std::tuple<unsigned,unsigned,std::filesystem::path>;
     HomeMusicPlayback homeMusic;
     std::future<HomeMusicTrack> homeMusicDecode;
@@ -16509,12 +16505,13 @@ struct Window {
     void syncHomeMusic() {
         const auto mode=settings.feature("home_music");
         const auto file=mode==2 ? settings.homeMusicFile : std::filesystem::path{};
-        const auto key=std::make_tuple(mode,settings.volume,file);
-        const bool loop=!signingIn && (page==wavePage || page==0);
-        if (loop) startupMusicUntil=0;
-        const bool startup=settings.feature("startup_track") && GetTickCount64()<startupMusicUntil;
-        const bool active=mode && settings.audio && settings.volume && !closing && !picking && !running() &&
-            appActive && IsWindowVisible(hwnd) && !IsIconic(hwnd);
+        const auto key=std::make_tuple(mode,0u,file);
+        homeMusic.setVolume(float(settings.volume)/400.f);
+        const bool here=!signingIn && (!settings.feature("music_tabs") || page==wavePage || page==0);
+        if (here) startupMusicUntil=0;
+        const bool startup=!here && settings.feature("startup_track") && GetTickCount64()<startupMusicUntil;
+        const bool enabled=mode && settings.audio && settings.volume && !closing;
+        const bool held=picking || running() || !appActive || !IsWindowVisible(hwnd) || IsIconic(hwnd);
         if (homeMusicDecode.valid() && homeMusicDecode.wait_for(std::chrono::milliseconds(0))==std::future_status::ready) {
             const bool current=homeMusicPending==key;
             homeMusicPending.reset();
@@ -16534,27 +16531,37 @@ struct Window {
                 }
             }
         }
-        if (!active || (!loop && !startup)) {
+        if (!enabled) {
             homeMusic.stop();
             homeMusicAttempt.reset();
+            return;
         }
-        if (!active) return;
-        if (!homeMusicDecode.valid() && homeMusicReady!=key && homeMusicFailed!=key) {
+        if (!held && !homeMusicDecode.valid() && homeMusicReady!=key && homeMusicFailed!=key) {
             homeMusic.stop();
             homeMusicAttempt.reset();
             homeMusicPending=key;
-            homeMusicDecode=std::async(std::launch::async,[mode,file,volume=settings.volume] {
-                auto track=mode==2 ? load_launcher_music(file) : make_home_music();
-                for (auto &sample:track.samples) sample=int16_t(int(sample)*int(volume)/400);
-                return track;
+            homeMusicDecode=std::async(std::launch::async,[mode,file] {
+                return mode==2 ? load_launcher_music(file) : make_home_music();
             });
         }
-        if ((!loop && !startup) || homeMusicReady!=key) return;
-        const auto playback=std::make_pair(key,loop);
+        if (homeMusicReady!=key) return;
+        const bool looping=homeMusicAttempt && homeMusicAttempt->first==key && homeMusicAttempt->second && homeMusic.open();
+        if (looping) {
+            homeMusic.hold(held || !here);
+            return;
+        }
+        if (held || (!here && !startup)) {
+            if (homeMusicAttempt && !homeMusicAttempt->second) {
+                homeMusic.stop();
+                homeMusicAttempt.reset();
+            }
+            return;
+        }
+        const auto playback=std::make_pair(key,here);
         if (homeMusicAttempt==playback) return;
         homeMusicAttempt=playback;
-        if (homeMusic.start(loop)) {
-            std::cout<<"[launcher:home-music] "<<(loop ? "loop" : "startup")<<" "
+        if (homeMusic.start(here)) {
+            std::cout<<"[launcher:home-music] "<<(here ? "loop" : "startup")<<" "
                      <<(mode==1 ? "ambient" : home_music_is_mp3(file) ? "MP3" : "WAV")<<std::endl;
         } else {
             status=L"Home music could not open an audio device.";
@@ -17599,12 +17606,10 @@ struct Window {
             if (entry.owner==profile->id && entry.id==id) return &entry;
         return nullptr;
     }
-    // The private nickname you gave a friend, shown beside their real name.
     std::wstring friendNickname(const std::string& id) const {
         const auto entry=friendEntry(id);
         return entry ? wide(entry->nickname) : std::wstring();
     }
-    // A friend's nickname leads their status line, so the verified name and its tag stay as they are.
     std::wstring nicknameLead(const std::string& id,const std::wstring& line) const {
         const auto nickname=friendNickname(id);
         return nickname.empty() ? line : L"\u201c"+nickname+L"\u201d \u00b7 "+line;
@@ -17772,7 +17777,13 @@ struct Window {
                 view.detail=activeProfile() ? L"Add friends on Online to start a conversation." : L"Create a profile to use Friends and Messages.";
             } else if (tab==GuideTab::friends) {
                 const auto live=directory ? directory->player(peer) : std::nullopt;
-                view.detail=wide(knownName(peer))+L"\r\n\r\n"+(live ? activityLine(*live) : L"Offline");
+                const auto entry=friendEntry(peer);
+                view.detail=wide(knownName(peer));
+                if (entry && !entry->nickname.empty()) view.detail+=L" ("+wide(entry->nickname)+L")";
+                view.detail+=L"\r\n\r\n"+(live ? activityLine(*live) : entry && entry->seen>0 ? seenText(entry->seen) : std::wstring(L"Offline"));
+                if (const unsigned together=matchesWith(peer))
+                    view.detail+=L"\r\n"+std::to_wstring(together)+(together==1 ? L" match together" : L" matches together")+(isRival(peer) ? L"  ·  Rival" : L"");
+                if (entry && !entry->note.empty()) view.detail+=L"\r\nYour note: "+wide(entry->note);
                 view.primary=L"Message";
                 view.secondary=L"Copy profile ID";
                 view.next=L"Copy profile summary";
@@ -17886,12 +17897,10 @@ struct Window {
         CoTaskMemFree(pictures);
         return folder.empty() ? data_directory()/"screenshots" : folder;
     }
-    // Saves the game window's picture as a PNG in Pictures\OpenKai2. The Guide is left out of it.
     std::optional<std::filesystem::path> captureGame(HWND game) {
         RECT client{};
         if (!game || !IsWindow(game) || !GetClientRect(game,&client) || client.right<=0 || client.bottom<=0) return std::nullopt;
         const int width=client.right,height=client.bottom;
-        // The Guide steps aside for a moment so the picture is only the game.
         const HWND overlay=guide.window();
         const bool hide=overlay && IsWindowVisible(overlay);
         if (hide) {ShowWindow(overlay,SW_HIDE);Sleep(60);}
@@ -17901,7 +17910,6 @@ struct Window {
         const auto previous=SelectObject(memory,picture);
         bool captured=PrintWindow(game,memory,PW_CLIENTONLY|0x2)!=FALSE;
         if (captured) {
-            // A window that draws with the GPU can come back black; check a grid of points first.
             bool blank=true;
             for (int y=1;y<8 && blank;++y)
                 for (int x=1;x<8 && blank;++x)
@@ -18082,7 +18090,6 @@ struct Window {
         if (!profile)
             return;
         Settings next = settings;
-        // Re-adding a friend keeps your private nickname, note and last-seen time.
         Settings::Friend kept{profile->id, id, name};
         if (const auto existing = friendEntry(id)) {kept.seen = existing->seen;kept.nickname = existing->nickname;kept.note = existing->note;}
         next.onlineFriends.erase(std::remove_if(next.onlineFriends.begin(), next.onlineFriends.end(),
@@ -18139,7 +18146,6 @@ struct Window {
         const auto playerQuery=utf8(trimmed(textOf(listPage==friendsPage || listPage==playersPage ? OnlinePeopleSearch : OnlineSearch)));
         availableRooms=directory ? directory->rooms() : std::vector<online::Room>{};
         roomRows = browse_rooms(availableRooms,application_version,settings.onlineRoomFilter,query);
-        // An invite code typed in the search finds its room, even a hidden one, so a friend can join from the code alone.
         if (directory) if (const auto invited=find_invite(directory->all_rooms(),query)) {
             roomRows.erase(std::remove_if(roomRows.begin(),roomRows.end(),[&](const auto& room){return room.id==invited->id;}),roomRows.end());
             roomRows.insert(roomRows.begin(),*invited);
@@ -18327,7 +18333,6 @@ struct Window {
                 return !player.activity.game || (matches && player.activity.match.empty());
             }),others.end());
         }
-        // Keep matching sessions adjacent while preserving the existing roster order.
         std::map<std::string,size_t> firstInMatch;
         std::map<std::string,size_t> sortPosition;
         for (size_t i=0;i<others.size();++i) {
@@ -18389,8 +18394,6 @@ struct Window {
         const auto style=profile ? profileStyle(profile->id) : nullptr;
         return style ? style->friendRequests : Settings::ProfileStyle::everyone;
     }
-    // The broker fills the queue before the UI receives its notification message.
-    // Honor the policy during painting and input as well as while cleaning up retained requests.
     bool rejectsFriendRequest(const Notice& notice,unsigned policy) const {
         return !notice.invite && notice.friendMessage.kind==online::FriendKind::request &&
                (policy==Settings::ProfileStyle::nobody || (policy==Settings::ProfileStyle::hide_repeats &&
@@ -18702,7 +18705,6 @@ struct Window {
         toastCadence(0);
         for (auto popup : toastWindows) if (popup) hideToastWindow(popup);
     }
-    // Once per update: a fresh install only records the version, an upgrade shows a notice that opens its notes.
     void showWhatsNew() {
         if (settings.seenVersion == application_version) return;
         const bool upgraded = !settings.seenVersion.empty();
@@ -18765,6 +18767,7 @@ struct Window {
         for (size_t i=0;i<toasts.size();++i) {
             auto& toast=toasts[i];
             if (i>=size_t(layout.visible) && toast.closeFrom<0) continue;
+            if (toast.shown && int(i)==toastHot && toast.closeFrom<0) toast.shown=std::min(now,toast.shown+ULONGLONG(std::llround(dt)));
             if (!toast.shown) toast.shown=now;
             toast.age+=dt;
             if (toast.closeFrom<0 && expired(toast)) toast.closeFrom=toast.age;
@@ -18785,7 +18788,13 @@ struct Window {
             moving=moving || (motion && (toast.age<toastIn || toast.closeFrom>=0 || std::fabs(slot-toast.y)>0.7));
         }
         positionToasts();
-        toastCadence(toasts.empty() && waitingToasts.empty() ? 0 : moving ? 16 : 64);
+        for (int i=0;i<std::min(int(toasts.size()),layout.visible);++i)
+            if (const auto popup=toastWindows[size_t(i)]; popup && IsWindowVisible(popup)) {
+                RECT strip{};GetClientRect(popup,&strip);
+                strip.top=strip.bottom-p(8);
+                InvalidateRect(popup,&strip,FALSE);
+            }
+        toastCadence(toasts.empty() && waitingToasts.empty() ? 0 : moving ? 16 : motion ? 33 : 100);
     }
     bool toastContains(HWND popup) const {
         return popup && std::find(toastWindows.begin(),toastWindows.end(),popup)!=toastWindows.end();
@@ -18798,75 +18807,92 @@ struct Window {
         toastCadence(16);
         if (!dismiss && action) command(action,BN_CLICKED);
     }
+    static const wchar_t* toastCategory(ToastKind kind) {
+        switch(kind){case ToastKind::online:return L"ONLINE";case ToastKind::friendship:return L"FRIENDS";case ToastKind::invite:return L"INVITE";
+            case ToastKind::message:return L"MESSAGE";case ToastKind::game:return L"GAME";case ToastKind::achievement:return L"ACHIEVEMENT";
+            case ToastKind::update:return L"UPDATE";case ToastKind::whatsNew:return L"UPDATE";case ToastKind::mods:return L"MODS";default:return L"OPENKAI2";}
+    }
+    double toastRemaining(const Toast& toast) const {
+        if (!toast.shown) return 1.0;
+        const auto now=motionTicks();
+        return now<=toast.shown ? 1.0 : std::clamp(1.0-double(now-toast.shown)/double(toastLife),0.0,1.0);
+    }
     void paintToastPopup(HDC dc,const RECT& client,int index,HWND popup) {
         if (index<0 || size_t(index)>=toasts.size()) return;
         const auto& toast=toasts[size_t(index)];
         const auto accent=toastAccent(toast.kind);
         const bool hot=index==toastHot;
         const int width=unscale(client.right);
-        const auto fillTone=friendsFill();
-        // The page behind shows through the rounded corners, which are drawn smooth instead of cut by a window region.
         backdrop(dc,popup,client,mix(panel,background,45));
         using namespace Gdiplus;
+        const auto tone=[](BYTE alpha,COLORREF colour){return Color(alpha,GetRValue(colour),GetGValue(colour),GetBValue(colour));};
         {
             SmoothArt art(dc,client,false);auto& g=art.g();
             const float x=float(client.left)+.5f,y=float(client.top)+.5f,w=float(client.right-client.left)-1.f,h=float(client.bottom-client.top)-1.f;
-            const float radius=float(p(14));
+            const float radius=float(p(10));
             GraphicsPath shape;roundedShape(shape,x,y,w,h,radius*2);
-            const auto top=mix(fillTone,RGB(120,160,230),46),low=mix(fillTone,RGB(0,0,0),34);
-            // Keep the card interior stable while the launcher backdrop animates below it.
-            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(255,GetRValue(top),GetGValue(top),GetBValue(top)),
-                                     Color(255,GetRValue(low),GetGValue(low),GetBValue(low)));
+            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),tone(BYTE(hot ? 238 : 228),RGB(30,38,64)),tone(BYTE(hot ? 246 : 238),RGB(9,12,25)));
             g.FillPath(&face,&shape);
             g.SetClip(&shape);
-            // A wash of the notice's colour from the icon side, like the light a lit XMB tile throws.
-            GraphicsPath wash;wash.AddEllipse(x-float(p(70)),y-float(p(60)),float(p(210)),float(p(200)));
+            GraphicsPath wash;wash.AddEllipse(x-float(p(96)),y-float(p(80)),float(p(250)),float(p(230)));
             PathGradientBrush glow(&wash);
-            Color centre(BYTE(hot ? 70 : 48),GetRValue(accent),GetGValue(accent),GetBValue(accent)),edge(0,GetRValue(accent),GetGValue(accent),GetBValue(accent));
+            Color centre=tone(BYTE(hot ? 62 : 42),accent),edge=tone(0,accent);
             int count=1;glow.SetCenterColor(centre);glow.SetSurroundColors(&edge,&count);
             g.FillPath(&glow,&wash);
-            const float shine=std::min(h,float(p(42)));
-            LinearGradientBrush gloss(PointF(0,y-1),PointF(0,y+shine),Color(BYTE(38),220,236,255),Color(0,220,236,255));
-            g.FillRectangle(&gloss,x,y,w,shine);
-            // The accent line along the foot fades out at both ends.
-            LinearGradientBrush foot(PointF(x,0),PointF(x+w,0),Color(0,0,0,0),Color(0,0,0,0));
-            Color stops[]{Color(0,GetRValue(accent),GetGValue(accent),GetBValue(accent)),Color(BYTE(hot ? 230 : 170),GetRValue(accent),GetGValue(accent),GetBValue(accent)),
-                          Color(0,GetRValue(accent),GetGValue(accent),GetBValue(accent))};
-            REAL at[]{0.f,.32f,1.f};foot.SetInterpolationColors(stops,at,3);
-            g.FillRectangle(&foot,x,y+h-float(p(3)),w,float(p(2)));
-            g.ResetClip();
-            const auto rimTone=hot ? mix(RGB(200,224,255),accent,120) : RGB(200,224,255);
-            LinearGradientBrush rimLight(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(hot ? 210 : 160),GetRValue(rimTone),GetGValue(rimTone),GetBValue(rimTone)),
-                                         Color(BYTE(60),110,170,230));
-            Pen rim(&rimLight,1.f);g.DrawPath(&rim,&shape);
-            LinearGradientBrush sheen(PointF(x,0),PointF(x+w,0),Color(0,255,255,255),Color(0,255,255,255));
-            Color sheenStops[]{Color(0,255,255,255),Color(BYTE(140),255,255,255),Color(0,255,255,255)};
-            REAL sheenAt[]{0.f,.5f,1.f};sheen.SetInterpolationColors(sheenStops,sheenAt,3);
-            g.FillRectangle(&sheen,x+radius,y+1,w-radius*2,1.f);
-            // The icon sits on a lit disc with a soft halo, the same disc the Play history rows use.
-            const float cx=float(p(34)),cy=float(p(40)),r=float(p(19));
-            for (int k=3;k>=1;--k) {
-                const float spread=float(p(k*3));
-                SolidBrush halo(Color(BYTE(hot ? 26 : 18),GetRValue(accent),GetGValue(accent),GetBValue(accent)));
-                g.FillEllipse(&halo,cx-r-spread,cy-r-spread,(r+spread)*2,(r+spread)*2);
+            const float phase=float(toast.id%7)*.9f;
+            for (int band=0;band<3;++band) {
+                PointF points[9];
+                for (int k=0;k<9;++k) {
+                    const float t=float(k)/8.f;
+                    points[k]=PointF(x+w*(-.05f+1.1f*t),y+h*(.58f+.07f*float(band))+float(p(7))*std::sin(t*5.2f+phase+float(band)*.8f));
+                }
+                Pen ribbon(Color(BYTE(band==1 ? 30 : 16),196,220,255),float(std::max(1,p(band==1 ? 2 : 1))));
+                g.DrawCurve(&ribbon,points,9,.6f);
             }
-            const auto discTop=mix(accent,RGB(255,255,255),70),discLow=mix(accent,RGB(6,12,30),150);
-            LinearGradientBrush disc(PointF(0,cy-r),PointF(0,cy+r),Color(BYTE(235),GetRValue(discTop),GetGValue(discTop),GetBValue(discTop)),
-                                     Color(BYTE(235),GetRValue(discLow),GetGValue(discLow),GetBValue(discLow)));
-            g.FillEllipse(&disc,cx-r,cy-r,r*2,r*2);
-            Pen discRim(Color(BYTE(150),255,255,255),1.f);g.DrawEllipse(&discRim,cx-r+.5f,cy-r+.5f,r*2-1.f,r*2-1.f);
+            const float shine=std::min(h,float(p(34)));
+            LinearGradientBrush gloss(PointF(0,y-1),PointF(0,y+shine),Color(BYTE(30),232,242,255),Color(0,232,242,255));
+            g.FillRectangle(&gloss,x,y,w,shine);
+            const float barX=x+float(p(76)),barW=w-float(p(90)),barY=y+h-float(p(5)),barH=float(std::max(1,p(2)));
+            SolidBrush track(Color(BYTE(34),220,232,255));
+            g.FillRectangle(&track,barX,barY,barW,barH);
+            const float filled=float(barW*toastRemaining(toast));
+            if (filled>.5f) {
+                LinearGradientBrush timer(PointF(barX-1,0),PointF(barX+barW+1,0),tone(235,mix(accent,RGB(255,255,255),90)),tone(235,accent));
+                g.FillRectangle(&timer,barX,barY,filled,barH);
+            }
+            g.ResetClip();
+            const auto rimTone=hot ? mix(RGB(210,228,255),accent,120) : RGB(210,228,255);
+            LinearGradientBrush rimLight(PointF(0,y-1),PointF(0,y+h+1),tone(BYTE(hot ? 200 : 120),rimTone),Color(BYTE(40),110,160,230));
+            Pen rim(&rimLight,1.f);g.DrawPath(&rim,&shape);
+            const float tile=float(p(48)),tx=x+float(p(14)),ty=y+float(p(14));
+            GraphicsPath box;roundedShape(box,tx,ty,tile,tile,float(p(12)));
+            for (int k=3;k>=1;--k) {
+                const float spread=float(p(k*2));
+                GraphicsPath halo;roundedShape(halo,tx-spread,ty-spread,tile+spread*2,tile+spread*2,float(p(12))+spread*2);
+                SolidBrush haze(tone(BYTE(hot ? 24 : 14),accent));g.FillPath(&haze,&halo);
+            }
+            LinearGradientBrush tileFace(PointF(0,ty-1),PointF(0,ty+tile+1),tone(255,mix(accent,RGB(255,255,255),50)),tone(255,mix(accent,RGB(6,10,28),150)));
+            g.FillPath(&tileFace,&box);
+            g.SetClip(&box);
+            GraphicsPath lustre;lustre.AddEllipse(tx-tile*.35f,ty-tile*.66f,tile*1.7f,tile*1.12f);
+            SolidBrush lustreFill(Color(BYTE(52),255,255,255));g.FillPath(&lustreFill,&lustre);
+            g.ResetClip();
+            Pen tileRim(Color(BYTE(140),255,255,255),1.f);g.DrawPath(&tileRim,&box);
             if (hot) {
                 SolidBrush close(Color(BYTE(34),220,236,255));
-                const float closeX=float(client.right-p(21)),closeY=float(p(19)),closeR=float(p(11));
+                const float closeX=float(client.right-p(19)),closeY=float(p(18)),closeR=float(p(11));
                 g.FillEllipse(&close,closeX-closeR,closeY-closeR,closeR*2,closeR*2);
             }
         }
-        navigationIcon(dc,toastIcon(toast.kind),{p(21),p(27),p(47),p(53)},RGB(255,255,255),p(20));
-        text(dc,toast.title,66,12,width-108,22,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
-        text(dc,toast.text,66,35,width-84,38,fonts.caption,mix(muted,ink,70),DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX|DT_EDITCONTROL);
-        xmbPill(dc,width-14,83,toast.preview ? L"Dismiss preview" : toastActionLabel(toast.kind),hot ? accent : mix(accent,RGB(160,176,210),110));
-        const int x=int(client.right)-p(21),y=p(19),inset=p(4);
-        const auto closeTone=hot ? ink : muted;
+        navigationIcon(dc,toastIcon(toast.kind),{p(25),p(25),p(51),p(51)},RGB(255,255,255),p(22));
+        const std::wstring action=toast.preview ? L"Dismiss preview" : toastActionLabel(toast.kind);
+        const int actionWidth=std::min(measure(dc,action,fonts.label)+4,std::max(0,width-76-40-90));
+        text(dc,action,width-40-actionWidth,10,actionWidth,16,fonts.label,hot ? mix(accent,RGB(255,255,255),60) : mix(accent,RGB(170,186,220),120),DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        caps(dc,toastCategory(toast.kind),76,10,std::max(40,width-76-40-actionWidth-8),mix(accent,RGB(255,255,255),60),DT_LEFT|DT_END_ELLIPSIS);
+        text(dc,toast.title,76,28,width-76-16,22,fonts.strong,ink,DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        text(dc,toast.text,76,51,width-76-16,36,fonts.caption,mix(muted,ink,80),DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX|DT_EDITCONTROL);
+        const int x=int(client.right)-p(19),y=p(18),inset=p(4);
+        const auto closeTone=hot ? ink : mix(muted,background,60);
         smoothLines(dc,{{float(x-inset),float(y-inset)},{float(x+inset),float(y+inset)}},closeTone,float(std::max(1,p(1))));
         smoothLines(dc,{{float(x-inset),float(y+inset)},{float(x+inset),float(y-inset)}},closeTone,float(std::max(1,p(1))));
     }
@@ -19129,7 +19155,6 @@ struct Window {
             friendsPreviousRow=-1;
             friendsCurrentRow=int(selectedFriendWindowRow());
             friendsSelectAt=0;
-            // An empty list gives way to the empty-state art drawn on the window itself.
             const bool none=friendsWindowRows.empty();
             if (none && GetFocus()==list) SetFocus(GetDlgItem(friendsWindow,FriendsQuery));
             ShowWindow(list,none ? SW_HIDE : SW_SHOWNA);
@@ -19171,7 +19196,6 @@ struct Window {
         SetFocus(GetDlgItem(friendsWindow,FriendsQuery));
         frames(friendsFrameTimer);
     }
-    // ---- Friends window (XMB) -------------------------------------------------------------------
     int friendsScale(int value) const {return MulDiv(value,int(friendsDpi),96);}
     COLORREF friendsFill() const {return mix(waveSkyMid(),RGB(6,12,30),196);}
     COLORREF friendsField() const {return mix(friendsFill(),RGB(190,214,255),20);}
@@ -19228,7 +19252,6 @@ struct Window {
         SelectObject(dc,previous);
         return int(size.cx);
     }
-    // A soft presence pill: a tinted glass capsule with the state in small caps.
     RECT friendsPill(HDC dc,int right,int cy,const std::wstring& value,COLORREF tone,bool centred=false) {
         const auto s=[&](int v){return friendsScale(v);};
         const int width=friendsMeasure(dc,value,friendsFonts.label)+s(26),height=s(22);
@@ -19255,8 +19278,6 @@ struct Window {
         path.AddArc(x,y,d,d,180,90);path.AddArc(x+w-d,y,d,d,270,90);
         path.AddArc(x+w-d,y+h-d,d,d,0,90);path.AddArc(x,y+h-d,d,d,90,90);path.CloseFigure();
     }
-    // XMB glass panel for the Friends window: a settled shadow, a face that is either clear glass
-    // over the sky or the solid list tone, light along the top and a rim lit from above.
     void friendsGlass(HDC dc,RECT r,float radius,bool solid,double light=1.0) {
         if (r.right-r.left<4 || r.bottom-r.top<4) return;
         using namespace Gdiplus;
@@ -19289,7 +19310,6 @@ struct Window {
         REAL at[]{0.f,.5f,1.f};top.SetInterpolationColors(stops,at,3);
         g.FillRectangle(&top,x+radius,y+1,w-radius*2,1.f);
     }
-    // Small line glyphs for the Friends keys and states, drawn like the XMB's thin white icons.
     void friendsGlyph(HDC dc,int kind,float cx,float cy,float u,COLORREF tone,int alpha=235) {
         using namespace Gdiplus;
         Graphics g(dc);smoothDrawing(g);
@@ -19301,14 +19321,14 @@ struct Window {
             g.DrawArc(&pen,px-k*.78f,py-k*.05f,k*1.56f,k*1.5f,200.f,140.f);
         };
         switch (kind) {
-        case 0: { // player card
+        case 0: {
             GraphicsPath card;roundedShape(card,cx-u,cy-u*.72f,u*2,u*1.44f,u*.5f);g.DrawPath(&pen,&card);
             g.DrawEllipse(&pen,cx-u*.68f,cy-u*.38f,u*.5f,u*.5f);
             g.DrawLine(&pen,cx-u*.02f,cy-u*.22f,cx+u*.62f,cy-u*.22f);
             g.DrawLine(&pen,cx-u*.02f,cy+u*.2f,cx+u*.42f,cy+u*.2f);
             break;
         }
-        case 1: { // message bubble
+        case 1: {
             GraphicsPath bubble;roundedShape(bubble,cx-u,cy-u*.8f,u*2,u*1.3f,u*.7f);g.DrawPath(&pen,&bubble);
             const PointF tail[]{{cx-u*.45f,cy+u*.5f},{cx-u*.62f,cy+u*.95f},{cx-u*.05f,cy+u*.5f}};
             g.DrawLines(&pen,tail,3);
@@ -19320,7 +19340,7 @@ struct Window {
             g.DrawLine(&pen,cx+u*.72f,cy-u*.75f,cx+u*.72f,cy-u*.05f);
             g.DrawLine(&pen,cx+u*.37f,cy-u*.4f,cx+u*1.07f,cy-u*.4f);
             break;
-        case 3: { // copy: two sheets
+        case 3: {
             GraphicsPath back,front;
             roundedShape(back,cx-u*.85f,cy-u*.85f,u*1.15f,u*1.3f,u*.3f);
             roundedShape(front,cx-u*.3f,cy-u*.45f,u*1.15f,u*1.3f,u*.3f);
@@ -19338,7 +19358,7 @@ struct Window {
             g.DrawLine(&pen,cx,cy-u*.45f,cx,cy+u*.45f);
             g.DrawLine(&pen,cx-u*.45f,cy,cx+u*.45f,cy);
             break;
-        case 6: { // paste: clipboard
+        case 6: {
             GraphicsPath board;roundedShape(board,cx-u*.75f,cy-u*.7f,u*1.5f,u*1.65f,u*.3f);g.DrawPath(&pen,&board);
             GraphicsPath clip;roundedShape(clip,cx-u*.38f,cy-u*.98f,u*.76f,u*.5f,u*.2f);
             SolidBrush solidClip(c);g.FillPath(&solidClip,&clip);
@@ -19354,7 +19374,7 @@ struct Window {
             person(cx+u*.45f,cy+u*.15f,u*.8f);
             person(cx-u*.35f,cy+u*.25f,u*1.0f);
             break;
-        case 9: { // join: an arrow into a doorway
+        case 9: {
             g.DrawLine(&pen,cx+u*.35f,cy-u*.9f,cx+u*.9f,cy-u*.9f);
             g.DrawLine(&pen,cx+u*.9f,cy-u*.9f,cx+u*.9f,cy+u*.9f);
             g.DrawLine(&pen,cx+u*.9f,cy+u*.9f,cx+u*.35f,cy+u*.9f);
@@ -19365,8 +19385,6 @@ struct Window {
         }
         }
     }
-    // Stars behind the Friends glass. Those over the header (and the empty list) glitter; the rest
-    // hold still so partial repaints never jump.
     void friendsStars(HDC dc,RECT client,RECT dirty,const FriendsGeometry& layout,bool animate,bool empty) {
         using namespace Gdiplus;
         Graphics g(dc);smoothDrawing(g);
@@ -19406,7 +19424,6 @@ struct Window {
             }
         }
     }
-    // A slow band of light across a glass area, the same drift as the home selection.
     void friendsSweep(HDC dc,RECT area,double offset,double strength,float radius) {
         if (!animateAmbient() || strength<=0) return;
         const double cycle=std::fmod(waveSeconds()*.32+offset,3.2);
@@ -19525,7 +19542,6 @@ struct Window {
         const bool disabled=(item.itemState&ODS_DISABLED)!=0,pressed=(item.itemState&ODS_SELECTED)!=0,focused=(item.itemState&ODS_FOCUS)!=0;
         const int id=int(item.CtlID);
         const bool hot=friendsHotButton==id && !disabled;
-        // Glass needs the sky behind it, so each key starts from the window's composed frame.
         RECT bounds{};GetWindowRect(item.hwndItem,&bounds);
         MapWindowPoints(nullptr,friendsWindow,reinterpret_cast<POINT*>(&bounds),2);
         if (friendsBuffer.dc) BitBlt(item.hDC,0,0,rect.right-rect.left,rect.bottom-rect.top,friendsBuffer.dc,bounds.left,bounds.top,SRCCOPY);
@@ -19580,7 +19596,6 @@ struct Window {
             return RectVisible(dc,&area)!=FALSE;
         };
         {
-            // The window sits in the same night sky as the home screen and the Guide.
             using namespace Gdiplus;
             Graphics g(dc);
             const auto top=mix(waveSkyTop(),RGB(2,6,18),70),middle=mix(waveSkyMid(),RGB(2,6,18),120),low=mix(waveSkyLow(),RGB(2,6,18),150);
@@ -19635,7 +19650,6 @@ struct Window {
                 friendsPill(dc,right,chipY,std::to_wstring(friendsAvailableCount)+L" online",green);
             }
         }
-        // Search: a rounded glass field with a magnifier, lit when it has focus.
         if (needs(layout.search,4)) {
             const auto edit=GetDlgItem(friendsWindow,FriendsQuery);
             const bool focus=edit && GetFocus()==edit;
@@ -19657,12 +19671,10 @@ struct Window {
             if (focus) {RECT ring=r;xmbFocus(dc,ring,float((r.bottom-r.top)/2));}
         }
         if (needs(layout.filter,4)) xmbKey(dc,layout.filter,true,false,0.0,false,orange);
-        // The list sits on solid glass so its rows can draw without seams.
         if (needs(layout.box,10)) {
             friendsGlass(dc,layout.box,float(s(12)),true);
             const auto scroll=friendsScroll(layout);
             if (!empty && scroll.usable()) {
-                // A slim XMB scroll rail: a faint track and a lit glass thumb.
                 using namespace Gdiplus;
                 const auto rail=friendsRail(layout);
                 SmoothArt art(dc,rail,false);auto& g=art.g();
@@ -19692,7 +19704,6 @@ struct Window {
                     Pen rim(Color(150,214,232,255),1.2f);g.DrawEllipse(&rim,float(cx)-r,float(cy)-r,r*2,r*2);
                     Pen gloss(Color(120,255,255,255),float(std::max(1,s(2))));
                     g.DrawArc(&gloss,float(cx)-r*.78f,float(cy)-r*.78f,r*1.56f,r*1.56f,200.f,70.f);
-                    // Three small sparks orbit the orb.
                     for (int k=0;k<3;++k) {
                         const double angle=now*(.5+.12*k)+k*2.094;
                         const float ox=float(cx)+float(std::cos(angle))*r*1.55f,oy=float(cy)+float(std::sin(angle))*r*.75f;
@@ -19728,7 +19739,6 @@ struct Window {
                 const int room=layout.keys[0].top-s(18)-d.top;
                 const bool roomy=room>=s(262);
                 const int radius=roomy ? s(40) : s(28);
-                // Centre the portrait, name, status and activity in the space above the keys.
                 const int block=radius*2+s(roomy ? 30 : 22)+s(roomy ? 30 : 28)+s(14)+s(78);
                 const double select=friendsSelectionProgress();
                 const int cy=d.top+std::max(s(22),(room-block)/2)+radius+s(10)+int(s(4)*(1.0-select));
@@ -19776,7 +19786,6 @@ struct Window {
             friendsGlass(dc,layout.strip,float(s(12)),false);
         }
         if (!needs(layout.footer,2)) return;
-        // Footer: the latest status, or the keys that work here as small glass caps.
         if (!friendsWindowStatus.empty()) {
             const int cy=(layout.footer.top+layout.footer.bottom)/2;
             friendsHalo(dc,layout.footer.left+s(6),cy,s(8),orange,.7);
@@ -22688,8 +22697,6 @@ LRESULT CALLBACK player_card_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM l
         catch (const std::exception& failure) {std::cerr<<"[launcher:card] "<<failure.what()<<std::endl;}
         window->drawingRow=prior;
         EndPaint(hwnd,&paint);
-        // The card repaints often while it animates. Paint its keys right after it, so a busy card
-        // never leaves them waiting as blank boxes.
         for (HWND child=GetWindow(hwnd,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
             if (IsWindowVisible(child) && GetUpdateRect(child,nullptr,FALSE)) UpdateWindow(child);
         return 0;
@@ -22705,7 +22712,6 @@ LRESULT CALLBACK player_card_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM l
             BitBlt(item.hDC,0,0,item.rcItem.right,item.rcItem.bottom,window->playerCardBuffer.dc,place.left,place.top,SRCCOPY);
         else fill(item.hDC,item.rcItem,mix(panel,background,42));
         if (window->waveStyle() && !tab) {
-            // Card actions are XMB glass keys, matching the Friends window and the page buttons.
             window->xmbKey(item.hDC,item.rcItem,enabled,(item.itemState&ODS_SELECTED)!=0,focused ? .7 : 0.0,item.CtlID==UINT(CardMatch) && enabled,orange);
             if (focused) {RECT ring=item.rcItem;InflateRect(&ring,-window->p(2),-window->p(2));window->xmbFocus(item.hDC,ring,float(window->p(8)));}
         } else if (window->waveStyle()) {
@@ -22941,7 +22947,6 @@ LRESULT CALLBACK friends_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             BitBlt(target,paint.rcPaint.left,paint.rcPaint.top,paint.rcPaint.right-paint.rcPaint.left,paint.rcPaint.bottom-paint.rcPaint.top,
                    dc,paint.rcPaint.left,paint.rcPaint.top,SRCCOPY);
             if (fresh) {
-                // Glass keys take their backdrop from this frame, so let them redraw over it.
                 for (int id=FriendsCard;id<=FriendsAll;++id) InvalidateRect(GetDlgItem(hwnd,id),nullptr,FALSE);
             }
         } catch (const std::exception& failure) {
@@ -22997,7 +23002,6 @@ LRESULT CALLBACK friends_edit_procedure(HWND hwnd,UINT message,WPARAM wp,LPARAM 
     if (message==WM_NCDESTROY) RemovePropW(hwnd,L"OpenKai2.FriendsEdit");
     const auto result=original ? CallWindowProcW(original,hwnd,message,wp,lp) : DefWindowProcW(hwnd,message,wp,lp);
     if (message==WM_PAINT && window && GetWindowTextLengthW(hwnd)==0) {
-        // The hint stays in the field until you type, in the soft XMB grey.
         const auto dc=GetDC(hwnd);
         RECT rect{};GetClientRect(hwnd,&rect);
         rect.left+=window->friendsScale(2);
@@ -23040,7 +23044,6 @@ LRESULT CALLBACK list_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     auto *owner = reinterpret_cast<Window *>(GetWindowLongPtrW(GetParent(hwnd), GWLP_USERDATA));
     if (owner && message != WM_NCDESTROY)
         if (const auto handled = owner->listRailMessage(hwnd, message, wp, lp)) return *handled;
-    // A text box paints its own text, so the rail goes over just the part it repainted.
     RECT repainted{};
     const bool textPaint = owner && message == WM_PAINT && Window::railedText(hwnd) && GetUpdateRect(hwnd, &repainted, FALSE);
     const auto result = original ? CallWindowProcW(original, hwnd, message, wp, lp)
@@ -23180,7 +23183,6 @@ LRESULT CALLBACK combo_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
         owner->backdrop(dc, hwnd, rect, panel);
         const double glow = enabled ? owner->hoverOf(GetDlgCtrlID(hwnd), hot) : 0.0;
         if (owner->waveStyle() && (focused || dropped || glow>0.01)) {
-            // The chosen setting lights like an XMB row: a white glass band with a sheen and rims, fading in under the pointer.
             owner->paintWaveSelection(dc,false,rect,RGB(226,236,255),focused || dropped ? .85 : .4*glow);
         } else if (focused || dropped || hot) {
             Gdiplus::Graphics g(dc);g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -23207,7 +23209,6 @@ LRESULT CALLBACK combo_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
         auto& slide = owner->valueSlides[hwnd];
         const ULONGLONG now = motionTicks();
         if (slide.shown != index) {
-            // A step to the next or previous value slides the new one in from that side, like the XMB's columns.
             if (slide.shown >= 0 && index >= 0 && owner->motionEnabled() && IsWindowVisible(hwnd)) {
                 slide.previous = slide.current;
                 slide.direction = index > slide.shown ? 1 : -1;
@@ -23274,7 +23275,6 @@ LRESULT CALLBACK combo_procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
         const bool glassWell = owner->waveStyle() && !owner->launcherLayout();
         const double glow = enabled ? owner->hoverOf(GetDlgCtrlID(hwnd), hot) : 0.0;
         if (glassWell) {
-            // Dropdowns share the text fields' glass well, with a sheen that fades in under the pointer.
             using namespace Gdiplus;
             Graphics g(dc);smoothDrawing(g);
             const float x=float(rect.left)+.5f,y=float(rect.top)+.5f,w=float(rect.right-rect.left)-1.f,h=float(rect.bottom-rect.top)-1.f;
@@ -23375,8 +23375,6 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             self->paint();
-            // The page repaints often while it animates. Paint any child still waiting right after it,
-            // so the player card and page controls never sit unpainted behind a busy page.
             for (HWND child=GetWindow(hwnd,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
                 if (IsWindowVisible(child) && GetUpdateRect(child,nullptr,FALSE)) UpdateWindow(child);
             return 0;
@@ -23425,6 +23423,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             self->pauseFrameClock(!self->appActive || IsIconic(hwnd));
             if (self->appActive) self->queueUiRestore();
             else self->suspendUi();
+            self->syncHomeMusic();
             return 0;
         case WM_NCACTIVATE:
             if(!wp)self->suspendUi();
@@ -23591,6 +23590,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             if (self->page == settingsHistoryPage && self->settingsHistoryClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
             if (self->page == tournamentPage && self->tournamentClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
             if (self->page == playStatsPage && self->matchListClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
+            if (self->page == gettingStartedPage && self->startClick(GET_X_LPARAM(lp), GET_Y_LPARAM(lp))) return 0;
             if (self->waveStyle() && GET_Y_LPARAM(lp) < self->p(std::min(62,self->shellHeader)) &&
                 GET_X_LPARAM(lp) < self->p(self->launcherLayout() ? self->contentLeft+180 : 260)) { self->openWaveHome(); return 0; }
             break;
@@ -23606,15 +23606,16 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             }
             if (self->routeWheelToControl(wp,lp)) return 0;
             if (self->pageCanvasHeight() <= self->pageVisibleHeight()) return 0;
-            self->wheelRemainder += GET_WHEEL_DELTA_WPARAM(wp);
-            const int steps = self->wheelRemainder/WHEEL_DELTA;
-            self->wheelRemainder -= steps*WHEEL_DELTA;
             UINT lines=3;SystemParametersInfoW(SPI_GETWHEELSCROLLLINES,0,&lines,0);
             const int distance=lines==WHEEL_PAGESCROLL ? self->pageVisibleHeight()-40 : int(std::min(lines,1000u))*24;
             const int limit = std::max(0, self->pageCanvasHeight()-self->pageVisibleHeight());
             const int from = self->scrollReported();
-            if ((steps > 0 && from <= 0) || (steps < 0 && from >= limit)) { self->wheelRemainder = 0; return 0; }
-            if (steps) self->glideTo(from-steps*distance);
+            const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+            if ((delta > 0 && from <= 0) || (delta < 0 && from >= limit)) { self->wheelRemainder = 0; return 0; }
+            self->wheelRemainder += delta*distance;
+            const int pixels = self->wheelRemainder/WHEEL_DELTA;
+            self->wheelRemainder -= pixels*WHEEL_DELTA;
+            if (pixels) self->glideTo(from-pixels);
             return 0;
         }
         case revealMessage:
@@ -23815,7 +23816,18 @@ int run_window(const LaunchDiscs &discs,unsigned guideProcess) {
     try {
         state.settings = read_settings(settings_path());
     } catch (const std::exception &e) {
-        state.status = wide(e.what()) + L". Default settings are in use.";
+        const auto path=settings_path();
+        auto kept=path;
+        kept+=".unreadable";
+        std::error_code copied;
+        std::filesystem::copy_file(path,kept,std::filesystem::copy_options::overwrite_existing,copied);
+        try {
+            state.settings = read_settings(path,true);
+            state.status = L"Some settings could not be read and were reset. Your profiles were kept"+
+                std::wstring(copied ? L"." : L", and the old file was saved as "+kept.filename().wstring()+L".");
+        } catch (const std::exception &) {
+            state.status = wide(e.what()) + L". Default settings are in use.";
+        }
         state.error = true;
     }
     if (!discs.budokai2.empty())

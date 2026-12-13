@@ -11,7 +11,6 @@ inline constexpr std::array<const char *, 36> fighter_names = {
     "Android 19", "Cell", "Hercule", "Saibaman", "Cell Jr.", "Great Saiyaman", "Dr. Gero", "Goten", "Kid Trunks",
     "Gohan", "Majin Buu", "Super Buu", "Kid Buu", "Dabura", "Videl", "Majin Vegeta", "Supreme Kai"};
 inline constexpr unsigned fighter_count = unsigned(fighter_names.size());
-// Fighter mastery: online matches played while a fighter is your main, in five ranks.
 inline constexpr std::array<unsigned, 5> mastery_steps = {5, 15, 40, 100, 250};
 inline constexpr std::array<const char *, 6> mastery_names = {"Novice", "Adept", "Expert", "Veteran", "Master", "Grandmaster"};
 inline constexpr unsigned mastery_rank(unsigned matches) {
@@ -19,7 +18,6 @@ inline constexpr unsigned mastery_rank(unsigned matches) {
     for (const unsigned step : mastery_steps) if (matches >= step) ++rank;
     return rank;
 }
-// How far you are from the last rank to the next, from 0 to 1; 1 at Grandmaster.
 inline constexpr double mastery_progress(unsigned matches) {
     const unsigned rank = mastery_rank(matches);
     if (rank >= mastery_steps.size()) return 1.0;
@@ -96,17 +94,32 @@ inline constexpr std::array<FrameColor, 16> frame_colors = {{
     {"Orbit copper", 230, 157, 119}, {"Strata jade", 125, 190, 156},
 }};
 inline constexpr unsigned frame_color_count = unsigned(frame_colors.size());
-// Trophy seals: a laurel and medallion around the portrait, each earned with one built-in trophy (achievement index).
+enum class SealEmblem : unsigned char { none, trophy, crest, comet, crown, halo, moon, flame, star, bolt, shield, wings, gem, gravity, belt, dragon_ball };
 struct TrophySeal {
     const char *name;
     int achievement;
     unsigned char r, g, b;
+    SealEmblem emblem;
 };
-inline constexpr std::array<TrophySeal, 7> trophy_seals = {{
-    {"No seal", -1, 0, 0, 0}, {"Tournament Laurel", 11, 255, 204, 72}, {"Saga Crest", 10, 255, 146, 60},
-    {"Speedster Wreath", 16, 96, 214, 255}, {"Unstoppable Crown", 22, 255, 96, 72}, {"Ultra Halo", 31, 210, 226, 255},
-    {"Full Moon Seal", 45, 236, 222, 172},
+inline constexpr std::array<TrophySeal, 16> trophy_seals = {{
+    {"No seal", -1, 0, 0, 0, SealEmblem::none},
+    {"Tournament Laurel", 11, 255, 204, 72, SealEmblem::trophy},
+    {"Saga Crest", 10, 255, 146, 60, SealEmblem::crest},
+    {"Speedster Wreath", 16, 96, 214, 255, SealEmblem::comet},
+    {"Unstoppable Crown", 22, 255, 96, 72, SealEmblem::crown},
+    {"Ultra Halo", 31, 210, 226, 255, SealEmblem::halo},
+    {"Full Moon Seal", 45, 236, 222, 172, SealEmblem::moon},
+    {"Legendary Aura", 3, 112, 236, 132, SealEmblem::flame},
+    {"Contender Star", 27, 96, 176, 255, SealEmblem::star},
+    {"Rampage Bolt", 40, 255, 132, 60, SealEmblem::bolt},
+    {"Untouchable Shield", 39, 88, 228, 206, SealEmblem::shield},
+    {"Perfect Form Wings", 34, 228, 214, 255, SealEmblem::wings},
+    {"Limit Breaker Gem", 30, 255, 92, 150, SealEmblem::gem},
+    {"Gravity Chamber Rings", 28, 168, 150, 255, SealEmblem::gravity},
+    {"Champ's Belt", 21, 255, 200, 90, SealEmblem::belt},
+    {"Four Star Seal", 32, 255, 162, 44, SealEmblem::dragon_ball},
 }};
 inline constexpr unsigned trophy_seal_count = unsigned(trophy_seals.size());
+static_assert(trophy_seal_count <= 16);
 
 }

@@ -196,11 +196,12 @@ enabled mods are listed in the result count.
 
 Use **Settings → Launcher → Home music** to play the built-in ambient loop
 or a custom MP3 or uncompressed WAV file up to 32 MB. Use **Choose audio** on
-the setting row or **Choose home music** in Quick Access. The track starts
-when the launcher opens at Home, including during the startup wave. Choose
+the setting row or **Choose home music** in Quick Access. The music keeps
+playing as you move between tabs. Set **Music on tabs → Home only** to pause it
+on other tabs. It pauses while a game runs or another window has focus, and
+picks up where it left off when you come back. Choose
 **Play track at startup → Also at startup** to hear the first few seconds
-at sign-in or when the launcher opens on another page. The Home loop stops when you leave
-Home or start a game.
+at sign-in.
 
 Use **Profile → Privacy → Incoming friend requests** to accept requests
 from everyone, hide requests from people you already declined during this

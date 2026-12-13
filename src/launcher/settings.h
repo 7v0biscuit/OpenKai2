@@ -241,7 +241,7 @@ std::filesystem::path settings_path();
 std::string clip_utf8(const std::string& value,size_t limit);
 std::optional<unsigned> gameplay_named(const std::string &name);
 std::filesystem::path textures_directory();
-Settings read_settings(const std::filesystem::path &file);
+Settings read_settings(const std::filesystem::path &file, bool salvage = false);
 void write_settings(const std::filesystem::path &file, const Settings &settings);
 std::optional<size_t> active_profile_index(const Settings& settings);
 void create_first_profile(Settings& settings, const std::string& name);

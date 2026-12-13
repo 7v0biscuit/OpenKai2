@@ -6,8 +6,6 @@
 
 namespace openkai2::launcher {
 
-// Optional launcher features that each have one switch in Settings > Launcher.
-// The first option is always the default; values are saved as "feature <key> <index>".
 struct FeatureSwitch {
     std::string_view key;
     const wchar_t *label, *terms, *hint;
@@ -77,8 +75,11 @@ inline constexpr FeatureSwitch feature_switches[]{
      L"Switch from keyboard hints to your preferred controller symbols when you use the controller.",
      {L"Xbox", L"PlayStation", L"Keyboard only"}, 3},
     {"home_music", L"HOME MUSIC", L"home music ambient audio soundtrack wav mp3 loop",
-     L"Play an ambient loop or your own WAV or MP3 while Home is open. Use Choose audio to change the file.",
+     L"Play an ambient loop or your own WAV or MP3 in the launcher. It pauses while you are in a game or another window and picks up where it left off. Use Choose audio to change the file.",
      {L"Off", L"Ambient", L"Custom audio"}, 3},
+    {"music_tabs", L"MUSIC ON TABS", L"home music ambient audio every tab page background keep playing",
+     L"Keep the launcher music going on every tab, or play it on Home only and pause it on other tabs.",
+     {L"Every tab", L"Home only"}, 2},
     {"startup_track", L"PLAY TRACK AT STARTUP", L"coldboot launch intro soundtrack audio",
      L"Play the opening of your Home track at sign-in or when the launcher starts on another page.",
      {L"Home only", L"Also at startup"}, 2},

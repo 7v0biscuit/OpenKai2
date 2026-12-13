@@ -1,13 +1,13 @@
-// SPDX-License-Identifier: GPL-3.0-only
+
 #pragma once
-// Profile frame and card design artwork, shared by the launcher and its preview tools.
-// Include after <windows.h> and <gdiplus.h>.
 #include "profile_choices.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 namespace openkai2::launcher::profile_art {
 namespace detail {
@@ -18,12 +18,10 @@ inline COLORREF mix(COLORREF a, COLORREF b, int t) {
 }
 }
 
-// Space frames: orbits, solar flares, supernova light and stardust around the portrait.
-// The larger portraits have room for the moving detail; small ones keep the ring and its travelling glint.
-// Everything stays inside 88 units of the centre (the portrait is about 58), so nothing spills past its box.
 inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigned frame,COLORREF tone,
-                        COLORREF tint,double clock,bool detailed) {
+                        COLORREF tint,double clock,bool detailed,int layers=3) {
     if (frame>=frame_count) return;
+    const bool still=(layers&1)!=0,moving=(layers&2)!=0;
     const auto recolor=[tint](COLORREF c) {
         if(tint==CLR_INVALID)return c;
         const double light=(GetRValue(c)*0.299+GetGValue(c)*0.587+GetBValue(c)*0.114)/255.0;
@@ -34,25 +32,24 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
     const auto color=[&](COLORREF c,int a){c=recolor(c);return Gdiplus::Color(BYTE(std::clamp(a,0,255)),GetRValue(c),GetGValue(c),GetBValue(c));};
     using namespace Gdiplus;
     constexpr float rad=3.14159265f/180.f;
-    // edge is the ring's own metal, light its highlight and hot the colour of the moving light.
     struct FrameFinish { COLORREF edge,light,hot; float speed; };
     static constexpr std::array<FrameFinish,frame_count> finishes{{
-        {RGB(190,150,82),RGB(255,236,190),RGB(255,196,96),16},   // Solar Orbit
-        {RGB(150,84,168),RGB(255,226,246),RGB(255,150,90),22},   // Supernova
-        {RGB(196,112,48),RGB(255,232,170),RGB(255,170,64),-12},  // Corona
-        {RGB(178,64,48),RGB(255,206,160),RGB(255,112,58),14},    // Prominence
-        {RGB(92,132,206),RGB(228,240,255),RGB(255,200,140),30},  // Binary Stars
-        {RGB(70,150,186),RGB(214,250,255),RGB(170,236,255),34},  // Comet Trail
-        {RGB(96,96,214),RGB(226,232,255),RGB(170,240,255),90},   // Pulsar
-        {RGB(78,112,190),RGB(220,236,255),RGB(255,160,110),18},  // Shockwave
-        {RGB(112,128,176),RGB(236,242,255),RGB(255,236,190),-10},// Star Atlas
-        {RGB(80,104,160),RGB(234,244,255),RGB(255,222,170),24},  // Starfall
-        {RGB(150,78,150),RGB(255,214,240),RGB(214,170,255),-8},  // Nebula Halo
-        {RGB(176,128,68),RGB(255,240,206),RGB(255,210,120),20},  // Solar Wind
-        {RGB(138,112,150),RGB(250,238,226),RGB(255,206,150),-14},// Stardust Disk
-        {RGB(196,150,74),RGB(255,244,214),RGB(255,224,140),12},  // Nova Crown
-        {RGB(116,82,186),RGB(236,222,255),RGB(255,190,230),-9},  // Galactic Arms
-        {RGB(138,170,206),RGB(246,252,255),RGB(214,240,255),26}, // Diamond Dust
+        {RGB(190,150,82),RGB(255,236,190),RGB(255,196,96),16},
+        {RGB(150,84,168),RGB(255,226,246),RGB(255,150,90),22},
+        {RGB(196,112,48),RGB(255,232,170),RGB(255,170,64),-12},
+        {RGB(178,64,48),RGB(255,206,160),RGB(255,112,58),14},
+        {RGB(92,132,206),RGB(228,240,255),RGB(255,200,140),30},
+        {RGB(70,150,186),RGB(214,250,255),RGB(170,236,255),34},
+        {RGB(96,96,214),RGB(226,232,255),RGB(170,240,255),90},
+        {RGB(78,112,190),RGB(220,236,255),RGB(255,160,110),18},
+        {RGB(112,128,176),RGB(236,242,255),RGB(255,236,190),-10},
+        {RGB(80,104,160),RGB(234,244,255),RGB(255,222,170),24},
+        {RGB(150,78,150),RGB(255,214,240),RGB(214,170,255),-8},
+        {RGB(176,128,68),RGB(255,240,206),RGB(255,210,120),20},
+        {RGB(138,112,150),RGB(250,238,226),RGB(255,206,150),-14},
+        {RGB(196,150,74),RGB(255,244,214),RGB(255,224,140),12},
+        {RGB(116,82,186),RGB(236,222,255),RGB(255,190,230),-9},
+        {RGB(138,170,206),RGB(246,252,255),RGB(214,240,255),26},
         {RGB(193,112,45),RGB(255,235,180),RGB(255,173,54),17},
         {RGB(46,103,177),RGB(224,250,255),RGB(111,205,255),-19},
         {RGB(165,108,71),RGB(255,232,190),RGB(255,163,95),12},
@@ -83,23 +80,21 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         pen.SetStartCap(LineCapRound);pen.SetEndCap(LineCapRound);
         g.DrawArc(&pen,x-r,y-r,r*2,r*2,start,sweep);
     };
-    // Glows are stacked translucent discs, which every GDI+ draws the same way.
     const auto glowDot=[&](PointF centre,float radius,COLORREF hue,int alpha) {
         if (alpha<=0) return;
         const float r=std::max(.8f,radius*scale);
-        for (const auto& [share,part]:{std::pair{1.f,.16f},std::pair{.62f,.3f},std::pair{.34f,.55f},std::pair{.16f,1.f}}) {
+        for (const auto& [share,part]:{std::pair{1.f,.2f},std::pair{.5f,.42f},std::pair{.2f,1.f}}) {
+            if (share<.5f && r<2.f) continue;
             SolidBrush disc(color(hue,int(float(alpha)*part)));
             g.FillEllipse(&disc,centre.X-r*share,centre.Y-r*share,r*share*2,r*share*2);
         }
     };
-    // A soft halo of light just outside the ring.
     const auto halo=[&](COLORREF hue,int alpha,float reach) {
         for (int step=0;step<6;++step) {
             const float t=float(step)/6.f;
             arc(67.5f+t*reach,hue,int(float(alpha)*(1.f-t)*(1.f-t)),reach/5.f,0,360);
         }
     };
-    // A small four point sparkle, the XMB star.
     const auto sparkle=[&](PointF centre,float size,COLORREF hue,int alpha) {
         if (alpha<=0) return;
         glowDot(centre,size*1.1f,hue,alpha/2);
@@ -110,7 +105,6 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         g.FillPolygon(&brush,vertical,4);
         g.FillPolygon(&brush,across,4);
     };
-    // Detail drawn around the portrait never crosses it.
     const auto outsidePortrait=[&](auto&& draw) {
         const auto state=g.Save();
         GraphicsPath face;const float r=64.f*scale;face.AddEllipse(x-r,y-r,r*2,r*2);
@@ -120,30 +114,57 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
     };
     const auto edge=detail::mix(tone,finish.edge,196),light=finish.light,hot=finish.hot;
 
-    // The ring: a dark seat, a lit glass edge brighter at the top, a fine inner line and a travelling glint.
-    arc(66.f,RGB(3,6,16),190,7.f,0,360);
-    {
+    if (still) {
+        arc(66.f,RGB(3,6,16),200,8.4f,0,360);
         const float r=65.8f*scale;
         LinearGradientBrush metal(PointF(x-r*.35f,y-r-1.f),PointF(x+r*.35f,y+r+1.f),Color(),Color());
-        const Color stops[]{color(detail::mix(edge,light,150),245),color(edge,240),color(detail::mix(edge,light,70),235),
-                            color(detail::mix(edge,RGB(10,14,34),90),235)};
-        const REAL at[]{0.f,.38f,.62f,1.f};
-        metal.SetInterpolationColors(stops,at,4);
-        Pen ring(&metal,std::max(1.f,4.4f*scale));
+        const Color stops[]{color(detail::mix(edge,light,170),250),color(detail::mix(edge,light,40),245),color(edge,240),
+                            color(detail::mix(edge,light,90),240),color(detail::mix(edge,RGB(10,14,34),110),240)};
+        const REAL at[]{0.f,.24f,.48f,.7f,1.f};
+        metal.SetInterpolationColors(stops,at,5);
+        Pen ring(&metal,std::max(1.f,5.4f*scale));
         g.DrawEllipse(&ring,x-r,y-r,r*2,r*2);
+        const COLORREF groove=detail::mix(edge,RGB(6,8,20),150);
+        arc(65.8f,groove,detailed ? 120 : 70,.65f,0,360);
+        arc(68.4f,detail::mix(light,RGB(255,255,255),120),150,.8f,180,180);
+        arc(68.4f,groove,120,.8f,0,180);
+        arc(63.2f,groove,150,.8f,180,180);
+        arc(63.2f,light,130,.9f,0,360);
+        arc(63.2f,hot,70,1.f,30,120);
+        arc(65.8f,RGB(255,255,255),120,1.5f,-158.f,62.f);
+        arc(65.8f,RGB(255,255,255),200,1.f,-142.f,26.f);
+        arc(63.6f,detail::mix(edge,light,110),105,.8f,51,70);
+        arc(69.4f,light,60,.9f,0,360);
+        if (!detailed) halo(hot,40,5.f);
+        else if (frame>=public_frame_count) halo(hot,44,9.f);
+        else {
+            struct Glow { unsigned char hue; unsigned char alpha; float reach; };
+            static constexpr std::array<Glow,16> glows{{{2,55,10.f},{2,70,14.f},{0,0,0.f},{2,60,10.f},{1,40,8.f},{0,0,0.f},{2,45,8.f},{2,40,8.f},
+                                                        {1,35,8.f},{0,0,0.f},{0,60,12.f},{2,60,10.f},{1,35,8.f},{2,45,8.f},{0,55,12.f},{1,30,8.f}}};
+            const auto& glow=glows[frame];
+            if (glow.alpha) halo(glow.hue==2 ? hot : glow.hue==1 ? light : edge,glow.alpha,glow.reach);
+        }
     }
-    arc(63.3f,light,120,1.f,0,360);
-    arc(63.3f,hot,60,1.f,30,120);
-    arc(68.5f,light,60,.9f,0,360);
-    // A fixed highlight on the upper left, like light on XMB glass, and the glint that travels round.
-    arc(65.8f,RGB(255,255,255),120,1.5f,-158.f,62.f);
-    arc(65.8f,RGB(255,255,255),200,1.f,-142.f,26.f);
-    arc(65.9f,hot,80,4.4f,turn,46);
-    arc(65.9f,light,215,1.6f,turn+12,20);
-    // Cool reflected light on the inside edge adds depth against bright portraits.
-    arc(63.6f,detail::mix(edge,light,110),105,.8f,51,70);
+    if (!moving) return;
+    const double cycle=std::fmod(seconds+double(frame)*.71,7.0);
+    {
+        const float sheen=spin(.22f)+200.f;
+        for (int layer=0;layer<2;++layer) {
+            const float spread=14.f+float(layer)*16.f;
+            arc(65.8f,RGB(255,255,255),44-layer*16,5.f,sheen-spread/2.f,spread);
+            arc(65.8f,RGB(255,255,255),28-layer*10,5.f,sheen+180.f-spread/2.f,spread);
+        }
+    }
+    arc(65.9f,hot,80,5.f,turn,46);
+    arc(65.9f,light,220,1.6f,turn+12,20);
+    if (cycle<1.1) {
+        const float t=float(cycle/1.1),ease=1.f-(1.f-t)*(1.f-t);
+        const float head=-90.f+ease*360.f,fade=std::sin(t*3.14159265f);
+        for (int step=0;step<6;++step)
+            arc(65.8f,step ? hot : RGB(255,255,255),int((230-step*34)*fade),step ? 4.6f-float(step)*.5f : 2.f,head-float(step+1)*6.f,6.f);
+        glowDot(at(65.8f,head),6.f,RGB(255,250,236),int(230*fade));
+    }
     if (!detailed) {
-        halo(hot,40,5.f);
         glowDot(at(65.9f,turn+22),5.f,hot,170);
         return;
     }
@@ -154,7 +175,6 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         const auto role=*frame_role(frame);
         const int marks=role==identity::Tag::developer ? 8 : role==identity::Tag::twitch ? 6 :
             role==identity::Tag::youtube ? 3 : role==identity::Tag::tob ? 4 : 5;
-        halo(hot,44,9.f);
         for (int mark=0;mark<marks;++mark) {
             const float step=360.f/float(marks);
             const float angle=float(mark)*step-90.f;
@@ -180,8 +200,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         return;
     }
     switch (frame) {
-    case 0: { // Solar Orbit: a tilted orbit around the portrait with a bright mote running along it.
-        halo(hot,55,10.f);
+    case 0: {
         outsidePortrait([&] {
             const float tilt=-22.f;
             const auto state=g.Save();
@@ -205,8 +224,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         sparkle(at(72.f,-90.f),5.f,hot,230);
         break;
     }
-    case 1: { // Supernova: thin rays flare out of the ring and a broken shock front circles it.
-        halo(hot,70,14.f);
+    case 1: {
         outsidePortrait([&] {
             for (int ray=0;ray<22;++ray) {
                 const float angle=float(ray)*360.f/22.f+spin(.25f)+(ray%2 ? 6.f : 0.f);
@@ -224,7 +242,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         sparkle(at(66.f,turn),6.f,light,240);
         break;
     }
-    case 2: { // Corona: layers of plasma whose outer edge ripples.
+    case 2: {
         outsidePortrait([&] {
             for (int layer=0;layer<3;++layer) {
                 std::array<PointF,120> edgePoints{};
@@ -242,8 +260,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         arc(66.5f,RGB(255,250,230),190,1.4f,0,360);
         break;
     }
-    case 3: { // Prominence: arches of plasma standing on the ring.
-        halo(hot,60,10.f);
+    case 3: {
         outsidePortrait([&] {
             for (int loop=0;loop<5;++loop) {
                 const float angle=-150.f+float(loop)*72.f+std::sin(float(seconds)*.4f+float(loop))*5.f;
@@ -261,8 +278,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         arc(66.f,hot,140,3.f,0,360);
         break;
     }
-    case 4: { // Binary Stars: two stars chase each other round the ring, each with its trail.
-        halo(light,40,8.f);
+    case 4: {
         arc(71.f,light,45,1.f,0,360);
         for (int star=0;star<2;++star) {
             const float angle=spin(1.4f)+float(star)*180.f;
@@ -273,7 +289,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         }
         break;
     }
-    case 5: { // Comet Trail: a comet circles with a long tapering tail.
+    case 5: {
         const float head=spin(1.2f);
         for (int step=0;step<26;++step) {
             const float fade=1.f-float(step)/26.f;
@@ -291,10 +307,8 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         glowDot(at(73.f,head),4.f,RGB(255,255,255),255);
         break;
     }
-    case 6: { // Pulsar: two beams sweep round as the ring beats.
-        halo(hot,45,8.f);
+    case 6: {
         outsidePortrait([&] {
-            // Each beam is a cone of light built from soft strokes, brightest along its axis.
             for (int side=0;side<2;++side) {
                 const float angle=turn+float(side)*180.f;
                 for (int band=3;band>=0;--band) {
@@ -315,8 +329,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         arc(74.f,light,int(40+80*beat),1.f,0,360);
         break;
     }
-    case 7: { // Shockwave: rings of light keep leaving the portrait and fade.
-        halo(hot,40,8.f);
+    case 7: {
         for (int wave=0;wave<3;++wave) {
             const float phase=float(std::fmod(seconds*.45+wave/3.0,1.0));
             const float fade=(1.f-phase)*(1.f-phase),reach=67.f+phase*20.f;
@@ -326,14 +339,12 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         }
         break;
     }
-    case 8: { // Star Atlas: a constellation drawn round the ring, its stars twinkling.
+    case 8: {
         std::array<PointF,9> stars{};
         for (size_t i=0;i<stars.size();++i) {
             const float angle=-150.f+float(i)*40.f+spin(.5f);
             stars[i]=at(74.f+5.f*std::sin(float(i)*2.4f),angle);
         }
-        halo(light,35,8.f);
-        // Threads join neighbours only, leaving gaps so it reads as a star map, not a shape.
         for (size_t i=1;i<stars.size();++i) {
             if (i%4==0) continue;
             LinearGradientBrush fade(stars[i-1],stars[i],color(light,85),color(light,20));fade.SetWrapMode(WrapModeTileFlipXY);
@@ -344,7 +355,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
             sparkle(stars[i],i%3==0 ? 5.5f : 3.f,i%3==0 ? hot : light,int(150+100*pulse(2.0+i*.4,i)));
         break;
     }
-    case 9: { // Starfall: short streaks fall past the ring.
+    case 9: {
         outsidePortrait([&] {
             for (int streak=0;streak<10;++streak) {
                 const float phase=float(std::fmod(seconds*.5+streak*.37,1.0));
@@ -362,8 +373,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         });
         break;
     }
-    case 10: { // Nebula Halo: soft clouds drift round the ring.
-        halo(edge,60,12.f);
+    case 10: {
         outsidePortrait([&] {
             for (int puff=0;puff<10;++puff) {
                 const float angle=float(puff)*36.f+spin(puff%2 ? .7f : -.5f);
@@ -374,8 +384,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         for (int star=0;star<5;++star) sparkle(at(77.f,float(star)*72.f+spin(.8f)),2.4f,light,int(120+120*pulse(2.6,star)));
         break;
     }
-    case 11: { // Solar Wind: streams curl away from the ring as if blown off a sun.
-        halo(hot,60,10.f);
+    case 11: {
         outsidePortrait([&] {
             for (int stream=0;stream<10;++stream) {
                 const float start=float(stream)*36.f+turn;
@@ -388,23 +397,22 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         arc(66.f,hot,130,3.f,0,360);
         break;
     }
-    case 12: { // Stardust Disk: a tilted ring of dust grains turns round the portrait.
-        halo(light,35,8.f);
-        outsidePortrait([&] {
+    case 12: {
+        {
             const float tilt=18.f,c=std::cos(tilt*rad),s=std::sin(tilt*rad);
             for (int grain=0;grain<64;++grain) {
                 const float a=float(grain)*.0982f+float(seconds)*.25f;
                 const float spread=float(grain%4)*2.6f;
                 const float ex=(76.f+spread)*std::cos(a),ey=(23.f+spread*.4f)*std::sin(a);
-                const PointF p(x+scale*(ex*c-ey*s),y+scale*(ex*s+ey*c));
+                const float dx=ex*c-ey*s,dy=ex*s+ey*c,size=grain%7==0 ? 4.2f : 2.8f;
+                if (dx*dx+dy*dy<(64.f+size)*(64.f+size)) continue;
                 const bool front=std::sin(a)>0;
-                glowDot(p,grain%7==0 ? 4.2f : 2.8f,grain%5==0 ? hot : light,front ? 250 : 140);
+                glowDot(PointF(x+scale*dx,y+scale*dy),size,grain%5==0 ? hot : light,front ? 250 : 140);
             }
-        });
+        }
         break;
     }
-    case 13: { // Nova Crown: a crown of new stars, the top one brightest.
-        halo(hot,45,8.f);
+    case 13: {
         for (int star=0;star<9;++star) {
             const float angle=-90.f+float(star-4)*22.f;
             const bool top=star==4;
@@ -415,8 +423,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         arc(72.f,light,120,1.f,-178.f,176.f);
         break;
     }
-    case 14: { // Galactic Arms: two spiral arms wind out of the ring and slowly turn.
-        halo(edge,55,12.f);
+    case 14: {
         outsidePortrait([&] {
             for (int armIndex=0;armIndex<2;++armIndex) {
                 std::array<PointF,22> points{};
@@ -435,8 +442,7 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         });
         break;
     }
-    case 15: { // Diamond Dust: tiny sparkles orbit at their own speeds.
-        halo(light,30,8.f);
+    case 15: {
         for (int mote=0;mote<24;++mote) {
             const float radius=69.f+float(mote%5)*4.f;
             const float angle=float(mote)*15.f+spin((1.f+float(mote%3)*.35f)*(mote%2 ? 1.f : -.6f));
@@ -444,6 +450,221 @@ inline void paint_frame(Gdiplus::Graphics& g,float x,float y,float scale,unsigne
         }
         break;
     }
+    }
+}
+
+
+inline void seal_emblem_path(Gdiplus::GraphicsPath& path,SealEmblem emblem,float x,float y,float r) {
+    using namespace Gdiplus;
+    const auto P=[&](float u,float v){return PointF(x+u*r,y+v*r);};
+    const auto polygon=[&](std::initializer_list<std::pair<float,float>> points) {
+        std::vector<PointF> list;
+        for (const auto& [u,v]:points) list.push_back(P(u,v));
+        path.StartFigure();path.AddPolygon(list.data(),int(list.size()));
+    };
+    const auto starShape=[&](float cx,float cy,float outer,float inner,int points,float twist) {
+        std::vector<PointF> list;
+        for (int i=0;i<points*2;++i) {
+            const float a=(float(i)*180.f/float(points)-90.f+twist)*3.14159265f/180.f;
+            const float reach=i%2 ? inner : outer;
+            list.push_back(P(cx+reach*std::cos(a),cy+reach*std::sin(a)));
+        }
+        path.StartFigure();path.AddPolygon(list.data(),int(list.size()));
+    };
+    switch (emblem) {
+    case SealEmblem::none: break;
+    case SealEmblem::trophy:
+        polygon({{-.62f,-.72f},{.62f,-.72f},{.5f,-.12f},{.18f,.12f},{.12f,.42f},{.36f,.5f},{.4f,.72f},{-.4f,.72f},{-.36f,.5f},{-.12f,.42f},{-.18f,.12f},{-.5f,-.12f}});
+        path.StartFigure();path.AddArc(x-r*.92f,y-r*.66f,r*.5f,r*.52f,90.f,180.f);
+        path.StartFigure();path.AddArc(x+r*.42f,y-r*.66f,r*.5f,r*.52f,-90.f,180.f);
+        break;
+    case SealEmblem::crest:
+        polygon({{0.f,-.82f},{.66f,-.5f},{.6f,.18f},{0.f,.84f},{-.6f,.18f},{-.66f,-.5f}});
+        polygon({{0.f,-.42f},{.32f,-.08f},{.18f,-.08f},{.18f,.36f},{-.18f,.36f},{-.18f,-.08f},{-.32f,-.08f}});
+        break;
+    case SealEmblem::comet:
+        path.StartFigure();path.AddEllipse(x+r*.12f,y-r*.62f,r*.56f,r*.56f);
+        polygon({{.2f,-.24f},{.52f,-.08f},{-.7f,.74f}});
+        polygon({{.08f,-.5f},{.32f,-.58f},{-.78f,.28f}});
+        break;
+    case SealEmblem::crown:
+        polygon({{-.72f,.5f},{-.78f,-.42f},{-.36f,-.02f},{0.f,-.66f},{.36f,-.02f},{.78f,-.42f},{.72f,.5f}});
+        path.StartFigure();path.AddRectangle(RectF(x-r*.72f,y+r*.56f,r*1.44f,r*.2f));
+        break;
+    case SealEmblem::halo:
+        path.StartFigure();path.AddEllipse(x-r*.74f,y-r*.78f,r*1.48f,r*.56f);
+        path.StartFigure();path.AddEllipse(x-r*.5f,y-r*.66f,r*1.f,r*.32f);
+        starShape(0.f,.28f,.5f,.18f,4,0.f);
+        break;
+    case SealEmblem::moon:
+        path.StartFigure();path.AddEllipse(x-r*.7f,y-r*.7f,r*1.4f,r*1.4f);
+        path.StartFigure();path.AddEllipse(x-r*.32f,y-r*.82f,r*1.2f,r*1.2f);
+        break;
+    case SealEmblem::flame: {
+        path.StartFigure();
+        const PointF outer[]{P(0.f,-.86f),P(.3f,-.46f),P(.7f,-.1f),P(.6f,.4f),P(.5f,.84f),P(-.5f,.84f),P(-.6f,.4f),P(-.7f,-.02f),P(-.26f,-.3f)};
+        path.AddClosedCurve(outer,9,.55f);
+        path.StartFigure();
+        const PointF inner[]{P(0.f,-.2f),P(.26f,.24f),P(.22f,.66f),P(-.22f,.66f),P(-.26f,.28f)};
+        path.AddClosedCurve(inner,5,.6f);
+        break;
+    }
+    case SealEmblem::star: starShape(0.f,.04f,.86f,.36f,5,0.f); break;
+    case SealEmblem::bolt:
+        polygon({{.18f,-.86f},{-.5f,.1f},{-.06f,.1f},{-.24f,.86f},{.52f,-.16f},{.06f,-.16f},{.3f,-.86f}});
+        break;
+    case SealEmblem::shield:
+        polygon({{-.62f,-.68f},{.62f,-.68f},{.6f,.1f},{0.f,.86f},{-.6f,.1f}});
+        polygon({{-.1f,-.5f},{.1f,-.5f},{.1f,-.12f},{.42f,-.12f},{.42f,.08f},{.1f,.08f},{.1f,.5f},{-.1f,.5f},{-.1f,.08f},{-.42f,.08f},{-.42f,-.12f},{-.1f,-.12f}});
+        break;
+    case SealEmblem::wings:
+        polygon({{-.08f,.3f},{-.86f,-.56f},{-.56f,-.5f},{-.7f,-.22f},{-.42f,-.22f},{-.5f,.04f},{-.24f,.04f}});
+        polygon({{.08f,.3f},{.86f,-.56f},{.56f,-.5f},{.7f,-.22f},{.42f,-.22f},{.5f,.04f},{.24f,.04f}});
+        path.StartFigure();path.AddEllipse(x-r*.16f,y+r*.24f,r*.32f,r*.32f);
+        break;
+    case SealEmblem::gem:
+        polygon({{-.6f,-.36f},{-.3f,-.72f},{.3f,-.72f},{.6f,-.36f},{0.f,.82f}});
+        polygon({{-.6f,-.36f},{.6f,-.36f},{.6f,-.28f},{-.6f,-.28f}});
+        polygon({{-.18f,-.72f},{.18f,-.72f},{0.f,-.36f}});
+        break;
+    case SealEmblem::gravity:
+        for (const float reach:{.84f,.56f,.28f}) {
+            path.StartFigure();path.AddEllipse(x-r*reach,y-r*reach,r*reach*2.f,r*reach*2.f);
+        }
+        break;
+    case SealEmblem::belt:
+        path.StartFigure();path.AddRectangle(RectF(x-r*.9f,y-r*.2f,r*1.8f,r*.4f));
+        path.StartFigure();path.AddEllipse(x-r*.5f,y-r*.56f,r*1.f,r*1.12f);
+        starShape(0.f,0.f,.3f,.12f,5,0.f);
+        break;
+    case SealEmblem::dragon_ball:
+        path.StartFigure();path.AddEllipse(x-r*.82f,y-r*.82f,r*1.64f,r*1.64f);
+        for (const auto& [u,v]:{std::pair{-.3f,-.26f},std::pair{.3f,-.26f},std::pair{-.3f,.3f},std::pair{.3f,.3f}}) starShape(u,v,.24f,.1f,5,0.f);
+        break;
+    }
+}
+
+inline void paint_seal(Gdiplus::Graphics& g,float x,float y,float radius,unsigned seal,double clock,int layers=3) {
+    if (seal==0 || seal>=trophy_seal_count || radius<6.f) return;
+    using namespace Gdiplus;
+    const bool still=(layers&1)!=0,moving=(layers&2)!=0;
+    const auto& choice=trophy_seals[seal];
+    const COLORREF tone=RGB(choice.r,choice.g,choice.b);
+    const auto color=[](COLORREF c,int a){return Color(BYTE(std::clamp(a,0,255)),GetRValue(c),GetGValue(c),GetBValue(c));};
+    const COLORREF light=detail::mix(tone,RGB(255,255,255),110),pale=detail::mix(tone,RGB(255,255,255),190);
+    const COLORREF deep=detail::mix(tone,RGB(22,12,6),130),shade=detail::mix(tone,RGB(10,6,4),190);
+    constexpr float rad=3.14159265f/180.f;
+    const double seconds=clock/1000.0;
+    const float ring=radius*1.17f,leafLong=std::max(3.f,radius*.17f),leafWide=leafLong*.44f;
+    const float shine=float(std::fmod(seconds*.32+double(seal)*.29,1.7))-.35f;
+    for (const float side:{-1.f,1.f}) {
+        const float from=90.f+side*18.f,sweep=side*66.f;
+        if (still) {
+            Pen stem(color(deep,220),std::max(1.f,radius/34.f));
+            stem.SetStartCap(LineCapRound);stem.SetEndCap(LineCapRound);
+            g.DrawArc(&stem,x-ring,y-ring,ring*2,ring*2,std::min(from,from+sweep),std::abs(sweep));
+        }
+        constexpr int leaves=7;
+        for (int k=0;k<leaves;++k) {
+            const float t=(float(k)+.4f)/float(leaves);
+            const float degrees=from+sweep*t,angle=degrees*rad;
+            const float px=x+std::cos(angle)*ring,py=y+std::sin(angle)*ring;
+            const float size=1.f-float(k)*.075f;
+            const float glow=std::exp(-(t-shine)*(t-shine)/.012f);
+            if (!still && glow<.04f) continue;
+            for (int lean=0;lean<2;++lean) {
+                const float scale=size*(lean ? .74f : 1.f);
+                const float turn=side<0 ? (lean ? degrees+212.f : degrees+148.f) : (lean ? degrees-32.f : degrees+32.f);
+                const float length=leafLong*scale,width=leafWide*scale;
+                const auto state=g.Save();
+                g.TranslateTransform(px,py);g.RotateTransform(turn);
+                GraphicsPath leaf;
+                const PointF outline[]{PointF(0,0),PointF(width*.62f,-length*.42f),PointF(0,-length),PointF(-width*.62f,-length*.42f)};
+                leaf.AddClosedCurve(outline,4,.7f);
+                if (still) {
+                    LinearGradientBrush fill(PointF(0,-length),PointF(0,0),color(light,250),color(deep,245));
+                    g.FillPath(&fill,&leaf);
+                    Pen rib(color(pale,80),std::max(.5f,length*.06f));
+                    g.DrawLine(&rib,PointF(0,-length*.12f),PointF(0,-length*.82f));
+                    Pen rim(color(shade,90),std::max(.4f,length*.04f));
+                    g.DrawPath(&rim,&leaf);
+                }
+                if (moving && glow>=.04f) {
+                    SolidBrush lit(color(pale,int(170*glow)));
+                    g.FillPath(&lit,&leaf);
+                    Pen rib(color(RGB(255,255,255),int(150*glow)),std::max(.5f,length*.06f));
+                    g.DrawLine(&rib,PointF(0,-length*.12f),PointF(0,-length*.82f));
+                }
+                g.Restore(state);
+            }
+            if (still && k%2==1) {
+                const float berry=std::max(1.f,radius*.03f);
+                SolidBrush dot(color(pale,220));
+                g.FillEllipse(&dot,px-berry,py-berry,berry*2,berry*2);
+            }
+        }
+    }
+    const float mr=std::max(5.f,radius*.27f),my=y+radius*1.f;
+    const float inner=mr*.78f;
+    if (still) {
+        for (const float side:{-1.f,1.f}) {
+            const PointF tail[]{PointF(x+side*mr*.3f,my+mr*.5f),PointF(x+side*mr*1.25f,my+mr*1.35f),PointF(x+side*mr*.95f,my+mr*1.25f),
+                                PointF(x+side*mr*1.05f,my+mr*1.5f),PointF(x+side*mr*.05f,my+mr*.82f)};
+            LinearGradientBrush ribbon(PointF(x,my+mr*.4f),PointF(x,my+mr*1.7f),color(tone,240),color(shade,240));
+            g.FillPolygon(&ribbon,tail,5);
+        }
+        for (int k=3;k>=1;--k) {
+            const float spread=mr*.2f*float(k);
+            SolidBrush halo(color(tone,22));
+            g.FillEllipse(&halo,x-mr-spread,my-mr-spread,(mr+spread)*2,(mr+spread)*2);
+        }
+        SolidBrush drop(Color(110,0,0,0));
+        g.FillEllipse(&drop,x-mr,my-mr+mr*.14f,mr*2,mr*2);
+        LinearGradientBrush rimFill(PointF(x,my-mr),PointF(x,my+mr),color(pale,255),color(shade,255));
+        g.FillEllipse(&rimFill,x-mr,my-mr,mr*2,mr*2);
+        LinearGradientBrush face(PointF(x,my-inner),PointF(x,my+inner),color(shade,255),color(deep,255));
+        g.FillEllipse(&face,x-inner,my-inner,inner*2,inner*2);
+        GraphicsPath shadow;shadow.SetFillMode(FillModeAlternate);
+        seal_emblem_path(shadow,choice.emblem,x,my+std::max(.6f,mr*.07f),inner*.74f);
+        SolidBrush dark(color(detail::mix(shade,RGB(0,0,0),140),200));
+        g.FillPath(&dark,&shadow);
+        GraphicsPath raised;raised.SetFillMode(FillModeAlternate);
+        seal_emblem_path(raised,choice.emblem,x,my,inner*.74f);
+        LinearGradientBrush lit(PointF(x,my-inner*.8f),PointF(x,my+inner*.8f),Color(255,255,255,255),color(pale,255));
+        g.FillPath(&lit,&raised);
+        Pen outline(color(shade,150),std::max(.4f,mr*.035f));
+        g.DrawPath(&outline,&raised);
+        Pen edge(color(pale,200),std::max(.6f,mr*.07f));
+        g.DrawArc(&edge,x-mr+.5f,my-mr+.5f,mr*2-1.f,mr*2-1.f,200.f,140.f);
+        Pen lip(color(shade,200),std::max(.5f,mr*.05f));
+        g.DrawEllipse(&lip,x-inner,my-inner,inner*2,inner*2);
+    }
+    if (!moving) return;
+    {
+        const float breath=float(.5+.5*std::sin(seconds*2.2+double(seal)));
+        Pen aura(color(light,int(30+60*breath)),std::max(.6f,mr*.09f));
+        const float reach=mr*(1.08f+.1f*breath);
+        g.DrawEllipse(&aura,x-reach,my-reach,reach*2,reach*2);
+    }
+    const float sweep=float(std::fmod(seconds*.45+double(seal)*.37,2.4))-.6f;
+    if (sweep>-.1f && sweep<1.1f) {
+        const auto state=g.Save();
+        GraphicsPath disc;disc.AddEllipse(x-mr,my-mr,mr*2,mr*2);
+        g.SetClip(&disc);
+        const float bx=x+(sweep*2.f-1.f)*mr*1.4f;
+        const PointF band[]{PointF(bx-mr*.18f,my-mr*1.2f),PointF(bx+mr*.12f,my-mr*1.2f),PointF(bx-mr*.28f,my+mr*1.2f),PointF(bx-mr*.58f,my+mr*1.2f)};
+        SolidBrush gleam(Color(110,255,255,255));
+        g.FillPolygon(&gleam,band,4);
+        g.Restore(state);
+    }
+    const float twinkle=float(std::pow(std::max(0.0,std::sin(seconds*1.7+double(seal)*.9)),6.0));
+    if (twinkle>.02f) {
+        const PointF spark(x+mr*.62f,my-mr*.62f);
+        const float size=mr*.45f*twinkle,w=std::max(.4f,size*.18f);
+        SolidBrush star(Color(BYTE(230*twinkle),255,255,255));
+        const PointF vertical[]{{spark.X,spark.Y-size},{spark.X+w,spark.Y},{spark.X,spark.Y+size},{spark.X-w,spark.Y}};
+        const PointF across[]{{spark.X-size,spark.Y},{spark.X,spark.Y-w},{spark.X+size,spark.Y},{spark.X,spark.Y+w}};
+        g.FillPolygon(&star,vertical,4);g.FillPolygon(&star,across,4);
     }
 }
 

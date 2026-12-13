@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-// Card designs: sixteen space scenes rendered pixel by pixel, from a sun and its orbits to a supernova shell.
 
 #include <algorithm>
 #include <array>
@@ -14,8 +13,6 @@ namespace openkai2::launcher::ui {
 enum class StarPattern { orbit, supernova, corona, prominence, remnant, nursery, binary, comet,
                          pulsar, milkyway, spiral, bloom, shockwave, starfall, wind, cluster };
 
-// shadow is the empty sky, cloud the gas, bright the starlight and flare the hottest light.
-// (x,y) is where the scene's light sits, as a fraction of the banner's width and height; the left side stays calm for the name.
 struct GalaxyBanner {
     uint32_t shadow, cloud, bright, flare;
     StarPattern pattern;
@@ -73,7 +70,6 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
         }
         return sum/total;
     };
-    // Thin bright veins, for shock fronts and plasma filaments.
     const auto ridged=[&](float x,float y,uint32_t salt) {
         const float n=1.f-std::abs(fbm(x,y,salt)*2.f-1.f);
         return n*n*n*n;
@@ -90,10 +86,8 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
     const float hotColour[3]{channel(style.flare,16),channel(style.flare,8),channel(style.flare,0)};
     const float lightX=style.x*aspect,fy=style.y;
 
-    // Stars sit in a grid of cells, at most one each, so every pixel only looks at its neighbours.
     const float pixel=float(height);
-    const auto starlight=[&](float u,float v,float crowd,float cellSize,uint32_t salt,float strength,float sparse) {
-        float light=0;
+    const auto starlight=[&](float u,float v,float crowd,float cellSize,uint32_t salt,float strength,float sparse,std::array<float,3>& into) {
         const int cx=int(std::floor(u/cellSize)),cy=int(std::floor(v/cellSize));
         for (int oy=-1;oy<=1;++oy) for (int ox=-1;ox<=1;++ox) {
             const uint32_t key=seed*31u+salt*7919u+uint32_t(cx+ox+4096)*73856093u+uint32_t(cy+oy+4096)*19349663u;
@@ -102,30 +96,29 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
             const float magnitude=std::pow(dustRandom(key+3),8.f);
             const float ddx=(u-sx)*pixel,dy=(v-sy)*pixel;
             const float spread=.55f+magnitude*1.4f;
-            light+=(.10f+magnitude*1.7f)*strength*std::exp(-(ddx*ddx+dy*dy)/(spread*spread));
-            // The brightest few carry soft four point glints, like the sparkles over the wave.
+            const float warmth=dustRandom(key+4);
+            const std::array<float,3> tint=warmth<.2f ? std::array<float,3>{1.f,.80f,.60f} : warmth<.55f ? std::array<float,3>{1.f,.95f,.88f} :
+                                           warmth<.85f ? std::array<float,3>{.86f,.92f,1.f} : std::array<float,3>{.72f,.84f,1.f};
+            float light=(.10f+magnitude*1.7f)*strength*std::exp(-(ddx*ddx+dy*dy)/(spread*spread));
             if (magnitude>.55f) {
                 const float reach=4.f+8.f*magnitude;
                 const float glint=std::exp(-std::abs(dy)/.6f)*std::exp(-std::abs(ddx)/reach)+
                                   std::exp(-std::abs(ddx)/.6f)*std::exp(-std::abs(dy)/reach);
                 light+=glint*magnitude*.4f*strength;
             }
+            for (size_t c=0;c<3;++c) into[c]+=light*(tint[c]*.6f+starColour[c]*.4f);
         }
-        return light;
     };
 
     std::vector<uint32_t> pixels(size_t(width)*size_t(height));
-    // One sample of the scene at a point given in pixels; renderGalaxyBanner averages several per pixel.
     const auto sample=[&](float px,float py) {
         std::array<float,3> out{};
         const float u=px/pixel,v=py/pixel;
         const float dx=u-lightX,dy=v-fy;
-        // Rotated about the light, for tilted orbits, beams and bands.
         const float ru=dx*cosine+dy*sine,rv=-dx*sine+dy*cosine;
         const float radius=std::hypot(dx,dy),theta=std::atan2(dy,dx);
         const float mist=fbm(u*1.6f,v*1.6f,1);
         float gas=0,glow=0,hot=0,crowd=0,dark=0;
-        // Noise read around a circle has no seam where the angle wraps.
         const float around=std::cos(theta),across=std::sin(theta);
         switch (style.pattern) {
         case StarPattern::orbit: {
@@ -161,7 +154,8 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
             const float outside=std::max(0.f,radius-sun);
             const float streamers=std::pow(fbm(around*3.f+1.f,across*3.f+outside*1.2f,6),2.f);
             const float granules=fbm(u*22.f,v*22.f,41);
-            hot=limb*(2.1f+.35f*granules)+(1.f-limb)*(std::exp(-outside/.035f)*1.6f+std::exp(-outside/.12f)*.5f);
+            const float centre=std::sqrt(std::max(0.f,1.f-(radius/sun)*(radius/sun)));
+            hot=limb*(.9f+.8f*std::pow(centre,.6f)+.22f*(granules-.5f))+(1.f-limb)*(std::exp(-outside/.035f)*1.6f+std::exp(-outside/.12f)*.5f);
             glow=(1.f-limb)*(std::exp(-outside/.25f)*(.3f+streamers*1.9f)+
                  ridged(around*2.5f+outside*2.f,across*2.5f+outside*4.f,8)*std::exp(-outside/.2f)*.9f);
             gas=(1.f-limb)*mist*.45f*smooth(1.3f,.2f,outside);
@@ -169,12 +163,12 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
             break;
         }
         case StarPattern::prominence: {
-            // The bright edge of a sun along the bottom, with arches of plasma standing on it.
             const float bigRadius=1.15f,sx=lightX,sy=fy+1.3f;
             const float from=std::hypot(u-sx,v-sy);
             const float limb=smooth(bigRadius+.004f,bigRadius-.004f,from);
             const float above=std::max(0.f,from-bigRadius);
-            hot=limb*(1.9f+.4f*fbm(u*18.f,v*18.f,9))+(1.f-limb)*(std::exp(-above/.02f)*1.3f+std::exp(-above/.08f)*.4f);
+            const float centre=std::sqrt(std::max(0.f,1.f-(from/bigRadius)*(from/bigRadius)));
+            hot=limb*(.88f+.85f*std::pow(centre,.6f)+.26f*(fbm(u*18.f,v*18.f,9)-.5f))+(1.f-limb)*(std::exp(-above/.02f)*1.3f+std::exp(-above/.08f)*.4f);
             hot+=(1.f-limb)*ridged(u*30.f,v*3.f,42)*std::exp(-above/.025f)*.8f;
             float loops=0;
             for (int k=0;k<3;++k) {
@@ -207,7 +201,6 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
         case StarPattern::nursery: {
             const float cloudy=fbm(u*1.7f+mist*.6f,v*1.7f,15);
             gas=std::pow(cloudy,1.4f)*1.5f*smooth(1.7f,.1f,radius);
-            // Dark dust banks with lit rims, lit by the young stars beside them.
             const float bank=fbm(u*2.4f+2.f,v*2.4f,44);
             const float lower=smooth(.2f,.85f,v);
             dark=smooth(.46f,.62f,bank)*lower*.8f;
@@ -232,14 +225,12 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
                 const float e=std::hypot(ru/a,rv/(a*.4f));
                 glow+=line((e-1.f)*a,.0045f)*(.5f+fbm(around*2.f+float(ring)*4.f,across*2.f,16))*(rv>0 ? 1.f : .5f);
             }
-            // A thin stream of gas drawn from one star to the other.
             const float along=std::clamp(ru/gap,-1.f,1.f),bridge=rv-.035f*std::sin(along*pi);
             gas=line(bridge,.014f)*smooth(1.f,.7f,std::abs(ru/gap))*.7f+mist*.3f*smooth(1.2f,.1f,radius);
             crowd=.12f;
             break;
         }
         case StarPattern::comet: {
-            // The tail streams away from the light, widening as it goes.
             const float t=-ru,w=rv,span=std::max(0.f,t),behind=smooth(-.01f,.02f,t);
             const float dust=std::exp(-w*w/(.0006f+.01f*span))*std::exp(-span/1.1f)*behind;
             const float ion=line(w+.025f*span,.005f+.008f*span)*std::exp(-span/1.6f)*behind;
@@ -267,9 +258,11 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
             const float band=rv+.06f*std::sin(ru*3.f+style.bend*4.f);
             const float body=std::exp(-band*band/.03f);
             const float lane=ridged(ru*4.f,band*9.f,18)*std::exp(-band*band/.004f);
+            const float core=std::exp(-band*band/.008f)*std::pow(fbm(ru*3.f,band*6.f,48),2.f);
             gas=body*(.45f+mist*.9f);
             glow=body*fbm(ru*6.f,band*12.f,19)*.6f+std::exp(-radius/.25f)*.4f;
-            dark=lane*.8f;
+            hot=core*.55f;
+            dark=lane*.65f;
             crowd=body*.95f;
             break;
         }
@@ -329,8 +322,8 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
             const float sun=.3f;
             const float outside=std::max(0.f,radius-sun);
             const float limb=smooth(sun+.004f,sun-.004f,radius);
-            hot=limb*(2.f+.3f*fbm(u*20.f,v*20.f,47))+(1.f-limb)*(std::exp(-outside/.04f)*1.4f+std::exp(-outside/.12f)*.4f);
-            // Angles measured from the side facing the name, so the seam stays behind the sun.
+            const float centre=std::sqrt(std::max(0.f,1.f-(radius/sun)*(radius/sun)));
+            hot=limb*(.9f+.8f*std::pow(centre,.6f)+.22f*(fbm(u*20.f,v*20.f,47)-.5f))+(1.f-limb)*(std::exp(-outside/.04f)*1.4f+std::exp(-outside/.12f)*.4f);
             const float phi=std::atan2(dy,-dx)+outside*(.9f+style.bend);
             const float streams=std::pow(.5f+.5f*std::cos(phi*9.f+(fbm(u*1.5f,v*1.5f,26)-.5f)*7.f),24.f);
             glow=(1.f-limb)*(streams*std::exp(-outside/.7f)*.9f+std::exp(-outside/.22f)*.4f);
@@ -339,7 +332,6 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
             break;
         }
         case StarPattern::cluster: {
-            // A globular cluster: thousands of old stars packed into a ball of light.
             const float r=radius*(1.f+.08f*std::cos(theta*2.f+style.angle));
             crowd=std::exp(-(r*r)/(.05f));
             glow=std::exp(-r/.16f)*.65f+std::exp(-r/.05f)*.5f;
@@ -349,21 +341,23 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
         }
         }
         gas*=style.density;
-        float stars=starlight(u,v,std::clamp(crowd,0.f,1.f),.026f,1,1.f,.14f);
-        if (style.pattern==StarPattern::cluster) stars+=starlight(u,v,std::clamp(crowd*1.3f-.08f,0.f,1.f),.008f,2,.55f,0.f);
-        stars*=1.f-dark*.85f;
-        // Light adds up and is folded back below white, so the hottest parts glow rather than clip.
+        std::array<float,3> stars{};
+        starlight(u,v,std::clamp(crowd,0.f,1.f),.026f,1,1.f,.14f,stars);
+        starlight(u,v,std::clamp(crowd*.5f,0.f,1.f),.012f,3,.16f*(.35f+.65f*px/float(width)),.08f,stars);
+        if (style.pattern==StarPattern::cluster) starlight(u,v,std::clamp(crowd*1.3f-.08f,0.f,1.f),.008f,2,.55f,0.f,stars);
+        for (auto& star:stars) star*=1.f-dark*.85f;
+        const float across2=(py/float(height)-.5f)*2.f,along2=(px/float(width)-.55f)*2.2f;
+        const float vignette=1.f-.14f*across2*across2-.08f*std::max(0.f,along2*along2-.25f);
         const float lift=.85f+.3f*px/float(width);
         for (int c=0;c<3;++c) {
             const float hotWhite=hotColour[c]+(1.f-hotColour[c])*std::clamp(hot-1.f,0.f,1.f);
-            const float light=(gas*gasColour[c]*.9f+glow*starColour[c]*.8f)*(1.f-dark*.85f)+hot*hotWhite+stars*starColour[c];
-            const float sky=std::min(1.f,base[c]*lift)*(1.f-dark*.6f);
+            const float light=(gas*gasColour[c]*.9f+glow*starColour[c]*.8f)*(1.f-dark*.85f)+hot*hotWhite+stars[size_t(c)];
+            const float sky=std::min(1.f,base[c]*lift)*(1.f-dark*.6f)*vignette;
             const float value=sky+(1.f-std::exp(-light*1.25f))*(1.f-sky);
             out[size_t(c)]=value;
         }
         return out;
     };
-    // Four samples per pixel on a rotated grid smooth star points, glints, orbit lines and shock fronts.
     constexpr float offsets[4][2]{{.375f,.125f},{.875f,.375f},{.125f,.625f},{.625f,.875f}};
     const auto rows=[&](int first,int step) {
         for (int y=first;y<height;y+=step) for (int x=0;x<width;++x) {
@@ -373,7 +367,8 @@ inline std::vector<uint32_t> renderGalaxyBanner(unsigned design,int width,int he
                 for (int c=0;c<3;++c) sum[c]+=value[size_t(c)];
             }
             uint32_t packed=0;
-            for (int c=0;c<3;++c) packed|=uint32_t(std::clamp(sum[c]*.25f*255.f+.5f,0.f,255.f))<<(16-8*c);
+            const float grain=dustRandom(uint32_t(x)*2654435761u^uint32_t(y)*40503u^seed)-.5f;
+            for (int c=0;c<3;++c) packed|=uint32_t(std::clamp(sum[c]*.25f*255.f+.5f+grain,0.f,255.f))<<(16-8*c);
             pixels[size_t(y)*size_t(width)+size_t(x)]=packed;
         }
     };
