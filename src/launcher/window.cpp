@@ -18788,13 +18788,7 @@ struct Window {
             moving=moving || (motion && (toast.age<toastIn || toast.closeFrom>=0 || std::fabs(slot-toast.y)>0.7));
         }
         positionToasts();
-        for (int i=0;i<std::min(int(toasts.size()),layout.visible);++i)
-            if (const auto popup=toastWindows[size_t(i)]; popup && IsWindowVisible(popup)) {
-                RECT strip{};GetClientRect(popup,&strip);
-                strip.top=strip.bottom-p(8);
-                InvalidateRect(popup,&strip,FALSE);
-            }
-        toastCadence(toasts.empty() && waitingToasts.empty() ? 0 : moving ? 16 : motion ? 33 : 100);
+        toastCadence(toasts.empty() && waitingToasts.empty() ? 0 : moving ? 16 : 64);
     }
     bool toastContains(HWND popup) const {
         return popup && std::find(toastWindows.begin(),toastWindows.end(),popup)!=toastWindows.end();
@@ -18811,11 +18805,6 @@ struct Window {
         switch(kind){case ToastKind::online:return L"ONLINE";case ToastKind::friendship:return L"FRIENDS";case ToastKind::invite:return L"INVITE";
             case ToastKind::message:return L"MESSAGE";case ToastKind::game:return L"GAME";case ToastKind::achievement:return L"ACHIEVEMENT";
             case ToastKind::update:return L"UPDATE";case ToastKind::whatsNew:return L"UPDATE";case ToastKind::mods:return L"MODS";default:return L"OPENKAI2";}
-    }
-    double toastRemaining(const Toast& toast) const {
-        if (!toast.shown) return 1.0;
-        const auto now=motionTicks();
-        return now<=toast.shown ? 1.0 : std::clamp(1.0-double(now-toast.shown)/double(toastLife),0.0,1.0);
     }
     void paintToastPopup(HDC dc,const RECT& client,int index,HWND popup) {
         if (index<0 || size_t(index)>=toasts.size()) return;
@@ -18853,13 +18842,10 @@ struct Window {
             LinearGradientBrush gloss(PointF(0,y-1),PointF(0,y+shine),Color(BYTE(30),232,242,255),Color(0,232,242,255));
             g.FillRectangle(&gloss,x,y,w,shine);
             const float barX=x+float(p(76)),barW=w-float(p(90)),barY=y+h-float(p(5)),barH=float(std::max(1,p(2)));
-            SolidBrush track(Color(BYTE(34),220,232,255));
-            g.FillRectangle(&track,barX,barY,barW,barH);
-            const float filled=float(barW*toastRemaining(toast));
-            if (filled>.5f) {
-                LinearGradientBrush timer(PointF(barX-1,0),PointF(barX+barW+1,0),tone(235,mix(accent,RGB(255,255,255),90)),tone(235,accent));
-                g.FillRectangle(&timer,barX,barY,filled,barH);
-            }
+            LinearGradientBrush foot(PointF(barX-1,0),PointF(barX+barW+1,0),Color(0,0,0,0),Color(0,0,0,0));
+            Color footStops[]{tone(BYTE(hot ? 240 : 200),mix(accent,RGB(255,255,255),90)),tone(BYTE(hot ? 220 : 160),accent),tone(0,accent)};
+            REAL footAt[]{0.f,.55f,1.f};foot.SetInterpolationColors(footStops,footAt,3);
+            g.FillRectangle(&foot,barX,barY,barW,barH);
             g.ResetClip();
             const auto rimTone=hot ? mix(RGB(210,228,255),accent,120) : RGB(210,228,255);
             LinearGradientBrush rimLight(PointF(0,y-1),PointF(0,y+h+1),tone(BYTE(hot ? 200 : 120),rimTone),Color(BYTE(40),110,160,230));
@@ -23606,16 +23592,15 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
             }
             if (self->routeWheelToControl(wp,lp)) return 0;
             if (self->pageCanvasHeight() <= self->pageVisibleHeight()) return 0;
+            self->wheelRemainder += GET_WHEEL_DELTA_WPARAM(wp);
+            const int steps = self->wheelRemainder/WHEEL_DELTA;
+            self->wheelRemainder -= steps*WHEEL_DELTA;
             UINT lines=3;SystemParametersInfoW(SPI_GETWHEELSCROLLLINES,0,&lines,0);
             const int distance=lines==WHEEL_PAGESCROLL ? self->pageVisibleHeight()-40 : int(std::min(lines,1000u))*24;
             const int limit = std::max(0, self->pageCanvasHeight()-self->pageVisibleHeight());
             const int from = self->scrollReported();
-            const int delta = GET_WHEEL_DELTA_WPARAM(wp);
-            if ((delta > 0 && from <= 0) || (delta < 0 && from >= limit)) { self->wheelRemainder = 0; return 0; }
-            self->wheelRemainder += delta*distance;
-            const int pixels = self->wheelRemainder/WHEEL_DELTA;
-            self->wheelRemainder -= pixels*WHEEL_DELTA;
-            if (pixels) self->glideTo(from-pixels);
+            if ((steps > 0 && from <= 0) || (steps < 0 && from >= limit)) { self->wheelRemainder = 0; return 0; }
+            if (steps) self->glideTo(from-steps*distance);
             return 0;
         }
         case revealMessage:
