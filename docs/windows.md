@@ -199,7 +199,7 @@ or a custom MP3 or uncompressed WAV file up to 32 MB. Use **Choose audio** on
 the setting row or **Choose home music** in Quick Access. The track starts
 when the launcher opens at Home, including during the startup wave. Choose
 **Play track at startup → Also at startup** to hear the first few seconds
-when the launcher opens on another page. The Home loop stops when you leave
+at sign-in or when the launcher opens on another page. The Home loop stops when you leave
 Home or start a game.
 
 Use **Profile → Privacy → Incoming friend requests** to accept requests

@@ -80,7 +80,7 @@ inline constexpr FeatureSwitch feature_switches[]{
      L"Play an ambient loop or your own WAV or MP3 while Home is open. Use Choose audio to change the file.",
      {L"Off", L"Ambient", L"Custom audio"}, 3},
     {"startup_track", L"PLAY TRACK AT STARTUP", L"coldboot launch intro soundtrack audio",
-     L"Play the opening of your Home track when the launcher starts on another page.",
+     L"Play the opening of your Home track at sign-in or when the launcher starts on another page.",
      {L"Home only", L"Also at startup"}, 2},
     {"clean_feed", L"CLEAN GAME CAPTURE", L"clean feed stream record guide launcher notifications popups",
      L"Keep the in-game Guide and launcher desktop alerts off screen while a game is open. Alerts stay in Notifications.",

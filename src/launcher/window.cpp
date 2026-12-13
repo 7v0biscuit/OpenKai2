@@ -2757,7 +2757,8 @@ struct Window {
         startupWave=true;
         startupAt=0.0;
         waveEnter=0.0;
-        if (settings.audio && settings.volume && !settings.feature("home_music"))
+        if (settings.audio && settings.volume && (!settings.feature("home_music") ||
+            (signingIn && !settings.feature("startup_track"))))
             menuSound(MenuSounds::startup);
         startWave(true);
     }
@@ -16508,10 +16509,11 @@ struct Window {
         const auto mode=settings.feature("home_music");
         const auto file=mode==2 ? settings.homeMusicFile : std::filesystem::path{};
         const auto key=std::make_tuple(mode,settings.volume,file);
-        const bool loop=page==wavePage || page==0;
+        const bool loop=!signingIn && (page==wavePage || page==0);
+        if (loop) startupMusicUntil=0;
         const bool startup=settings.feature("startup_track") && GetTickCount64()<startupMusicUntil;
         const bool active=mode && settings.audio && settings.volume && !closing && !picking && !running() &&
-            !signingIn && appActive && IsWindowVisible(hwnd) && !IsIconic(hwnd);
+            appActive && IsWindowVisible(hwnd) && !IsIconic(hwnd);
         if (homeMusicDecode.valid() && homeMusicDecode.wait_for(std::chrono::milliseconds(0))==std::future_status::ready) {
             const bool current=homeMusicPending==key;
             homeMusicPending.reset();
@@ -18381,14 +18383,32 @@ struct Window {
         const auto chosen = page==0 ? SendMessageW(controls.at(FriendList), LB_GETCURSEL, 0, 0) : -1;
         return chosen >= 0 && size_t(chosen) < friendRows.size() ? friendRows[size_t(chosen)].first : std::string();
     }
+    unsigned friendRequestPolicy() const {
+        const auto profile=activeProfile();
+        const auto style=profile ? profileStyle(profile->id) : nullptr;
+        return style ? style->friendRequests : Settings::ProfileStyle::everyone;
+    }
+    // The broker fills the queue before the UI receives its notification message.
+    // Honor the policy during painting and input as well as while cleaning up retained requests.
+    bool rejectsFriendRequest(const Notice& notice,unsigned policy) const {
+        return !notice.invite && notice.friendMessage.kind==online::FriendKind::request &&
+               (policy==Settings::ProfileStyle::nobody || (policy==Settings::ProfileStyle::hide_repeats &&
+                std::find(onlineShared->declinedRequests.begin(),onlineShared->declinedRequests.end(),
+                          notice.friendMessage.from_id)!=onlineShared->declinedRequests.end()));
+    }
+    bool visibleNotice(const Notice& notice,unsigned policy) const {
+        return !isBlocked(notice.sender()) && (notice.invite ||
+            (notice.friendMessage.kind==online::FriendKind::request && !isFriend(notice.sender()) &&
+             !rejectsFriendRequest(notice,policy)));
+    }
     int noticeCount() const {
+        const unsigned policy=friendRequestPolicy();
         std::lock_guard lock(onlineShared->mutex);
-        return int(onlineShared->notices.size());
+        return int(std::count_if(onlineShared->notices.begin(),onlineShared->notices.end(),[&](const Notice& notice) {
+            return visibleNotice(notice,policy);
+        }));
     }
-    bool hasNotice() const {
-        std::lock_guard lock(onlineShared->mutex);
-        return !onlineShared->notices.empty();
-    }
+    bool hasNotice() const {return noticeCount()!=0;}
     struct NoticeView {
         bool invite = false, verified = false, friendly = false;
         std::wstring name, detail, age;
@@ -18425,10 +18445,13 @@ struct Window {
         return std::to_wstring(seconds / 3600) + L" h ago";
     }
     std::optional<NoticeView> noticeView() const {
+        const unsigned policy=friendRequestPolicy();
         std::lock_guard lock(onlineShared->mutex);
-        if (onlineShared->notices.empty())
-            return std::nullopt;
-        const auto &notice = onlineShared->notices.front();
+        const auto& queue=onlineShared->notices;
+        const auto visible=[&](const Notice& entry) {return visibleNotice(entry,policy);};
+        const auto first=std::find_if(queue.begin(),queue.end(),visible);
+        if (first==queue.end()) return std::nullopt;
+        const auto& notice=*first;
         NoticeView view;
         view.invite = notice.invite;
         view.id = notice.sender();
@@ -18437,7 +18460,7 @@ struct Window {
         view.verified = directory && directory->name_state(name, view.id) == online::NameState::mine;
         view.friendly = isFriend(view.id);
         view.age = ageText(notice.at);
-        view.waiting = onlineShared->notices.size() - 1;
+        view.waiting = size_t(std::count_if(std::next(first),queue.end(),visible));
         if (notice.invite) {
             const auto room=directory ? directory->room(notice.inviteMessage.room_id) : std::nullopt;
             view.detail=!room ? L"invited you to a room that has closed" :
@@ -18887,9 +18910,7 @@ struct Window {
     }
     void noticesArrived() {
         std::vector<std::pair<std::wstring, std::wstring>> alerts;
-        const auto profile=activeProfile();
-        const auto style=profile ? profileStyle(profile->id) : nullptr;
-        const unsigned policy=style ? style->friendRequests : Settings::ProfileStyle::everyone;
+        const unsigned policy=friendRequestPolicy();
         {
             std::lock_guard lock(onlineShared->mutex);
             auto &queue = onlineShared->notices;
@@ -18912,10 +18933,7 @@ struct Window {
                         setFriend(message.from_id, message.from_name, false);
                     continue;
                 }
-                if (!it->invite && (policy==Settings::ProfileStyle::nobody ||
-                    (policy==Settings::ProfileStyle::hide_repeats &&
-                        std::find(onlineShared->declinedRequests.begin(),onlineShared->declinedRequests.end(),
-                                  it->friendMessage.from_id)!=onlineShared->declinedRequests.end()))) {
+                if (rejectsFriendRequest(*it,policy)) {
                     if (directory) directory->clear_friend(it->friendMessage.from_id);
                     it=queue.erase(it);
                     ++onlineShared->filteredRequests;
@@ -18952,13 +18970,16 @@ struct Window {
     }
     void answerNotice(bool accept) {
         Notice notice;
+        const unsigned policy=friendRequestPolicy();
         {
             std::lock_guard lock(onlineShared->mutex);
-            if (onlineShared->notices.empty())
-                return;
-            if (accept && onlineShared->notices.front().invite && (busy() || running() || room)) return;
-            notice = onlineShared->notices.front();
-            onlineShared->notices.pop_front();
+            auto& queue=onlineShared->notices;
+            const auto first=std::find_if(queue.begin(),queue.end(),[&](const Notice& entry) {
+                return visibleNotice(entry,policy);
+            });
+            if (first==queue.end() || (accept && first->invite && (busy() || running() || room))) return;
+            notice=*first;
+            queue.erase(first);
         }
         if (notice.invite) {
             if (accept) {
@@ -21506,10 +21527,14 @@ struct Window {
             return;
         }
         if (id==NoticeNext && notification==BN_CLICKED) {
+            const unsigned policy=friendRequestPolicy();
             {
                 std::lock_guard lock(onlineShared->mutex);
                 auto& pending=onlineShared->notices;
-                if (pending.size()>1) std::rotate(pending.begin(),std::next(pending.begin()),pending.end());
+                const auto first=std::find_if(pending.begin(),pending.end(),[&](const Notice& entry) {
+                    return visibleNotice(entry,policy);
+                });
+                if (first!=pending.end()) std::rotate(first,std::next(first),pending.end());
             }
             closePlayerCard(false);
             layout();pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);
