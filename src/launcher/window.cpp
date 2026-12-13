@@ -18592,8 +18592,9 @@ struct Window {
             const float radius=float(p(14));
             GraphicsPath shape;roundedShape(shape,x,y,w,h,radius*2);
             const auto top=mix(fillTone,RGB(120,160,230),46),low=mix(fillTone,RGB(0,0,0),34);
-            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(BYTE(246),GetRValue(top),GetGValue(top),GetBValue(top)),
-                                     Color(BYTE(246),GetRValue(low),GetGValue(low),GetBValue(low)));
+            // Keep the card interior stable while the launcher backdrop animates below it.
+            LinearGradientBrush face(PointF(0,y-1),PointF(0,y+h+1),Color(255,GetRValue(top),GetGValue(top),GetBValue(top)),
+                                     Color(255,GetRValue(low),GetGValue(low),GetBValue(low)));
             g.FillPath(&face,&shape);
             g.SetClip(&shape);
             // A wash of the notice's colour from the icon side, like the light a lit XMB tile throws.

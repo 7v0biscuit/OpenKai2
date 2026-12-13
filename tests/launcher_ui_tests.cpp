@@ -991,6 +991,9 @@ int main(int argc,char** argv) {
                     GetWindowRect(card(),&cardBounds);
                     GetWindowRect(toast(),&toastBounds);
                     require(!IntersectRect(&overlap,&cardBounds,&toastBounds),"A notification overlapped the open friend card");
+                    POINT away{12,12};
+                    ClientToScreen(window,&away);
+                    require(SetCursorPos(away.x,away.y)!=FALSE,"Could not move the pointer away from the notification");
                     const auto toastAccentRow=[&] {
                         const auto popup=toast();
                         RECT bounds{};GetClientRect(popup,&bounds);
