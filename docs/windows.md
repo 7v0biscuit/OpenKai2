@@ -272,7 +272,7 @@ Get the Windows development build from
   preserves the disc cache, logs, and unrelated files in the installation folder.
 
 The downloads need Windows 10/11 x64, an SSE4.1-capable CPU, and your original
-USA ISO. GPU rendering requires an OpenGL 4.3 driver. Python and Visual Studio are needed only for building from source.
+USA ISO. GPU rendering requires Direct3D 12 (shader model 6.0) or Vulkan, and the game window needs OpenGL 3.3. Python and Visual Studio are needed only for building from source.
 Development downloads are unsigned. Verify their SHA-256 values against the
 release's `SHA256SUMS.txt`.
 
@@ -362,11 +362,10 @@ Cumulative `[runtime:work]` log records separate guest execution, DMA, and
 vector-unit work. `path1-submit` measures graphics submission inside vector
 execution. These are inclusive host timings, not a game-FPS counter; nested
 stages must not be added together.
-With the renderer set to **Automatic**, OpenKai2 uses the Vulkan compute
-renderer when the graphics card supports it, then OpenGL 4.3, then the CPU.
-Choosing **Direct3D 12 (GPU)** runs the same compute renderer through Direct3D 12
-on a graphics card with shader model 6.0; if Direct3D 12 cannot start, the game
-falls back to Vulkan, then OpenGL, and the startup log records why.
+The renderer defaults to **Direct3D 12 (GPU)**, which runs the compute renderer
+on a graphics card with shader model 6.0. If Direct3D 12 cannot start, the game
+falls back to Vulkan, then the CPU, and the startup log records why. **Vulkan (GPU)**
+runs the same renderer through Vulkan, and **Software (CPU)** draws on the CPU.
 It rasterizes game primitives on the GPU, with a software compatibility path
 for unsupported or overlapping buffer states. Stable 60 game FPS remains
 unverified. See [GPU rendering](graphics.md) for renderer selection, requirements,

@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
+#include <cstdlib>
+#include <exception>
 #include <iterator>
 #include <stdexcept>
 #include <thread>
@@ -76,6 +78,26 @@ void appendCrashLine(const char *line) {
     }
 }
 
+void reportTermination() {
+    char line[512];
+    const char *what = "unknown exception";
+    std::string message;
+    if (const auto current = std::current_exception()) {
+        try {
+            std::rethrow_exception(current);
+        } catch (const std::exception &error) {
+            message = error.what();
+            what = message.c_str();
+        } catch (...) {
+        }
+    } else {
+        what = "no active exception";
+    }
+    std::snprintf(line, sizeof line, "[crash] uncaught exception: %s\n", what);
+    appendCrashLine(line);
+    std::abort();
+}
+
 #ifdef _WIN32
 LONG WINAPI reportCrash(EXCEPTION_POINTERS *exception) {
     char line[256];
@@ -108,6 +130,7 @@ void reportCrash(int signal) {
 void installCrashReport(const std::filesystem::path &log) {
     const std::string path = log.string();
     std::snprintf(crashLogPath, sizeof crashLogPath, "%s", path.c_str());
+    std::set_terminate(reportTermination);
 #ifdef _WIN32
     SetUnhandledExceptionFilter(reportCrash);
 #else

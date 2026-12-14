@@ -351,12 +351,12 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         }
         const bool serving = game.serving && game.serving();
         if (positional.size() != 1u || positional[0] == "--help" || positional[0] == "-h") {
-            std::cerr << "Usage: OpenKai2 [--original] " << (game.variantFlag.empty() ? "" : "[" + game.variantFlag + "] ") << "[--renderer=auto|vulkan|d3d12|opengl|cpu] [--fps-limit=N] <" << game.name << " USA ISO>\n";
+            std::cerr << "Usage: OpenKai2 [--original] " << (game.variantFlag.empty() ? "" : "[" + game.variantFlag + "] ") << "[--renderer=auto|d3d12|vulkan|cpu] [--fps-limit=N] <" << game.name << " USA ISO>\n";
             return 2;
         }
         const std::filesystem::path image = positional[0];
         launcher::Settings preferences;
-        try { preferences = launcher::read_settings(launcher::settings_path()); }
+        try { preferences = launcher::read_settings(launcher::settings_path(), true); }
         catch (const std::exception &error) { std::cerr << "[settings] " << error.what() << "; using defaults\n"; }
         const auto profile = launcher::active_profile_index(preferences);
         if (!profile)
@@ -402,7 +402,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             presence->set_game(presenceGame);
             presence->update(game.starting);
             presence->enable(preferences.discordPresence);
-            presence->watch_enabled([] { return launcher::read_settings(launcher::settings_path()).discordPresence; });
+            presence->watch_enabled([] { return launcher::read_settings(launcher::settings_path(), true).discordPresence; });
         }
         use_full_host_performance();
         std::cout << "[build] source_revision=" OPENKAI2_SOURCE_REVISION " renderer=" << renderer << " presentation=async" << std::endl;

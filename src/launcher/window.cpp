@@ -66,6 +66,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <functional>
 #include <future>
 #include <iostream>
@@ -471,6 +472,10 @@ std::wstring wide(const std::string &s) {
     MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), r.data(), n);
     return r;
 }
+int renderer_choice(const std::string& renderer) {
+    return renderer == "vulkan" ? 1 : renderer == "cpu" ? 2 : 0;
+}
+
 std::string utf8(const std::wstring &s) {
     if (s.empty())
         return {};
@@ -4220,13 +4225,14 @@ struct Window {
         const auto& items=categories[size_t(shown)].items;
         const double at=waveItemAt[size_t(categories[size_t(shown)].icon-PlayTab)];
         const double columnX=g.baseX+(shown-waveCategoryAt)*g.spacing+slide*0.6;
+        const double reach=std::max(3.5,(height-p(90)-g.itemTop)/std::max(1.0,g.itemGap)-1.0);
         for(int j=0;j<int(items.size());++j) {
             const double offset=j-at;
             const double focus=std::max(0.0,1.0-std::fabs(offset));
             const double cy=g.itemY(offset,g.rowY-p(66))+focus*p(6);
             if(cy<p(96) || cy>height-p(60))continue;
             const double crossing=offset<0 && offset>-1 ? 1.0-std::sin(-offset*3.1416)*0.8 : 1.0;
-            const double alpha=columnAlpha*crossing*(offset<-0.5 ? 0.45 : 0.55+0.45*focus)*std::clamp(1.0-(std::fabs(offset)-3.5)*0.5,0.0,1.0);
+            const double alpha=columnAlpha*crossing*(offset<-0.5 ? 0.45 : 0.55+0.45*focus)*std::clamp(1.0-(std::fabs(offset)-(offset<0 ? 3.5 : reach))*0.5,0.0,1.0);
             if(alpha<0.02)continue;
             const auto cover=focus>.15 ? tileCover(items[size_t(j)].action) : nullptr;
             const bool gameTile=cover!=nullptr;
@@ -4317,11 +4323,16 @@ struct Window {
         xmbProgress(dc,left+20,top+height-10,int((width-40)*show),2,left_,accent,1.0);
     }
     static uint64_t achievementMask() {
+        static uint64_t cached=0;
+        static std::chrono::steady_clock::time_point checked{};
+        const auto now=std::chrono::steady_clock::now();
+        if (checked!=std::chrono::steady_clock::time_point{} && now-checked<std::chrono::seconds(1)) return cached;
+        checked=now;
         const auto progress=achievements::load(achievements::progress_path());
         uint64_t mask=0;
         for(size_t i=0;i<achievements::definition_count && i<64;++i)
-            if(progress.has(achievements::definitions[i].id))mask|=1u<<i;
-        return mask;
+            if(progress.has(achievements::definitions[i].id))mask|=uint64_t(1)<<i;
+        return cached=mask;
     }
     static bool featuredUnlocked(unsigned featured,uint64_t mask,bool developer=false) {
         return featured==0 || (featured<=achievements::definition_count && featured<=63 && (developer || ((mask>>(featured-1))&1u)));
@@ -7671,12 +7682,7 @@ struct Window {
         std::vector<std::wstring> resolutions;
         for (auto [w, h] : sizes)
             resolutions.push_back(std::to_wstring(w) + L" × " + std::to_wstring(h));
-        combo(Renderer, {L"Automatic", L"OpenGL (GPU)", L"Vulkan (GPU)", L"Software (CPU)", L"Direct3D 12 (GPU)"},
-              settings.renderer == "gpu"      ? 1
-              : settings.renderer == "vulkan" ? 2
-              : settings.renderer == "cpu"    ? 3
-              : settings.renderer == "d3d12"  ? 4
-                                              : 0);
+        combo(Renderer, {L"Direct3D 12 (GPU)", L"Vulkan (GPU)", L"Software (CPU)"}, renderer_choice(settings.renderer));
         combo(Fps, fps, int(std::find(rates.begin(), rates.end(), settings.fps) - rates.begin()));
         combo(Resolution, resolutions,
               int(std::find(sizes.begin(), sizes.end(), size) - sizes.begin()));
@@ -12429,10 +12435,10 @@ struct Window {
             const auto [connection,tone]=profileConnection();
             if (!g.compact) {
                 const int centre=g.left+113;
-                avatar(dc,p(centre),p(214),p(64),face.name,face.id,panel,-1,false,face.frame);
-                const int sealed=selected(ProfileSeal)>0 && sealUnlocked(unsigned(selected(ProfileSeal)),achievementMask(),holdsDevKey()) ? 6 : 0;
-                nameText(dc,face.name,g.left,296+sealed,226,40,fonts.mark,face.nameColor,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,face.id,face.effect,face.previewColor);
-                text(dc,face.title.empty() ? std::wstring(L"No title yet") : face.title,g.left,338+sealed,226,20,fonts.caption,face.title.empty() ? muted : mix(face.accent,RGB(255,255,255),150),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+                const bool sealed=selected(ProfileSeal)>0 && sealUnlocked(unsigned(selected(ProfileSeal)),achievementMask(),holdsDevKey());
+                avatar(dc,p(centre),p(sealed ? 204 : 214),p(sealed ? 56 : 64),face.name,face.id,panel,-1,false,face.frame);
+                nameText(dc,face.name,g.left,296,226,40,fonts.mark,face.nameColor,DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX,face.id,face.effect,face.previewColor);
+                text(dc,face.title.empty() ? std::wstring(L"No title yet") : face.title,g.left,338,226,20,fonts.caption,face.title.empty() ? muted : mix(face.accent,RGB(255,255,255),150),DT_CENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
                 const unsigned level=profileLevel(face.matches);
                 const double progress=level>=99 ? 1.0 : double(face.matches%5u)/5.0;
                 text(dc,L"Lv "+std::to_wstring(level),g.left+20,366,60,22,fonts.display,ink,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
@@ -16372,9 +16378,15 @@ struct Window {
         const bool budokai25 = companion && settings.gameplay == 1;
         const bool original = companion && settings.gameplay == 3, budokai15 = companion && settings.gameplay == 4;
         const auto install=std::filesystem::path(exe).parent_path();
+        std::string manifest;
+        if (std::ifstream listed(install / L"manifest.json", std::ios::binary); listed)
+            manifest.assign(std::istreambuf_iterator<char>(listed), std::istreambuf_iterator<char>());
         const auto companionPath=[&](const wchar_t* name) {
-            const auto packaged=install / L"companions" / name;
-            return std::filesystem::is_regular_file(packaged) ? packaged : install / name;
+            const auto packaged=install / L"companions" / name, beside=install / name;
+            const bool listedInFolder=manifest.find("\"companions/"+utf8(name)+"\"")!=std::string::npos;
+            if (listedInFolder ? std::filesystem::is_regular_file(packaged) : !std::filesystem::is_regular_file(beside))
+                return packaged;
+            return beside;
         };
         std::filesystem::path program = exe;
         std::filesystem::path disc = settings.iso;
@@ -20255,7 +20267,7 @@ struct Window {
         Settings next=settings;
         switch (id) {
         case Renderer: {
-            static constexpr const char* renderers[]{"auto","gpu","vulkan","cpu","d3d12"};
+            static constexpr const char* renderers[]{"d3d12","vulkan","cpu"};
             next.renderer=renderers[choice];
             break;
         }
@@ -20331,7 +20343,7 @@ struct Window {
         const auto resolution=std::find(sizes.begin(),sizes.end(),size);
         const auto rate=std::find(rates.begin(),rates.end(),settings.fps);
         const std::pair<int,int> choices[] = {
-            {Renderer,settings.renderer=="gpu" ? 1 : settings.renderer=="vulkan" ? 2 : settings.renderer=="cpu" ? 3 : settings.renderer=="d3d12" ? 4 : 0},
+            {Renderer,renderer_choice(settings.renderer)},
             {Resolution,int(resolution-sizes.begin())},{Fps,int(rate-rates.begin())},
             {WindowMode,int(settings.windowMode)},{Aspect,int(settings.aspect)},
             {Vsync,settings.vsync ? 1 : 0},{Audio,audioChoice()},{ImageEffect,int(std::min(settings.imageEffect,6u))},{ColorCorrection,int(std::min(settings.colorCorrection,5u))},{HudLayout,int(std::min(settings.hudLayout,1u))},{Brightness,int(std::min(settings.brightness,3u))},

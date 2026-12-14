@@ -1,0 +1,18 @@
+--- a/runtime/ps2_runtime.cpp
++++ b/runtime/ps2_runtime.cpp
+@@ -569,6 +569,7 @@
+ 
+         if (IsWindowReady())
+         {
++            m_gs.fence();
+             openkai2::shutdown_window_gpu();
+             CloseWindow();
+         }
+@@ -2609,6 +2610,7 @@
+     }
+     presentation.close();
+     UnloadTexture(frameTex);
++    m_gs.fence();
+     openkai2::shutdown_window_gpu();
+     CloseWindow();
+     if(presentationError)std::rethrow_exception(presentationError);

@@ -1544,10 +1544,11 @@ int main(int argc,char** argv) {
                             "Undo applied an edit to the wrong game preset");
                     command(redo);
                     require(saved().gamePresets[0].fps==120 && saved().fps==117,"Redo applied an edit to the wrong game preset");
-                    choose(renderer,3);
+                    choose(renderer,2);
+                    require(saved().renderer=="cpu","Choosing Software did not save the CPU renderer");
                     command(resetGraphics);
                     game=saved();
-                    require(game.renderer=="auto" && game.fps==117 && game.width==1440 && game.volume==67,
+                    require(game.renderer=="d3d12" && game.fps==117 && game.width==1440 && game.volume==67,
                             "Reset graphics also changed display or sound");
                     command(1201);
                     choose(audio,4);
@@ -2262,7 +2263,7 @@ int main(int argc,char** argv) {
                 click(w,170);
                 auto reset = read_settings(settings_path());
                 require(reset.fps==120 && reset.aspect==1 && reset.antialiasing==0 &&
-                        reset.width==1280 && reset.height==720 && reset.renderer=="auto",
+                        reset.width==1280 && reset.height==720 && reset.renderer=="d3d12",
                         "Graphics defaults did not reset");
                 require(!reset.autoBackups && !reset.autoUpdates && reset.updateChannel==0,
                         "Reset graphics changed save/update preferences");

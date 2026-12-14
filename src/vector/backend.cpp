@@ -22,7 +22,7 @@ Backend backend() {
             return Backend::legacy;
         if (option && std::strcmp(option, "interpreter") == 0)
             return Backend::interpreter;
-        if ((!option || std::strcmp(option, "microvu") != 0) && vu1_native_handler_count() > 0)
+        if (option && std::strcmp(option, "programs") == 0 && vu1_native_handler_count() > 0)
             return Backend::programs;
         if (bridgeInitializeNative())
             return Backend::microvu;

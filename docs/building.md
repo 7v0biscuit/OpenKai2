@@ -80,7 +80,9 @@ python tools/native/cross-windows.py --game budokai3 --elf SLUS_209.98 \
 `--disc` is optional. With it, the build also compiles the sound, memory card
 and controller modules (the IRX files under `MODULES` on the disc) that the
 PS2's I/O processor runs, and the VU1 microprograms stored in the disc's files
-that draw the 3D scenes. Each instruction becomes native code, and the runtime
+that draw the 3D scenes. The compiled VU1 handlers are slower than microVU, so
+games use them only with `OPENKAI2_VECTOR_BACKEND=programs`. Each instruction
+becomes native code, and the runtime
 checks every instruction before using it, so a different disc falls back to
 the interpreter instead of misbehaving. Linux
 builds take the same disc through the CMake option `OPENKAI2_GAME_DISC`.

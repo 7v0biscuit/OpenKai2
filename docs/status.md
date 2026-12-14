@@ -37,12 +37,13 @@ The build finds every microprogram upload in the disc's files and turns each
 instruction pair into a native handler built from PCSX2's VU1 interpreter
 operations. The runtime checks each pair before using its handler, so code the
 build did not see runs on PCSX2's VU1 interpreter. A component test runs every
-handler against that interpreter from random states. Budokai 1, 1.5, 2, 2.5 and
-3 ran their intros, menus and fights with every VU1 instruction on a compiled
-handler. Builds without a disc use PCSX2's microVU backend. See
+handler against that interpreter from random states. These handlers run about
+fourteen times slower than PCSX2's microVU recompiler, so games use microVU by
+default and the compiled handlers are selected with
+`OPENKAI2_VECTOR_BACKEND=programs`. See
 [Vector execution](vector-runtime.md) for the implementation and diagnostics.
 
-OpenGL and Vulkan render GS primitives on the GPU, with a CPU fallback. Tests
+Direct3D 12 and Vulkan render GS primitives on the GPU, with a CPU fallback. Tests
 compare video memory across drawing, transfers, palettes, depth tests and
 presentation. Depth-enable coverage includes 512 known-output cases across
 primitive types, framebuffer and depth formats, comparisons and write masks.

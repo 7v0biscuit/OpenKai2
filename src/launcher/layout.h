@@ -285,7 +285,7 @@ struct SettingsLayout {
          {L"HIGH FRAME RATE",L"high frame rate fps 120 180 240 smooth interpolation"},
          {L"VSYNC",L"vsync vertical sync tearing"},
          {L"GAME AUDIO",L"game audio sound volume mute"}},
-        {{L"RENDERER",L"renderer graphics backend vulkan opengl cpu gpu automatic"},
+        {{L"RENDERER",L"renderer graphics backend direct3d d3d12 dx12 vulkan cpu gpu software"},
          {L"ANTI-ALIASING",L"anti-aliasing anti aliasing aa msaa jagged edges"},
          {L"TEXTURE FILTERING",L"texture filtering nearest linear anisotropic"},
          {L"UPSCALING",L"upscaling upscaler fsr fidelityfx"},

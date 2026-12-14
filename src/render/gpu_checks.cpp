@@ -863,7 +863,7 @@ int run_gpu_checks(bool required){
         std::string error;
 #ifdef _WIN32
         const char* wanted=std::getenv("OPENKAI2_RENDERER");
-        try{set_renderer_preference(wanted && std::string(wanted)=="vulkan" ? "vulkan" : "gpu");initialize_window_gpu();}catch(const std::exception& e){error=e.what();}
+        try{set_renderer_preference(wanted && std::string(wanted)=="vulkan" ? "vulkan" : "d3d12");initialize_window_gpu();}catch(const std::exception& e){error=e.what();}
         const bool initialized=bool(gpu::current_device());
 #else
         const bool initialized=gpu::initialize_headless(error);

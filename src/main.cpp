@@ -175,7 +175,7 @@ int main(int argc, char* argv[]) {
     bool interactive=false, restart=false;
     try {
         openkai2::launcher::Settings preferences;
-        try { preferences=openkai2::launcher::read_settings(openkai2::launcher::settings_path()); }
+        try { preferences=openkai2::launcher::read_settings(openkai2::launcher::settings_path(), true); }
         catch(const std::exception& e) {std::cerr<<"[settings] "<<e.what()<<"; using defaults\n";}
         openkai2::set_host_audio_options({preferences.audio, preferences.volume});
         openkai2::input::set_active(preferences.controls);
@@ -308,7 +308,7 @@ int main(int argc, char* argv[]) {
         presence.set_game(hybridLaunch ? Game::budokai25 : Game::budokai2);
         presence.update(Scene::budokai2_start);
         presence.enable(preferences.discordPresence);
-        presence.watch_enabled([]{return openkai2::launcher::read_settings(openkai2::launcher::settings_path()).discordPresence;});
+        presence.watch_enabled([]{return openkai2::launcher::read_settings(openkai2::launcher::settings_path(), true).discordPresence;});
         log.open();
         std::cout << "[build] source_revision=" OPENKAI2_SOURCE_REVISION " renderer="
                   << openkai2::renderer_preference() << " presentation=async" << std::endl;

@@ -106,13 +106,30 @@ void create_first_profile(Settings& settings,const std::string& name) {
     settings.onlineName=name;
 }
 
+std::string current_renderer(const std::string& renderer) {
+    return renderer == "auto" || renderer == "gpu" || renderer == "opengl" ? "d3d12" : renderer;
+}
+
+void reset_game_display(Settings& s) {
+    const Settings defaults;
+    s.fps = defaults.fps; s.width = defaults.width; s.height = defaults.height; s.windowMode = defaults.windowMode;
+    s.antialiasing = defaults.antialiasing; s.textureFilter = defaults.textureFilter; s.upscaler = defaults.upscaler;
+    s.aspect = defaults.aspect; s.internalScale = defaults.internalScale; s.hdTextures = defaults.hdTextures;
+    s.vsync = defaults.vsync; s.renderer = defaults.renderer; s.highFrameRate = defaults.highFrameRate;
+    s.imageEffect = defaults.imageEffect; s.colorCorrection = defaults.colorCorrection; s.hudLayout = defaults.hudLayout;
+    s.brightness = defaults.brightness; s.runAhead = defaults.runAhead; s.randomizer = defaults.randomizer;
+    s.permadeath = defaults.permadeath; s.cpuDifficulty = defaults.cpuDifficulty; s.ps2LoadTimes = defaults.ps2LoadTimes;
+    s.fpsCounter = defaults.fpsCounter; s.audio = defaults.audio; s.volume = defaults.volume;
+    s.gamePresets = defaults.gamePresets; s.displayGame = s.gameplay < s.gamePresets.size() ? s.gameplay : 0;
+}
+
 void validate_settings(const Settings &s) {
     if (s.fps > 240 || s.width < 640 || s.width > 7680 || s.height < 448 || s.height > 4320 ||
         s.windowMode > 1 || s.antialiasing > 5 || s.textureFilter > 2 || s.upscaler > 7 ||
         s.aspect > 3 || s.internalScale > 4 || s.hdTextures > 4 || s.volume > 100 || s.cpuDifficulty > 6 || s.windowWidth < 0 || s.windowHeight < 0 ||
         s.windowWidth > 32768 || s.windowHeight > 32768 || s.updateChannel > 1 || s.speedrun >= speedrun::category_count || s.overlayItems > speedrun::overlay_all || s.overlayCorner > 3 ||
         s.overlaySize > 3 || s.overlayBackground > 4 || s.overlayMargin > 2 || s.overlayShape > 1 || s.overlayTitle.size() > 192 || s.overlaySplitNames.size() > 2400 || s.overlaySplits > 3 || s.overlayDecimals > 3 ||
-        std::any_of(s.overlayColors.begin(), s.overlayColors.end(), [](unsigned c) { return c >= speedrun::overlay_color_count; }) || (s.renderer != "auto" && s.renderer != "gpu" && s.renderer != "vulkan" && s.renderer != "d3d12" && s.renderer != "cpu"))
+        std::any_of(s.overlayColors.begin(), s.overlayColors.end(), [](unsigned c) { return c >= speedrun::overlay_color_count; }) || (s.renderer != "vulkan" && s.renderer != "d3d12" && s.renderer != "cpu"))
         throw std::runtime_error("Invalid graphics settings");
     if (s.raUser.size() > 64 || s.raToken.size() > 128 || s.raUser.find_first_of("\r\n") != std::string::npos || s.raToken.find_first_of("\r\n") != std::string::npos)
         throw std::runtime_error("Invalid RetroAchievements sign-in");
@@ -297,6 +314,7 @@ Settings read_settings(const std::filesystem::path &file, bool salvage) {
 #endif
     std::string line;
     bool version = false;
+    s.defaultsRevision = 0;
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#')
             continue;
@@ -464,8 +482,12 @@ Settings read_settings(const std::filesystem::path &file, bool salvage) {
                 row >> s.discordLauncherActivity;
             else if (key == "update_channel")
                 row >> s.updateChannel;
-            else if (key == "renderer")
+            else if (key == "renderer") {
                 row >> std::quoted(s.renderer);
+                s.renderer = current_renderer(s.renderer);
+            }
+            else if (key == "defaults_revision")
+                row >> s.defaultsRevision;
             else if (key == "launcher_window")
                 row >> s.windowLeft >> s.windowTop >> s.windowWidth >> s.windowHeight >> s.windowMaximized;
             else if (key == "launcher_look" || key == "launcher_style" || key == "launcher_theme" || key == "launcher_scheme" || key == "launcher_skin") {
@@ -586,6 +608,7 @@ Settings read_settings(const std::filesystem::path &file, bool salvage) {
                 row >> game >> p.fps >> p.width >> p.height >> p.windowMode >> p.antialiasing >> p.textureFilter >> p.upscaler >>
                     p.aspect >> p.internalScale >> p.hdTextures >> p.imageEffect >> p.colorCorrection >> p.brightness >> p.vsync >>
                     std::quoted(p.renderer);
+                p.renderer = current_renderer(p.renderer);
                 if (!row.fail() && !row.eof() && (row >> std::ws, !row.eof())) row >> p.highFrameRate;
                 if (!row.fail() && game < s.gamePresets.size()) {
                     Settings check;
@@ -879,6 +902,10 @@ Settings read_settings(const std::filesystem::path &file, bool salvage) {
     } else {
         validate_settings(s);
     }
+    if (s.defaultsRevision < settings_defaults_revision) {
+        reset_game_display(s);
+        s.defaultsRevision = settings_defaults_revision;
+    }
     if (s.hdTextures && s.internalScale == 1)
         s.internalScale = 2;
     if (!graphicsProfile && s.internalScale == 1 && !s.hdTextures)
@@ -908,7 +935,7 @@ void write_settings(const std::filesystem::path &file, const Settings &s) {
         << "\nupscaler " << s.upscaler << "\naspect " << s.aspect << "\ninternal_scale " << s.internalScale << "\ngraphics_profile 2" << "\nhd_textures " << s.hdTextures << "\nmusic " << s.music << "\nvsync " << s.vsync
         << "\naudio " << s.audio << "\nvolume " << s.volume << "\ncpu_difficulty " << s.cpuDifficulty
         << "\nauto_backups " << s.autoBackups << "\nbackup_interval " << s.backupInterval << "\nauto_updates " << s.autoUpdates
-        << "\nupdate_channel " << s.updateChannel << "\nrenderer " << std::quoted(s.renderer)
+        << "\nupdate_channel " << s.updateChannel << "\nrenderer " << std::quoted(s.renderer) << "\ndefaults_revision " << s.defaultsRevision
         << "\ndiscord_presence " << s.discordPresence
         << "\ndiscord_launcher_activity " << s.discordLauncherActivity
         << "\nimport_iso " << std::quoted(path_utf8(s.importIso))

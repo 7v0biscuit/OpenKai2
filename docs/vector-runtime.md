@@ -1,13 +1,14 @@
 # Vector execution
 
-VU1 microprograms are compiled ahead of time when the build is given the game
-disc. `tools/native/vu-native-programs.py` collects every MPG upload stored in
+Games run VU1 microprograms on PCSX2's microVU x86-64 recompiler. When the build
+is given the game disc, it also compiles the microprograms ahead of time. `tools/native/vu-native-programs.py` collects every MPG upload stored in
 the disc's files and emits one handler per instruction pair. Each handler is
 PCSX2's VU1 interpreter step with the decoded operations fixed at build time.
 At run time the handler for a program address is chosen once and the stored
 instruction pair is compared on every step; a pair with no handler runs on
-PCSX2's VU1 interpreter. Builds without a disc use PCSX2's microVU x86-64
-recompiler. The game's EE functions remain statically translated by PS2Recomp,
+PCSX2's VU1 interpreter. The compiled handlers are about fourteen times slower
+than microVU, so they run only when `OPENKAI2_VECTOR_BACKEND=programs` selects
+them. The game's EE functions remain statically translated by PS2Recomp,
 and VU0 execution retains the existing runtime. The original game ISO is
 required at every boot.
 
@@ -28,10 +29,11 @@ the runtime; partially executed programs are not retried.
 
 ## Diagnostics
 
-Startup records `[vector:engine] backend=pcsx2-native-programs handlers=N`, or
-`backend=pcsx2-microvu` in a build without a disc. Compiled builds also report
+Startup records `[vector:engine] backend=pcsx2-microvu`, or
+`backend=pcsx2-native-programs handlers=N` when `OPENKAI2_VECTOR_BACKEND=programs`
+selects the compiled handlers, which also report
 `[vector:compiled] native_steps=... interpreted_steps=...` at each power of two.
-For development comparisons, `OPENKAI2_VECTOR_BACKEND=microvu` selects microVU,
+For development comparisons,
 `OPENKAI2_VECTOR_BACKEND=interpreter` selects PCSX2's reference interpreter,
 and `OPENKAI2_VECTOR_BACKEND=legacy` selects the previous runtime.
 These settings change VU1 execution, not the renderer or the game clocks.

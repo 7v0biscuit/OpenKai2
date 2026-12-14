@@ -2,8 +2,6 @@
 #include "gpu_backend.h"
 #include "gpu_device.h"
 #include "graphics_settings.h"
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
@@ -47,44 +45,24 @@ void cap_automatic_scale(const std::string& description) {
 }
 std::string preference=[] {const auto value=std::getenv("OPENKAI2_RENDERER");return value ? std::string(value) : std::string("auto");}();
 }
-void set_renderer_preference(const std::string& value){if(value!="auto" && value!="gpu" && value!="vulkan" && value!="d3d12" && value!="cpu")throw std::runtime_error("Renderer must be auto, gpu, vulkan, d3d12, or cpu");preference=value;}
+void set_renderer_preference(const std::string& value){
+    if(value=="opengl"){preference="auto";return;}
+    if(value!="auto" && value!="gpu" && value!="vulkan" && value!="d3d12" && value!="cpu")throw std::runtime_error("Renderer must be auto, d3d12, vulkan, or cpu");
+    preference=value;
+}
 const std::string& renderer_preference(){return preference;}
 void initialize_window_gpu(){
+    if(preference=="opengl")preference="auto";
     if(preference=="cpu"){std::cout<<"[renderer] selected=cpu reason=requested\n";return;}
-    if(preference!="auto" && preference!="gpu" && preference!="vulkan" && preference!="d3d12")throw std::runtime_error("OPENKAI2_RENDERER must be auto, gpu, vulkan, d3d12, or cpu");
+    if(preference!="auto" && preference!="gpu" && preference!="vulkan" && preference!="d3d12")throw std::runtime_error("OPENKAI2_RENDERER must be auto, d3d12, vulkan, or cpu");
     std::string error;
-    if(preference=="d3d12"){
+    if(preference!="vulkan"){
         if(gpu::initialize_d3d12(error)){std::cout<<"[renderer] selected=d3d12-compute device="<<gpu::current_device()->description()<<"\n";cap_automatic_scale(gpu::current_device()->description());return;}
         std::cerr<<"[renderer] d3d12 unavailable reason="<<error<<", trying Vulkan\n";error.clear();
-        if(gpu::initialize_vulkan(error)){std::cout<<"[renderer] selected=vulkan-compute device="<<gpu::current_device()->description()<<"\n";cap_automatic_scale(gpu::current_device()->description());return;}
-        std::cerr<<"[renderer] vulkan unavailable reason="<<error<<", trying OpenGL\n";error.clear();
     }
-    if(preference=="vulkan" || preference=="auto"){
-        if(gpu::initialize_vulkan(error)){std::cout<<"[renderer] selected=vulkan-compute device="<<gpu::current_device()->description()<<"\n";cap_automatic_scale(gpu::current_device()->description());return;}
-        std::cerr<<"[renderer] vulkan unavailable reason="<<error<<", trying OpenGL\n";error.clear();
-    }
-    GLFWwindow* share=glfwGetCurrentContext();const bool ownsGlfw=share==nullptr;
-    GLFWwindow* worker=nullptr;
-    if(glfwInit()){
-        glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,4);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
-        worker=glfwCreateWindow(1,1,"OpenKai2 GPU renderer",nullptr,share);
-        glfwWindowHint(GLFW_VISIBLE,GLFW_TRUE);glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);
-    }
-    if(worker){
-        gpu::Context context;
-        context.bind=[worker]{glfwMakeContextCurrent(worker);if(glfwGetCurrentContext()!=worker)throw std::runtime_error("Cannot bind the GPU renderer context");};
-        context.release=[]{glfwMakeContextCurrent(nullptr);};
-        context.resolve=[](const char* name)->void*{return reinterpret_cast<void*>(glfwGetProcAddress(name));};
-        context.destroy=[worker,ownsGlfw]{glfwDestroyWindow(worker);if(ownsGlfw)glfwTerminate();};
-        if(gpu::initialize_device(std::move(context),error)){
-            std::cout<<"[renderer] selected=opengl-compute device="<<gpu::current_device()->description()<<"\n";cap_automatic_scale(gpu::current_device()->description());return;
-        }
-    }else{
-        const char* reason=nullptr;glfwGetError(&reason);error=reason ? reason : "OpenGL 4.3 context creation failed";
-        if(ownsGlfw)glfwTerminate();
-    }
+    if(gpu::initialize_vulkan(error)){std::cout<<"[renderer] selected=vulkan-compute device="<<gpu::current_device()->description()<<"\n";cap_automatic_scale(gpu::current_device()->description());return;}
+    if(preference=="gpu")throw std::runtime_error("No GPU renderer could start: "+error);
     std::cerr<<"[renderer] selected=cpu reason="<<error<<"\n";
-    if(preference=="gpu")throw std::runtime_error("GPU renderer unavailable: "+error);
 }
 void shutdown_window_gpu(){
     if(gpu::current_device()){

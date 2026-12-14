@@ -14,6 +14,8 @@
 #include "mods/mod_library.h"
 
 namespace openkai2::launcher {
+inline constexpr unsigned settings_defaults_revision = 1;
+
 struct Settings {
     std::filesystem::path iso;
     std::filesystem::path importIso;
@@ -40,12 +42,12 @@ struct Settings {
     }
     bool helpHints = true;
     unsigned updateChannel = 1;
-    std::string renderer = "auto";
+    std::string renderer = "d3d12";
     int windowLeft = 0, windowTop = 0, windowWidth = 0, windowHeight = 0;
     bool windowMaximized = false;
     unsigned speedrun = 0;
     bool permadeath = false;
-    bool fpsCounter = false;
+    bool fpsCounter = true;
     bool randomizer = false;
     unsigned gameplay = 0;
     bool ps2LoadTimes = true;
@@ -75,6 +77,7 @@ struct Settings {
     };
     std::array<DisplayPreset, 5> gamePresets{};
     unsigned displayGame = 0;
+    unsigned defaultsRevision = settings_defaults_revision;
     // The launcher version the player last opened, so a "what's new" notice shows once after an update.
     std::string seenVersion;
     // Getting started: 1 shown once, 2 controls checked, 4 graphics checked, 8 hidden.
@@ -247,6 +250,8 @@ std::optional<size_t> active_profile_index(const Settings& settings);
 void create_first_profile(Settings& settings, const std::string& name);
 inline constexpr char profile_required[]="Create a profile in the OpenKai2 launcher or use --create-profile NAME before playing.";
 void validate_settings(const Settings &settings);
+std::string current_renderer(const std::string& renderer);
+void reset_game_display(Settings& s);
 // A theme pack holds the launcher's look (theme, accent, custom colours, wave sky, emblem, clock, ribbons,
 // home template and Dragon Ball stars) as a small text file that can be shared.
 std::string format_theme_pack(const Settings &settings);

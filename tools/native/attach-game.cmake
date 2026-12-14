@@ -244,6 +244,7 @@ function(openkai2_attach_generated_sources)
         "${project_root}/tools/native/patches/triangle-offsets.patch"
         "${project_root}/tools/native/patches/iop-critical-sections.patch"
         "${project_root}/tools/native/patches/iop-native-modules.patch"
+        "${project_root}/tools/native/patches/gpu-shutdown-order.patch"
         "${project_root}/tools/native/prepare-overlays.py")
     get_target_property(iop_sources ps2_iop SOURCES)
     set(overlay_iop_sources "")
@@ -406,7 +407,7 @@ function(openkai2_attach_generated_sources)
         "${CMAKE_CURRENT_BINARY_DIR}/openkai2_fsr_shader.h" @ONLY)
     target_sources(ps2_runtime PRIVATE "${project_root}/src/render/gpu_device.cpp"
         "${project_root}/src/render/gpu_backend.cpp" "${project_root}/src/render/async_backend.cpp" "${project_root}/src/render/hd_textures.cpp" "${project_root}/src/render/gpu_window.cpp"
-        "${project_root}/src/render/gpu_compute_gl.cpp" "${project_root}/src/render/gpu_compute_vk.cpp"
+        "${project_root}/src/render/gpu_compute_vk.cpp"
         "${project_root}/src/render/gpu_compute_d3d12.cpp")
     find_program(OPENKAI2_GLSLANG glslangValidator)
     if(WIN32)

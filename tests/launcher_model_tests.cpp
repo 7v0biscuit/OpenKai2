@@ -245,7 +245,7 @@ int main() {
         s.autoBackups = false;
         s.audio = false;
         s.volume = 75;
-        s.renderer = "gpu";
+        s.renderer = "vulkan";
         s.autoUpdates = false;
         s.updateChannel = 0;
         s.importIso = root / L"Budokai 3 ドラゴン.iso";
@@ -396,6 +396,34 @@ int main() {
             activity.cardAccent = true;
             write_settings(path, activity);
             require(read_settings(path).cardAccent, "The card colors accent did not persist");
+        }
+        {
+            const auto file = root / "before-defaults.ini";
+            {
+                std::ifstream input(root / "settings.ini");
+                std::ofstream older(file);
+                for (std::string row; std::getline(input, row);) {
+                    if (row.rfind("defaults_revision ", 0) == 0) continue;
+                    older << (row.rfind("renderer ", 0) == 0 ? std::string("renderer \"gpu\"") : row) << '\n';
+                }
+            }
+            const Settings defaults;
+            auto updated = read_settings(file);
+            require(updated.renderer == "d3d12" && defaults.renderer == "d3d12" && updated.fpsCounter && updated.fps == defaults.fps &&
+                        updated.width == defaults.width && updated.height == defaults.height && updated.windowMode == defaults.windowMode &&
+                        updated.internalScale == defaults.internalScale && updated.highFrameRate == defaults.highFrameRate &&
+                        updated.imageEffect == defaults.imageEffect && updated.vsync == defaults.vsync &&
+                        std::none_of(updated.gamePresets.begin(), updated.gamePresets.end(), [](const auto& preset) { return preset.saved; }),
+                    "Game and display settings were not reset to their defaults once");
+            require(updated.onlineProfiles == s.onlineProfiles && updated.onlineKeys == s.onlineKeys && updated.iso == s.iso &&
+                        updated.importIso == s.importIso && updated.gameplay == s.gameplay,
+                    "Resetting game settings lost a profile or a disc");
+            updated.fps = 144;
+            updated.renderer = "cpu";
+            write_settings(file, updated);
+            const auto kept = read_settings(file);
+            require(kept.fps == 144 && kept.renderer == "cpu" && kept.defaultsRevision == settings_defaults_revision,
+                    "Game settings changed after the reset were reset again");
         }
         {
             const auto legacyPath=root / "settings.ini";
@@ -726,7 +754,7 @@ int main() {
                     read.windowMode == 1 && read.antialiasing == 1 && read.textureFilter == 2 &&
                     read.upscaler == 3 && read.aspect == 1 && !read.vsync && !read.autoBackups &&
                     !read.audio && read.volume == 75 &&
-                    read.renderer == "gpu" && !read.autoUpdates && read.updateChannel == 0 &&
+                    read.renderer == "vulkan" && !read.autoUpdates && read.updateChannel == 0 &&
                     read.importIso == s.importIso && read.windowLeft == -1200 && read.windowTop == 40 &&
                     read.windowWidth == 1180 && read.windowHeight == 760 && read.windowMaximized &&
                     read.speedrun == 2 && read.permadeath && read.fpsCounter && read.overlayItems == (0x5u | openkai2::speedrun::overlay_required) &&
@@ -960,9 +988,9 @@ int main() {
                         std::array<unsigned,tab_count>{5,0,3,6,1,2,7,4},
                     "Dock migration changed the relative order of the user's main tabs");
             {
-                std::ofstream(root / "scale-old.ini") << "version 1\ninternal_scale 1\n";
-                std::ofstream(root / "scale-chosen.ini") << "version 1\ninternal_scale 3\n";
-                std::ofstream(root / "scale-kept.ini") << "version 1\ninternal_scale 1\ngraphics_profile 2\n";
+                std::ofstream(root / "scale-old.ini") << "version 1\ninternal_scale 1\ndefaults_revision 1\n";
+                std::ofstream(root / "scale-chosen.ini") << "version 1\ninternal_scale 3\ndefaults_revision 1\n";
+                std::ofstream(root / "scale-kept.ini") << "version 1\ninternal_scale 1\ngraphics_profile 2\ndefaults_revision 1\n";
                 require(read_settings(root / "scale-old.ini").internalScale == 0u, "An untouched 1x internal resolution did not become automatic");
                 require(read_settings(root / "scale-chosen.ini").internalScale == 3u, "A chosen internal resolution was replaced");
                 require(read_settings(root / "scale-kept.ini").internalScale == 1u, "Native resolution chosen after the update was replaced");
