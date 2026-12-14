@@ -4,7 +4,7 @@ Budokai 2.5 is Budokai 2 with Budokai 3's fighting. Everything outside a
 fight is Budokai 2: the Dragon World story, Dueling, World Tournament,
 Training, Edit Skills, menus, saves and the board. Every fight is played on
 the Budokai 3 engine, with Budokai 3's characters, move sets, stages and
-mechanics. Dragon Rush is turned off.
+mechanics, including Hyper Mode and Dragon Rush.
 
 Both games are native translations run by the OpenKai2 runtime; no game data
 is shipped.

@@ -140,7 +140,7 @@ constexpr uint32_t scene_commit = 0x76f8u, scene_ready = 0x76f4u, scene_next = 0
 constexpr uint32_t menu_idle = 0x1ee6d0u, menu_leaving = 0x1ee530u, versus_idle = 0x1ecf70u, fight_loading = 0x1ecea0u;
 constexpr uint32_t fight_running = 0x1ecd10u, fight_leaving = 0x1ecc50u;
 constexpr int32_t main_menu_scene = 5, versus_scene = 14, fight_scene = 15;
-constexpr uint32_t dragon_rush_command = 0x25b120u, battle_exit = 0x1ad070u;
+constexpr uint32_t battle_exit = 0x1ad070u;
 constexpr uint32_t request_health = 0x34u, request_health_limit = 0x38u, request_stage = 0x154u;
 constexpr unsigned outcome_linger = 150u, release_wait = 1800u, menu_settle = 90u;
 constexpr int idle_wait_ms = 50;
@@ -356,11 +356,6 @@ void serveFights(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     }
 }
 
-void skipDragonRush(uint8_t *, R5900Context *context, PS2Runtime *) {
-    context->r[2] = _mm_cvtsi32_si128(1);
-    context->pc = getRegU32(context, 31);
-}
-
 void applyServedFight(uint8_t *memory, uint32_t request) {
     const auto &fight = *server.fight;
     uint8_t *live = memory + request;
@@ -494,7 +489,7 @@ int main(int argc, char *argv[]) {
             std::string error;
             if (!openkai2::fight_link::connect_server(server.channel, server.port, error))
                 throw std::runtime_error("Cannot reach Budokai 2 on port " + std::to_string(server.port) + ": " + error);
-            if (!runtime.hasFunction(battle_exit) || !runtime.replaceFunction(dragon_rush_command, skipDragonRush))
+            if (!runtime.hasFunction(battle_exit))
                 throw std::runtime_error("Cannot bind the Budokai 3 fight server");
             server.stage = Serving::boot;
             std::cout << "[fight-server] linked to Budokai 2 on port " << server.port << std::endl;
