@@ -9,8 +9,10 @@
 #include <iterator>
 #include <stdexcept>
 #include <thread>
+#include <atomic>
 #ifndef _WIN32
 #include <csignal>
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 #ifdef _WIN32
@@ -69,13 +71,24 @@ void attach_game_guide(void *window, unsigned mode) {
 }
 
 namespace {
-char crashLogPath[1024]{};
+#ifdef _WIN32
+HANDLE crashLog = INVALID_HANDLE_VALUE;
+#else
+int crashLog = -1;
+#endif
+std::atomic<bool> crashing{false};
 
 void appendCrashLine(const char *line) {
-    if (FILE *file = std::fopen(crashLogPath, "ab")) {
-        std::fputs(line, file);
-        std::fclose(file);
+    const size_t length = std::strlen(line);
+#ifdef _WIN32
+    DWORD written = 0;
+    if (crashLog != INVALID_HANDLE_VALUE) WriteFile(crashLog, line, DWORD(length), &written, nullptr);
+#else
+    if (crashLog >= 0) {
+        const ssize_t written = ::write(crashLog, line, length);
+        (void)written;
     }
+#endif
 }
 
 void reportTermination() {
@@ -100,6 +113,7 @@ void reportTermination() {
 
 #ifdef _WIN32
 LONG WINAPI reportCrash(EXCEPTION_POINTERS *exception) {
+    if (crashing.exchange(true)) return EXCEPTION_CONTINUE_SEARCH;
     char line[256];
     const auto *record = exception ? exception->ExceptionRecord : nullptr;
     const auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
@@ -119,17 +133,31 @@ LONG WINAPI reportCrash(EXCEPTION_POINTERS *exception) {
 }
 #else
 void reportCrash(int signal) {
-    char line[96];
-    std::snprintf(line, sizeof line, "[crash] signal=%d\n", signal);
+    if (crashing.exchange(true)) _exit(128 + signal);
+    char line[32] = "[crash] signal=";
+    size_t length = std::strlen(line);
+    char digits[12];
+    size_t count = 0;
+    for (unsigned value = unsigned(signal); count == 0 || value; value /= 10u) digits[count++] = char('0' + value % 10u);
+    while (count) line[length++] = digits[--count];
+    line[length++] = '\n';
+    line[length] = 0;
     appendCrashLine(line);
     std::signal(signal, SIG_DFL);
     std::raise(signal);
+    _exit(128 + signal);
 }
 #endif
 
 void installCrashReport(const std::filesystem::path &log) {
-    const std::string path = log.string();
-    std::snprintf(crashLogPath, sizeof crashLogPath, "%s", path.c_str());
+#ifdef _WIN32
+    if (crashLog != INVALID_HANDLE_VALUE) CloseHandle(crashLog);
+    crashLog = CreateFileW(log.wstring().c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+#else
+    if (crashLog >= 0) ::close(crashLog);
+    crashLog = ::open(log.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
+#endif
     std::set_terminate(reportTermination);
 #ifdef _WIN32
     SetUnhandledExceptionFilter(reportCrash);
