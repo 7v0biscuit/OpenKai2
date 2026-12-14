@@ -37,7 +37,7 @@ void verify_tournament_cpu(PS2Runtime& runtime,uint8_t* ram) {
     }
     for(const uint32_t alias:{0u,0x80000000u,0xa0000000u}) {
         std::memset(ram+battle,0,0x20000u);std::memset(ram+file,0,0x7000u);
-        std::memset(ram+cpu::ai_context,0,cpu::ai_stride*2u);
+        std::memset(ram+cpu::behavior_context,0,cpu::behavior_stride*2u);
         m.write32(cpu::battle_pointer,battle|alias);m.write8(battle+cpu::battle_mode,2);
         m.write8(battle+0x143a0u,2);m.write8(battle+cpu::battle_level,1);m.write8(battle+cpu::battle_level+1,2);
         m.write32(file+8u,(file+0x5000u)|alias);m.write32(file+0x10u,(file+0x2000u)|alias);
@@ -46,20 +46,20 @@ void verify_tournament_cpu(PS2Runtime& runtime,uint8_t* ram) {
         m.write32(file+0x2000u+7u*4u,(file+0x4000u)|alias);
         m.write32(file+0x5000u,(file+0x6000u)|alias);
         for(unsigned side=0;side<2;++side) {
-            const auto at=cpu::ai_context+side*cpu::ai_stride;
+            const auto at=cpu::behavior_context+side*cpu::behavior_stride;
             m.write32(at+8u,file|alias);m.write8(at+0x15u,2);
             m.write16(battle+cpu::fighter_port+side*cpu::fighter_stride,side ? 0xffffu : 0u);
         }
         m.write8(file+0x4116u,31);m.write8(file+0x411du,47);m.write8(file+0x411eu,63);
-        require(cpu::prepare_ai(ram,PS2_RAM_SIZE,3)==1,"Tournament strongest AI preset was not prepared");
+        require(cpu::prepare_behavior(ram,PS2_RAM_SIZE,3)==1,"Tournament strongest CPU preset was not prepared");
         call(0x223bd0u);
-        require(m.read8(cpu::ai_context+0x16u)==2 && m.read8(cpu::ai_context+cpu::ai_stride+0x16u)==7,
-                "Original AI initializer did not apply the CPU preset exclusively");
-        require(m.read32(cpu::ai_context+cpu::ai_stride+0xcu)==((file+0x4000u)|alias) &&
-                m.read16(cpu::ai_context+cpu::ai_stride+0x22u)==31 &&
-                m.read16(cpu::ai_context+cpu::ai_stride+0x24u)==47 &&
-                m.read16(cpu::ai_context+cpu::ai_stride+0x26u)==63,
-                "Original AI initializer did not rebuild active behavior parameters");
+        require(m.read8(cpu::behavior_context+0x16u)==2 && m.read8(cpu::behavior_context+cpu::behavior_stride+0x16u)==7,
+                "Original CPU behavior setup did not apply the CPU preset exclusively");
+        require(m.read32(cpu::behavior_context+cpu::behavior_stride+0xcu)==((file+0x4000u)|alias) &&
+                m.read16(cpu::behavior_context+cpu::behavior_stride+0x22u)==31 &&
+                m.read16(cpu::behavior_context+cpu::behavior_stride+0x24u)==47 &&
+                m.read16(cpu::behavior_context+cpu::behavior_stride+0x26u)==63,
+                "Original CPU behavior setup did not rebuild active behavior parameters");
         require(m.read8(battle+cpu::battle_level)==1 && m.read8(battle+cpu::battle_level+1)==2,
                 "Tournament bracket or round changed");
         for(unsigned side=0;side<2;++side) {

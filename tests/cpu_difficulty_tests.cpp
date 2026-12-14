@@ -130,7 +130,7 @@ void tournament_uses_original_strongest_preset() {
     Guest guest;
     guest.fight(2, 0);
     for (unsigned side = 0; side < 2; ++side) {
-        const uint32_t context = ai_context + side * ai_stride;
+        const uint32_t context = behavior_context + side * behavior_stride;
         guest.put(context + 8, 0x80600000);
         guest.put(0x600038, 0x80601000);
         guest.memory[0x601000] = 7;
@@ -141,23 +141,23 @@ void tournament_uses_original_strongest_preset() {
         std::memcpy(guest.memory.data() + battle + fighter_port + side * fighter_stride, &controller, 2);
     }
     auto before = guest.memory;
-    require(prepare_ai(guest.memory.data(), guest.memory.size(), 0) == 0 && guest.memory == before,
-            "Original difficulty changed the AI preset");
+    require(prepare_behavior(guest.memory.data(), guest.memory.size(), 0) == 0 && guest.memory == before,
+            "Original difficulty changed the CPU preset");
     for (unsigned level = 1; level < level_count; ++level) {
         guest.memory = before;
-        require(prepare_ai(guest.memory.data(), guest.memory.size(), level) == 1, "Tournament CPU preset not selected");
-        require(guest.memory[ai_context + 0x15] == 2 && guest.memory[ai_context + ai_stride + 0x15] == 7,
-                "AI selected a hard-coded preset or changed the human side");
+        require(prepare_behavior(guest.memory.data(), guest.memory.size(), level) == 1, "Tournament CPU preset not selected");
+        require(guest.memory[behavior_context + 0x15] == 2 && guest.memory[behavior_context + behavior_stride + 0x15] == 7,
+                "CPU behavior selected a hard-coded preset or changed the human side");
         auto expected = before;
-        expected[ai_context + ai_stride + 0x15] = 7;
+        expected[behavior_context + behavior_stride + 0x15] = 7;
         require(guest.memory == expected, "Preset selection changed active scripts before original initialization");
     }
     guest.memory = before;
     guest.put(0x600038, 0xffffffff);
     before = guest.memory;
-    require(prepare_ai(guest.memory.data(), guest.memory.size(), 3) == 0 && guest.memory == before,
-            "Invalid AI data changed the battle");
-    require(prepare_ai(nullptr, 0, 3) == 0, "Null AI memory accepted");
+    require(prepare_behavior(guest.memory.data(), guest.memory.size(), 3) == 0 && guest.memory == before,
+            "Invalid CPU behavior data changed the battle");
+    require(prepare_behavior(nullptr, 0, 3) == 0, "Null CPU behavior memory accepted");
 }
 
 void leaves_other_screens_alone() {

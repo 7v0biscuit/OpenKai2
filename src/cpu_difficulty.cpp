@@ -181,7 +181,7 @@ void tick(uint8_t *memory, size_t bytes, unsigned level, Tracker &tracker) {
     }
 }
 
-unsigned prepare_ai(uint8_t *memory, size_t bytes, unsigned level) {
+unsigned prepare_behavior(uint8_t *memory, size_t bytes, unsigned level) {
     if (!memory || !level || level >= level_count) return 0;
     const uint32_t battle = read32(memory, bytes, battle_pointer) & 0x1FFFFFFu;
     if (battle < 0x100000u || size_t(battle) + battle_level + 2 > bytes ||
@@ -191,7 +191,7 @@ unsigned prepare_ai(uint8_t *memory, size_t bytes, unsigned level) {
     unsigned applied = 0;
     for (unsigned side = 0; side < 2; ++side) {
         if (port(memory, battle, side) >= 0) continue;
-        const uint32_t context = ai_context + side * ai_stride;
+        const uint32_t context = behavior_context + side * behavior_stride;
         if (size_t(context) + 0x17 > bytes) continue;
         const uint32_t file = read32(memory, bytes, context + 8) & 0x1FFFFFFu;
         if (file < 0x100000u || size_t(file) + 0x3c > bytes) continue;
@@ -207,17 +207,17 @@ unsigned prepare_ai(uint8_t *memory, size_t bytes, unsigned level) {
         if (parameters < 0x100000u || size_t(parameters) + 0x11f > bytes) continue;
         memory[context + 0x15] = uint8_t(preset);
         ++applied;
-        std::cout << "[cpu:ai] mode=" << mode << " side=" << side << " difficulty=" << level_name(level)
+        std::cout << "[cpu:behavior] mode=" << mode << " side=" << side << " difficulty=" << level_name(level)
                   << " preset=" << preset << std::endl;
     }
     return applied;
 }
 
-void prepare_installed_ai(uint8_t *memory, size_t bytes) {
+void prepare_installed_behavior(uint8_t *memory, size_t bytes) {
     auto &state = installed();
     std::lock_guard lock(state.mutex);
     if (state.memory == memory && state.bytes == bytes)
-        prepare_ai(memory, bytes, state.level);
+        prepare_behavior(memory, bytes, state.level);
 }
 
 void install(uint8_t *memory, size_t bytes, unsigned level, bool allowed, bool locked) {

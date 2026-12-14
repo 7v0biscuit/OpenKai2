@@ -44,6 +44,6 @@ In speedrun mode they are allowed and each one is its own category; see
 there.
 
 The startup log records each battle's mode, CPU sides and Z level. Tournament
-entries also include the tier and round; AI initialization records the preset
+entries also include the tier and round; CPU behavior setup records the preset
 selected from the original game data. These entries distinguish a selected
 launcher option from a modifier applied to an actual fight.

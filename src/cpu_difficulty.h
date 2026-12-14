@@ -16,8 +16,8 @@ inline constexpr uint32_t battle_mode = 0x19C7Du;
 inline constexpr uint32_t battle_level = 0x19C83u;
 // Original input dispatch at 0x1e5ef4: negative port selects CPU commands.
 inline constexpr uint32_t fighter_port = 0x97C0u;
-inline constexpr uint32_t ai_context = 0x66D450u;
-inline constexpr uint32_t ai_stride = 0xA0u;
+inline constexpr uint32_t behavior_context = 0x66D450u;
+inline constexpr uint32_t behavior_stride = 0xA0u;
 inline constexpr uint32_t fighter_health = 0x9EA4u;
 inline constexpr uint32_t fighter_stride = 0x9F50u;
 inline constexpr uint8_t strongest = 4;
@@ -56,9 +56,8 @@ class Tracker {
 
 void tick(uint8_t *memory, size_t bytes, unsigned level, Tracker &tracker);
 
-// Called before the original AI initializer rebuilds its active parameters.
-unsigned prepare_ai(uint8_t *memory, size_t bytes, unsigned level);
-void prepare_installed_ai(uint8_t *memory, size_t bytes);
+unsigned prepare_behavior(uint8_t *memory, size_t bytes, unsigned level);
+void prepare_installed_behavior(uint8_t *memory, size_t bytes);
 
 void install(uint8_t *memory, size_t bytes, unsigned level, bool allowed = true, bool locked = false);
 bool cycle(unsigned &level);

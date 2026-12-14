@@ -69,7 +69,7 @@ extern "C" void *GetWindowHandle(void);
 namespace {
 PS2Runtime::RecompiledFunction originalAiInitializer = nullptr;
 void initializeBattleAi(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
-    openkai2::cpu::prepare_installed_ai(memory, PS2_RAM_SIZE);
+    openkai2::cpu::prepare_installed_behavior(memory, PS2_RAM_SIZE);
     originalAiInitializer(memory, context, runtime);
 }
 openkai2::EeDiscClock eeDisc;
@@ -517,7 +517,7 @@ int main(int argc, char* argv[]) {
             ~RestoreAiInitializer() { runtime.replaceFunction(0x223bd0u,original); }
         } restoreAi{runtime,originalAiInitializer};
         if (!originalAiInitializer || !runtime.replaceFunction(0x223bd0u, initializeBattleAi))
-            throw std::runtime_error("Cannot bind the battle AI initializer");
+            throw std::runtime_error("Cannot bind the battle CPU behavior setup");
         const bool randomize=preferences.randomizer && !online.enabled && !hardcore;
         openkai2::randomizer::active().enable(randomize,uint64_t(std::chrono::steady_clock::now().time_since_epoch().count()));
         {
