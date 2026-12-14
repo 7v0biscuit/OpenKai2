@@ -69,8 +69,8 @@ void RasterWorkers::run(unsigned count,const std::function<void(unsigned)>& task
     ++parallelBatches;
 }
 RasterWorkers& raster_workers() {
-    static RasterWorkers workers(std::max(1u,std::min(4u,std::thread::hardware_concurrency())));
-    return workers;
+    static auto* workers=new RasterWorkers(std::max(1u,std::min(4u,std::thread::hardware_concurrency())));
+    return *workers;
 }
 unsigned set_raster_worker_limit(unsigned value) { return workerLimit.exchange(std::clamp(value,1u,4u)); }
 unsigned raster_worker_limit() { return workerLimit.load(); }
