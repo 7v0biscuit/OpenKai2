@@ -4,6 +4,7 @@
 #include "runtime/ps2_memory.h"
 #include "runtime/ps2_vu1.h"
 #include "vector/pcsx2_bridge.h"
+#include "vector/vu1_native.h"
 #include "work_timings.h"
 #include <cstdlib>
 #include <cstring>
@@ -11,7 +12,7 @@
 namespace openkai2 {
 namespace {
 thread_local bool referenceBackend = false;
-enum class Backend { legacy, interpreter, microvu };
+enum class Backend { legacy, interpreter, microvu, programs };
 Backend backend() {
     if (referenceBackend)
         return Backend::legacy;
@@ -21,6 +22,8 @@ Backend backend() {
             return Backend::legacy;
         if (option && std::strcmp(option, "interpreter") == 0)
             return Backend::interpreter;
+        if ((!option || std::strcmp(option, "microvu") != 0) && vu1_native_handler_count() > 0)
+            return Backend::programs;
         if (bridgeInitializeNative())
             return Backend::microvu;
         std::cerr << "[vector:engine] backend=legacy native_unavailable=1\n";
@@ -43,11 +46,18 @@ bool run_vector_backend(VU1State &state, uint8_t *code, uint32_t codeSize, uint8
     if (!reported) {
         reported = true;
         std::cout << "[vector:engine] backend=pcsx2-"
-                  << (backend() == Backend::microvu ? "microvu" : "interpreter")
-                  << " source=dcfd663c1903025864a865d3fcf508d0caab70c7\n";
+                  << (backend() == Backend::microvu    ? "microvu"
+                      : backend() == Backend::programs ? "native-programs"
+                                                       : "interpreter");
+        if (backend() == Backend::programs)
+            std::cout << " handlers=" << vu1_native_handler_count();
+        std::cout << " source=dcfd663c1903025864a865d3fcf508d0caab70c7\n";
     }
     bridgeRun(state, code, data, budget, fresh, memory->getVU1CodeGeneration(), submit, memory,
-              &state, backend() == Backend::microvu);
+              &state,
+              backend() == Backend::microvu    ? VectorEngine::microvu
+              : backend() == Backend::programs ? VectorEngine::programs
+                                               : VectorEngine::interpreter);
     return true;
 }
 void reset_vector_backend(const void *owner) { bridgeForget(owner); }

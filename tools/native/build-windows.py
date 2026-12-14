@@ -146,7 +146,7 @@ def main():
         '-DPS2X_ENABLE_FFMPEG=ON', '-DPS2X_IOP_BUILD_TESTS=ON',
         '-DOPENKAI2_RUNTIME_TESTS_ONLY=OFF',
         '-DPS2X_RUNNER_UNITY_BUILD_BATCH_SIZE=8',
-        f'-DOPENKAI2_IOP_DISC={args.iso.resolve().as_posix()}',
+        f'-DOPENKAI2_GAME_DISC={args.iso.resolve().as_posix()}',
         f'-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES={(ROOT / "tools/native/attach-game.cmake").as_posix()}')
     run('cmake', '--build', build, '--config', configuration, '--target', 'ps2EntryRunner',
         'openkai2_content_unlock_tests', 'openkai2_discord_tests', 'openkai2_spu2_tests', 'openkai2_fpu_tests', 'openkai2_soft_double_tests', 'openkai2_guest_varargs_tests',

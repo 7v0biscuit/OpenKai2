@@ -8,7 +8,9 @@ paths, file hashes, copyright notices, and licenses are retained.
 `standalone.patch` removes the EE macro compiler include and unused emulator
 save-state serializer and enables D-bit handling so FBRST-controlled debug
 halts retain the runtime contract. Windows dispatcher frames also preserve
-XMM6-XMM15 for standard C++ callers. OpenKai2 supplies host integration in `src/vector/`.
+XMM6-XMM15 for standard C++ callers. The VU1 interpreter clears its per-instruction
+register-usage records before decoding, so pipeline state never depends on
+uninitialized stack contents. OpenKai2 supplies host integration in `src/vector/`.
 The game executable continues to use PS2Recomp's statically translated EE code.
 
 The PCSX2 sources use LGPL-3.0-or-later. The included fast_float headers use the

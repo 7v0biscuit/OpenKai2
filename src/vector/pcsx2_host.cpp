@@ -19,6 +19,7 @@
 VURegs vuRegs[2];
 BaseVUmicroCPU *CpuVU0 = &CpuIntVU0;
 BaseVUmicroCPU *CpuVU1 = &CpuIntVU1;
+BaseVUmicroCPU *nativeProgramsVU1();
 namespace {
 constexpr size_t cacheBytes = 32u * 1024u * 1024u;
 u8 *caches[2]{};
@@ -270,7 +271,8 @@ bool bridgeInitializeNative() noexcept {
     }
 }
 void bridgeRun(VU1State &state, u8 *code, u8 *data, u32 budget, bool fresh, uint64_t generation,
-               VectorPacketCallback fn, void *context, const void *owner, bool jit) {
+               VectorPacketCallback fn, void *context, const void *owner, VectorEngine engine) {
+    const bool jit = engine == VectorEngine::microvu;
     std::lock_guard lock(executionMutex);
     if (executing)
         throw std::runtime_error("Recursive vector execution is unsupported");
@@ -300,8 +302,9 @@ void bridgeRun(VU1State &state, u8 *code, u8 *data, u32 budget, bool fresh, uint
         codeSource = nullptr;
     }
     jitActive = jit;
-    CpuVU1 = jit ? static_cast<BaseVUmicroCPU *>(&CpuMicroVU1)
-                 : static_cast<BaseVUmicroCPU *>(&CpuIntVU1);
+    CpuVU1 = jit                                ? static_cast<BaseVUmicroCPU *>(&CpuMicroVU1)
+             : engine == VectorEngine::programs ? nativeProgramsVU1()
+                                                : static_cast<BaseVUmicroCPU *>(&CpuIntVU1);
     const bool newOwner = owner != activeOwner;
     if (newOwner && previousBusy)
         throw std::runtime_error("Another vector context is still executing");

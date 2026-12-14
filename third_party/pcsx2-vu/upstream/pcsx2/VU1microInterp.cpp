@@ -31,8 +31,8 @@ int vu1branch = 0;
 
 static void _vu1Exec(VURegs* VU)
 {
-	_VURegsNum lregs;
-	_VURegsNum uregs;
+	_VURegsNum lregs{};
+	_VURegsNum uregs{};
 	u32* ptr;
 
 	ptr = (u32*)&VU->Micro[VU->VI[REG_TPC].UL];

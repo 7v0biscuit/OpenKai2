@@ -106,7 +106,7 @@ def main():
         '-DPS2X_IOP_BUILD_TESTS=OFF', '-DOPENKAI2_RUNTIME_TESTS_ONLY=OFF',
         '-DPS2X_ENABLE_RUNNER_UNITY_BUILD=ON', '-DPS2X_RUNNER_UNITY_BUILD_BATCH_SIZE=32',
         f'-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES={(ROOT / "tools/native/attach-game.cmake").as_posix()}',
-        f'-DOPENKAI2_IOP_DISC={args.disc.resolve().as_posix() if args.disc else ""}', env=env)
+        f'-DOPENKAI2_GAME_DISC={args.disc.resolve().as_posix() if args.disc else ""}', env=env)
     run('cmake', '--build', build, '--target', 'ps2EntryRunner', '--parallel', args.jobs, env=env)
     executable = build / 'ps2xRuntime/ps2EntryRunner.exe'
     print(f'Built {product}: {executable}')

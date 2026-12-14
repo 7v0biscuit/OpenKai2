@@ -1,8 +1,15 @@
 # Vector execution
 
-VU1 microprograms use PCSX2's microVU x86-64 recompiler. The game’s EE functions
-remain statically translated by PS2Recomp, and VU0 execution retains the
-existing runtime. The original game ISO is required at every boot.
+VU1 microprograms are compiled ahead of time when the build is given the game
+disc. `tools/native/vu-native-programs.py` collects every MPG upload stored in
+the disc's files and emits one handler per instruction pair. Each handler is
+PCSX2's VU1 interpreter step with the decoded operations fixed at build time.
+At run time the handler for a program address is chosen once and the stored
+instruction pair is compared on every step; a pair with no handler runs on
+PCSX2's VU1 interpreter. Builds without a disc use PCSX2's microVU x86-64
+recompiler. The game's EE functions remain statically translated by PS2Recomp,
+and VU0 execution retains the existing runtime. The original game ISO is
+required at every boot.
 
 The adapter imports vector, integer, accumulator, scalar, and flag registers;
 retains continuation state between MSCAL and MSCNT; and exports stop flags and
@@ -21,9 +28,12 @@ the runtime; partially executed programs are not retried.
 
 ## Diagnostics
 
-Startup records `[vector:engine] backend=pcsx2-microvu`. For development
-comparisons, `OPENKAI2_VECTOR_BACKEND=interpreter` selects PCSX2's reference
-interpreter, and `OPENKAI2_VECTOR_BACKEND=legacy` selects the previous runtime.
+Startup records `[vector:engine] backend=pcsx2-native-programs handlers=N`, or
+`backend=pcsx2-microvu` in a build without a disc. Compiled builds also report
+`[vector:compiled] native_steps=... interpreted_steps=...` at each power of two.
+For development comparisons, `OPENKAI2_VECTOR_BACKEND=microvu` selects microVU,
+`OPENKAI2_VECTOR_BACKEND=interpreter` selects PCSX2's reference interpreter,
+and `OPENKAI2_VECTOR_BACKEND=legacy` selects the previous runtime.
 These settings change VU1 execution, not the renderer or the game clocks.
 
 ## Validation
@@ -33,7 +43,9 @@ checks for architectural flags, host calculations across native calls,
 floating-point control, vector loads, matrix
 products, integer branches, continuation, cycle wraparound, scalar waits,
 D/T halts, wrapped PATH1 packets, callback failure, constant registers, and code
-uploads. The native backend also rejects an unsupported opcode without
+uploads. `openkai2_vu_native_tests` runs every compiled handler and PCSX2's
+VU1 interpreter from the same random registers and memory and compares the
+results. The native backend also rejects an unsupported opcode without
 unwinding an exception through generated machine code.
 
 The application self-test additionally exercises the default VIF1/PATH1 path.

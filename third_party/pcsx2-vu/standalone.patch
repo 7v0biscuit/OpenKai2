@@ -71,3 +71,16 @@
  // This flag shouldn't be enabled in released versions of games. Any games which
  // need this method of pausing the VU should be using the T-Bit instead, however
  // this could prove useful for VU debugging.
+--- a/pcsx2/VU1microInterp.cpp
++++ b/pcsx2/VU1microInterp.cpp
+@@ -31,8 +31,8 @@
+ 
+ static void _vu1Exec(VURegs* VU)
+ {
+-	_VURegsNum lregs;
+-	_VURegsNum uregs;
++	_VURegsNum lregs{};
++	_VURegsNum uregs{};
+ 	u32* ptr;
+ 
+ 	ptr = (u32*)&VU->Micro[VU->VI[REG_TPC].UL];

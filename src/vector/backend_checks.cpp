@@ -38,7 +38,8 @@ VU1State initial() {
 }
 void run(VU1State &s, Memory &code, Memory &data, bool jit, uint32_t budget = 8192u,
          bool fresh = true, VectorPacketCallback callback = nullptr, void *context = nullptr) {
-    bridgeRun(s, code.data(), data.data(), budget, fresh, generation, callback, context, &s, jit);
+    bridgeRun(s, code.data(), data.data(), budget, fresh, generation, callback, context, &s,
+              jit ? VectorEngine::microvu : VectorEngine::interpreter);
 }
 void flags(bool jit) {
     Memory code{}, data{};

@@ -32,8 +32,14 @@ every generated function against the interpreter from random states, and
 600 frames of Budokai 2 replayed from one save point gave the same machine
 state on every frame with either path.
 
-VU1 microprograms use PCSX2's microVU backend. Reference comparisons cover
-registers, flags, memory, timing, continuation state and graphics packets. See
+The VU1 microprograms on the disc are compiled to native code the same way.
+The build finds every microprogram upload in the disc's files and turns each
+instruction pair into a native handler built from PCSX2's VU1 interpreter
+operations. The runtime checks each pair before using its handler, so code the
+build did not see runs on PCSX2's VU1 interpreter. A component test runs every
+handler against that interpreter from random states. Budokai 1, 1.5, 2, 2.5 and
+3 ran their intros, menus and fights with every VU1 instruction on a compiled
+handler. Builds without a disc use PCSX2's microVU backend. See
 [Vector execution](vector-runtime.md) for the implementation and diagnostics.
 
 OpenGL and Vulkan render GS primitives on the GPU, with a CPU fallback. Tests
