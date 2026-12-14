@@ -71,6 +71,48 @@ std::optional<std::array<Health, 2>> fighterHealth(const uint8_t *memory, size_t
 
 }
 
+long long launch_process(const std::filesystem::path &program, std::vector<std::string> arguments) {
+#ifdef _WIN32
+    std::string command;
+    for (const auto &argument : arguments) command += (command.empty() ? "" : " ") + quote_argument(argument);
+    std::wstring wide(size_t(MultiByteToWideChar(CP_UTF8, 0, command.c_str(), -1, nullptr, 0)), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, command.c_str(), -1, wide.data(), int(wide.size()));
+    STARTUPINFOW startup{};
+    startup.cb = sizeof startup;
+    PROCESS_INFORMATION process{};
+    const auto directory = program.parent_path();
+    if (!CreateProcessW(program.wstring().c_str(), wide.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                        directory.empty() ? nullptr : directory.wstring().c_str(), &startup, &process))
+        return 0;
+    CloseHandle(process.hThread);
+    return reinterpret_cast<long long>(process.hProcess);
+#else
+    std::vector<char *> argv;
+    for (auto &argument : arguments) argv.push_back(argument.data());
+    argv.push_back(nullptr);
+    pid_t child = 0;
+    if (posix_spawn(&child, program.c_str(), nullptr, nullptr, argv.data(), environ) != 0) return 0;
+    return child;
+#endif
+}
+
+bool process_running(long long process, long long *exit_code) {
+    if (!process) return false;
+#ifdef _WIN32
+    const auto handle = reinterpret_cast<HANDLE>(process);
+    if (WaitForSingleObject(handle, 0) == WAIT_TIMEOUT) return true;
+    DWORD code = 0;
+    if (exit_code && GetExitCodeProcess(handle, &code)) *exit_code = static_cast<long long>(code);
+    return false;
+#else
+    int status = 0;
+    const pid_t result = waitpid(pid_t(process), &status, WNOHANG);
+    if (result == 0) return true;
+    if (exit_code && result == pid_t(process)) *exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    return false;
+#endif
+}
+
 void Bridge::start(const Engine &engine) {
     engine_config_ = engine;
     stopping_ = false;
@@ -80,49 +122,18 @@ void Bridge::start(const Engine &engine) {
     std::vector<std::string> arguments{engine.program.string(), "--fight-server=" + std::to_string(port)};
     arguments.insert(arguments.end(), engine.arguments.begin(), engine.arguments.end());
     arguments.push_back(engine.disc.string());
-#ifdef _WIN32
-    std::string command;
-    for (const auto &argument : arguments) command += (command.empty() ? "" : " ") + quote_argument(argument);
-    std::wstring wide(size_t(MultiByteToWideChar(CP_UTF8, 0, command.c_str(), -1, nullptr, 0)), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, command.c_str(), -1, wide.data(), int(wide.size()));
-    STARTUPINFOW startup{};
-    startup.cb = sizeof startup;
-    PROCESS_INFORMATION process{};
-    const auto directory = engine.program.parent_path();
-    if (!CreateProcessW(engine.program.wstring().c_str(), wide.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
-                        directory.empty() ? nullptr : directory.wstring().c_str(), &startup, &process))
-        throw std::runtime_error("Cannot start the Budokai 3 fight engine");
-    CloseHandle(process.hThread);
-    process_ = reinterpret_cast<long long>(process.hProcess);
-#else
-    std::vector<char *> argv;
-    for (auto &argument : arguments) argv.push_back(argument.data());
-    argv.push_back(nullptr);
-    pid_t child = 0;
-    if (posix_spawn(&child, engine.program.c_str(), nullptr, nullptr, argv.data(), environ) != 0)
-        throw std::runtime_error("Cannot start the Budokai 3 fight engine");
-    process_ = child;
-#endif
+    process_ = launch_process(engine.program, std::move(arguments));
+    if (!process_) throw std::runtime_error("Cannot start the Budokai 3 fight engine");
     started_ = true;
     linker_ = std::thread([this] { link(); });
     std::cout << "[fight-bridge] starting the Budokai 3 fight engine" << std::endl;
 }
 
 bool Bridge::engineRunning() {
-    if (!process_) return false;
-#ifdef _WIN32
-    const auto process = reinterpret_cast<HANDLE>(process_);
-    if (WaitForSingleObject(process, 0) == WAIT_TIMEOUT) return true;
-    DWORD code = 0;
-    if (GetExitCodeProcess(process, &code)) exitCode_ = static_cast<long long>(code);
+    long long code = -1;
+    if (process_running(process_, &code)) return true;
+    if (code >= 0) exitCode_ = code;
     return false;
-#else
-    int status = 0;
-    const pid_t result = waitpid(pid_t(process_), &status, WNOHANG);
-    if (result == 0) return true;
-    if (result == pid_t(process_)) exitCode_ = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-    return false;
-#endif
 }
 
 void Bridge::reap(long long process) {
@@ -184,7 +195,7 @@ bool Bridge::adopt() {
                 fallBack(error.what());
             }
         } else {
-            fallBack("the Budokai 3 fight engine stopped; see logs/budokai3.log");
+            fallBack("the Budokai 3 fight engine stopped; see logs/budokai3-fights.log");
         }
     }
     return linked_;
@@ -219,7 +230,7 @@ void Bridge::request(uint8_t *memory, size_t bytes, uint32_t request) {
         return;
     }
     request &= 0x1ffffffu;
-    if (size_t(request) + request_bytes > bytes) return;
+    if (size_t(request) + request_bytes > bytes || computer_only(memory + request)) return;
     std::memcpy(request_.data(), memory + request, request_bytes);
     waiting_ = 0;
     outcome_.reset();

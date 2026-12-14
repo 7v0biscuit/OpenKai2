@@ -32,6 +32,7 @@ struct Engine {
 
 int16_t budokai3_fighter(uint8_t budokai2);
 int16_t budokai3_stage(uint8_t budokai2);
+bool computer_only(const uint8_t *request);
 fight_link::Fight fight_from_request(const uint8_t *request, uint32_t stage, uint32_t id);
 
 struct Health {
@@ -91,6 +92,9 @@ class Bridge {
 };
 
 Bridge &active();
+void start_hidden();
 std::string quote_argument(const std::string &argument);
+long long launch_process(const std::filesystem::path &program, std::vector<std::string> arguments);
+bool process_running(long long process, long long *exit_code = nullptr);
 
 }

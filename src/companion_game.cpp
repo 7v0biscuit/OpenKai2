@@ -179,6 +179,7 @@ void followServerWindow() {
     } else {
         SetWindowState(FLAG_WINDOW_HIDDEN);
     }
+    input::set_blocked(!show);
     set_host_audio_muted(!show);
 }
 
@@ -335,7 +336,9 @@ struct GameTrophies {
 int run_companion_game(int argc, char *argv[], CompanionGame game) {
     StartupLog log;
     try {
-        const std::string logName = game.tag + ".log";
+        bool fightServer = false;
+        for (int i = 1; i < argc; ++i) fightServer |= std::string(argv[i]).rfind("--fight-server=", 0) == 0;
+        const std::string logName = game.tag + (fightServer ? "-fights.log" : ".log");
         log.open(logName.c_str());
         std::vector<std::string> positional;
         std::string renderer = "auto", fpsLimit;
@@ -350,6 +353,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             else positional.push_back(argument);
         }
         const bool serving = game.serving && game.serving();
+        const bool linked = game.linked && game.linked();
         if (positional.size() != 1u || positional[0] == "--help" || positional[0] == "-h") {
             std::cerr << "Usage: OpenKai2 [--original] " << (game.variantFlag.empty() ? "" : "[" + game.variantFlag + "] ") << "[--renderer=auto|d3d12|vulkan|cpu] [--fps-limit=N] <" << game.name << " USA ISO>\n";
             return 2;
@@ -366,7 +370,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         const bool useRetro = gameMode == achievements::Game::budokai1 || gameMode == achievements::Game::budokai3;
         const bool hardcore = useRetro && !preferences.raToken.empty() && preferences.raHardcore;
         std::optional<launcher::SessionLock> gameSession;
-        if (!serving) gameSession.emplace();
+        if (!serving && !linked) gameSession.emplace();
         if (original) {
             preferences.highFrameRate = 1u;
             preferences.fpsCounter = false;
@@ -392,7 +396,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         set_renderer_preference(renderer);
         set_asynchronous_raster(true);
         std::optional<DiscordPresence> presence;
-        if (!serving) {
+        if (!serving && !linked) {
             using PresenceGame = discord::Game;
             const auto presenceGame = gameMode == achievements::Game::budokai15 ? PresenceGame::budokai15
                                     : gameMode == achievements::Game::budokai1 ? PresenceGame::budokai1
@@ -473,8 +477,9 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         if (serving) {
             SetConfigFlags(FLAG_WINDOW_HIDDEN);
             set_host_audio_muted(true);
-            serverWindow = game.serverWindow;
+            input::set_blocked(true);
         }
+        if (serving || linked) serverWindow = game.serverWindow;
         if (!runtime.initialize(game.windowTitle.c_str()))
             throw std::runtime_error("Runtime initialization failed");
         set_machine_memory(runtime.memory().getRDRAM(), PS2_RAM_SIZE);

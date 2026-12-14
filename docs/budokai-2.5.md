@@ -1,10 +1,12 @@
 # Budokai 2.5 gameplay
 
-Budokai 2.5 is Budokai 2 with Budokai 3's fighting. Everything outside a
-fight is Budokai 2: the Dragon World story, Dueling, World Tournament,
-Training, Edit Skills, menus, saves and the board. Every fight is played on
-the Budokai 3 engine, with Budokai 3's characters, move sets, stages and
-mechanics, including Hyper Mode and Dragon Rush.
+Budokai 2.5 is Budokai 3 with Budokai 2's story. Budokai 3 is the main game:
+its title, menus, saves, Dueling, World Tournament, Practice, Skill Editing,
+capsule shop and fusions all run as in Budokai 3. Choosing **Dragon Universe**
+on Budokai 3's main menu opens Budokai 2's Dragon World instead: its board,
+story scenes and rewards. Every Dragon World fight is played on the Budokai 3
+engine, with Budokai 3's characters, move sets, stages and mechanics,
+including Hyper Mode and Dragon Rush.
 
 Both games are native translations run by the OpenKai2 runtime; no game data
 is shipped.
@@ -19,13 +21,27 @@ is shipped.
 3. The launcher starts `OpenKai2.exe` with the Budokai 2 ISO and tells it where
    `OpenKai2-Budokai3.exe` and the Budokai 3 ISO are.
 
+## How Dragon World works
+
+Budokai 2 runs hidden in the background while you use Budokai 3's menus. When
+you choose Dragon Universe, the Budokai 3 window hides and Budokai 2 appears
+on its New Game / Load Game screen; after loading, Dragon World opens on its
+own. Quitting Dragon World from its Start menu hides Budokai 2 again and
+brings back Budokai 3's main menu. The next Dragon Universe visit goes
+straight back to the board.
+
+Set `OPENKAI2_STORY_HOST=0` to play Budokai 2.5 the older way, with Budokai 2's
+own menus and modes and only the fights on Budokai 3.
+
 ## How fights work
 
-Budokai 2 starts the Budokai 3 engine in the background when it boots. The
+Budokai 2 starts the Budokai 3 fight engine in the background once the
+Budokai 3 main game is up. The
 engine checks its disc first, which can take a minute; if a fight starts
 before it is ready, Budokai 2 waits.
 
-When Budokai 2 starts a fight, its window hides and the Budokai 3 window
+Fights the computer plays against itself, such as the title-screen demo, stay
+on Budokai 2. When Budokai 2 starts a fight, its window hides and the Budokai 3 window
 shows the same matchup: both fighters, their costumes, the stage, and who
 is played by a controller or by the computer. Budokai 2 characters that
 Budokai 3 does not have are played by the closest Budokai 3 character
@@ -53,7 +69,8 @@ waits for it. A fresh engine that closes before it is ready is started again,
 up to two more times.
 
 If the Budokai 3 engine cannot start or stops, Budokai 2 plays its own fights
-and `logs/startup.log` says why; the Budokai 3 log is `logs/budokai3.log`.
+and `logs/startup.log` says why. The Budokai 3 main game logs to
+`logs/budokai3.log` and the fight engine to `logs/budokai3-fights.log`.
 Budokai 3 fights are off in speedrun mode, online play and RetroAchievements
 hardcore mode, which always use Budokai 2 fights.
 

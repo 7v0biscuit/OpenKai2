@@ -2,6 +2,7 @@
 #include "cpu_difficulty.h"
 #include "randomizer.h"
 #include "fight_bridge.h"
+#include "story_host.h"
 #include "ee_disc_timing.h"
 #include "discord_presence.h"
 #include "host_audio.h"
@@ -120,9 +121,12 @@ void strikeFighter(uint8_t *memory, R5900Context *context, PS2Runtime *runtime, 
 }
 void scheduleWithFightEngine(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     auto &bridge = openkai2::fight_bridge::active();
+    auto &story = openkai2::story_host::active();
     const bool run = bridge.frame(memory, PS2_RAM_SIZE);
+    const bool playing = story.frame(memory, PS2_RAM_SIZE);
+    if (story.closed()) runtime->requestStop();
     for (const uint32_t fighter : bridge.take_strikes()) strikeFighter(memory, context, runtime, fighter);
-    if (run) originalScheduler(memory, context, runtime);
+    if (run && playing) originalScheduler(memory, context, runtime);
 }
 
 int createProfile(openkai2::launcher::Settings& preferences,const std::string& name) {
@@ -409,6 +413,10 @@ int main(int argc, char* argv[]) {
             }
             run::install_overlay(runtime,std::move(overlay),presence);
         }
+        const char *storyEnvironment=std::getenv("OPENKAI2_STORY_HOST");
+        const bool storyHost=!fightEngine.program.empty() && !fightEngine.disc.empty() && !speedrun && !online.enabled && !hardcore && !loadState &&
+            !(storyEnvironment && std::string(storyEnvironment)=="0");
+        if (storyHost) openkai2::fight_bridge::start_hidden();
         if (!runtime.initialize("OpenKai2 | Dragon Ball Z: Budokai 2"))
             throw std::runtime_error("Runtime initialization failed; see the startup log");
         openkai2::set_machine_memory(runtime.memory().getRDRAM(),PS2_RAM_SIZE);
@@ -476,11 +484,29 @@ int main(int argc, char* argv[]) {
         if (!fightEngine.program.empty() && !fightEngineOn)
             std::cout << "[fight-bridge] Budokai 3 fights are off in speedrun, online and hardcore play" << std::endl;
         struct StopFightEngine {
-            ~StopFightEngine() { openkai2::fight_bridge::active().stop(); }
+            ~StopFightEngine() {
+                openkai2::story_host::active().stop();
+                openkai2::fight_bridge::active().stop();
+            }
         } stopFightEngine;
         if (fightEngineOn) {
             fightEngine.arguments={"--fps-limit="+fpsLimit,"--renderer="+renderer};
-            openkai2::fight_bridge::active().start(fightEngine);
+            bool started=false;
+            if (storyHost) {
+                try {
+                    openkai2::story_host::active().start(fightEngine,[fightEngine] {
+                        try {
+                            openkai2::fight_bridge::active().start(fightEngine);
+                        } catch (const std::exception &error) {
+                            std::cout << "[fight-bridge] " << error.what() << "; Budokai 2 plays its own fights" << std::endl;
+                        }
+                    });
+                    started=true;
+                } catch (const std::exception &error) {
+                    std::cout << "[story-host] " << error.what() << "; Budokai 2 shows its own menus" << std::endl;
+                }
+            }
+            if (!started) openkai2::fight_bridge::active().start(fightEngine);
         }
         const unsigned cpuLevel=online.enabled || hardcore ? 0u : std::min(preferences.cpuDifficulty,6u);
         openkai2::cpu::install(runtime.memory().getRDRAM(),PS2_RAM_SIZE,cpuLevel,!online.enabled,speedrun);

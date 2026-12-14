@@ -119,6 +119,8 @@ void set_active(const Bindings &bindings);
 void set_keyboard_left_stick(bool enabled);
 Bindings active();
 bool sample(int port, uint8_t *data);
+void inject(uint16_t buttons);
+void set_blocked(bool blocked);
 
 constexpr int key_from_virtual(unsigned vk, bool extended) {
     if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9'))

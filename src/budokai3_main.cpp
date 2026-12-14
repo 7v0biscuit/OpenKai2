@@ -88,11 +88,13 @@ void applyCpuDifficulty(uint8_t *memory) {
 }
 
 void serveFights(uint8_t *memory, R5900Context *context, PS2Runtime *runtime);
+void followStory(uint8_t *memory, R5900Context *context, PS2Runtime *runtime);
 
 void runTasks(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     originalScheduler(memory, context, runtime);
     if (openkai2::high_frame_rate_drawing()) return;
     serveFights(memory, context, runtime);
+    followStory(memory, context, runtime);
     applyCpuDifficulty(memory);
 }
 
@@ -139,7 +141,7 @@ constexpr uint32_t scene_now = 0x4b4b40u, scene_reset = 0x4b4bb1u, scene_reset_t
 constexpr uint32_t scene_commit = 0x76f8u, scene_ready = 0x76f4u, scene_next = 0x76f0u, scene_argument = 0x76e8u;
 constexpr uint32_t menu_idle = 0x1ee6d0u, menu_leaving = 0x1ee530u, versus_idle = 0x1ecf70u, fight_loading = 0x1ecea0u;
 constexpr uint32_t fight_running = 0x1ecd10u, fight_leaving = 0x1ecc50u;
-constexpr int32_t main_menu_scene = 5, versus_scene = 14, fight_scene = 15;
+constexpr int32_t main_menu_scene = 5, universe_scene = 6, versus_scene = 14, fight_scene = 15;
 constexpr uint32_t battle_exit = 0x1ad070u;
 constexpr uint32_t request_health = 0x34u, request_health_limit = 0x38u, request_stage = 0x154u;
 constexpr unsigned outcome_linger = 150u, release_wait = 1800u, menu_settle = 90u;
@@ -182,6 +184,53 @@ int announcedWinner(const uint8_t *memory, const openkai2::fight_link::Fight &fi
 
 void putScene(uint8_t *memory, R5900Context *context, uint32_t offset, int32_t value) {
     std::memcpy(memory + ((getRegU32(context, 28) - offset) & 0x1ffffffu), &value, 4);
+}
+
+int32_t getScene(const uint8_t *memory, R5900Context *context, uint32_t offset) {
+    int32_t value = 0;
+    std::memcpy(&value, memory + ((getRegU32(context, 28) - offset) & 0x1ffffffu), 4);
+    return value;
+}
+
+struct StoryLink {
+    openkai2::fight_link::Channel channel;
+    uint16_t port = 0;
+    bool linked = false, returning = false;
+    std::atomic<bool> away{false};
+} story;
+
+void followStory(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    if (!story.linked) return;
+    if (!story.channel.connected()) {
+        std::cout << "[story] Budokai 2 closed the link" << std::endl;
+        story.linked = false;
+        runtime->requestStop();
+        return;
+    }
+    while (auto line = story.channel.take()) {
+        if (*line == "menu" && story.away && !story.returning) {
+            memory[scene_reset_target] = uint8_t(main_menu_scene);
+            memory[scene_reset] = 1u;
+            story.returning = true;
+            std::cout << "[story] back from Dragon World" << std::endl;
+        } else {
+            std::cerr << "[story] ignored: " << *line << std::endl;
+        }
+    }
+    const uint32_t task = findTask(memory, "# SYSTEM #");
+    uint32_t scene = 0;
+    if (task) std::memcpy(&scene, memory + task + task_function, 4);
+    if (story.returning && scene == menu_idle && int8_t(memory[scene_now]) == main_menu_scene) {
+        story.returning = false;
+        story.away = false;
+    }
+    if (story.away) return;
+    if (int8_t(memory[scene_now]) != main_menu_scene || scene != menu_leaving) return;
+    if (getScene(memory, context, scene_next) != universe_scene) return;
+    putScene(memory, context, scene_next, main_menu_scene);
+    story.away = true;
+    story.channel.send("story\n");
+    std::cout << "[story] Dragon Universe opens the Budokai 2 Dragon World story" << std::endl;
 }
 
 float fighterValue(const uint8_t *memory, unsigned side, uint32_t field) {
@@ -475,15 +524,18 @@ int main(int argc, char *argv[]) {
         return std::exchange(notice, std::string());
     };
     game.option = [](const std::string &argument) {
-        constexpr const char *flag = "--fight-server=";
-        if (argument.rfind(flag, 0) != 0) return false;
-        const unsigned long port = std::strtoul(argument.c_str() + std::strlen(flag), nullptr, 10);
-        if (port == 0 || port > 65535u) throw std::runtime_error("The fight server needs a port from 1 to 65535");
-        server.port = uint16_t(port);
-        return true;
+        for (const char *flag : {"--fight-server=", "--story-host="}) {
+            if (argument.rfind(flag, 0) != 0) continue;
+            const unsigned long port = std::strtoul(argument.c_str() + std::strlen(flag), nullptr, 10);
+            if (port == 0 || port > 65535u) throw std::runtime_error(std::string(flag) + " needs a port from 1 to 65535");
+            (flag[2] == 'f' ? server.port : story.port) = uint16_t(port);
+            return true;
+        }
+        return false;
     };
     game.serving = [] { return server.port != 0; };
-    game.serverWindow = [] { return server.visible.load(); };
+    game.linked = [] { return story.port != 0; };
+    game.serverWindow = [] { return server.port ? server.visible.load() : !story.away.load(); };
     game.prepare = [](PS2Runtime &runtime) {
         if (server.port) {
             std::string error;
@@ -493,6 +545,12 @@ int main(int argc, char *argv[]) {
                 throw std::runtime_error("Cannot bind the Budokai 3 fight server");
             server.stage = Serving::boot;
             std::cout << "[fight-server] linked to Budokai 2 on port " << server.port << std::endl;
+        } else if (story.port) {
+            std::string error;
+            if (!openkai2::fight_link::connect_server(story.channel, story.port, error))
+                throw std::runtime_error("Cannot reach Budokai 2 on port " + std::to_string(story.port) + ": " + error);
+            story.linked = true;
+            std::cout << "[story] Budokai 3 is the main game; Dragon Universe plays the Budokai 2 story" << std::endl;
         }
         originalScheduler = runtime.lookupFunction(task_scheduler);
         if (!originalScheduler || !runtime.replaceFunction(task_scheduler, runTasks))

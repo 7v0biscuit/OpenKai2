@@ -96,8 +96,8 @@ resolution scaling, see [Graphics](graphics.md).
 
 Include your OpenKai2 version, the mode or launcher page, and the steps that
 trigger the problem. Mention whether the window closes or stays open.
-Attach `startup.log` for Budokai 2, `budokai3.log` for the Budokai 3 development
-build, or `launcher.log` for launcher and import-tool issues. The files are in
+Attach `startup.log` for Budokai 2, `budokai3.log` for Budokai 3 (with
+`budokai3-fights.log` for Budokai 2.5 fights), or `launcher.log` for launcher and import-tool issues. The files are in
 `%LOCALAPPDATA%\OpenKai2\logs`.
 
 For music problems, include where playback stopped and whether voices and

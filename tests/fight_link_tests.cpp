@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "fight_bridge.h"
 #include "fight_link.h"
+#include "input_bindings.h"
+#include "story_host.h"
 #include <array>
 #include <cstdint>
 #include <iostream>
@@ -77,6 +79,9 @@ void bridge_maps_requests() {
             "stages by name");
     require(budokai3_stage(99) == 0, "unknown stage");
     require(parse_fight(line(format(fight))).has_value(), "mapped fight is valid on the wire");
+    require(!computer_only(request.data()), "a player fight goes to Budokai 3");
+    left[side_port] = 0xff;
+    require(computer_only(request.data()), "a demo fight stays in Budokai 2");
 }
 
 void bridge_settles_health() {
@@ -113,6 +118,35 @@ void channel_carries_lines() {
 }
 }
 
+void story_hands_over() {
+    using namespace openkai2::story_host;
+    using openkai2::input::pad_masks;
+    using openkai2::input::Start;
+    using openkai2::input::Cross;
+    const View booting{}, title{true, false, false}, menu{false, true, false}, world{false, false, true};
+    require(advance(Stage::booting, booting, 0, false).press == 0, "boot waits before pressing Start");
+    bool pressed = false;
+    for (unsigned frame = 0; frame < 200u; ++frame) pressed |= advance(Stage::booting, booting, frame, false).press == pad_masks[Start];
+    require(pressed, "boot presses Start through the intro");
+    require(advance(Stage::booting, title, 300, false).stage == Stage::parked, "boot parks at the title menu");
+    const View pressScreen{false, false, false, true};
+    require(advance(Stage::booting, pressScreen, 300, false).stage == Stage::booting, "boot does not park on the Press Start screen");
+    require(advance(Stage::booting, menu, 300, false).stage == Stage::parked, "boot parks at the main menu");
+    require(advance(Stage::parked, menu, 5, false).stage == Stage::parked, "parked waits for Budokai 3");
+    require(advance(Stage::parked, menu, 5, true).stage == Stage::opening, "story request opens Budokai 2");
+    pressed = false;
+    for (unsigned frame = 0; frame < 100u; ++frame) pressed |= advance(Stage::opening, menu, frame, false).press == pad_masks[Cross];
+    require(pressed, "opening chooses Dragon World from the main menu");
+    for (unsigned frame = 0; frame < 100u; ++frame) require(advance(Stage::opening, title, frame, false).press == 0, "the player picks New or Load");
+    const View pressStart{false, false, false, true};
+    require(advance(Stage::opening, pressStart, 0, false).press == pad_masks[Start], "opening presses Start on the title screen");
+    require(advance(Stage::opening, world, 10, false).stage == Stage::story, "Dragon World starts the story");
+    require(advance(Stage::story, world, 10, false).stage == Stage::story, "story stays while Dragon World runs");
+    const auto back = advance(Stage::story, menu, 10, false);
+    require(back.stage == Stage::parked && back.announce, "leaving Dragon World returns to Budokai 3");
+    require(advance(Stage::story, title, 10, false).announce, "a game over returns to Budokai 3");
+}
+
 int main() {
     try {
         fights_round_trip();
@@ -121,6 +155,7 @@ int main() {
         bridge_maps_requests();
         bridge_settles_health();
         channel_carries_lines();
+        story_hands_over();
         std::cout << "Fight link checks passed\n";
         return 0;
     } catch (const std::exception &error) {

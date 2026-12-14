@@ -2,6 +2,7 @@
 #include "input_bindings.h"
 #include "raylib.h"
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <mutex>
 
@@ -10,6 +11,8 @@ namespace {
 std::mutex bindingMutex;
 Bindings activeBindings;
 bool keyboardLeftStick = false;
+std::atomic<uint16_t> injected{0};
+std::atomic<bool> blocked{false};
 
 uint8_t axisByte(float value) { return uint8_t(std::clamp(128.0f + value * 127.0f, 0.0f, 255.0f)); }
 bool keyHeld(int key) { return key != no_input && (IsKeyDown(key) || IsKeyPressed(key)); }
@@ -27,6 +30,10 @@ void set_keyboard_left_stick(bool enabled) {
     std::lock_guard lock(bindingMutex);
     keyboardLeftStick = enabled;
 }
+
+void inject(uint16_t buttons) { injected.store(buttons, std::memory_order_relaxed); }
+
+void set_blocked(bool value) { blocked.store(value, std::memory_order_relaxed); }
 
 Bindings active() {
     std::lock_guard lock(bindingMutex);
@@ -62,6 +69,12 @@ bool sample(int port, uint8_t *data) {
             if (keyHeld(bindings.keys[i]) || keyHeld(bindings.alternate[i]))
                 keys |= pad_masks[i];
     held |= keys;
+    if (blocked.load(std::memory_order_relaxed)) {
+        held = keys = 0;
+        data[4] = data[5] = data[6] = data[7] = 0x80;
+    }
+    if (port == 0)
+        held |= injected.load(std::memory_order_relaxed);
     if (stick) {
         if (keys & pad_masks[Left]) data[6] = 0x00;
         else if (keys & pad_masks[Right]) data[6] = 0xFF;

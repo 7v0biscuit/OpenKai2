@@ -22,6 +22,12 @@ int16_t budokai3_stage(uint8_t budokai2) {
     return budokai2 < stages.size() ? stages[budokai2] : 0;
 }
 
+bool computer_only(const uint8_t *request) {
+    for (unsigned side = 0; side < 2u; ++side)
+        if (int8_t(request[request_header_bytes + side * request_side_bytes + side_port]) >= 0) return false;
+    return true;
+}
+
 fight_link::Fight fight_from_request(const uint8_t *request, uint32_t stage, uint32_t id) {
     fight_link::Fight fight;
     fight.id = id;
