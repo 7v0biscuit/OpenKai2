@@ -138,7 +138,7 @@ jobs:
       - name: Install Mesa and native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes ninja-build pkg-config libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libegl-mesa0 mesa-vulkan-drivers libvulkan1 libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev xvfb xauth
+          sudo apt-get install --yes ninja-build pkg-config libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libegl-mesa0 mesa-vulkan-drivers libvulkan1 glslang-tools libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev xvfb xauth
       - name: Require GPU rendering and video-memory comparisons
         shell: python
         run: |
