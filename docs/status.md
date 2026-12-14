@@ -22,6 +22,13 @@ The game runs its recompiled EE code through PS2Recomp. Thread scheduling,
 interrupts, DMA and the IOP preserve the console's execution model. Guest
 instruction and callback checks use the supported executable as their reference.
 
+When the recompiler splits a function right after a branch, the branch's delay
+slot begins the next function and was left out of the branch. The build copies
+that instruction back into the branch from the game's executable. In Budokai 1
+the missing slot was in `atan2f`, which returned angles with the wrong sign for
+one quadrant, so the battle camera aimed at a mirrored point and lost one
+fighter. In Budokai 3 it dropped the argument of one start-up call.
+
 The IOP modules on each disc (the IRX files for sound, streaming, memory cards
 and controllers) are compiled to native code when the build is given the disc
 image. Every instruction in their code sections becomes its own native

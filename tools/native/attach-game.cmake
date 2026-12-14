@@ -115,9 +115,9 @@ function(openkai2_attach_generated_sources)
                 "${project_root}/tools/native/translation-entries.py"
                 --verify-generated "${generated_dir}"
                 COMMAND_ERROR_IS_FATAL ANY)
-            set(generated_patchers projection vector-macros select-screen capsules ee-branches tail-jumps fpu-sqrt field-reads)
+            set(generated_patchers delay-slots projection vector-macros select-screen capsules ee-branches tail-jumps fpu-sqrt field-reads)
         else()
-            set(generated_patchers vector-macros ee-branches fpu-sqrt)
+            set(generated_patchers delay-slots vector-macros ee-branches fpu-sqrt)
             if(openkai2_game STREQUAL "budokai1")
                 list(APPEND generated_patchers projection music-stream)
             endif()
@@ -136,6 +136,7 @@ function(openkai2_attach_generated_sources)
             "${project_root}/tools/native/translation-entries.py")
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${project_root}/tools/native/patch-delay-slots.py"
         "${project_root}/tools/native/patch-projection.py"
         "${project_root}/tools/native/patch-music-stream.py"
         "${project_root}/tools/native/patch-vector-macros.py"
