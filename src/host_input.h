@@ -19,20 +19,24 @@ public:
     }
     void reset() {
         std::lock_guard<std::mutex> lock(mutex_);
-        current_=neutral();pending_=0;stats_={};
+        current_=neutral();pending_=0;released_=0;repressed_=0;delivered_=0;stats_={};
     }
     void publish(const Packet& value) {
         std::lock_guard<std::mutex> lock(mutex_);
         const auto pressed=uint16_t(buttons(current_)&~buttons(value));
+        released_|=uint16_t(~buttons(current_)&buttons(value));
+        repressed_|=uint16_t(pressed&released_&delivered_);
         pending_|=pressed;++stats_.polls;stats_.pressed|=pressed;
         current_=value;
     }
     Packet consume() {
         std::lock_guard<std::mutex> lock(mutex_);
         Packet result=current_;
-        const auto held=uint16_t(buttons(result)&~pending_);
+        const auto down=uint16_t((~buttons(result)|pending_)&~repressed_);
+        const auto held=uint16_t(~down);
         result[2]=uint8_t(held);result[3]=uint8_t(held>>8);
-        pending_=0;++stats_.reads;stats_.delivered|=uint16_t(~held);
+        pending_=repressed_;repressed_=0;released_=0;delivered_=down;
+        ++stats_.reads;stats_.delivered|=down;
         return result;
     }
     HostPadStats stats() { std::lock_guard<std::mutex> lock(mutex_);return stats_; }
@@ -42,7 +46,7 @@ private:
     }
     std::mutex mutex_;
     Packet current_=neutral();
-    uint16_t pending_=0;
+    uint16_t pending_=0,released_=0,repressed_=0,delivered_=0;
     HostPadStats stats_{};
 };
 using PadSource=bool(*)(int port,LatchedPadState::Packet& packet);

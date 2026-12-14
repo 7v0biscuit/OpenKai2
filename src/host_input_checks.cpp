@@ -22,6 +22,14 @@ void verify_host_input() {
     const auto both=pad.consume();
     require(down(both,0x4000u)&&down(both,8u)&&both[6]==211u);
     require(!down(pad.consume(),8u));
+    pad.publish(cross);require(down(pad.consume(),0x4000u));
+    pad.publish(released);pad.publish(cross);
+    require(!down(pad.consume(),0x4000u));
+    require(down(pad.consume(),0x4000u));
+    pad.publish(released);pad.publish(cross);pad.publish(released);
+    require(!down(pad.consume(),0x4000u));
+    require(down(pad.consume(),0x4000u));
+    require(!down(pad.consume(),0x4000u));
     pad.publish(cross);pad.reset();require(pad.consume()==LatchedPadState::neutral());
     LatchedPadState second;pad.publish(cross);
     require(second.consume()==LatchedPadState::neutral());
