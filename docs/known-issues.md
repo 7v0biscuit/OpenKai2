@@ -2,7 +2,7 @@
 
 This guide covers the Budokai 2 Windows prerelease and the separate Budokai 3
 development build. If you're setting up OpenKai2 for the first time, see the
-[quick start](../README.md#start-playing) and [feature overview](../README.md#what-openkai2-adds).
+[quick start](../README.md#start-playing) and [feature overview](../README.md#the-budokai-collection).
 
 ## Online versus
 

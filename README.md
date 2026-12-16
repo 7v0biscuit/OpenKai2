@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/openkai2-banner.svg" width="920" alt="OpenKai2: Dragon Ball Z Budokai, native on Windows"></p>
+<p align="center"><img src="docs/images/openkai2-banner.svg" width="920" alt="OpenKai2: native on Windows"></p>
 
 <p align="center">
   <strong>The Dragon Ball Z: Budokai games, recompiled to run natively on Windows.</strong><br>
@@ -7,105 +7,188 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.1"><img src="https://img.shields.io/badge/Download%20v0.9.8.1%20for%20Windows-ff9a2e?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download v0.9.8.1 for Windows"></a>
+  <a href="https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.1"><img src="https://img.shields.io/badge/Download%20v0.9.8.1%20for%20Windows-8f7bff?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download v0.9.8.1 for Windows"></a>
 </p>
 
 <p align="center">
   <a href="#start-playing">Start playing</a> &nbsp;✦&nbsp;
   <a href="#the-budokai-collection">The games</a> &nbsp;✦&nbsp;
+  <a href="#playing">Playing</a> &nbsp;✦&nbsp;
   <a href="#the-xmb-launcher">Launcher</a> &nbsp;✦&nbsp;
-  <a href="#what-openkai2-adds">What it adds</a> &nbsp;✦&nbsp;
+  <a href="#graphics-and-performance">Graphics</a> &nbsp;✦&nbsp;
+  <a href="#saves-speedruns-and-achievements">Saves and speedruns</a> &nbsp;✦&nbsp;
+  <a href="#online-and-experimental">Online</a> &nbsp;✦&nbsp;
   <a href="#under-the-hood">Under the hood</a> &nbsp;✦&nbsp;
+  <a href="#known-issues">Known issues</a> &nbsp;✦&nbsp;
   <a href="#help-and-reporting">Help</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/7v0biscuit/OpenKai2/releases"><img src="https://img.shields.io/github/v/release/7v0biscuit/OpenKai2?include_prereleases&amp;label=Windows%20prerelease&amp;color=e2650f" alt="Current Windows prerelease"></a>
+  <a href="https://github.com/7v0biscuit/OpenKai2/releases"><img src="https://img.shields.io/github/v/release/7v0biscuit/OpenKai2?include_prereleases&amp;label=Windows%20prerelease&amp;color=6a4cff" alt="Current Windows prerelease"></a>
   <a href="https://github.com/7v0biscuit/OpenKai2/actions/workflows/probes.yml"><img src="https://github.com/7v0biscuit/OpenKai2/actions/workflows/probes.yml/badge.svg?branch=main" alt="Component test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-2b3566" alt="GPL-3.0-only license"></a>
   <img src="https://img.shields.io/badge/runs%20on-Windows%2010%20%C2%B7%2011-141a3a" alt="Runs on Windows 10 and 11">
 </p>
 
 > [!NOTE]
-> **Latest: [v0.9.8.1](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.1), a Windows development prerelease.** The Budokai 1 battle camera keeps both fighters in view again, quick repeated button presses are no longer lost, and Budokai 2.5 now runs Budokai 3 as the main game with Budokai 2's Dragon World as its story. [Full notes](docs/release-notes/0.9.8.1.md)
+> **Latest: [v0.9.8.1](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.1), a Windows development prerelease.** The Budokai 1 battle camera keeps both fighters in view again, quick repeated button presses are no longer lost, and Budokai 2.5 now runs Budokai 3 as the main game with Budokai 2's Dragon World as its story. Dragon Rush works in Budokai 2.5 fights, and a game no longer keeps running in the background after its window closes or it crashes while closing. [Full notes](docs/release-notes/0.9.8.1.md)
 
 ## Start playing
 
-**You need** Windows 10 or 11 (x64), a CPU with SSE4.1, and your own USA disc image (`.iso`) of the game you want to play. Direct3D 12 or Vulkan draws the game on your GPU; without them it uses the CPU renderer.
+### What you need
+
+| | |
+| --- | --- |
+| **System** | Windows 10 or 11, 64-bit, with a CPU that supports SSE4.1 |
+| **Graphics** | Direct3D 12 (shader model 6.0) or Vulkan for GPU rendering; the CPU renderer works without either. The game window needs OpenGL 3.3 |
+| **Your disc** | A USA disc image (`.iso`) of each game you want to play. Extract a compressed archive to `.iso` first |
+| **Space** | Room for the extracted disc cache in `%LOCALAPPDATA%\OpenKai2\discs` |
+
+### Three steps
 
 1. Download a package from [v0.9.8.1](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.1).
-2. Open **OpenKai2** and pick your **Budokai 2 USA ISO**. The launcher checks the disc before anything starts.
-3. Choose **Play**. The first time, make a local profile and pick a starter look for your player card, then press Play again. [Windows setup and controls](docs/windows.md)
+2. Open **OpenKai2** and pick your **Budokai 2 USA ISO** (**Ctrl+O**). The launcher checks the disc before anything starts.
+3. Choose **Play** (or press **F5**). The first time, make a local profile and pick a starter look for your player card, then press Play again. Profile setup works offline. [Windows setup and controls](docs/windows.md)
 
 | Package | Best for |
 | --- | --- |
-| `OpenKai2-Setup.exe` | Installing for your Windows account, with a Start menu shortcut. No administrator rights needed. |
-| `OpenKai2.exe` | Running a single portable file. |
-| `OpenKai2-windows-x64.zip` | Unpacking the app and its DLLs into a folder of your choice. |
+| `OpenKai2-Setup.exe` | Installing for your Windows account, with Start menu and uninstall entries. No administrator rights needed, and uninstalling keeps your disc cache and logs. |
+| `OpenKai2.exe` | A single portable file. It unpacks its runtime while it runs and cleans up after the launcher and game close. |
+| `OpenKai2-windows-x64.zip` | Unpacking the app into a folder of your choice. Keep its DLLs beside the EXE. |
 
 The prerelease files are unsigned; `SHA256SUMS.txt` in the release lets you check them. [Download guide](docs/windows.md#downloads)
 
+**Staying up to date.** The **Updates** page checks this repository's releases, with automatic updates on by default on the **Stable and prerelease** channel. Choose **Stable** to skip prereleases, or turn automatic updates off and use **Check now** and **Install**. Updates are checked against `SHA256SUMS.txt`, wait for the game and any saving to finish, keep recovery copies, and never download game files. Your settings, saves, backups and disc cache stay in `%LOCALAPPDATA%\OpenKai2`. [Launcher updates](docs/windows.md#launcher-updates)
+
 > [!IMPORTANT]
-> **Your disc, your game.** OpenKai2 ships no game data. The game is read from your own USA disc image at every start, and the launcher checks the game's executable and hashes every file before it plays.
+> **Your disc, your game.** OpenKai2 ships no game data: no executables, disc images or disc assets. The game is read from your own USA disc image at every start. Before it plays, the launcher checks the game's executable against the known USA version and hashes every file on the disc.
 
 ## The Budokai collection
 
-Budokai 2 is the main game. The others share the same runtime and launcher settings, and you pick which one to play in the launcher.
+Budokai 2 is the main game. The others share the same runtime and launcher settings. Pick Budokai 1, 1.5, 2, 2.5 or 3 on **Play**, and the launcher chooses the right runtime and discs, asks for any disc it doesn't have yet, and applies the saved options that game supports.
 
 | Game | Disc you need (USA) | Where it stands |
 | --- | --- | --- |
-| **Dragon Ball Z: Budokai 2** | Budokai 2 (`SLUS-207.79`) | **Playable start to finish.** Dragon World has been played through all nine stages and the ending. Versus, World Tournament, saves and online play run here. [Validation](docs/dragon-world-validation.md) |
+| **Dragon Ball Z: Budokai 2** | Budokai 2 (`SLUS-207.79`) | **Playable start to finish.** Dragon World has been played through all nine stages and the ending, at about 60 FPS. Dueling, World Tournament, saves and online play run here. [Validation](docs/dragon-world-validation.md) |
 | **Dragon Ball Z: Budokai** | Budokai (`SLUS-205.91`) | **Playable in testing.** Menus, Story Mode, Duel, World Tournament, Practice, Edit Skills and saves, in 4:3 or true 16:9. [Notes](docs/budokai-1.md) |
-| **Budokai 1.5** | Budokai (`SLUS-205.91`) | **In development.** Budokai with Budokai 3's ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, rebuilt on its own moves. [Notes](docs/budokai-1.5.md) |
-| **Budokai 2.5** | Budokai 2 and Budokai 3 | **In development.** Budokai 3 as the main game, with Budokai 2's Dragon World as its story and every fight on the Budokai 3 engine. [Notes](docs/budokai-2.5.md) |
-| **Dragon Ball Z: Budokai 3** | Budokai 3 (`SLUS-209.98`) | **In testing.** The original game at 60 FPS, without OpenKai2's enhancements: Dragon Universe, Dueling, World Tournament and Practice. [Notes](docs/budokai-2.5.md#budokai-3-original) |
+| **Budokai 1.5** | Budokai (`SLUS-205.91`) | **In development.** Budokai with Budokai 3's battle mechanics rebuilt on its own moves. [Notes](docs/budokai-1.5.md) |
+| **Budokai 2.5** | Budokai 2 and Budokai 3 | **In development.** Budokai 3 as the main game, with Budokai 2's Dragon World as its story. [Notes](docs/budokai-2.5.md) |
+| **Dragon Ball Z: Budokai 3** | Budokai 3 (`SLUS-209.98`) | **In testing.** The original game at 60 FPS, without OpenKai2's enhancements. [Notes](docs/budokai-2.5.md#budokai-3-original) |
 
-<details>
-<summary><strong>What each game needs next</strong></summary>
+<details open>
+<summary><strong>Each game in more detail</strong></summary>
 <br>
 
-- **Budokai 2:** steadier music after fights, and better Budokai 3 moveset and stage imports. [Status](docs/status.md#current-priorities)
-- **Budokai:** fixing reported mid-fight crashes, fighters and the camera flying away, and crackling audio.
-- **Budokai 1.5:** balancing from player feedback.
-- **Budokai 2.5:** the Budokai 3 fight engine can stop while starting on Windows, and the log records why. Longer Dragon World runs on Budokai 3 fights come after that.
-- **Budokai 3:** longer Dragon Universe playthroughs.
+**Dragon Ball Z: Budokai 2.** The intro, menus, versus fights and Dragon World all run, and Dragon World has been completed through all nine stages and the ending in playtesting. Next: stopping music pops and tracks that fail to resume after fights, and matching imported Budokai 3 moves to the right buttons. [Development status](docs/status.md)
+
+**Dragon Ball Z: Budokai.** The game boots, checks the disc, plays the intro and attract battles, creates and loads its memory card save, and runs the main menu, Story Mode cutscenes, character and stage selection, Duel, World Tournament, Practice and Edit Skills, on the GPU and CPU renderers. It runs at the original 60 FPS or with high frame rate battles, and an optional HUD setting moves the capsule rings inside the screen. The randomizer covers Story Mode and World Tournament. Next: fixing reported mid-fight crashes, fighters and the camera flying away, and crackling audio. [Budokai](docs/budokai-1.md)
+
+**Budokai 1.5.** Budokai with ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, used by the computer too. Dragon Rush exchanges play Budokai's own strike for each button. Every mechanic has been tested in Duel and in Story Mode battles against Raditz and Nappa, and the story carries on between battles as usual. Next: balancing from player feedback. [Budokai 1.5](docs/budokai-1.5.md)
+
+**Budokai 2.5.** Budokai 3's title, menus, saves, Dueling, World Tournament, Practice, Skill Editing, capsule shop and fusions run as in Budokai 3. Choosing **Dragon Universe** opens Budokai 2's Dragon World instead, with its board, story scenes and rewards, and every fight is played on the Budokai 3 engine with its characters, move sets, stages, Hyper Mode and Dragon Rush. Needs both the Budokai 2 and Budokai 3 USA discs. On Windows the Budokai 3 fight engine can stop while starting, and the startup log records why. Longer story playthroughs are still being tested. [Budokai 2.5](docs/budokai-2.5.md)
+
+**Dragon Ball Z: Budokai 3 (original).** Plays your Budokai 3 disc on its own at 60 FPS: Dragon Universe, Dueling, World Tournament and Practice, with the randomizer. It skips OpenKai2's additions (no high frame rate, PS2 load times, native internal resolution), while window, audio, controller, image effect and colour settings still apply. Longer Dragon Universe playthroughs are still being tested. [Budokai 3](docs/budokai-2.5.md#budokai-3-original)
 
 </details>
+
+## Playing
+
+Play the Dragon World campaign, share one PC for local versus, or enter the World Tournament. Player 1 uses the keyboard or the first controller, and player 2 uses the second controller. Xbox, PlayStation and most other controllers share the same layout, with Cross on the bottom face button.
+
+| PS2 button | Default key |
+| --- | --- |
+| Move | Arrow keys or WASD |
+| Cross (confirm) | X or Space |
+| Triangle (back) | V |
+| Circle | C |
+| Start | Enter |
+
+Change any of them on the **Controls** page: each PS2 button has a key, a second key and a controller button. Quick taps are kept until the game reads the pad, even when frames run slow. [Controls and saving](docs/windows.md#controls-and-saving)
+
+| In game | What it does |
+| --- | --- |
+| **F5** / **F9** | Save and load a state (regular offline play) |
+| **F6** | Cycle CPU difficulty for this session |
+| **Ctrl+Shift+G** | Friend requests, conversations and trophies over the game |
+
+- **CPU difficulty Z1–Z6.** At higher levels the computer deals more damage, takes less, gains ki faster and recovers health between exchanges. Set it in Settings or change it with F6. [CPU difficulty](docs/cpu-difficulty.md)
+- **Randomizer.** Gives you a random fighter from the roster for every Dragon World and World Tournament fight, with that fighter's own model, moves and skills. Every fight and every retry picks again, never the same fighter twice in a row. Only your side changes, and it's off in online play. [Randomizer](docs/windows.md#randomizer)
+- **Music off, voices on.** **Music: Off** silences only the music tracks; voices, effects and movies still play.
 
 ## The XMB launcher
 
-OpenKai2 opens on **Original Wave**, an animated XMB-style home. It works with a keyboard, a mouse or an XInput controller, and its animations pause when the window is in the background or minimised.
+OpenKai2 opens on **Original Wave**, an animated XMB-style home whose background scene you can choose. It works with a keyboard, a mouse or an XInput controller, and its animations pause when the window is in the background or minimised. Each time it opens, it asks who's playing; pick a profile or make a new one.
 
-- **Five more layouts** to try in **Settings → Launcher**, and **Ctrl+K** to jump to any page or tool. [Layouts and themes](docs/windows.md#making-the-launcher-your-own)
-- **Your profile:** eleven presets, 16 animated frames and four card layouts, with a design gallery to compare covers before you save. [Profile appearance](docs/online.md#profile-appearance)
-- **Friends:** add friends by ID, see who's available, join or invite, and message with **Ctrl+M**. During play, **Ctrl+Shift+G** brings up friend requests, conversations and trophies over the game. [Friends and invites](docs/online.md#friends-and-invites)
-- **Saves:** import memory-card saves and keep ZIP backups. **F5** and **F9** save and load a state in offline play. [Save states](docs/save-states.md)
-- **Speedrun:** timed Dragon World and World Tournament runs with automatic splits, optional permadeath and a checksummed run log. [Speedrun guide](docs/speedrun.md)
-- **Achievements:** 46 Budokai 2 goals, 15 trophies each for Budokai, 1.5, 2.5 and 3, weekly and monthly challenges, and linked RetroAchievements progress. [Achievements](docs/achievements.md)
-- **Discord:** activity from the launcher and the game, and a companion bot with release, support and match-finding commands. [Discord integration](docs/discord.md)
+- **Pages.** The dock holds **Play**, **Online**, **Speedrun**, **Mods**, **Settings** and **Updates**, reachable with **Alt+1** to **Alt+6**. **Arrange tabs** reorders or hides them. Controls and Saves are shortcuts on Play.
+- **Five more layouts** to preview in **Settings → Launcher**, thirteen colour palettes, and lettering that scales with Windows display scaling. [Making the launcher your own](docs/windows.md#making-the-launcher-your-own)
+- **Quick Access.** **Ctrl+K** finds any page, tool or single setting, launches a Budokai title by name, and keeps up to eight pinned actions. **Ctrl+Shift+K** or the controller's **View** button lists the actions for the current page, including all five games on Play.
+- **Profiles and player cards.** Eleven presets, 16 animated frames and four card compositions. Compare covers in the design gallery and preview them in the Friends pop-out before saving. Player cards separate the overview, bio and activity, including public rooms and recent matches. [Profile appearance](docs/online.md#profile-appearance) · [Player cards](docs/online.md#player-cards)
+- **Friends and messages.** Filter by availability, add friends by ID, and join or invite a friend from the Friends pop-out. **Ctrl+M** messages online friends. [Friends and invites](docs/online.md#friends-and-invites)
+- **Play history.** Hold **F2** or the right stick button on a game tile for its play time, last session and trophies; **Game → Play history** compares all titles.
+- **Discord.** Activity from the launcher and the game, which you can limit to the game only or turn off, plus a companion bot with release, support and match-finding commands. [Discord integration](docs/discord.md)
 
-## What OpenKai2 adds
+<details>
+<summary><strong>Controller and keyboard shortcuts</strong></summary>
+<br>
+
+| Controller | Keyboard | Action |
+| --- | --- | --- |
+| D-pad or left stick | Arrow keys | Move focus |
+| A | Enter | Select |
+| B | Esc or Alt+Left | Back |
+| Bumpers | Ctrl+Page Up / Page Down | Switch tabs or home categories |
+| X | | Open the Finder |
+| Y | | Open Notifications |
+| View | Ctrl+Shift+K | Actions for this page |
+| | Ctrl+K | Quick Access |
+| | Ctrl+Shift+N | Notifications inbox |
+| | F11 | Fullscreen the launcher, or back to a window |
+| | F1 | Help and shortcuts |
+| | Ctrl+O | Choose an ISO |
+| | F5 | Start the game after the disc check |
+| | Ctrl+L | Open the logs |
+| | Ctrl+R | Refresh Saves, Mods, Online or Achievements; check for updates on Updates |
+| | Ctrl+S | Save the profile you're editing |
+| | Ctrl+Z / Ctrl+Shift+Z | Undo or redo a settings or colour change |
+
+[Launcher shortcuts and support tools](docs/windows.md#launcher-shortcuts-and-support-tools)
+
+</details>
+
+## Graphics and performance
 
 | | On a PS2 | In OpenKai2 |
 | --- | --- | --- |
-| **Picture** | 640×448 | Up to 2560×1792 on Direct3D 12 or Vulkan. **Auto** picks a size for your screen and can step down when the GPU falls behind. [Graphics](docs/graphics.md) |
+| **Picture** | 640×448 | Native, 2×, 3× or 4× (up to 2560×1792) on Direct3D 12 or Vulkan |
 | **Screen shape** | 4:3 | Widescreen as an option |
-| **Fights on screen** | 60 frames a second | 120, 180 or 240 with **High frame rate**, while the game itself still runs at 60 |
-| **Input delay** | The original's | **Run-ahead** cuts it in offline play and backs off when your PC can't keep up |
-| **Textures** | The disc's own | Optional HD texture packs, plus anti-aliasing, upscaling and colour correction |
-| **Loading** | DVD drive speed | **Accurate (PS2)** timing by default, or **Fastest (this PC)** |
-| **Versus** | Two pads, one TV | Local versus on one PC, plus experimental online versus with rollback |
-| **Saves** | Memory card | The memory card, plus save states and ZIP backups |
-| **Fighters** | Budokai 2's roster | A **randomizer** for Dragon World and World Tournament, CPU difficulty **Z1–Z6**, and experimental Budokai 3 imports |
+| **Frame rate on screen** | 60 frames a second | A display cap up to 240 FPS, or none; the game itself keeps its original 60 |
+| **Fights** | 60 frames a second | **High frame rate** draws fights at 120, 180 or 240 in Budokai 2, 2.5, 1 and 1.5, blending fighter and camera movement between game frames |
+| **Input delay** | The original's | **Run-ahead** simulates extra frames in regular offline play and scales back when your PC can't keep up |
+| **Textures** | The disc's own | Optional HD texture packs at 2× and above |
+| **Edges and scaling** | The original's | FXAA (three strengths), NFAA and DLAA anti-aliasing, FSR 1 upscaling, image effects and colour correction |
+| **Loading** | DVD drive speed | **Accurate (PS2)** by default, or **Fastest (this PC)** |
 
-<details>
-<summary><strong>Experimental features and their limits</strong></summary>
-<br>
+- **Renderers.** **Direct3D 12** is the default. If it can't start, the game falls back to **Vulkan**, then to the **CPU** renderer, which draws at the native PS2 resolution, and the startup log says why.
+- **Auto resolution.** Picks the smallest size that covers your window or screen: 2× for 720p, 3× for 1080p, 4× for 1440p and 4K. It starts lower on integrated GPUs or cards with less memory, and can lower the resolution when the GPU falls behind.
+- **Timing stays original.** A higher display cap or high frame rate never speeds up the game itself.
 
-- **Online versus and rollback.** Host a room, accept an invite or join by address. Both PCs need the same OpenKai2 version and the Budokai 2 USA disc. Relayed rooms can add latency, and a match may briefly resync after a desync. Online play uses a copy of the host's memory card and turns off mods, save states, the randomizer and speedrun mode. [Online play](docs/online.md#in-the-match)
-- **Cross-game imports.** The Mods page manages packages and load order. Budokai 3 movesets, stage imports and new roster slots are experimental: imported fighters use basic Budokai 3 animations, ki blasts may not fire, and moving stage objects and some stage-wide effects aren't supported yet. [Modding and import limits](docs/modding.md#what-can-be-imported-so-far)
+[Graphics settings](docs/graphics.md) · [High frame rate](docs/windows.md#high-frame-rate) · [Display frame limit](docs/windows.md#display-frame-limit) · [Loading and run-ahead](docs/windows.md#loading-times)
 
-</details>
+## Saves, speedruns and achievements
+
+- **Memory cards and backups.** The **Saves** page imports supported memory-card saves and makes ZIP backups. Your card files live in the disc cache. [Memory-card backups](docs/windows.md#save-import-and-backups)
+- **Save states.** **F5** saves and **F9** loads the whole console state in regular offline play. Budokai 1, 1.5 and 2.5 have their own slot; Budokai 3 (original) has none. A state needs the same build and disc it was made with. [Save states](docs/save-states.md)
+- **Speedrun mode.** Category profiles based on the speedrun.com rules for Budokai 2, with automatic Dragon World and World Tournament timing, splits, an on-screen overlay, LiveSplit support, optional permadeath and a checksummed run log. Each Z difficulty is its own local category, mods aren't loaded, and load times always follow the PS2. Check the category rules before submitting a run. [Speedrun guide](docs/speedrun.md)
+- **Achievements.** 46 Budokai 2 goals and 15 trophies each for Budokai 1, 1.5, 2.5 and 3, plus weekly challenges and monthly challenges that rotate each month. Select a title to see its local trophies and linked RetroAchievements progress. [Achievements guide](docs/achievements.md)
+
+## Online and experimental
+
+These work today but are still being tested, so expect rough edges.
+
+- **Online versus and rollback.** Host a room, accept an invite, or join by address. Both PCs need the same OpenKai2 version and the Budokai 2 USA disc. Rooms marked **RELAY** send match data through the online service, which can add latency, and a match can resync from the host up to three times after a desync. Online play uses a copy of the host's memory card and turns off mods, save states, the randomizer and speedrun mode. [Online play](docs/online.md#in-the-match) · [Rollback](docs/online.md#rollback)
+- **Friends over the game.** **Ctrl+Shift+G** opens friend requests, conversations and trophies while you play. [Friends and invites](docs/online.md#friends-and-invites)
+- **Cross-game imports.** The **Mods** page manages packages and load order. Budokai 3 movesets, stage imports and new roster slots are experimental: imported fighters use basic Budokai 3 animations, ki blasts may not fire, and moving stage objects and some stage-wide effects aren't supported yet. [Modding](docs/modding.md) · [Import limits](docs/modding.md#what-can-be-imported-so-far)
+- **Budokai 1, 1.5, 2.5 and 3.** See [the collection](#the-budokai-collection) for where each one stands.
 
 ## Under the hood
 
@@ -120,30 +203,69 @@ flowchart TD
     RT --> VU["Vector unit programs<br>PCSX2's microVU recompiler"]
 ```
 
-The game's Emotion Engine code is translated ahead of time with PS2Recomp, and the runtime keeps the console's execution model: thread scheduling, interrupts, DMA and the IOP. The IOP modules on each disc and its VU1 microprograms can also be compiled to native code; each piece is checked before it runs, and anything the build didn't see falls back to an interpreter. [Development status](docs/status.md) · [Vector execution](docs/vector-runtime.md) · [Graphics](docs/graphics.md)
+- **Game code.** The Emotion Engine code is translated ahead of time with PS2Recomp. The runtime keeps the console's execution model: thread scheduling, interrupts, DMA and the IOP. Where the recompiler splits a function right after a branch, the build copies the missing instruction back from the game's executable.
+- **IOP modules.** The sound, streaming, memory card and controller modules on each disc are compiled to native code when the build is given the disc. Each instruction is checked before its native version runs, so modified or unknown code runs on the IOP interpreter instead.
+- **Vector units.** VU1 microprograms on the disc can be compiled to native handlers too, checked the same way. Games use PCSX2's microVU recompiler by default because it's faster. [Vector execution](docs/vector-runtime.md)
+- **Graphics.** Direct3D 12 and Vulkan draw the console's graphics on the GPU, with a CPU fallback. Tests compare video memory across drawing, transfers, palettes, depth tests and presentation.
+- **Sound.** PCSX2's SPU2 core mixes voices, effects and music at 48 kHz, with volume control and time stretching for slow frames.
 
-Component tests run on Windows and Linux for every change, covering compiled guest callbacks, rendering, movies, input, audio and saves, and they run every natively compiled module against its interpreter. [Building and testing](docs/building.md)
-
-## Help and reporting
+Component tests run on Windows and Linux for every change and compare the runtime against independent models, and every natively compiled module is run against its interpreter. [Development status](docs/status.md)
 
 <details>
-<summary><strong>Known issues and workarounds</strong></summary>
+<summary><strong>Build it yourself</strong></summary>
 <br>
 
-- **Music can go quiet after a fight or on the way back to character select.** Set **Music** to **Off** for offline play if it's distracting; voices, effects and movie audio stay on. [Music playback](docs/known-issues.md#music-playback)
-- **Heavy fights can slow down at high internal resolutions.** If you fixed the resolution at 2× to 4×, try **Auto** or **Native**. [Internal resolution](docs/graphics.md#internal-resolution)
-- **RetroAchievements may say the disc isn't supported by its set.** The official Budokai 2 set needs the Skill Cheat Patch, and Budokai 3 needs USA Greatest Hits. Stock discs still show account progress and earn local trophies. [RetroAchievements](docs/achievements.md#retroachievements)
+You need Windows 10 or 11 (x64) with SSE4.1, Visual Studio 2022 or Build Tools 2022 with **Desktop development with C++**, Python 3.10+, Git and CMake 3.21+ on your PATH, and your own Budokai 2 USA ISO. The first build downloads PS2Recomp and the development dependencies, then generates and compiles the game code on your PC. From the repository root in PowerShell:
 
-[Every known issue](docs/known-issues.md)
+```powershell
+python tools/native/build-windows.py --iso "D:\Games\Budokai 2 USA.iso" --jobs 2
+```
+
+The builder checks the disc before translating its executable; the supported executable's SHA-256 is `431568221bb744a6affc47dc91144b24892839d4d1ab8236bee1e03d83e6b898`. Output goes to `.local/openkai2/budokai2-native/`. A Windows build can also be cross-compiled on Linux with llvm-mingw.
+
+The component tests need only Python 3.10+, CMake and a C++17 compiler, and no game data:
+
+```sh
+python -m unittest discover -s tests -v
+python tools/probes/run.py --skip-retail
+```
+
+[Building OpenKai2](docs/building.md) · [Windows build and startup](docs/windows.md#build-requirements) · [Contribution guidelines](CONTRIBUTING.md)
 
 </details>
 
-- **[Report a problem](https://github.com/7v0biscuit/OpenKai2/issues/new/choose)** with your version, the game mode or launcher page, and the steps that cause it. Attach `startup.log` for the game or `launcher.log` for the launcher and import tools, both in `%LOCALAPPDATA%\OpenKai2\logs`. [Reporting guide](docs/known-issues.md#reporting-a-problem)
-- **Changes between builds** are in the [release notes](https://github.com/7v0biscuit/OpenKai2/releases).
-- **Build it yourself** with the [build guide](docs/building.md), and read the [contribution guidelines](CONTRIBUTING.md) before sending changes.
+## Known issues
+
+- **Music can go quiet after a fight or on the way back to character select.** Set **Music** to **Off** for offline play if it's distracting; voices, effects and movie audio stay on. [Music playback](docs/known-issues.md#music-playback)
+- **Heavy fights can slow down at high internal resolutions.** If you fixed the resolution at 2× to 4×, try **Auto** or **Native**. Lowering it helps when drawing is the bottleneck. [Internal resolution](docs/graphics.md#internal-resolution)
+- **RetroAchievements may say the disc isn't supported by its set.** The official Budokai 2 set needs the Skill Cheat Patch, and Budokai 3 needs USA Greatest Hits. Stock discs still show account progress and earn local trophies. [RetroAchievements](docs/achievements.md#retroachievements)
+- **Budokai 2.5's fight engine can stop while starting on Windows.** The startup log records the failure. [Budokai 2.5 gameplay](docs/known-issues.md#budokai-25-gameplay)
+- **Online matches need matching versions.** If the launcher refuses to start a match, check that both players have the same OpenKai2 version and disc. [Online versus](docs/known-issues.md#online-versus)
+
+[Every known issue and workaround](docs/known-issues.md)
+
+## Help and reporting
+
+- **[Report a problem](https://github.com/7v0biscuit/OpenKai2/issues/new/choose)** with your version, the game mode or launcher page, the steps that cause it, and whether the window closes or stays open. Attach the log that fits: `startup.log` for Budokai 2, `budokai3.log` for Budokai 3 (with `budokai3-fights.log` for Budokai 2.5 fights), or `launcher.log` for the launcher and import tools. They're all in `%LOCALAPPDATA%\OpenKai2\logs`, and **Ctrl+L** opens the folder. [Reporting guide](docs/known-issues.md#reporting-a-problem)
+- **Changes between builds** are in the [release notes](https://github.com/7v0biscuit/OpenKai2/releases) and in [docs/release-notes](docs/release-notes).
+- **Development status** is in [docs/status.md](docs/status.md), and the [contribution guidelines](CONTRIBUTING.md) cover sending changes.
+
+## Credits
+
+OpenKai2 stands on these projects. Full notices are in [NOTICE](NOTICE) and [third_party](third_party).
+
+| Project | Used for |
+| --- | --- |
+| [PS2Recomp](https://github.com/ran-j/PS2Recomp) by ran-j and contributors | Translating the game code |
+| [PCSX2](https://github.com/PCSX2/pcsx2) by the PCSX2 Dev Team | The SPU2 sound core, and the microVU recompiler and vector core for VU1 |
+| [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) by AMD | Spatial upscaling |
+| [rcheevos](https://github.com/RetroAchievements/rcheevos) by RetroAchievements.org | RetroAchievements support |
+| SoundTouch by Olli Parviainen | Music time stretching |
+| minimp3 | Launcher MP3 playback |
+| Bangers, Inter and Barlow Condensed | Fonts (OpenKai2 Display, the launcher's lettering, is derived from Bangers) |
 
 ## License
 
-OpenKai2's own code is under [GPL-3.0-only](LICENSE), and third-party credits are in [NOTICE](NOTICE). The launcher's display font is derived from Bangers; it, Inter and Barlow Condensed are under the SIL Open Font License, in [third_party](third_party).
+OpenKai2's own code is under [GPL-3.0-only](LICENSE). Bundled third-party code keeps its own licenses, listed in [NOTICE](NOTICE). The fonts are under the SIL Open Font License.
 
 *Dragon Ball Z* and *Budokai* belong to their respective owners. OpenKai2 is an independent fan project and is not affiliated with or endorsed by them.
