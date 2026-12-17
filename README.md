@@ -1,13 +1,13 @@
 <p align="center"><img src="docs/images/openkai2-banner.svg" width="920" alt="OpenKai2: native on Windows"></p>
 
 <p align="center">
-  <strong>The Dragon Ball Z: Budokai games, recompiled to run natively on Windows.</strong><br>
-  The PS2 game code runs as a Windows program, read from your own disc,<br>
-  with a PlayStation-style XMB launcher in front of it. An independent fan project built on <a href="https://github.com/ran-j/PS2Recomp">PS2Recomp</a>.
+  <strong>Dragon Ball Z: Budokai, back on your PC and running natively.</strong><br>
+  The PS2 game code has been translated into a real Windows program that plays from your own disc,<br>
+  with a launcher styled after the PlayStation XMB menu. A fan project, built on <a href="https://github.com/ran-j/PS2Recomp">PS2Recomp</a>.
 </p>
 
 <p align="center">
-  <a href="https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.1"><img src="https://img.shields.io/badge/Download%20v0.9.8.1%20for%20Windows-8f7bff?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download v0.9.8.1 for Windows"></a>
+  <a href="https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.1"><img src="https://img.shields.io/badge/Download%20v0.9.8.1%20for%20Windows-e2601c?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download v0.9.8.1 for Windows"></a>
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/7v0biscuit/OpenKai2/releases"><img src="https://img.shields.io/github/v/release/7v0biscuit/OpenKai2?include_prereleases&amp;label=Windows%20prerelease&amp;color=6a4cff" alt="Current Windows prerelease"></a>
+  <a href="https://github.com/7v0biscuit/OpenKai2/releases"><img src="https://img.shields.io/github/v/release/7v0biscuit/OpenKai2?include_prereleases&amp;label=Windows%20prerelease&amp;color=ff8a1e" alt="Current Windows prerelease"></a>
   <a href="https://github.com/7v0biscuit/OpenKai2/actions/workflows/probes.yml"><img src="https://github.com/7v0biscuit/OpenKai2/actions/workflows/probes.yml/badge.svg?branch=main" alt="Component test status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-2b3566" alt="GPL-3.0-only license"></a>
   <img src="https://img.shields.io/badge/runs%20on-Windows%2010%20%C2%B7%2011-141a3a" alt="Runs on Windows 10 and 11">
@@ -44,11 +44,13 @@
 | **Your disc** | A USA disc image (`.iso`) of each game you want to play. Extract a compressed archive to `.iso` first |
 | **Space** | Room for the extracted disc cache in `%LOCALAPPDATA%\OpenKai2\discs` |
 
-### Three steps
+### Up and running in three steps
 
 1. Download a package from [v0.9.8.1](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.1).
 2. Open **OpenKai2** and pick your **Budokai 2 USA ISO** (**Ctrl+O**). The launcher checks the disc before anything starts.
 3. Choose **Play** (or press **F5**). The first time, make a local profile and pick a starter look for your player card, then press Play again. Profile setup works offline. [Windows setup and controls](docs/windows.md)
+
+Not sure which download to grab? The installer is the simplest.
 
 | Package | Best for |
 | --- | --- |
@@ -65,7 +67,7 @@ The prerelease files are unsigned; `SHA256SUMS.txt` in the release lets you chec
 
 ## The Budokai collection
 
-Budokai 2 is the main game. The others share the same runtime and launcher settings. Pick Budokai 1, 1.5, 2, 2.5 or 3 on **Play**, and the launcher chooses the right runtime and discs, asks for any disc it doesn't have yet, and applies the saved options that game supports.
+Budokai 2 is the main game and the most complete. The others run on the same runtime and share the launcher's settings. Pick Budokai 1, 1.5, 2, 2.5 or 3 on **Play** and the launcher sorts out the right runtime and discs for you, asks for any disc it's still missing, and brings along the saved options that game supports.
 
 | Game | Disc you need (USA) | Where it stands |
 | --- | --- | --- |
@@ -93,7 +95,7 @@ Budokai 2 is the main game. The others share the same runtime and launcher setti
 
 ## Playing
 
-Play the Dragon World campaign, share one PC for local versus, or enter the World Tournament. Player 1 uses the keyboard or the first controller, and player 2 uses the second controller. Xbox, PlayStation and most other controllers share the same layout, with Cross on the bottom face button.
+Work through the Dragon World story, grab a friend for local versus on one PC, or take on the World Tournament. Player 1 can use the keyboard or the first controller, and player 2 plays on the second controller. Xbox, PlayStation and most other pads work the same way, with Cross on the bottom face button.
 
 | PS2 button | Default key |
 | --- | --- |
@@ -117,7 +119,7 @@ Change any of them on the **Controls** page: each PS2 button has a key, a second
 
 ## The XMB launcher
 
-OpenKai2 opens on **Original Wave**, an animated XMB-style home whose background scene you can choose. It works with a keyboard, a mouse or an XInput controller, and its animations pause when the window is in the background or minimised. Each time it opens, it asks who's playing; pick a profile or make a new one.
+The first thing you'll see is **Original Wave**, an animated XMB-style home screen with a background scene you can pick yourself. Keyboard, mouse and XInput controllers all work, and the animations pause whenever the window is behind something else or minimised. Every time it opens it asks who's playing, so each player keeps their own profile.
 
 - **Pages.** The dock holds **Play**, **Online**, **Speedrun**, **Mods**, **Settings** and **Updates**, reachable with **Alt+1** to **Alt+6**. **Arrange tabs** reorders or hides them. Controls and Saves are shortcuts on Play.
 - **Five more layouts** to preview in **Settings → Launcher**, thirteen colour palettes, and lettering that scales with Windows display scaling. [Making the launcher your own](docs/windows.md#making-the-launcher-your-own)
@@ -183,7 +185,7 @@ OpenKai2 opens on **Original Wave**, an animated XMB-style home whose background
 
 ## Online and experimental
 
-These work today but are still being tested, so expect rough edges.
+All of these work today, but they're still being tested. Expect a few rough edges, and please report anything odd you run into.
 
 - **Online versus and rollback.** Host a room, accept an invite, or join by address. Both PCs need the same OpenKai2 version and the Budokai 2 USA disc. Rooms marked **RELAY** send match data through the online service, which can add latency, and a match can resync from the host up to three times after a desync. Online play uses a copy of the host's memory card and turns off mods, save states, the randomizer and speedrun mode. [Online play](docs/online.md#in-the-match) · [Rollback](docs/online.md#rollback)
 - **Friends over the game.** **Ctrl+Shift+G** opens friend requests, conversations and trophies while you play. [Friends and invites](docs/online.md#friends-and-invites)
@@ -191,6 +193,8 @@ These work today but are still being tested, so expect rough edges.
 - **Budokai 1, 1.5, 2.5 and 3.** See [the collection](#the-budokai-collection) for where each one stands.
 
 ## Under the hood
+
+For the curious, here's roughly how the pieces fit together.
 
 ```mermaid
 flowchart TD
@@ -236,6 +240,8 @@ python tools/probes/run.py --skip-retail
 
 ## Known issues
 
+It isn't finished yet. These are the problems you're most likely to bump into, with what helps for now.
+
 - **Music can go quiet after a fight or on the way back to character select.** Set **Music** to **Off** for offline play if it's distracting; voices, effects and movie audio stay on. [Music playback](docs/known-issues.md#music-playback)
 - **Heavy fights can slow down at high internal resolutions.** If you fixed the resolution at 2× to 4×, try **Auto** or **Native**. Lowering it helps when drawing is the bottleneck. [Internal resolution](docs/graphics.md#internal-resolution)
 - **RetroAchievements may say the disc isn't supported by its set.** The official Budokai 2 set needs the Skill Cheat Patch, and Budokai 3 needs USA Greatest Hits. Stock discs still show account progress and earn local trophies. [RetroAchievements](docs/achievements.md#retroachievements)
@@ -246,13 +252,15 @@ python tools/probes/run.py --skip-retail
 
 ## Help and reporting
 
+If something breaks, a report with the right log attached makes it much easier to fix.
+
 - **[Report a problem](https://github.com/7v0biscuit/OpenKai2/issues/new/choose)** with your version, the game mode or launcher page, the steps that cause it, and whether the window closes or stays open. Attach the log that fits: `startup.log` for Budokai 2, `budokai3.log` for Budokai 3 (with `budokai3-fights.log` for Budokai 2.5 fights), or `launcher.log` for the launcher and import tools. They're all in `%LOCALAPPDATA%\OpenKai2\logs`, and **Ctrl+L** opens the folder. [Reporting guide](docs/known-issues.md#reporting-a-problem)
 - **Changes between builds** are in the [release notes](https://github.com/7v0biscuit/OpenKai2/releases) and in [docs/release-notes](docs/release-notes).
 - **Development status** is in [docs/status.md](docs/status.md), and the [contribution guidelines](CONTRIBUTING.md) cover sending changes.
 
 ## Credits
 
-OpenKai2 stands on these projects. Full notices are in [NOTICE](NOTICE) and [third_party](third_party).
+OpenKai2 wouldn't exist without these projects. Full notices are in [NOTICE](NOTICE) and [third_party](third_party).
 
 | Project | Used for |
 | --- | --- |
