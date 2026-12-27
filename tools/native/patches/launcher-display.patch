@@ -85,13 +85,24 @@
  #include "runtime/gs/gs_frontend.h"
  #include "guest_timing.h"
  #include "runtime/gs/gs_cpu_backend.h"
-@@ -1715,7 +1716,8 @@
+@@ -1715,7 +1716,19 @@
      const uint64_t tex1 = batch.state.context.tex1;
      const uint8_t mmag = static_cast<uint8_t>((tex1 >> 5u) & 0x1u);
      const uint8_t mmin = static_cast<uint8_t>((tex1 >> 6u) & 0x7u);
 -    batch.state.linearFilter = mmag != 0u || mmin == 1u || (mmin & 0x4u) != 0u;
 +    batch.state.linearFilter = openkai2::texture_filter_enabled(mmag != 0u || mmin == 1u || (mmin & 0x4u) != 0u,
 +                                                                batch.state.prim.type == GS_PRIM_SPRITE);
++    const GSContext &hud = batch.state.context;
++    if (batch.vertexCount > 0u && batch.state.prim.fst && hud.frame.fbw >= 8u && openkai2::widescreen_hud_wanted(batch.vertices[0].z))
++    {
++        float x[3] = {}, y[3] = {};
++        for (uint32_t i = 0; i < batch.vertexCount; ++i)
++            x[i] = batch.vertices[i].x, y[i] = batch.vertices[i].y;
++        if (openkai2::fit_widescreen_hud(x, y, batch.vertexCount, float(hud.xyoffset.ofx >> 4) + hud.scissor.x0,
++                                         float(hud.scissor.x1 - hud.scissor.x0 + 1u), float(hud.scissor.y1 - hud.scissor.y0 + 1u)))
++            for (uint32_t i = 0; i < batch.vertexCount; ++i)
++                batch.vertices[i].x = x[i];
++    }
      return batch;
  }
  

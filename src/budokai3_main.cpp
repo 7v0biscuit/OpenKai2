@@ -3,6 +3,7 @@
 #include "cpu_difficulty.h"
 #include "disc_image.h"
 #include "fight_link.h"
+#include "graphics_settings.h"
 #include "high_frame_rate.h"
 #include "ps2_runtime.h"
 #include "state_archive.h"
@@ -27,6 +28,7 @@ constexpr uint32_t task_head = 0x47e458u, task_sentinel = 0x47e470u;
 constexpr uint32_t fighter_health = 0x1ff0u, fighter_max_health = 0x1ff4u, fighter_ki = 0x2000u, fighter_max_ki = 0x2004u, fighter_control = 0x14a4u;
 PS2Runtime::RecompiledFunction originalScheduler = nullptr;
 constexpr unsigned stable_frames = 600u;
+constexpr uint32_t budokai3_hud_depth = 16770000u, budokai3_gauge_depth = 167675u;
 std::atomic<unsigned> cpuLevel{0};
 openkai2::cpu::Tracker cpuTracker;
 std::array<bool, 2> lastSides{};
@@ -500,6 +502,7 @@ bool playerBattle(const uint8_t *memory) {
 }
 
 int main(int argc, char *argv[]) {
+    openkai2::set_widescreen_hud_depths(budokai3_hud_depth, budokai3_gauge_depth);
     openkai2::CompanionGame game;
     game.name = "Budokai 3";
     game.tag = "budokai3";

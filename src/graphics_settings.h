@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 namespace openkai2 {
@@ -20,6 +21,21 @@ const GraphicsSettings &graphics_settings() noexcept;
 bool texture_filter_enabled(bool gameFilter, bool sprite = false) noexcept;
 void note_widescreen_scene() noexcept;
 bool widescreen_scene_active() noexcept;
+void set_widescreen_hud_depths(uint32_t first, uint32_t second) noexcept;
+bool widescreen_hud_wanted(double depth) noexcept;
+inline bool fit_widescreen_hud(float *x, const float *y, unsigned count, float left, float width, float height) noexcept {
+    if (count == 0u || width <= 0.0f || height <= 0.0f) return false;
+    float low = x[0], high = x[0], above = y[0], below = y[0];
+    for (unsigned i = 1; i < count; ++i) {
+        low = std::min(low, x[i]); high = std::max(high, x[i]);
+        above = std::min(above, y[i]); below = std::max(below, y[i]);
+    }
+    if (high - low >= width * 0.9f || below - above >= height * 0.9f) return false;
+    const float half = width * 0.5f, centre = (low + high) * 0.5f - left;
+    const float anchor = std::fabs(centre - half) < width * 0.05f ? half : centre < half ? 0.0f : width;
+    for (unsigned i = 0; i < count; ++i) x[i] = left + anchor + (x[i] - left - anchor) * 0.75f;
+    return true;
+}
 int test_presentation_filters();
 struct DisplayRectangle {
     float x, y, width, height;

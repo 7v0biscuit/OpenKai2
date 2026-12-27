@@ -7,6 +7,7 @@ namespace openkai2 {
 namespace {
 GraphicsSettings options;
 std::atomic<int64_t> widescreenScene{0};
+std::atomic<uint32_t> hudDepth{0}, hudFrameDepth{0};
 int64_t nowMilliseconds() noexcept {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() + 1;
 }
@@ -15,6 +16,14 @@ void note_widescreen_scene() noexcept { widescreenScene.store(nowMilliseconds(),
 bool widescreen_scene_active() noexcept {
     const int64_t last = widescreenScene.load(std::memory_order_relaxed);
     return last && nowMilliseconds() - last < 500;
+}
+void set_widescreen_hud_depths(uint32_t first, uint32_t second) noexcept {
+    hudDepth.store(first, std::memory_order_relaxed);
+    hudFrameDepth.store(second, std::memory_order_relaxed);
+}
+bool widescreen_hud_wanted(double depth) noexcept {
+    const uint32_t first = hudDepth.load(std::memory_order_relaxed), second = hudFrameDepth.load(std::memory_order_relaxed);
+    return ((first && depth == double(first)) || (second && depth == double(second))) && options.aspect == 1 && widescreen_scene_active();
 }
 void set_graphics_settings(const GraphicsSettings &s) {
     if (s.width < 640 || s.width > 7680 || s.height < 448 || s.height > 4320 ||

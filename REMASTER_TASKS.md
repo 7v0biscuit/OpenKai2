@@ -97,7 +97,7 @@ tick and protocol.
 | Item | Status | Evidence / next action |
 |---|---|---|
 | Internal resolution to 4x, Auto | VERIFIED | Budokai 1, 1.5, 2, 2.5 |
-| Widescreen | VERIFIED for 3D | Budokai 1, 2 and 3 widen the camera's horizontal projection at one load each (0x13d6d8, 0x1317f0, 0x131f50); a Budokai 3 fight at 16:9 keeps fighter proportions and shows more stage. The 2D HUD is stretched; a HUD-preserving mode is not done |
+| Widescreen | VERIFIED for 3D | Budokai 1, 2 and 3 widen the camera's horizontal projection at one load each (0x13d6d8, 0x1317f0, 0x131f50); a Budokai 3 fight at 16:9 keeps fighter proportions and shows more stage. Budokai 3 (and 2.5 fights) keep the fight HUD's shape: HUD draws are found by their fixed depths (16770000, 167675) and narrowed toward the left edge, centre or right edge; checked on two stages with different fighters. The Budokai 1 and 2 HUD is still stretched |
 | FXAA, NFAA, directional edge AA, FSR 1 and filters | VERIFIED | Presentation filter comparison test |
 | Screen-space lighting | VERIFIED | Post-process; named as screen-space, not ray tracing |
 | HDR output | NOT_APPLICABLE until an HDR output path exists | No HDR swap chain today |

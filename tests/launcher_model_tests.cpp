@@ -1225,6 +1225,26 @@ int main() {
         const auto scene = openkai2::display_rectangle(1920,1080,640,448,1,true);
         require(scene.width==1920 && scene.x==0 && scene.height==1080,
                 "Widescreen kept a projected 640x448 scene at 4:3");
+        {
+            float left[2] = {1800.0f, 1840.0f}, centre[2] = {2032.0f, 2064.0f}, right[2] = {2260.0f, 2300.0f};
+            const float rows[2] = {1850.0f, 1900.0f};
+            require(openkai2::fit_widescreen_hud(left, rows, 2, 1792.0f, 512.0f, 448.0f) &&
+                        std::abs(left[0] - 1798.0f) < 0.01f && std::abs(left[1] - 1828.0f) < 0.01f,
+                    "Left HUD piece did not keep its shape against the left edge");
+            require(openkai2::fit_widescreen_hud(centre, rows, 2, 1792.0f, 512.0f, 448.0f) &&
+                        std::abs(centre[0] - 2036.0f) < 0.01f && std::abs(centre[1] - 2060.0f) < 0.01f,
+                    "Centre HUD piece did not stay centred");
+            require(openkai2::fit_widescreen_hud(right, rows, 2, 1792.0f, 512.0f, 448.0f) &&
+                        std::abs(right[0] - 2271.0f) < 0.01f && std::abs(right[1] - 2301.0f) < 0.01f,
+                    "Right HUD piece did not keep its shape against the right edge");
+            float overlay[2] = {1792.0f, 1856.0f};
+            const float tall[2] = {1824.0f, 2272.0f};
+            require(!openkai2::fit_widescreen_hud(overlay, tall, 2, 1792.0f, 512.0f, 448.0f) && overlay[0] == 1792.0f,
+                    "A full-height screen overlay was treated as HUD");
+            float wide[2] = {1792.0f, 2304.0f};
+            require(!openkai2::fit_widescreen_hud(wide, rows, 2, 1792.0f, 512.0f, 448.0f),
+                    "A full-width strip was treated as HUD");
+        }
         require(stretch.width == 1280 && stretch.height == 1024,
                 "Stretch mode did not fill the window");
         require(std::abs(native.width / native.height - 512.0f / 448.0f) < 0.0001f,
