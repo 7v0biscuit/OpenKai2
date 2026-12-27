@@ -6,9 +6,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace openkai2::story_host {
 
@@ -26,6 +29,12 @@ struct Step {
 
 Step advance(Stage stage, const View &view, unsigned frames, bool wanted);
 
+using Trays = std::map<int16_t, std::vector<int16_t>>;
+inline constexpr uint32_t tray_cells = 0x46b560u, tray_cell_count = 38u, tray_skills = 0x4dfd82u, tray_skill_slots = 7u;
+Trays read_trays(const uint8_t *memory, size_t bytes);
+std::string format_trays(const Trays &trays);
+std::optional<Trays> parse_trays(const std::string &line);
+
 class Host {
   public:
     ~Host();
@@ -35,6 +44,7 @@ class Host {
     bool hidden() const { return hidden_.load(); }
     bool parked() const { return parked_.load(); }
     bool closed() const { return closed_; }
+    std::vector<int16_t> tray(int16_t character) const;
     void stop();
 
   private:
@@ -52,6 +62,8 @@ class Host {
     long long process_ = 0;
     bool linked_ = false, wanted_ = false, closed_ = false;
     std::function<void()> ready_;
+    mutable std::mutex traysMutex_;
+    Trays trays_;
     unsigned frames_ = 0;
     Stage stage_ = Stage::off;
 };

@@ -52,9 +52,12 @@ the island, town, Hyperbolic Time Chamber, World Tournament, Namek, the
 Supreme Kai's world and the Red Ribbon base. Budokai 3 has no snow field or
 garden, so the snow stages use Mount Paozu and the garden uses the plains.
 
-Each fighter brings their Budokai 3 default skills into the fight; the
-capsules equipped in Budokai 2 are not carried over, because the two games
-number their skills differently.
+A fighter played by a controller brings the custom tray you set for that
+character in Budokai 3's Skill Editing, as saved on the Budokai 3 memory card
+when you opened Dragon Universe. A character with an empty tray, and every
+computer-played fighter, uses Budokai 3's default skills. The capsules
+equipped in Budokai 2 are not carried over, because the two games number their
+skills differently.
 
 When the Budokai 3 fight ends, Budokai 3 shows its own knockout and Budokai
 2 then takes the result: the loser is knocked out, the winner keeps the same

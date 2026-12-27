@@ -6,6 +6,7 @@
 #include "high_frame_rate.h"
 #include "ps2_runtime.h"
 #include "state_archive.h"
+#include "story_host.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -229,6 +230,8 @@ void followStory(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     if (getScene(memory, context, scene_next) != universe_scene) return;
     putScene(memory, context, scene_next, main_menu_scene);
     story.away = true;
+    const auto trays = openkai2::story_host::read_trays(memory, PS2_RAM_SIZE);
+    story.channel.send(openkai2::story_host::format_trays(trays) + "\n");
     story.channel.send("story\n");
     std::cout << "[story] Dragon Universe opens the Budokai 2 Dragon World story" << std::endl;
 }

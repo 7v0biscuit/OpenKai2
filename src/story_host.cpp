@@ -99,7 +99,11 @@ bool Host::frame(const uint8_t *memory, size_t bytes) {
     while (linked_) {
         auto line = channel_.take();
         if (!line) break;
-        if (*line == "story") {
+        if (auto trays = parse_trays(*line)) {
+            std::lock_guard lock(traysMutex_);
+            trays_ = std::move(*trays);
+            std::cout << "[story-host] " << trays_.size() << " Budokai 3 custom skill trays" << std::endl;
+        } else if (*line == "story") {
             wanted_ = true;
             std::cout << "[story-host] opening Dragon World" << std::endl;
         } else {
@@ -125,6 +129,12 @@ bool Host::frame(const uint8_t *memory, size_t bytes) {
     parked_ = stage_ == Stage::parked;
     if (parked_) std::this_thread::sleep_for(std::chrono::milliseconds(parked_frame_ms));
     return !parked_;
+}
+
+std::vector<int16_t> Host::tray(int16_t character) const {
+    std::lock_guard lock(traysMutex_);
+    const auto found = trays_.find(character);
+    return found == trays_.end() ? std::vector<int16_t>{} : found->second;
 }
 
 void Host::stop() {

@@ -5,9 +5,11 @@
 #include "story_host.h"
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace openkai2::fight_link;
 
@@ -147,6 +149,31 @@ void story_hands_over() {
     require(advance(Stage::story, title, 10, false).announce, "a game over returns to Budokai 3");
 }
 
+void trays_round_trip() {
+    using namespace openkai2::story_host;
+    std::vector<uint8_t> memory(0x2000000u, 0u);
+    const int16_t cells[] = {0, 1, 2, -1};
+    for (unsigned cell = 0; cell < 4u; ++cell) std::memcpy(memory.data() + tray_cells + cell * 2u, &cells[cell], 2);
+    for (unsigned slot = 0; slot < tray_cell_count * tray_skill_slots; ++slot) {
+        const int16_t empty = -1;
+        std::memcpy(memory.data() + tray_skills + slot * 2u, &empty, 2);
+    }
+    const int16_t goku[] = {5, 0, 12, -1, 40, 0, 0};
+    std::memcpy(memory.data() + tray_skills, goku, sizeof goku);
+    const int16_t vegeta[] = {0, 0, 0, 0, 0, 0, 0};
+    std::memcpy(memory.data() + tray_skills + 2u * tray_skill_slots * 2u, vegeta, sizeof vegeta);
+    const auto trays = read_trays(memory.data(), memory.size());
+    require(trays.size() == 1u && trays.at(0) == std::vector<int16_t>{5, 12, 40}, "only set trays are read, without empty slots");
+    const auto text = format_trays(trays);
+    require(text == "trays 0=5.12.40", "trays format as one line");
+    const auto parsed = parse_trays(text);
+    require(parsed && *parsed == trays, "trays parse back");
+    require(parse_trays("trays") && parse_trays("trays")->empty(), "an empty trays line clears them");
+    for (const char *bad : {"tray 0=1", "trays 0=", "trays =1", "trays 0=1.2.3.4.5.6.7.8", "trays 0=-3", "trays x=1", "trays 0=1..2", "story"})
+        require(!parse_trays(bad), std::string("rejects ") + bad);
+    require(read_trays(memory.data(), 0x100u).empty(), "short memory reads no trays");
+}
+
 int main() {
     try {
         fights_round_trip();
@@ -156,6 +183,7 @@ int main() {
         bridge_settles_health();
         channel_carries_lines();
         story_hands_over();
+        trays_round_trip();
         std::cout << "Fight link checks passed\n";
         return 0;
     } catch (const std::exception &error) {

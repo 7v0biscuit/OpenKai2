@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "fight_bridge.h"
+#include "story_host.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -240,7 +241,10 @@ void Bridge::request(uint8_t *memory, size_t bytes, uint32_t request) {
 }
 
 bool Bridge::send(uint8_t *memory, size_t bytes) {
-    const auto fight = fight_from_request(request_.data(), read32(memory, bytes, current_stage), next_++);
+    auto fight = fight_from_request(request_.data(), read32(memory, bytes, current_stage), next_++);
+    if (story_host::active().running())
+        for (auto &side : fight.sides)
+            if (side.pad >= 0 && side.skills.empty()) side.skills = story_host::active().tray(side.character);
     if (!channel_.send(fight_link::format(fight))) {
         fallBack("the fight engine stopped answering");
         return false;
