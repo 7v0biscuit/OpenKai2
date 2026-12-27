@@ -833,7 +833,7 @@ int test_presentation_filters() {
         UnloadTexture(source);
         CloseWindow();
         set_graphics_settings(saved);
-        std::cout << "Display filter comparisons passed: sharpen, vibrant colors, CRT scanline, combined, soft glow and RTX lighting effects, five color corrections, brightness levels, all forty-eight AA/scaler combinations (FXAA, FXAA High, FXAA Ultra, NFAA and DLAA) (including FSR 1 EASU/RCAS, Lanczos, sharp pixels, Mitchell and integer scaling), every anti-aliasing mode smoothing a hard edge, distinct upscaler output, content "
+        std::cout << "Display filter comparisons passed: sharpen, vibrant colors, CRT scanline, combined, soft glow and screen-space lighting effects, five color corrections, brightness levels, all forty-eight AA/scaler combinations (FXAA, FXAA High, FXAA Ultra, NFAA and DLAA) (including FSR 1 EASU/RCAS, Lanczos, sharp pixels, Mitchell and integer scaling), every anti-aliasing mode smoothing a hard edge, distinct upscaler output, content "
                      "bounds, orientation, letterboxing, downscaling of larger frames, native-size edge smoothing and completion-aware filter reuse.\n";
         return 0;
     } catch (...) {

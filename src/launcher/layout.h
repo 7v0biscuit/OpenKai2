@@ -290,7 +290,7 @@ struct SettingsLayout {
          {L"TEXTURE FILTERING",L"texture filtering nearest linear anisotropic"},
          {L"UPSCALING",L"upscaling upscaler fsr fidelityfx"},
          {L"INTERNAL RESOLUTION",L"internal resolution scale native 2x 3x 4x"},
-         {L"IMAGE EFFECT",L"image effect sharpen vibrant colors crt scanlines retro glow bloom rtx lighting ray tracing ambient occlusion"},
+         {L"IMAGE EFFECT",L"image effect sharpen vibrant colors crt scanlines retro glow bloom screen-space lighting ambient occlusion"},
          {L"COLOR CORRECTION",L"color correction colour grading natural warm cool film vivid tone mapping"},
          {L"BRIGHTNESS",L"brightness gamma exposure"},
          {L"IMAGE PRESETS",L"image presets reset graphics defaults clear effect"}},

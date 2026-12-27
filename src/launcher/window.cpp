@@ -1720,7 +1720,7 @@ struct Window {
         {ModFolder,L"Open mods folder",L"mod files explorer"},
         {SettingsTab, L"Settings", L"display graphics audio theme"},
         {SettingsDisplay,L"Display settings",L"window resolution aspect ratio frame rate fps cap high frame rate smooth 120 240 vsync volume audio fullscreen"},
-        {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom rtx lighting color correction grading brightness gamma"},
+        {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom screen-space lighting ambient occlusion color correction grading brightness gamma"},
         {SettingsGame,L"Game settings",L"gameplay budokai 1 1.5 3 2.5 story cpu difficulty music textures randomizer load times fps counter run ahead input lag latency hud layout capsules safe area"},
         {HomeMusicChoose,L"Choose home music",L"select custom WAV MP3 audio ambient music file"},
         {SettingsLauncher,L"Launcher settings",L"theme accent colors start page discord activity home layout templates wave glass deck orbit prism strata midnight console"},
@@ -7697,7 +7697,7 @@ struct Window {
               int(std::min(settings.hdTextures, 4u)));
         combo(Music, {L"On", L"Off (voices and sound effects stay on)"}, settings.music ? 0 : 1);
         combo(Vsync, {L"Off", L"On"}, settings.vsync ? 1 : 0);
-        combo(ImageEffect, {L"None", L"Sharpen", L"Vibrant colors", L"CRT scanlines", L"Sharpen + vibrant", L"Soft glow", L"RTX lighting"}, int(std::min(settings.imageEffect, 6u)));
+        combo(ImageEffect, {L"None", L"Sharpen", L"Vibrant colors", L"CRT scanlines", L"Sharpen + vibrant", L"Soft glow", L"Screen-space lighting"}, int(std::min(settings.imageEffect, 6u)));
         combo(ColorCorrection, {L"Off", L"Natural", L"Warm", L"Cool", L"Film", L"Vivid"}, int(std::min(settings.colorCorrection, 5u)));
         combo(Brightness, {L"Darker", L"Normal", L"Brighter", L"Much brighter"}, int(std::min(settings.brightness, 3u)));
         combo(AutoBackup, {L"Off", L"Every session", L"Daily", L"Weekly"}, settings.autoBackups ? 1 + int(settings.backupInterval) : 0);

@@ -39,16 +39,16 @@ every generated function against the interpreter from random states, and
 600 frames of Budokai 2 replayed from one save point gave the same machine
 state on every frame with either path.
 
-The VU1 microprograms on the disc are compiled to native code the same way.
-The build finds every microprogram upload in the disc's files and turns each
-instruction pair into a native handler built from PCSX2's VU1 interpreter
-operations. The runtime checks each pair before using its handler, so code the
-build did not see runs on PCSX2's VU1 interpreter. A component test runs every
-handler against that interpreter from random states. These handlers run about
-fourteen times slower than PCSX2's microVU recompiler, so games use microVU by
-default and the compiled handlers are selected with
-`OPENKAI2_VECTOR_BACKEND=programs`. See
-[Vector execution](vector-runtime.md) for the implementation and diagnostics.
+The VU1 microprograms on the disc are compiled to native code too, and games
+use that code by default. The build finds every microprogram in the disc's
+files and turns each one into a C++ function with its pipeline timing worked
+out ahead of time. The runtime compares a program with the code it was built
+from before running it; programs the build did not see run on PCSX2's microVU
+recompiler. Of 16,573 program runs recorded from the three games, 16,572 ran compiled
+and 16,569 matched PCSX2's VU1 interpreter exactly. The other three differed
+only in the sticky divide-by-zero status bit, where the result matches microVU.
+The compiled programs took 23 to 29 percent of microVU's time. See [Vector execution](vector-runtime.md) for the
+implementation and diagnostics.
 
 Direct3D 12 and Vulkan render GS primitives on the GPU, with a CPU fallback. Tests
 compare video memory across drawing, transfers, palettes, depth tests and

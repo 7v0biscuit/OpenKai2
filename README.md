@@ -209,7 +209,7 @@ flowchart TD
 
 - **Game code.** The Emotion Engine code is translated ahead of time with PS2Recomp. The runtime keeps the console's execution model: thread scheduling, interrupts, DMA and the IOP. Where the recompiler splits a function right after a branch, the build copies the missing instruction back from the game's executable.
 - **IOP modules.** The sound, streaming, memory card and controller modules on each disc are compiled to native code when the build is given the disc. Each instruction is checked before its native version runs, so modified or unknown code runs on the IOP interpreter instead.
-- **Vector units.** VU1 microprograms on the disc can be compiled to native handlers too, checked the same way. Games use PCSX2's microVU recompiler by default because it's faster. [Vector execution](docs/vector-runtime.md)
+- **Vector units.** VU1 microprograms on the disc are compiled to native code at build time. Programs the build did not see run on PCSX2's microVU recompiler. [Vector execution](docs/vector-runtime.md)
 - **Graphics.** Direct3D 12 and Vulkan draw the console's graphics on the GPU, with a CPU fallback. Tests compare video memory across drawing, transfers, palettes, depth tests and presentation.
 - **Sound.** PCSX2's SPU2 core mixes voices, effects and music at 48 kHz, with volume control and time stretching for slow frames.
 

@@ -143,10 +143,12 @@ resolutions.
 | CRT scanlines | Dark gaps between the game's 448 lines and a gentle vignette, like a CRT television |
 | Sharpen + vibrant | Both of the above, sharpening first |
 | Soft glow | Bright areas such as energy blasts, auras and the sky bleed softly into their surroundings |
-| RTX lighting | Screen-space lighting in the style of ray-traced games: corners and contact areas darken like ambient occlusion, nearby colors bounce onto each other, highlights bloom and roll off smoothly instead of clipping |
+| Screen-space lighting | Lighting worked out from the finished picture: corners and contact areas darken like ambient occlusion, nearby colors bounce onto each other, highlights bloom and roll off smoothly instead of clipping |
 
-RTX lighting is a post-process on the finished picture. It does not need an
-NVIDIA RTX card and works on any GPU that runs OpenKai2.
+Screen-space lighting is a post-process on the finished picture, not ray
+tracing: it sees only what is on screen, has no scene geometry and casts no
+rays. It works on any GPU that runs OpenKai2. Earlier versions called it RTX
+lighting; a saved choice carries over.
 
 ## Color correction
 

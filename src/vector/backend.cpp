@@ -4,11 +4,12 @@
 #include "runtime/ps2_memory.h"
 #include "runtime/ps2_vu1.h"
 #include "vector/pcsx2_bridge.h"
-#include "vector/vu1_native.h"
+#include "vector/vu1_programs.h"
 #include "work_timings.h"
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <mutex>
 namespace openkai2 {
 namespace {
 thread_local bool referenceBackend = false;
@@ -22,14 +23,21 @@ Backend backend() {
             return Backend::legacy;
         if (option && std::strcmp(option, "interpreter") == 0)
             return Backend::interpreter;
-        if (option && std::strcmp(option, "programs") == 0 && vu1_native_handler_count() > 0)
-            return Backend::programs;
-        if (bridgeInitializeNative())
-            return Backend::microvu;
+        if (bridgeInitializeNative()) {
+            const bool compiled = vu1ProgramCount() > 1u && !(option && std::strcmp(option, "microvu") == 0);
+            return compiled ? Backend::programs : Backend::microvu;
+        }
         std::cerr << "[vector:engine] backend=legacy native_unavailable=1\n";
         return Backend::legacy;
     }();
     return selected;
+}
+std::mutex compiledMutex;
+uint64_t compiledRuns = 0, recompiledRuns = 0;
+void report() {
+    const uint64_t total = compiledRuns + recompiledRuns;
+    if (total >= 1024u && (total & (total - 1u)) == 0u)
+        std::cout << "[vector:compiled] compiled_runs=" << compiledRuns << " microvu_runs=" << recompiledRuns << '\n';
 }
 void submit(void *context, const uint8_t *packet, uint32_t size) {
     RuntimeWorkTimer graphics(RuntimeWork::path1);
@@ -50,14 +58,32 @@ bool run_vector_backend(VU1State &state, uint8_t *code, uint32_t codeSize, uint8
                       : backend() == Backend::programs ? "native-programs"
                                                        : "interpreter");
         if (backend() == Backend::programs)
-            std::cout << " handlers=" << vu1_native_handler_count();
+            std::cout << " programs=" << vu1ProgramCount() - 1u;
         std::cout << " source=dcfd663c1903025864a865d3fcf508d0caab70c7\n";
     }
-    bridgeRun(state, code, data, budget, fresh, memory->getVU1CodeGeneration(), submit, memory,
-              &state,
-              backend() == Backend::microvu    ? VectorEngine::microvu
-              : backend() == Backend::programs ? VectorEngine::programs
-                                               : VectorEngine::interpreter);
+    const uint64_t generation = memory->getVU1CodeGeneration();
+    if (backend() == Backend::programs && (fresh || !bridgeBusy())) {
+        std::unique_lock lock(compiledMutex);
+        const Vu1Program *program = state.dBitEnabled || state.tBitEnabled
+                                        ? nullptr
+                                        : vu1FindProgram(code, generation, (state.pc & 0x3fffu) >> 3);
+        if (program) {
+            const uint64_t before = state.cycles;
+            const bool finished = vu1RunProgram(*program, state, data, budget, submit, memory);
+            const uint64_t used = state.cycles - before;
+            if (finished || used >= budget) {
+                ++compiledRuns;
+                report();
+                return true;
+            }
+            budget -= uint32_t(used);
+        }
+        fresh = true;
+        ++recompiledRuns;
+        report();
+    }
+    bridgeRun(state, code, data, budget, fresh, generation, submit, memory, &state,
+              backend() == Backend::interpreter ? VectorEngine::interpreter : VectorEngine::microvu);
     return true;
 }
 void reset_vector_backend(const void *owner) { bridgeForget(owner); }
