@@ -206,7 +206,8 @@ at sign-in.
 Choose **Home music → Game soundtrack** to play the music from the Budokai
 discs you have added in Settings. The launcher reads the music tracks from each
 disc, shuffles them, and plays each one through its intro and loop before
-fading into the next. Nothing is copied off the disc.
+fading into the next. Search for **Next soundtrack track** in Quick Access
+(Ctrl+K) to skip to another track. Nothing is copied off the disc.
 
 Use **Profile → Privacy → Incoming friend requests** to accept requests
 from everyone, hide requests from people you already declined during this

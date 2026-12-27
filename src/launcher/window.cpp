@@ -398,7 +398,7 @@ enum Id {
     OpenGettingStarted = 3200, StartStep1, StartStep2, StartStep3, StartStep4, StartStep5, HideGettingStarted,
     MarkMatchWon, MarkMatchLost, OpenTournament, TournamentNames, TournamentStart, TournamentShuffle, TournamentClear,
     OpenSettingsHistory, HistoryOpenSetting, HistoryShowAll, HistoryClear,
-    ModProfileChoice, ModProfileName, ModProfileSave, ModProfileApply, ModProfileRemove, HomeMusicChoose, ProfileRequestPolicy
+    ModProfileChoice, ModProfileName, ModProfileSave, ModProfileApply, ModProfileRemove, HomeMusicChoose, ProfileRequestPolicy, HomeMusicNext
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
 constexpr bool isFeatureSwitch(int id) {return id>=FeatureSwitchFirst && id<FeatureSwitchFirst+int(feature_count);}
@@ -1737,6 +1737,7 @@ struct Window {
         {SettingsGraphics,L"Graphics settings",L"renderer anti aliasing texture filtering upscaling fsr internal resolution image effect sharpen vibrant colors crt scanlines retro glow bloom screen-space lighting ambient occlusion color correction grading brightness gamma"},
         {SettingsGame,L"Game settings",L"gameplay budokai 1 1.5 3 2.5 story cpu difficulty music textures randomizer load times fps counter run ahead input lag latency hud layout capsules safe area"},
         {HomeMusicChoose,L"Choose home music",L"select custom WAV MP3 audio ambient music file"},
+        {HomeMusicNext,L"Next soundtrack track",L"skip song music jukebox game soundtrack home music"},
         {SettingsLauncher,L"Launcher settings",L"theme accent colors start page discord activity home layout templates wave glass deck orbit prism strata midnight console"},
         {OpenColors,L"Theme colors",L"custom colours palette background text panel accent"},
         {ArrangeTabs, L"Arrange tabs", L"dock navigation order hide"},
@@ -21739,6 +21740,20 @@ struct Window {
                                                 : L"Automatic updates are off. Use Check now to look for a release.";
             updateError = false;
             refreshEnabled();
+            return;
+        }
+        if (id==HomeMusicNext && notification==BN_CLICKED) {
+            if (settings.feature("home_music")!=3) {
+                status=L"Set Home music to Game soundtrack to skip tracks.";
+            } else {
+                homeMusic.stop();
+                homeMusicAttempt.reset();
+                ++soundtrackTurn;
+                syncHomeMusic();
+                status=L"Playing the next soundtrack track.";
+            }
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
             return;
         }
         if (id==HomeMusicChoose && notification==BN_CLICKED) {
