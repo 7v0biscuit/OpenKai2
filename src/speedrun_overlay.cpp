@@ -8,6 +8,7 @@
 #include <map>
 #include <stdexcept>
 #include "frame_presenter.h"
+#include "graphics_settings.h"
 #include "host_input.h"
 #include "host_session.h"
 #include "machine_state.h"
@@ -1099,6 +1100,8 @@ void draw(PS2Runtime &runtime, void *user) {
     }
     if (overlay->options.load_state && !overlay->speedrun && !session)
         load_on_start(overlay->options.load_state, fields);
+    if (openkai2::widescreen_hud_sprites() && openkai2::cpu::in_battle(runtime.memory().getRDRAM(), PS2_RAM_SIZE))
+        openkai2::note_widescreen_hud_scene();
     capture_frame(fields);
     if (overlay->options.ra_hardcore && IsKeyPressed(KEY_F6))
         toast("CPU difficulty is locked in RetroAchievements hardcore mode");

@@ -16,7 +16,16 @@ class ProjectionPatch(unittest.TestCase):
         self.assertIn(PROJECTION.ORIGINAL + PROJECTION.CORRECTION, patched)
         self.assertEqual(patched.count('FPU_MUL_S'), 1)
         self.assertIn('aspect == 1u', patched)
+        self.assertIn('note_widescreen_scene()', patched)
         self.assertTrue(patched.endswith('    // next instruction\n'))
+
+    def test_earlier_budokai2_correction_is_upgraded(self):
+        earlier = '#include "graphics_settings.h"\n#include "ps2_runtime.h"\n' + PROJECTION.ORIGINAL + PROJECTION.EARLIER_CORRECTION + '    // next instruction\n'
+        patched = PROJECTION.patch_projection(earlier)
+        self.assertIn(PROJECTION.ORIGINAL + PROJECTION.CORRECTION, patched)
+        self.assertEqual(patched.count('note_widescreen_scene()'), 1)
+        self.assertEqual(patched.count('#include "graphics_settings.h"'), 1)
+        self.assertEqual(PROJECTION.patch_projection(patched), patched)
 
     def test_unknown_changed_duplicate_and_partial_inputs_fail(self):
         for text in ('', PROJECTION.ORIGINAL.replace('16));', '20));'),

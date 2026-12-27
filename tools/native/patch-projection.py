@@ -9,8 +9,13 @@ ORIGINAL = ('    // 0x1317f0: 0xc6150010  lwc1        $f21, 0x10($s0)\n'
             '    ctx->pc = 0x1317f0u;\n'
             '    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 16), 16)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[21] = f; }\n')
 CORRECTION = ('    '+MARKER+'\n'
-              '    if (openkai2::graphics_settings().aspect == 1u)\n'
-              '        ctx->f[21] = FPU_MUL_S(ctx->f[21], 0.75f);\n')
+              '    if (openkai2::graphics_settings().aspect == 1u) {\n'
+              '        ctx->f[21] = FPU_MUL_S(ctx->f[21], 0.75f);\n'
+              '        openkai2::note_widescreen_scene();\n'
+              '    }\n')
+EARLIER_CORRECTION = ('    '+MARKER+'\n'
+                      '    if (openkai2::graphics_settings().aspect == 1u)\n'
+                      '        ctx->f[21] = FPU_MUL_S(ctx->f[21], 0.75f);\n')
 
 BUDOKAI1_MARKER = '// OpenKai2: horizontal projection correction at original 0x0013d6d8.'
 BUDOKAI1_ORIGINAL = ('    // 0x13d6d8: 0xc49b0010  lwc1        $f27, 0x10($a0)\n'
@@ -43,6 +48,8 @@ def patch_projection(text, game='budokai2'):
     _, marker, original, correction, address = GAMES[game]
     if text.count(original) != 1:
         raise ValueError(f'Camera load at {address} is missing or ambiguous')
+    if game == 'budokai2' and text.count(marker) == 1 and original + EARLIER_CORRECTION in text:
+        return text.replace(original + EARLIER_CORRECTION, original + correction)
     if marker in text:
         if text.count(marker) != 1 or original + correction not in text:
             raise ValueError('Camera correction differs from the expected sequence')

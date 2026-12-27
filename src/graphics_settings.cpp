@@ -8,6 +8,8 @@ namespace {
 GraphicsSettings options;
 std::atomic<int64_t> widescreenScene{0};
 std::atomic<uint32_t> hudDepth{0}, hudFrameDepth{0};
+std::atomic<bool> hudSprites{false};
+std::atomic<int64_t> hudScene{0};
 int64_t nowMilliseconds() noexcept {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() + 1;
 }
@@ -17,13 +19,19 @@ bool widescreen_scene_active() noexcept {
     const int64_t last = widescreenScene.load(std::memory_order_relaxed);
     return last && nowMilliseconds() - last < 500;
 }
-void set_widescreen_hud_depths(uint32_t first, uint32_t second) noexcept {
-    hudDepth.store(first, std::memory_order_relaxed);
-    hudFrameDepth.store(second, std::memory_order_relaxed);
+bool widescreen_hud_sprites() noexcept { return hudSprites.load(std::memory_order_relaxed); }
+void note_widescreen_hud_scene() noexcept { hudScene.store(nowMilliseconds(), std::memory_order_relaxed); }
+void set_widescreen_hud(uint32_t firstDepth, uint32_t secondDepth, bool anySprite) noexcept {
+    hudDepth.store(firstDepth, std::memory_order_relaxed);
+    hudFrameDepth.store(secondDepth, std::memory_order_relaxed);
+    hudSprites.store(anySprite, std::memory_order_relaxed);
 }
-bool widescreen_hud_wanted(double depth) noexcept {
+bool widescreen_hud_wanted(double depth, bool sprite) noexcept {
     const uint32_t first = hudDepth.load(std::memory_order_relaxed), second = hudFrameDepth.load(std::memory_order_relaxed);
-    return ((first && depth == double(first)) || (second && depth == double(second))) && options.aspect == 1 && widescreen_scene_active();
+    const int64_t battle = hudScene.load(std::memory_order_relaxed);
+    const bool spriteHud = sprite && hudSprites.load(std::memory_order_relaxed) && battle && nowMilliseconds() - battle < 500;
+    const bool hud = spriteHud || (first && depth == double(first)) || (second && depth == double(second));
+    return hud && options.aspect == 1 && widescreen_scene_active();
 }
 void set_graphics_settings(const GraphicsSettings &s) {
     if (s.width < 640 || s.width > 7680 || s.height < 448 || s.height > 4320 ||

@@ -26,6 +26,8 @@ int16_t port(const uint8_t *memory, uint32_t battle, unsigned side) {
     return value;
 }
 
+}
+
 bool in_battle(const uint8_t *memory, size_t bytes) {
     uint32_t task = read32(memory, bytes, task_first);
     for (unsigned count = 0; task && (task & 0x1FFFFFFu) != task_end && count < 1024; ++count) {
@@ -38,6 +40,8 @@ bool in_battle(const uint8_t *memory, size_t bytes) {
     }
     return false;
 }
+
+namespace {
 
 bool plausible(const Fighter &f) {
     return std::isfinite(f.health) && std::isfinite(f.ki) && f.max_health > 0 && f.max_health <= 100000 &&

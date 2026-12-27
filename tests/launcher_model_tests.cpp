@@ -1229,14 +1229,14 @@ int main() {
             float left[2] = {1800.0f, 1840.0f}, centre[2] = {2032.0f, 2064.0f}, right[2] = {2260.0f, 2300.0f};
             const float rows[2] = {1850.0f, 1900.0f};
             require(openkai2::fit_widescreen_hud(left, rows, 2, 1792.0f, 512.0f, 448.0f) &&
-                        std::abs(left[0] - 1798.0f) < 0.01f && std::abs(left[1] - 1828.0f) < 0.01f,
-                    "Left HUD piece did not keep its shape against the left edge");
+                        std::abs(left[0] - 1862.0f) < 0.01f && std::abs(left[1] - 1892.0f) < 0.01f,
+                    "Left HUD piece did not keep its shape and place in the centred 4:3 area");
             require(openkai2::fit_widescreen_hud(centre, rows, 2, 1792.0f, 512.0f, 448.0f) &&
                         std::abs(centre[0] - 2036.0f) < 0.01f && std::abs(centre[1] - 2060.0f) < 0.01f,
                     "Centre HUD piece did not stay centred");
             require(openkai2::fit_widescreen_hud(right, rows, 2, 1792.0f, 512.0f, 448.0f) &&
-                        std::abs(right[0] - 2271.0f) < 0.01f && std::abs(right[1] - 2301.0f) < 0.01f,
-                    "Right HUD piece did not keep its shape against the right edge");
+                        std::abs(right[0] - 2207.0f) < 0.01f && std::abs(right[1] - 2237.0f) < 0.01f,
+                    "Right HUD piece did not keep its shape and place in the centred 4:3 area");
             float overlay[2] = {1792.0f, 1856.0f};
             const float tall[2] = {1824.0f, 2272.0f};
             require(!openkai2::fit_widescreen_hud(overlay, tall, 2, 1792.0f, 512.0f, 448.0f) && overlay[0] == 1792.0f,

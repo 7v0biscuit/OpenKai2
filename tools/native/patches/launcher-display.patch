@@ -93,7 +93,7 @@
 +    batch.state.linearFilter = openkai2::texture_filter_enabled(mmag != 0u || mmin == 1u || (mmin & 0x4u) != 0u,
 +                                                                batch.state.prim.type == GS_PRIM_SPRITE);
 +    const GSContext &hud = batch.state.context;
-+    if (batch.vertexCount > 0u && batch.state.prim.fst && hud.frame.fbw >= 8u && openkai2::widescreen_hud_wanted(batch.vertices[0].z))
++    if (batch.vertexCount > 0u && batch.state.prim.fst && hud.frame.fbw >= 8u && openkai2::widescreen_hud_wanted(batch.vertices[0].z, batch.state.prim.type == GS_PRIM_SPRITE))
 +    {
 +        float x[3] = {}, y[3] = {};
 +        for (uint32_t i = 0; i < batch.vertexCount; ++i)

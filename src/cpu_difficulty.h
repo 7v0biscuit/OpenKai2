@@ -63,6 +63,7 @@ void install(uint8_t *memory, size_t bytes, unsigned level, bool allowed = true,
 bool cycle(unsigned &level);
 unsigned active_level();
 void on_frame();
+bool in_battle(const uint8_t *memory, size_t bytes);
 Tracker active_tracker();
 void set_active_tracker(const Tracker &tracker);
 

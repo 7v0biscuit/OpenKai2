@@ -502,7 +502,7 @@ bool playerBattle(const uint8_t *memory) {
 }
 
 int main(int argc, char *argv[]) {
-    openkai2::set_widescreen_hud_depths(budokai3_hud_depth, budokai3_gauge_depth);
+    openkai2::set_widescreen_hud(budokai3_hud_depth, budokai3_gauge_depth, false);
     openkai2::CompanionGame game;
     game.name = "Budokai 3";
     game.tag = "budokai3";

@@ -302,6 +302,7 @@ int main(int argc, char* argv[]) {
         display.hdTextures=preferences.hdTextures;display.textureFolder=openkai2::launcher::textures_directory();
         display.borderless=preferences.windowMode!=0;display.vsync=preferences.vsync;
         openkai2::set_graphics_settings(display);
+        openkai2::set_widescreen_hud(0u, 0u, true);
         openkai2::set_renderer_preference(renderer);
         openkai2::set_asynchronous_raster(true);
         openkai2::launcher::SessionLock gameSession;
