@@ -257,6 +257,7 @@ struct GameTrophies {
         if (state.field != tick && !high_frame_rate_drawing()) {
             state.field = tick;
             const bool fighting=state.battle && state.battle(runtime.memory().getRDRAM());
+            if (fighting && widescreen_hud_sprites()) note_widescreen_hud_scene();
             publish_game_scene(GetWindowHandle(), fighting ? GameScene::battle : GameScene::playing);
             if (IsWindowFocused() && state.previous && state.battle) {
                 const auto mem=runtime.memory().getRDRAM();

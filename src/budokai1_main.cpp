@@ -395,6 +395,7 @@ bool playerBattle(const uint8_t *memory) {
 }
 
 int main(int argc, char *argv[]) {
+    openkai2::set_widescreen_hud(0u, 0u, true);
     openkai2::CompanionGame game;
     game.name = "Budokai";
     game.tag = "budokai1";

@@ -398,10 +398,8 @@ The default 4:3 aspect restores the original television proportions; 16:9,
 stretch, and native-pixel modes are also available. At 16:9, Budokai 1, 2 and 3
 (and so 1.5 and 2.5) widen the 3D camera's view instead of stretching the
 picture, so fighters keep their shape and more of the stage shows at the sides.
-In Budokai 2 and 3 (and so the Budokai 2.5 fights), the fight HUD keeps its
-original shape and sits in the centred 4:3 area of the screen. The HUD in
-Budokai 1 and 1.5 is stretched to the wider picture, and menus keep their 4:3
-picture. These spatial filters do not
+In every game, the fight HUD keeps its original shape and sits in the centred
+4:3 area of the screen, and menus keep their 4:3 picture. These spatial filters do not
 create additional game frames. AMD FSR 1 spatial upscaling is included; temporal
 FSR upscaling and frame generation are not included.
 
