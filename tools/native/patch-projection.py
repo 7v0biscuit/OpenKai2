@@ -22,9 +22,20 @@ BUDOKAI1_CORRECTION = ('    '+BUDOKAI1_MARKER+'\n'
                        '        openkai2::note_widescreen_scene();\n'
                        '    }\n')
 
+BUDOKAI3_MARKER = '// OpenKai2: horizontal projection correction at original 0x00131f50.'
+BUDOKAI3_ORIGINAL = ('    // 0x131f50: 0xc6150010  lwc1        $f21, 0x10($s0)\n'
+                     '    ctx->pc = 0x131f50u;\n'
+                     '    { uint32_t bits = READ32(ADD32(GPR_U32(ctx, 16), 16)); float f; std::memcpy(&f, &bits, sizeof(f)); ctx->f[21] = f; }\n')
+BUDOKAI3_CORRECTION = ('    '+BUDOKAI3_MARKER+'\n'
+                       '    if (openkai2::graphics_settings().aspect == 1u) {\n'
+                       '        ctx->f[21] = FPU_MUL_S(ctx->f[21], 0.75f);\n'
+                       '        openkai2::note_widescreen_scene();\n'
+                       '    }\n')
+
 GAMES = {
     'budokai2': ('sub_001317A0_0x1317a0.cpp', MARKER, ORIGINAL, CORRECTION, '0x001317f0'),
     'budokai1': ('sub_0013D6A0_0x13d6a0.cpp', BUDOKAI1_MARKER, BUDOKAI1_ORIGINAL, BUDOKAI1_CORRECTION, '0x0013d6d8'),
+    'budokai3': ('sub_00131F00_0x131f00.cpp', BUDOKAI3_MARKER, BUDOKAI3_ORIGINAL, BUDOKAI3_CORRECTION, '0x00131f50'),
 }
 
 

@@ -395,7 +395,10 @@ Texture filtering can retain the game's choice or force nearest/bilinear
 sampling. Display scaling supports nearest, bilinear, and bicubic sampling;
 FXAA runs before enlargement. Changes apply to the next game launch.
 The default 4:3 aspect restores the original television proportions; 16:9,
-stretch, and native-pixel modes are also available. These spatial filters do not
+stretch, and native-pixel modes are also available. At 16:9, Budokai 1, 2 and 3
+(and so 1.5 and 2.5) widen the 3D camera's view instead of stretching the
+picture, so fighters keep their shape and more of the stage shows at the sides.
+The 2D HUD and menus are stretched to the wider picture. These spatial filters do not
 create additional game frames. AMD FSR 1 spatial upscaling is included; temporal
 FSR upscaling and frame generation are not included.
 
