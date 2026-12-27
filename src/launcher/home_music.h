@@ -16,6 +16,7 @@ namespace openkai2::launcher {
 struct HomeMusicTrack {
     unsigned rate = 24000, channels = 1;
     std::vector<int16_t> samples;
+    size_t loopStart = 0, playFrames = 0;
 };
 
 bool home_music_is_mp3(const std::filesystem::path &path);

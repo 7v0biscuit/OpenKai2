@@ -203,6 +203,11 @@ picks up where it left off when you come back. Choose
 **Play track at startup → Also at startup** to hear the first few seconds
 at sign-in.
 
+Choose **Home music → Game soundtrack** to play the music from the Budokai
+discs you have added in Settings. The launcher reads the music tracks from each
+disc, shuffles them, and plays each one through its intro and loop before
+fading into the next. Nothing is copied off the disc.
+
 Use **Profile → Privacy → Incoming friend requests** to accept requests
 from everyone, hide requests from people you already declined during this
 session, or hide all new friend requests. Match invitations have separate

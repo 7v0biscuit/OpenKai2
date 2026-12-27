@@ -11,6 +11,7 @@
 #include "launcher/session.h"
 #include "launcher/settings.h"
 #include "launcher/home_music.h"
+#include "launcher/game_soundtrack.h"
 #include "launcher/online_browser.h"
 #include "launcher/bug_report.h"
 #include "launcher/tournament.h"
@@ -656,6 +657,7 @@ public:
         headers={};
         quit=false;
         paused=false;
+        ended=false;
     }
 
     void prepare(HomeMusicTrack track) {
@@ -668,6 +670,9 @@ public:
         format.nBlockAlign=WORD(2*track.channels);
         format.nAvgBytesPerSec=track.rate*format.nBlockAlign;
         samples=std::move(track.samples);
+        const size_t total=samples.size()/std::max<size_t>(1,track.channels);
+        loopFrom=track.loopStart<total ? track.loopStart : 0;
+        playLimit=track.playFrames;
     }
 
     bool start(bool loop) {
@@ -695,6 +700,8 @@ public:
         looping=loop;
         frames=loop ? total : std::min(total,size_t(format.nSamplesPerSec)*3);
         position=0;
+        played=0;
+        ended=false;
         level=0.f;
         target=volume.load();
         worker=std::thread([this] {run();});
@@ -717,13 +724,17 @@ public:
     }
 
     bool open() const {return device!=nullptr;}
+    bool finished() const {return ended.load();}
 private:
     bool fill(WAVEHDR &header,std::vector<int16_t> &block) {
         const size_t channels=std::max<size_t>(1,format.nChannels);
         const float goal=target.load();
         if (level<=0.f && goal<=0.f) return false;
         if (!looping && position>=frames) return false;
+        const bool limited=looping && playLimit;
+        if (limited && played>=playLimit) {ended=true;return false;}
         const float rate=float(format.nSamplesPerSec);
+        const float outro=rate*3.f;
         const float step=std::max(volume.load(),.02f)/(rate*.2f);
         const float tail=rate*.25f;
         const size_t count=block.size()/channels;
@@ -731,11 +742,13 @@ private:
             level=level<goal ? std::min(goal,level+step) : std::max(goal,level-step);
             float gain=level;
             if (!looping) gain*=position<frames ? std::min(1.f,float(frames-position)/tail) : 0.f;
+            if (limited) gain*=played<playLimit ? std::min(1.f,float(playLimit-played)/outro) : 0.f;
             for (size_t c=0;c<channels;++c) {
                 const float value=position<frames ? float(samples[position*channels+c])*gain : 0.f;
                 block[frame*channels+c]=int16_t(std::clamp(std::lround(value),-32768l,32767l));
             }
-            if (position<frames && ++position>=frames && looping) position=0;
+            if (position<frames && ++position>=frames && looping) position=loopFrom;
+            if (limited && played<playLimit) ++played;
         }
         header.dwFlags&=~WHDR_DONE;
         return waveOutWrite(device,&header,sizeof(header))==MMSYSERR_NOERROR;
@@ -762,7 +775,8 @@ private:
     std::atomic<bool> quit{false};
     std::atomic<float> target{0.f},volume{.25f};
     float level=0.f;
-    size_t frames=0,position=0;
+    size_t frames=0,position=0,loopFrom=0,playLimit=0,played=0;
+    std::atomic<bool> ended{false};
     bool looping=false,paused=false;
 };
 
@@ -16513,11 +16527,41 @@ struct Window {
     std::optional<HomeMusicKey> homeMusicPending,homeMusicReady,homeMusicFailed;
     std::optional<std::pair<HomeMusicKey,bool>> homeMusicAttempt;
     ULONGLONG startupMusicUntil=0;
+    struct Soundtrack {
+        std::mutex lock;
+        std::array<std::filesystem::path,3> discs;
+        std::vector<SoundtrackTrack> tracks;
+        bool built=false;
+    };
+    std::shared_ptr<Soundtrack> soundtrack=std::make_shared<Soundtrack>();
+    unsigned soundtrackTurn=0;
+
+    static HomeMusicTrack soundtrackTurnTrack(const std::shared_ptr<Soundtrack> &list,std::array<std::filesystem::path,3> discs,unsigned turn,SoundtrackTrack &picked) {
+        std::lock_guard guard(list->lock);
+        if (!list->built || list->discs!=discs) {
+            list->tracks.clear();
+            for (unsigned game=0;game<discs.size();++game) {
+                try {
+                    auto found=list_soundtrack(discs[game],game+1u);
+                    list->tracks.insert(list->tracks.end(),found.begin(),found.end());
+                } catch (const std::exception &) {}
+            }
+            std::mt19937 shuffle{static_cast<unsigned>(GetTickCount64())};
+            std::shuffle(list->tracks.begin(),list->tracks.end(),shuffle);
+            list->discs=std::move(discs);
+            list->built=true;
+        }
+        if (list->tracks.empty()) throw std::runtime_error("Add a Budokai disc in Settings to play its soundtrack");
+        picked=list->tracks[turn%list->tracks.size()];
+        return load_soundtrack_track(picked);
+    }
 
     void syncHomeMusic() {
         const auto mode=settings.feature("home_music");
-        const auto file=mode==2 ? settings.homeMusicFile : std::filesystem::path{};
-        const auto key=std::make_tuple(mode,0u,file);
+        const auto file=mode==2 ? settings.homeMusicFile :
+                        mode==3 ? std::filesystem::path(settings.budokai1Iso.wstring()+L"|"+settings.iso.wstring()+L"|"+settings.importIso.wstring()) :
+                                  std::filesystem::path{};
+        const auto key=std::make_tuple(mode,mode==3 ? soundtrackTurn : 0u,file);
         homeMusic.setVolume(float(settings.volume)/400.f);
         const bool here=!signingIn && (!settings.feature("music_tabs") || page==wavePage || page==0);
         if (here) startupMusicUntil=0;
@@ -16552,11 +16596,25 @@ struct Window {
             homeMusic.stop();
             homeMusicAttempt.reset();
             homeMusicPending=key;
-            homeMusicDecode=std::async(std::launch::async,[mode,file] {
+            const std::array<std::filesystem::path,3> discs{settings.budokai1Iso,settings.iso,settings.importIso};
+            homeMusicDecode=std::async(std::launch::async,[mode,file,discs,list=soundtrack,turn=soundtrackTurn] {
+                if (mode==3) {
+                    SoundtrackTrack picked;
+                    auto track=soundtrackTurnTrack(list,discs,turn,picked);
+                    std::cout<<"[launcher:home-music] soundtrack Budokai "<<picked.game<<" track "<<picked.number
+                             <<" seconds="<<unsigned(picked.seconds)<<std::endl;
+                    return track;
+                }
                 return mode==2 ? load_launcher_music(file) : make_home_music();
             });
         }
         if (homeMusicReady!=key) return;
+        if (mode==3 && homeMusic.finished()) {
+            homeMusic.stop();
+            homeMusicAttempt.reset();
+            ++soundtrackTurn;
+            return;
+        }
         const bool looping=homeMusicAttempt && homeMusicAttempt->first==key && homeMusicAttempt->second && homeMusic.open();
         if (looping) {
             homeMusic.hold(held || !here);
@@ -16574,7 +16632,7 @@ struct Window {
         homeMusicAttempt=playback;
         if (homeMusic.start(here)) {
             std::cout<<"[launcher:home-music] "<<(here ? "loop" : "startup")<<" "
-                     <<(mode==1 ? "ambient" : home_music_is_mp3(file) ? "MP3" : "WAV")<<std::endl;
+                     <<(mode==1 ? "ambient" : mode==3 ? "soundtrack" : home_music_is_mp3(file) ? "MP3" : "WAV")<<std::endl;
         } else {
             status=L"Home music could not open an audio device.";
             pageDirty=true;

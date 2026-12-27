@@ -3,6 +3,7 @@
 #include "launcher/saves.h"
 #include "launcher/settings.h"
 #include "launcher/home_music.h"
+#include "launcher/game_soundtrack.h"
 #include "launcher/layout.h"
 #include "launcher/controller_navigation.h"
 #include "launcher/frame_trace.h"
@@ -450,6 +451,30 @@ int main() {
                     "The WAV reader did not preserve sample values");
             std::ofstream(s.homeMusicFile,std::ios::binary).write(wav,sizeof(wav)-3);
             rejects([&]{load_home_music(s.homeMusicFile);});
+            {
+                std::vector<uint8_t> adx(0x40+18,0);
+                const auto put=[&](size_t at,uint32_t value,unsigned bytes){for(unsigned i=0;i<bytes;++i)adx[at+i]=uint8_t(value>>(8*(bytes-1-i)));};
+                put(0,0x8000,2);put(2,0x3c,2);adx[4]=3;adx[5]=18;adx[6]=4;adx[7]=1;
+                put(8,48000,4);put(12,32,4);put(0x10,500,2);adx[0x12]=3;
+                put(0x18,1,4);put(0x1c,8,4);put(0x24,24,4);
+                put(0x40,256,2);adx[0x42]=0x10;adx[0x43]=0xf7;
+                const auto header=openkai2::launcher::parse_adx(adx.data(),adx.size());
+                require(header && header->channels==1 && header->rate==48000 && header->frames==32 && header->dataOffset==0x40 &&
+                            header->loops && header->loopStart==8 && header->loopEnd==24 &&
+                            header->coefficient1==7400 && header->coefficient2==-3343,
+                        "ADX header fields or prediction coefficients were read incorrectly");
+                const auto pcm=openkai2::launcher::decode_adx(adx.data(),adx.size(),*header,32);
+                require(pcm.size()==32 && pcm[0]==256 && pcm[1]==462 && pcm[2]==369 && pcm[3]==2081,
+                        "ADX samples were not decoded with the expected prediction");
+                auto encrypted=adx;encrypted[0x13]=8;
+                auto shortData=adx;shortData.resize(0x40+10);
+                auto wrong=adx;wrong[0]=0;
+                require(!openkai2::launcher::parse_adx(encrypted.data(),encrypted.size()) &&
+                            !openkai2::launcher::parse_adx(shortData.data(),shortData.size()) &&
+                            !openkai2::launcher::parse_adx(wrong.data(),wrong.size()) &&
+                            openkai2::launcher::list_soundtrack(root/"missing.iso",1).empty(),
+                        "Unsupported or damaged ADX data was accepted");
+            }
             const auto ambient=make_home_music();
             const size_t ambientFrames=ambient.samples.size()/2;
             const auto jump=[&](size_t a,size_t b){return std::abs(int(ambient.samples[a])-int(ambient.samples[b]));};
