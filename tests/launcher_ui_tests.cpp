@@ -1379,6 +1379,8 @@ int main(int argc,char** argv) {
                     require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==1,"Home layouts and Launcher settings still appear as separate destinations");
                     SetWindowTextW(GetDlgItem(w,finderSearch),L"skip soundtrack");
                     require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==1,"Finder did not offer the next soundtrack track action");
+                    SetWindowTextW(GetDlgItem(w,finderSearch),L"resume home music");
+                    require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==1,"Finder did not offer the pause or resume home music action");
                     PostMessageW(GetDlgItem(w,finderSearch),WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderSearch));},"Escape did not close the Wave finder");
                     command(1560); // The new page actions view must respect the same role checks.

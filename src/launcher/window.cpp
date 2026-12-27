@@ -398,7 +398,7 @@ enum Id {
     OpenGettingStarted = 3200, StartStep1, StartStep2, StartStep3, StartStep4, StartStep5, HideGettingStarted,
     MarkMatchWon, MarkMatchLost, OpenTournament, TournamentNames, TournamentStart, TournamentShuffle, TournamentClear,
     OpenSettingsHistory, HistoryOpenSetting, HistoryShowAll, HistoryClear,
-    ModProfileChoice, ModProfileName, ModProfileSave, ModProfileApply, ModProfileRemove, HomeMusicChoose, ProfileRequestPolicy, HomeMusicNext
+    ModProfileChoice, ModProfileName, ModProfileSave, ModProfileApply, ModProfileRemove, HomeMusicChoose, ProfileRequestPolicy, HomeMusicNext, HomeMusicPause
 };
 constexpr int featureSwitchId(std::size_t index) {return FeatureSwitchFirst+int(index);}
 constexpr bool isFeatureSwitch(int id) {return id>=FeatureSwitchFirst && id<FeatureSwitchFirst+int(feature_count);}
@@ -1738,6 +1738,7 @@ struct Window {
         {SettingsGame,L"Game settings",L"gameplay budokai 1 1.5 3 2.5 story cpu difficulty music textures randomizer load times fps counter run ahead input lag latency hud layout capsules safe area"},
         {HomeMusicChoose,L"Choose home music",L"select custom WAV MP3 audio ambient music file"},
         {HomeMusicNext,L"Next soundtrack track",L"skip song music jukebox game soundtrack home music"},
+        {HomeMusicPause,L"Pause or resume home music",L"pause play resume stop song music jukebox soundtrack home music"},
         {SettingsLauncher,L"Launcher settings",L"theme accent colors start page discord activity home layout templates wave glass deck orbit prism strata midnight console"},
         {OpenColors,L"Theme colors",L"custom colours palette background text panel accent"},
         {ArrangeTabs, L"Arrange tabs", L"dock navigation order hide"},
@@ -16536,6 +16537,8 @@ struct Window {
     };
     std::shared_ptr<Soundtrack> soundtrack=std::make_shared<Soundtrack>();
     unsigned soundtrackTurn=0;
+    bool homeMusicPaused=false;
+    std::shared_ptr<std::atomic<unsigned>> soundtrackPlaying=std::make_shared<std::atomic<unsigned>>(0u);
 
     static HomeMusicTrack soundtrackTurnTrack(const std::shared_ptr<Soundtrack> &list,std::array<std::filesystem::path,3> discs,unsigned turn,SoundtrackTrack &picked) {
         std::lock_guard guard(list->lock);
@@ -16568,7 +16571,7 @@ struct Window {
         if (here) startupMusicUntil=0;
         const bool startup=!here && settings.feature("startup_track") && GetTickCount64()<startupMusicUntil;
         const bool enabled=mode && settings.audio && settings.volume && !closing;
-        const bool held=picking || running() || !appActive || !IsWindowVisible(hwnd) || IsIconic(hwnd);
+        const bool held=homeMusicPaused || picking || running() || !appActive || !IsWindowVisible(hwnd) || IsIconic(hwnd);
         if (homeMusicDecode.valid() && homeMusicDecode.wait_for(std::chrono::milliseconds(0))==std::future_status::ready) {
             const bool current=homeMusicPending==key;
             homeMusicPending.reset();
@@ -16578,6 +16581,12 @@ struct Window {
                     homeMusic.prepare(std::move(track));
                     homeMusicReady=key;
                     homeMusicAttempt.reset();
+                    const unsigned playing=soundtrackPlaying->load();
+                    if (mode==3 && playing && (status.empty() || status.rfind(L"Now playing",0)==0 || status.rfind(L"Playing the next",0)==0)) {
+                        status=L"Now playing: Budokai "+std::to_wstring(playing/1000u)+L" soundtrack, track "+std::to_wstring(playing%1000u);
+                        pageDirty=true;
+                        InvalidateRect(hwnd,nullptr,FALSE);
+                    }
                 }
             } catch (const std::exception &problem) {
                 if (current) {
@@ -16598,10 +16607,11 @@ struct Window {
             homeMusicAttempt.reset();
             homeMusicPending=key;
             const std::array<std::filesystem::path,3> discs{settings.budokai1Iso,settings.iso,settings.importIso};
-            homeMusicDecode=std::async(std::launch::async,[mode,file,discs,list=soundtrack,turn=soundtrackTurn] {
+            homeMusicDecode=std::async(std::launch::async,[mode,file,discs,list=soundtrack,turn=soundtrackTurn,playing=soundtrackPlaying] {
                 if (mode==3) {
                     SoundtrackTrack picked;
                     auto track=soundtrackTurnTrack(list,discs,turn,picked);
+                    playing->store(picked.game*1000u+picked.number);
                     std::cout<<"[launcher:home-music] soundtrack Budokai "<<picked.game<<" track "<<picked.number
                              <<" seconds="<<unsigned(picked.seconds)<<std::endl;
                     return track;
@@ -21742,10 +21752,23 @@ struct Window {
             refreshEnabled();
             return;
         }
+        if (id==HomeMusicPause && notification==BN_CLICKED) {
+            if (!settings.feature("home_music")) {
+                status=L"Turn on Home music in Settings first.";
+            } else {
+                homeMusicPaused=!homeMusicPaused;
+                syncHomeMusic();
+                status=homeMusicPaused ? L"Home music paused." : L"Home music resumed.";
+            }
+            pageDirty=true;
+            InvalidateRect(hwnd,nullptr,FALSE);
+            return;
+        }
         if (id==HomeMusicNext && notification==BN_CLICKED) {
             if (settings.feature("home_music")!=3) {
                 status=L"Set Home music to Game soundtrack to skip tracks.";
             } else {
+                homeMusicPaused=false;
                 homeMusic.stop();
                 homeMusicAttempt.reset();
                 ++soundtrackTurn;
@@ -23483,6 +23506,21 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
                 self->nextHomeBatteryCheck={};
                 if (self->page==wavePage && self->settings.feature("info_bar")==0) InvalidateRect(hwnd,nullptr,FALSE);
                 return TRUE;
+            }
+            break;
+        case WM_APPCOMMAND:
+            switch (GET_APPCOMMAND_LPARAM(lp)) {
+            case APPCOMMAND_MEDIA_NEXTTRACK:
+                self->command(HomeMusicNext,BN_CLICKED);
+                return TRUE;
+            case APPCOMMAND_MEDIA_PLAY_PAUSE:
+                self->command(HomeMusicPause,BN_CLICKED);
+                return TRUE;
+            case APPCOMMAND_MEDIA_PAUSE: case APPCOMMAND_MEDIA_PLAY:
+                if (self->homeMusicPaused!=(GET_APPCOMMAND_LPARAM(lp)==APPCOMMAND_MEDIA_PAUSE)) self->command(HomeMusicPause,BN_CLICKED);
+                return TRUE;
+            default:
+                break;
             }
             break;
         case WM_ACTIVATEAPP:
