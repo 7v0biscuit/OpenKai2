@@ -93,8 +93,9 @@ anti-aliasing, texture filtering, upscaling, internal resolution, image
 effect, brightness, game audio and volume, controller bindings, Discord
 activity, PS2 load times, high frame rate and the FPS counter (F7 hides it). The keyboard direction keys also steer the left
 stick, so Goku can fly across the Dragon Universe map without a controller.
-HD texture packs are made for Budokai 2 and stay off. The Budokai 2 mod
-tools and speedrun splits are not available in Budokai 2.5.
+HD textures work in the fights and menus too, and F4 compares them with the
+originals. Budokai 3 (original) keeps the game's own textures. The Budokai 2
+mod tools and speedrun splits are not available in Budokai 2.5.
 **Randomizer: On** in Settings gives you a random character for every
 Dragon Universe and World Tournament fight in Budokai 2.5 and Budokai 3
 (original), with that character's model and default skills. It picks from the

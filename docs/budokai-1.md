@@ -42,8 +42,9 @@ affected, and the randomizer is off in RetroAchievements hardcore mode. A messag
 names your character when the fight starts. **Budokai 1 HUD: Inside the
 screen** in Settings moves the capsule rings and their labels in from the
 bottom corners, where the original layout cuts them off at the screen edge, in
-Budokai 1 and 1.5 at either aspect ratio. The Budokai 2 mod tools, HD
-texture packs and speedrun splits are Budokai 2 features.
+Budokai 1 and 1.5 at either aspect ratio. HD textures work as in Budokai 2,
+including F4 to compare them with the originals. The Budokai 2 mod tools and
+speedrun splits are Budokai 2 features.
 
 The startup log is `logs/budokai1.log` beside the Budokai 2 `startup.log`.
 The disc is verified against the Budokai USA executable (`SLUS_205.91`,

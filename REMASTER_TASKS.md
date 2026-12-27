@@ -33,7 +33,7 @@ Other regions and the Budokai 3 Greatest Hits revision are not supported.
 |---|---|---|
 | EE game code | Static recompilation by PS2Recomp, with delay-slot repairs from the executable | VERIFIED: all three titles boot and play |
 | IOP modules | Compiled from the disc at build time; unknown code runs on the IOP interpreter | VERIFIED: machine state matched the interpreter frame for frame (600 frames Budokai 2, 78 frames Budokai 3) |
-| VU1 microprograms | Compiled from the disc to one C++ function per program; unknown programs run on PCSX2 microVU | PARTIAL: of 16,573 recorded runs, 16,572 ran compiled; 16,569 match the interpreter exactly and three differ only in the sticky divide-by-zero bit, as microVU does. A few programs are not compiled because of a branch or end bit in a delay slot, and run on microVU |
+| VU1 microprograms | Compiled from the disc to one C++ function per program; unknown programs run on PCSX2 microVU | VERIFIED: every upload on the three discs that decodes as code is compiled (Budokai 1: 99, Budokai 2: 72, Budokai 3: 89); the remaining uploads contain invalid encodings or zeros and are data. Of 16,573 recorded runs, 16,572 ran compiled and 16,569 match the interpreter exactly; three differ only in the sticky divide-by-zero bit, as microVU does. The other run resumed mid-program after its cycle budget ran out and continued on microVU |
 | VU0 | Existing runtime; no micro-mode programs reached | VERIFIED for the code the games run |
 | GS | Direct3D 12, Vulkan and CPU renderers | PARTIAL: CPU renderer and the Linux GPU test suite run here; Direct3D 12 ran under Wine through vkd3d-proton; no Windows GPU run in this environment |
 | SPU2 | PCSX2 SPU2 core, 48 kHz, host resampler | PARTIAL: see audio |
@@ -89,7 +89,7 @@ tick and protocol.
 | Item | Status | Evidence / next action |
 |---|---|---|
 | Texture decoding, CLUT, alpha | VERIFIED for Budokai 2 GS tests | GPU and CPU renderers compare video memory across drawing, transfers and palettes |
-| HD texture replacement with fallback | PARTIAL | Budokai 2 only; Budokai 1, 2.5 and 3 not yet hooked up |
+| HD texture replacement with fallback | IMPLEMENTED_UNVERIFIED | Budokai 1, 1.5, 2, 2.5 and 3. Dump and upscale modes and the F4 toggle ran in Budokai 1 and 3 on Vulkan (lavapipe); no hand-made pack tested outside Budokai 2 |
 | Asset IDs and manifest | IMPLEMENTED_UNVERIFIED for Budokai 2 | Texture-pack format in [graphics](docs/graphics.md#making-a-texture-pack) |
 
 ### 07 Rendering

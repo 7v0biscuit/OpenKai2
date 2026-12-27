@@ -16,6 +16,7 @@
 #include "launcher/settings.h"
 #include "render/gpu_backend.h"
 #include "render/async_backend.h"
+#include "render/hd_textures.h"
 #include "ps2_runtime.h"
 #include "runtime/ee_scheduler.h"
 #include "frame_presenter.h"
@@ -149,8 +150,18 @@ void drawStates() {
         cpuDifficulty(cpuLevel);
         toast(std::string("CPU difficulty: ") + cpu::level_name(cpuLevel));
     }
-    if (stateFile.empty()) return;
-    if (!machine_state_pending()) {
+    if (IsKeyPressed(KEY_F4)) {
+        auto &textures = hd::library();
+        if (!textures.replacing())
+            toast("HD textures are off. Choose them in Settings, with internal resolution 2x or higher");
+        else {
+            hd::set_shown(!hd::shown());
+            const auto counts = textures.counts();
+            toast(hd::shown() ? "HD textures on: " + std::to_string(counts.packed) + " from packs, " + std::to_string(counts.upscaled) + " upscaled"
+                              : std::string("HD textures off (original textures). F4 turns them back on"));
+        }
+    }
+    if (!stateFile.empty() && !machine_state_pending()) {
         if (IsKeyPressed(KEY_F5)) saveState();
         else if (IsKeyPressed(KEY_F9)) loadState();
     }
@@ -377,6 +388,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             preferences.ps2LoadTimes = true;
             preferences.internalScale = 1u;
             preferences.textureFilter = 0u;
+            preferences.hdTextures = 0u;
         }
         set_host_audio_options({preferences.audio, preferences.volume});
         input::set_active(preferences.controls);
@@ -390,7 +402,9 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         display.internalScale = preferences.internalScale; display.automaticScale = display.internalScale == 0u;
         display.effect = std::min(preferences.imageEffect, 6u); display.color = std::min(preferences.colorCorrection, 5u); display.hud = std::min(preferences.hudLayout, 1u); display.brightness = std::min(preferences.brightness, 3u);
         if (display.internalScale == 0u)
-            display.internalScale = automatic_internal_scale(preferences.height, false);
+            display.internalScale = automatic_internal_scale(preferences.height, preferences.hdTextures != 0u);
+        display.hdTextures = display.internalScale > 1u ? preferences.hdTextures : 0u;
+        display.textureFolder = launcher::textures_directory();
         display.borderless = preferences.windowMode != 0; display.vsync = preferences.vsync;
         set_graphics_settings(display);
         set_renderer_preference(renderer);

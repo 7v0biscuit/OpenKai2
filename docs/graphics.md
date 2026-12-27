@@ -75,7 +75,9 @@ resolution (`frames_scaled`) and frames that fell back to native
 
 Needs an internal resolution of 2x or higher. Choosing an HD texture mode while
 internal resolution is Native sets it to 2x; choosing Native turns HD textures
-off.
+off. HD textures work in Budokai 1, 1.5, 2, 2.5 and 3; Budokai 3 (original)
+keeps the game's own textures. Each game's textures have their own hashes, so
+packs for different games can share the textures folder.
 
 Textures are recognised by a hash of their memory pages, so a texture the game
 uploads again unchanged is matched without reading it again. At most 262,144
