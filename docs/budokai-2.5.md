@@ -26,8 +26,8 @@ Budokai 2.
 | Ki charge | Hold L2 while standing | Charges ki with Budokai 2's power-up stance until you let go or the gauge is full. |
 | Dragon Dash | Hold R2 | Dashes at the opponent until you are close, using a little ki as you go. R2 no longer works as its Budokai 2 shortcut; press its two buttons together instead. |
 | Hyper Mode | L1 with at least 3 ki bars, while not attacking or being hit | Ki drains one bar every two seconds; your attacks deal 25% more damage and you take 20% less. Hyper Mode ends when ki runs out. **HYPER MODE** shows under your gauge while it lasts. |
-| Teleport counter | Guard (✕) just as a hit lands | Costs one ki bar (half a bar in Hyper Mode). The hit is cancelled and you reappear at an angle beside the attacker. |
-| Dragon Rush | L1 in Hyper Mode, close to the opponent, while not attacking or being hit | Up to three exchanges: the attacker picks Square, Triangle or Circle and the defender guesses. Each exchange plays a Budokai 2 strike; the defender blocks it on a right guess, which ends the rush. Wrong guesses cost the defender 150, 200, then 300 health, and no other damage lands during the rush. Hyper Mode ends with the rush. |
+| Teleport counter | Guard (✕) just as a hit lands, while not knocked down | Costs one ki bar (half a bar in Hyper Mode). The hit is cancelled and you reappear at an angle beside the attacker. |
+| Dragon Rush | L1 in Hyper Mode, close to an opponent who is not knocked down, while not attacking or being hit | Up to three exchanges: the attacker picks Square, Triangle or Circle and the defender guesses. Each exchange plays a Budokai 2 strike; the defender blocks it on a right guess, which ends the rush. Wrong guesses cost the defender 150, 200, then 300 health, and no other damage lands during the rush. Hyper Mode ends with the rush. |
 
 Computer opponents charge ki at range, enter Hyper Mode with four ki bars,
 Dragon Dash in close while in Hyper Mode, sometimes teleport-counter and
@@ -41,8 +41,8 @@ Budokai 3 on its own has moved to [Budokai 3](budokai-3.md).
 
 ## Status
 
-Budokai 2.5 is in development. Ki charge, Dragon Dash, Hyper Mode, Dragon
-Rush, computer ki charging and computer teleport counters have been tested in
-Dueling and Practice, and save states keep the mechanics. Your own teleport
-counters, computer Dragon Rushes and Dragon World battles are still being
-tested.
+Budokai 2.5 is in development. Every mechanic has been tested for both you
+and the computer in Dueling, Practice and a Dragon World battle (Goku against
+Raditz), and save states keep the mechanics. The **HYPER MODE** label stays on
+screen during Budokai 2's wall-crash scenes, which hide the rest of the HUD.
+Longer story playthroughs are still being tested.

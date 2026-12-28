@@ -77,8 +77,8 @@ Choose **Play Budokai 2.5** with your Budokai 2 USA disc. It plays Budokai 2 in 
 
 | Issue | Current status |
 | --- | --- |
-| Progress | Ki charge, Dragon Dash, Hyper Mode, Dragon Rush and computer teleport counters have been tested in Dueling and Practice. Your own teleport counters, computer Dragon Rushes and Dragon World battles are still being tested. |
-| Hyper Mode | Budokai 2 has no aura to reuse, so Hyper Mode shows a **HYPER MODE** label under the fighter's gauge instead. |
+| Progress | Every mechanic has been tested for both sides in Dueling, Practice and a Dragon World battle. Longer story playthroughs are still being tested. |
+| Hyper Mode | Budokai 2 has no aura to reuse, so Hyper Mode shows a **HYPER MODE** label under the fighter's gauge instead. The label stays on screen during wall-crash scenes. |
 | R2 | R2 is the Dragon Dash button, so its Budokai 2 shortcut is gone; press its two buttons together instead. |
 
 See [Budokai 2.5 gameplay](budokai-2.5.md).

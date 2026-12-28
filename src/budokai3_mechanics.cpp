@@ -23,12 +23,13 @@ struct Layout {
     int8_t strike = 0, follow_up = 0, special = 0;
     bool ends_dash = false;
     uint32_t incoming_hit = 0;
+    int8_t down_first = 0, down_last = -1;
 };
 constexpr uint8_t phase_fighting = 2u;
 constexpr Layout budokai1_layout{"budokai1.5", 0x10afd8u, 0x19e510u, 0x1acda0u, 0x1a7520u, 0x1d0560u, 0x1621b0u, 0u,
                                  0x35e154u, 0x230u, 0x6600u, 0xd03cu, 0x0u, 0x648cu, 0x4f50u, 0x4f54u, 0x4f58u, 0x4f5cu, 0x65bfu, 13, 14, 22, false};
 constexpr Layout budokai2_layout{"budokai2.5", 0x115400u, 0x1f2060u, 0x1f0ed0u, 0x1d7db0u, 0x1d1db0u, 0u, 0x1e1020u,
-                                 0x3a4cb4u, 0x210u, 0x9f50u, 0x14304u, 0x40u, 0u, 0x9c94u, 0x9c98u, 0x9c9cu, 0x9ca0u, 0xa04u, 13, 13, 13, true, 0x9d70u};
+                                 0x3a4cb4u, 0x210u, 0x9f50u, 0x14304u, 0x40u, 0u, 0x9c94u, 0x9c98u, 0x9c9cu, 0x9ca0u, 0xa04u, 13, 13, 13, true, 0x9d70u, 17, 21};
 Layout layout;
 constexpr uint16_t button_square = 0x8000u, button_triangle = 0x1000u, button_circle = 0x2000u, button_l2 = 0x0100u, button_r2 = 0x0200u, button_l1 = 0x0400u, button_guard = 0x4000u;
 constexpr float ki_bar = 100.0f, hyper_entry = 3.0f * ki_bar, hyper_drain = ki_bar / 120.0f;
@@ -319,10 +320,16 @@ void teleportAside(uint8_t *memory, uint32_t defender, uint32_t attacker) {
     writeFloat(memory, defender + layout.root + 8u, chosen[1]);
 }
 
+bool down(const uint8_t *memory, uint32_t player) {
+    const int8_t state = int8_t(memory[player + layout.action]);
+    return state >= layout.down_first && state <= layout.down_last;
+}
+
 bool counter(uint8_t *memory, int index, uint32_t player) {
     Fighter &fighter = fighters[index];
     const float energy = readFloat(memory, player + layout.ki);
     const float cost = fighter.hyper ? hyper_teleport_cost : teleport_cost;
+    if (down(memory, player)) return false;
     if (fighter.guardAge >= counter_window || energy < cost) return false;
     if (const uint32_t work = battle(memory)) teleportAside(memory, player, work + layout.first_player + (index ? 0u : layout.player_stride));
     writeFloat(memory, player + layout.ki, energy - cost);
@@ -370,8 +377,9 @@ void updateFighter(uint8_t *memory, int index, uint32_t player) {
     }
     const int8_t state = int8_t(memory[player + layout.action]);
     const bool ready = state == action_idle || state == action_guard || state == action_charge || state == action_dash;
+    const uint32_t defender = playerAddress(memory, index ^ 1);
     if (ready && fighter.hyper && pressed & button_l1 && distanceToOpponent(memory, index, player) < rush_range &&
-        fighting(memory, playerAddress(memory, index ^ 1))) {
+        fighting(memory, defender) && !down(memory, defender)) {
         startRush(memory, index);
         return;
     }
