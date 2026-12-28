@@ -1381,6 +1381,18 @@ int main(int argc,char** argv) {
                     require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==1,"Finder did not offer the next soundtrack track action");
                     SetWindowTextW(GetDlgItem(w,finderSearch),L"resume home music");
                     require(SendMessageW(GetDlgItem(w,finderList),LB_GETCOUNT,0,0)==1,"Finder did not offer the pause or resume home music action");
+                    const auto firstFinderRow=[&] {
+                        wchar_t row[256]{};
+                        if (SendMessageW(GetDlgItem(w,finderList),LB_GETTEXTLEN,0,0)>=LRESULT(std::size(row))) return std::wstring();
+                        SendMessageW(GetDlgItem(w,finderList),LB_GETTEXT,0,LPARAM(row));
+                        return std::wstring(row);
+                    };
+                    for (const auto &[query,expected]:std::initializer_list<std::pair<const wchar_t*,const wchar_t*>>{
+                             {L"online lobby",L"Online"},{L"speedrun mode",L"Speedrun"},{L"mod manager",L"Mods"},
+                             {L"profile",L"Customize profile"},{L"system update",L"Updates"},{L"release notes",L"Release notes"},{L"load state",L"Load state"}}) {
+                        SetWindowTextW(GetDlgItem(w,finderSearch),query);
+                        require(firstFinderRow()==expected,"Finder did not rank a Home item first for its Home name");
+                    }
                     PostMessageW(GetDlgItem(w,finderSearch),WM_KEYDOWN,VK_ESCAPE,1);
                     wait_until([&]{return !IsWindowVisible(GetDlgItem(w,finderSearch));},"Escape did not close the Wave finder");
                     command(1560); // The new page actions view must respect the same role checks.

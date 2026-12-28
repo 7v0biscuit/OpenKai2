@@ -1460,7 +1460,7 @@ void Guide::paint_empty_roster(HDC dc,const RECT& area) {
         L"Players appear here once you're online. Go online from the Online tab.";
     const int textTop=cy+int(r)+p(16);
     label(dc,title,{area.left+p(10),textTop,area.right-p(10),textTop+p(22)},labelFont_,ink,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
-    label(dc,line,{area.left+p(10),textTop+p(22),area.right-p(10),textTop+p(62)},font_,RGB(176,196,228),DT_CENTER|DT_WORDBREAK);
+    label(dc,line,{area.left+p(10),textTop+p(22),area.right-p(10),std::max(textTop+p(62),std::min(textTop+p(104),int(area.bottom)-p(8)))},font_,RGB(176,196,228),DT_CENTER|DT_WORDBREAK);
 }
 
 LRESULT CALLBACK Guide::key_procedure(HWND handle, UINT message, WPARAM wp, LPARAM lp) {

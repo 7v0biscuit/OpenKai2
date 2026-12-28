@@ -1702,6 +1702,7 @@ struct Window {
         std::vector<Action> result{
         {Play, L"Play last selected game", L"start offline launch"},
         {ContinueGame, L"Continue last game", L"resume continue last played save state"},
+        {LoadState, L"Load state", L"continue resume last save state f9"},
         {PlayBudokai1,L"Play Budokai 1",L"launch original first game"},
         {PlayBudokai15,L"Play Budokai 1.5",L"launch first game with budokai 3 battles"},
         {PlayBudokai2,L"Play Budokai 2",L"launch dragon world original"},
@@ -1744,6 +1745,7 @@ struct Window {
         {ArrangeTabs, L"Arrange tabs", L"dock navigation order hide"},
         {UpdatesTab, L"Updates", L"release patch notes download"},
         {CheckUpdates,L"Check for updates",L"download release version check"},
+        {ReleaseNotes,L"Release notes",L"patch changelog what's new version browser"},
         {ReleasePage,L"Open release page",L"download release notes github"},
         {OpenDeveloperStudio,L"Developer Studio",L"developer tools frame timing layout guides notification test exclusive looks"},
         {DevRenderReport,L"Copy developer render report",L"developer diagnostics monitor refresh frame animation"},
@@ -1869,6 +1871,10 @@ struct Window {
     void populateGlobalActions(HWND list,const std::wstring& query) {
         std::vector<std::pair<int,size_t>> ranked;
         const auto flair=heldTag();
+        std::unordered_map<int,std::vector<std::wstring>> homeNames;
+        if (!query.empty())
+            for (const auto &category:waveCategoryList())
+                for (const auto &item:category.items) homeNames[item.action].push_back(searchText(item.title));
         for (size_t i=0;i<actions.size();++i) {
             const int action=actions[i].id;
             if (action==OpenModeration && !holdsModeration()) continue;
@@ -1877,7 +1883,13 @@ struct Window {
             if (action==CopyCreatorCard && !flair) continue;
             if (action==Backup && !disc) continue;
             const auto title=searchText(actions[i].name);
-            const auto haystack=title+L" "+actions[i].keywords;
+            auto haystack=title+L" "+actions[i].keywords;
+            bool homeTitle=false;
+            if (const auto named=homeNames.find(action);named!=homeNames.end() && !actions[i].settingsPage)
+                for (const auto &name:named->second) {
+                    haystack+=L" "+name;
+                    homeTitle=homeTitle || name==query;
+                }
             if (!matchesSearch(haystack,query)) continue;
             const auto recent=std::find(recentActions.begin(),recentActions.end(),i);
             const auto pinned=std::find(settings.launcherPins.begin(),settings.launcherPins.end(),unsigned(action));
@@ -1885,7 +1897,7 @@ struct Window {
                 continue;
             const int priority=query.empty() ? (pinned==settings.launcherPins.end()
                 ? int(recent-recentActions.begin()) : int(pinned-settings.launcherPins.end())) :
-                title==query ? 0 : title.find(query)==0 ? 1 : matchesSearch(title,query) ? 2 : 3;
+                title==query || homeTitle ? 0 : title.find(query)==0 ? 1 : matchesSearch(title,query) ? 2 : 3;
             ranked.emplace_back(priority,i);
         }
         if (!query.empty()) {
@@ -13130,8 +13142,8 @@ struct Window {
             text(dc, L"With automatic updates on, the launcher looks for a new version between game sessions. A found update downloads, "
                      L"is checked against its published SHA-256, and installs after the game closes; your settings, saves and mods are kept.",
                  contentLeft + 24, 538, content - 48, 46, fonts.caption, muted, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
-            text(dc, L"Reporting a problem? Attach startup.log or launcher.log from the logs folder.", contentLeft + 210, 598,
-                 content - 234, 18, fonts.caption, muted, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            text(dc, L"Reporting a problem? Attach startup.log or launcher.log from the logs folder.", contentLeft + 390, 598,
+                 content - 414, 18, fonts.caption, muted, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
             return;
         }
         panelBox(dc, contentLeft, 224, right, 372);
@@ -13148,8 +13160,8 @@ struct Window {
                  L"is checked against its published SHA-256, and installs after the game closes; your settings, saves and mods are kept. "
                  L"If GitHub is busy, the launcher tries again a few times.",
              contentLeft + 20, 418, content - 40, 46, fonts.caption, muted, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
-        text(dc, L"Reporting a problem? Attach startup.log or launcher.log from the logs folder.", contentLeft + 200, 478,
-             content - 220, 18, fonts.caption, muted, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        text(dc, L"Reporting a problem? Attach startup.log or launcher.log from the logs folder.", contentLeft + 386, 478,
+             content - 406, 18, fonts.caption, muted, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
     void refreshColors() {
         const auto list = controls[ColorList];
