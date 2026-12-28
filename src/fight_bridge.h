@@ -21,7 +21,7 @@ inline constexpr uint32_t battle_pointer = 0x3a4cb4u, battle_over = 0x3a4d60u;
 inline constexpr uint32_t fighter_base = 0x210u, fighter_health = 0x9ea4u, fighter_stride = 0x9f50u, battle_state = 0x14304u;
 inline constexpr uint8_t battle_fighting = 2u, battle_knockout = 4u;
 inline constexpr int strike_damage = 100, strike_retry_frames = 30, release_frames = 1200;
-inline constexpr unsigned start_retries = 2;
+inline constexpr unsigned start_retries = 2, lost_restarts = 2;
 inline constexpr uint32_t task_first = 0x3b5358u, task_end = 0x3b53b0u, task_next = 40u;
 
 struct Engine {
@@ -41,7 +41,7 @@ struct Health {
 std::array<float, 2> settled_health(const fight_link::Outcome &outcome, const std::array<Health, 2> &budokai2);
 std::array<bool, 2> losers(const fight_link::Outcome &outcome);
 
-enum class Phase { idle, sent, frozen, settling };
+enum class Phase { idle, sent, frozen, settling, orphaned };
 
 class Bridge {
   public:
@@ -67,6 +67,8 @@ class Bridge {
     void restart();
     void reap(long long process);
     void fallBack(const char *reason);
+    void lost();
+    void watchRematch(uint8_t *memory, size_t bytes);
     fight_link::Channel channel_;
     std::thread linker_;
     std::mutex pendingMutex_;
@@ -78,7 +80,7 @@ class Bridge {
     long long process_ = 0, retired_ = 0;
     Engine engine_config_;
     bool linked_ = false, started_ = false;
-    unsigned retries_ = 0;
+    unsigned retries_ = 0, losses_ = 0;
     Phase phase_ = Phase::idle;
     uint32_t next_ = 1;
     uint32_t waiting_ = 0;

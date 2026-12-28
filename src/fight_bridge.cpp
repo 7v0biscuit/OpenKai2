@@ -211,6 +211,21 @@ void Bridge::fallBack(const char *reason) {
     hidden_ = false;
 }
 
+void Bridge::lost() {
+    phase_ = Phase::orphaned;
+    outcome_.reset();
+    waiting_ = 0;
+    knocked_ = false;
+    hidden_ = false;
+    if (losses_++ >= lost_restarts) {
+        fallBack("the fight engine closed");
+        return;
+    }
+    std::cout << "[fight-bridge] the fight engine closed; Budokai 2 plays this fight and a new engine starts for the next one" << std::endl;
+    used_ = true;
+    restart();
+}
+
 void Bridge::receive() {
     while (auto line = channel_.take()) {
         if (*line == "ready") {
@@ -227,8 +242,8 @@ void Bridge::receive() {
 void Bridge::request(uint8_t *memory, size_t bytes, uint32_t request) {
     if (!started_ && !linked_) return;
     if (adopt() && !channel_.connected()) {
-        fallBack("the fight engine closed");
-        return;
+        lost();
+        if (!started_) return;
     }
     request &= 0x1ffffffu;
     if (size_t(request) + request_bytes > bytes || computer_only(memory + request)) return;
@@ -257,10 +272,13 @@ bool Bridge::send(uint8_t *memory, size_t bytes) {
 }
 
 bool Bridge::frame(uint8_t *memory, size_t bytes) {
-    if (!adopt()) return !(started_ && phase_ == Phase::sent && battleRunning(memory, bytes) && fighterHealth(memory, bytes));
+    if (!adopt()) {
+        if (phase_ == Phase::orphaned) watchRematch(memory, bytes);
+        return !(started_ && phase_ == Phase::sent && battleRunning(memory, bytes) && fighterHealth(memory, bytes));
+    }
     receive();
-    if (phase_ != Phase::idle && phase_ != Phase::settling && !channel_.connected()) {
-        fallBack("the fight engine closed");
+    if (phase_ != Phase::idle && phase_ != Phase::settling && phase_ != Phase::orphaned && !channel_.connected()) {
+        lost();
         return true;
     }
     switch (phase_) {
@@ -279,6 +297,9 @@ bool Bridge::frame(uint8_t *memory, size_t bytes) {
         [[fallthrough]];
     case Phase::settling:
         settle(memory, bytes);
+        return true;
+    case Phase::orphaned:
+        watchRematch(memory, bytes);
         return true;
     }
     return true;
@@ -345,6 +366,28 @@ void Bridge::settle(uint8_t *memory, size_t bytes) {
     strikeWait_ = strike_retry_frames;
     for (unsigned side = 0; side < 2u; ++side)
         if (beaten[side]) strikes_.push_back(work + fighter_base + side * fighter_stride);
+}
+
+void Bridge::watchRematch(uint8_t *memory, size_t bytes) {
+    if (!battleRunning(memory, bytes)) {
+        phase_ = Phase::idle;
+        knocked_ = false;
+        return;
+    }
+    const uint32_t work = battleWork(memory, bytes);
+    const auto health = fighterHealth(memory, bytes);
+    if (!work || !health) return;
+    const bool down = (*health)[0].health <= 0.0f || (*health)[1].health <= 0.0f;
+    if (!knocked_) {
+        knocked_ = down || read32(memory, bytes, battle_over) == 1u;
+        return;
+    }
+    if (!down && read32(memory, bytes, battle_over) != 1u && memory[work + battle_state] == battle_fighting) {
+        knocked_ = false;
+        waiting_ = 0;
+        phase_ = Phase::sent;
+        hidden_ = linked_;
+    }
 }
 
 std::vector<uint32_t> Bridge::take_strikes() {

@@ -71,8 +71,11 @@ new engine is usually ready well before the next fight; if not, Budokai 2
 waits for it. A fresh engine that closes before it is ready is started again,
 up to two more times.
 
-If the Budokai 3 engine cannot start or stops, Budokai 2 plays its own fights
-and `logs/startup.log` says why. The Budokai 3 main game logs to
+If the Budokai 3 engine closes during a fight, for example because its window
+was closed, Budokai 2 finishes that fight itself and starts a fresh engine for
+the next one, including a Battle Again rematch. This happens up to two times a
+session. If the Budokai 3 engine cannot start, or closes more often, Budokai 2
+plays its own fights and `logs/startup.log` says why. The Budokai 3 main game logs to
 `logs/budokai3.log` and the fight engine to `logs/budokai3-fights.log`.
 Budokai 3 fights are off in speedrun mode, online play and RetroAchievements
 hardcore mode, which always use Budokai 2 fights.
