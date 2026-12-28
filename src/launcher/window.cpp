@@ -24166,6 +24166,7 @@ int run_window(const LaunchDiscs &discs,unsigned guideProcess) {
             if (key == VK_LEFT || key == VK_UP) state.signInMove(-1);
             else if (key == VK_RIGHT || key == VK_DOWN || key == VK_TAB) state.signInMove(1);
             else if ((key == VK_RETURN || key == VK_SPACE) && !(message.lParam & (1l<<30))) state.signInAccept();
+            else if (key == VK_F11 && !(message.lParam & (1l<<30))) state.toggleFullscreen();
             continue;
         }
         if (state.signingIn && message.message == WM_SYSKEYDOWN && message.wParam != VK_F4) continue;
