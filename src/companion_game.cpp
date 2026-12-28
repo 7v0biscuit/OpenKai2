@@ -40,6 +40,7 @@
 #include <chrono>
 #include <deque>
 #include <vector>
+#include "instant_replay_banner.h"
 
 namespace openkai2 {
 namespace {
@@ -161,7 +162,15 @@ void drawStates() {
                               : std::string("HD textures off (original textures). F4 turns them back on"));
         }
     }
-    if (!stateFile.empty() && !machine_state_pending()) {
+    enable_instant_replay(!stateFile.empty());
+    if (IsKeyPressed(KEY_F3)) {
+        if (stateFile.empty()) toast("Instant replay is off in this mode");
+        else request_instant_replay([](std::string text) { toast(std::move(text)); });
+    }
+    draw_instant_replay_banner();
+    if (instant_replay_playing() && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
+        toast("Save states wait until the replay ends");
+    else if (!stateFile.empty() && !machine_state_pending()) {
         if (IsKeyPressed(KEY_F5)) saveState();
         else if (IsKeyPressed(KEY_F9)) loadState();
     }
@@ -254,7 +263,7 @@ struct GameTrophies {
         drawFpsCounter(runtime, nullptr);
         const auto tick = runtime.memory().gs().vsyncTick.load(std::memory_order_acquire);
         const double now = GetTime();
-        if (state.field != tick && !high_frame_rate_drawing()) {
+        if (state.field != tick && !high_frame_rate_drawing() && !instant_replay_playing()) {
             state.field = tick;
             const bool fighting=state.battle && state.battle(runtime.memory().getRDRAM());
             if (fighting && widescreen_hud_sprites()) note_widescreen_hud_scene();

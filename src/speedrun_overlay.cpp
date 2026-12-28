@@ -25,6 +25,7 @@
 #include <mutex>
 #include <thread>
 #include "ps2_runtime.h"
+#include "instant_replay_banner.h"
 #include <raylib.h>
 #include "rlgl.h"
 #include <algorithm>
@@ -314,7 +315,7 @@ struct Overlay {
         }
     }
     void achievements(PS2Runtime &runtime, double now, uint64_t fields) {
-        if (fields == achievement_fields)
+        if (fields == achievement_fields || openkai2::instant_replay_playing())
             return;
         achievement_fields = fields;
         const auto state = read_guest(runtime.memory().getRDRAM(), PS2_RAM_SIZE);
@@ -1090,7 +1091,21 @@ void draw(PS2Runtime &runtime, void *user) {
         overlay->update(runtime, now, fields);
     overlay->last_fields = fields;
     auto *session = openkai2::netplay::active();
-    if (session && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
+    openkai2::enable_instant_replay(!session && !overlay->speedrun && !overlay->options.ra_hardcore);
+    if (IsKeyPressed(KEY_F3)) {
+        if (session)
+            toast("Instant replay is off in online play");
+        else if (overlay->options.ra_hardcore)
+            toast("Instant replay is off in RetroAchievements hardcore mode");
+        else if (overlay->speedrun)
+            toast("Instant replay is off during speedruns");
+        else
+            openkai2::request_instant_replay([](std::string text) { toast(text); });
+    }
+    openkai2::draw_instant_replay_banner();
+    if (openkai2::instant_replay_playing() && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
+        toast("Save states wait until the replay ends");
+    else if (session && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
         toast("Save states are off in online play");
     else if (overlay->options.ra_hardcore && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
         toast("Save states are off in RetroAchievements hardcore mode");
@@ -1115,7 +1130,7 @@ void draw(PS2Runtime &runtime, void *user) {
         if (openkai2::cpu::cycle(level))
             toast(std::string("CPU difficulty: ") + openkai2::cpu::level_name(level));
     }
-    if (auto &random = openkai2::randomizer::active(); random.enabled()) {
+    if (auto &random = openkai2::randomizer::active(); random.enabled() && !openkai2::instant_replay_playing()) {
         random.observe(openkai2::randomizer::mode_from_tasks(runtime.memory().getRDRAM(), PS2_RAM_SIZE, random.mode()));
         static uint64_t announced = 0;
         if (random.changes() != announced) {

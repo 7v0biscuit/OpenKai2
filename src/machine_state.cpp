@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <cstring>
+#include <deque>
 #include <exception>
 #include <mutex>
 #include <optional>
@@ -452,6 +453,224 @@ void point(EeScheduler &scheduler) {
 }
 }
 
+namespace replay {
+constexpr uint64_t interval = 120, longest = 540, shortest = 120;
+constexpr size_t kept = 6;
+struct Mark {
+    uint64_t tick = 0;
+    size_t read = 0;
+};
+struct Read {
+    int port = 0;
+    LatchedPadState::Packet packet{};
+};
+std::atomic<bool> allowed{false}, playing{false}, requested{false};
+std::atomic<double> left{0.0};
+std::mutex mutex;
+std::function<void(std::string)> notice;
+std::unique_ptr<DeltaStates> states;
+std::deque<Mark> marks;
+std::deque<Read> reads;
+size_t readBase = 0, playAt = 0, playEnd = 0;
+uint64_t lastTick = ~0ull, endTick = 0, presentHash = 0, captures = 0;
+double captureMs = 0;
+bool installed = false, diverged = false;
+std::vector<uint8_t> present;
+
+void tell(std::string text) {
+    std::function<void(std::string)> told;
+    {
+        std::lock_guard lock(mutex);
+        told = notice;
+    }
+    if (told)
+        told(std::move(text));
+}
+
+bool pad(int port, LatchedPadState::Packet &packet) {
+    if (!playing.load(std::memory_order_acquire)) {
+        packet = consume_host_input(port);
+        std::lock_guard lock(mutex);
+        reads.push_back({port, packet});
+        return true;
+    }
+    std::lock_guard lock(mutex);
+    if (playAt < playEnd && playAt >= readBase && reads[playAt - readBase].port == port) {
+        packet = reads[playAt - readBase].packet;
+        ++playAt;
+    } else {
+        packet = LatchedPadState::neutral();
+        diverged = true;
+    }
+    return true;
+}
+
+void forget() {
+    std::lock_guard lock(mutex);
+    if (states)
+        states->clear();
+    marks.clear();
+    reads.clear();
+    readBase = playAt = playEnd = 0;
+    lastTick = ~0ull;
+}
+
+void uninstall() {
+    if (!installed)
+        return;
+    set_pad_source(nullptr);
+    installed = false;
+    forget();
+}
+
+uint64_t machine_hash();
+
+void finish(EeScheduler &scheduler, bool complete) {
+    const bool matched = complete && machine_hash() == presentHash;
+    bool restored = true;
+    try {
+        StateArchive loading(static_cast<const std::vector<uint8_t> &>(present));
+        serialize_machine(scheduler, loading);
+    } catch (const std::exception &error) {
+        restored = false;
+        std::cerr << "[replay] could not return to the game: " << error.what() << std::endl;
+    }
+    present.clear();
+    present.shrink_to_fit();
+    playing = false;
+    left = 0.0;
+    reset_host_input();
+    if (restored)
+        lastTick = ~0ull;
+    else
+        forget();
+    std::cout << "[replay] finished" << (complete ? (matched ? ", the replay matched the game" : ", the replay drifted from the game") : " early")
+              << (diverged ? ", inputs ran out" : "") << std::endl;
+    if (!restored)
+        tell("The replay could not return to the game. Load a save state or restart");
+}
+
+void start(EeScheduler &scheduler, uint64_t tick) {
+    const Mark *from = nullptr;
+    for (const auto &mark : marks)
+        if (tick >= mark.tick + shortest && tick <= mark.tick + longest) {
+            from = &mark;
+            break;
+        }
+    if (!from || !states) {
+        tell("Nothing to replay yet. Play for a few more seconds");
+        return;
+    }
+    const Mark chosen = *from;
+    const auto serialize = [&](StateArchive &archive) { serialize_machine(scheduler, archive); };
+    try {
+        present.clear();
+        StateArchive saving(present);
+        serialize_machine(scheduler, saving);
+    } catch (const std::exception &error) {
+        present.clear();
+        tell(std::string("Could not start the replay: ") + error.what());
+        return;
+    }
+    {
+        std::lock_guard lock(mutex);
+        playAt = chosen.read;
+        playEnd = readBase + reads.size();
+        diverged = false;
+    }
+    endTick = tick;
+    presentHash = machine_hash();
+    playing = true;
+    bool restored = false;
+    try {
+        restored = states->restore(chosen.tick, serialize);
+    } catch (const std::exception &error) {
+        std::cerr << "[replay] could not load the replay point: " << error.what() << std::endl;
+    }
+    if (!restored) {
+        finish(scheduler, false);
+        tell("Could not start the replay");
+        return;
+    }
+    {
+        std::lock_guard lock(mutex);
+        while (!marks.empty() && marks.back().tick > chosen.tick)
+            marks.pop_back();
+    }
+    lastTick = chosen.tick;
+    left = double(endTick - chosen.tick) / 60.0;
+    std::cout << "[replay] playing " << (endTick - chosen.tick) << " frames from tick " << chosen.tick << std::endl;
+}
+
+void point(EeScheduler &scheduler, bool savable) {
+    const bool usable = allowed.load() && !runahead::frames.load(std::memory_order_relaxed) && !netplay::active() &&
+                        !probe::enabled && !probe::rollbackEnabled;
+    if (!usable) {
+        if (playing.load() && savable)
+            finish(scheduler, false);
+        if (!playing.load())
+            uninstall();
+        if (requested.exchange(false))
+            tell(runahead::frames.load() ? "Instant replay is off while run-ahead is on"
+                                         : "Instant replay is not available here");
+        return;
+    }
+    if (!savable)
+        return;
+    if (!installed) {
+        forget();
+        set_pad_source(&pad);
+        installed = true;
+    }
+    const uint64_t tick = scheduler.currentVSyncTick();
+    if (playing.load()) {
+        if (requested.exchange(false))
+            finish(scheduler, false);
+        else if (tick >= endTick)
+            finish(scheduler, tick == endTick);
+        else
+            left = double(endTick - tick) / 60.0;
+        return;
+    }
+    if (requested.exchange(false)) {
+        start(scheduler, tick);
+        return;
+    }
+    if (tick == lastTick)
+        return;
+    if (lastTick != ~0ull && tick < lastTick)
+        forget();
+    lastTick = tick;
+    if (!marks.empty() && tick < marks.back().tick + interval)
+        return;
+    if (!states) {
+        states = std::make_unique<DeltaStates>(kept, std::clamp(std::thread::hardware_concurrency(), 2u, 4u) - 1u);
+        states->pictureless(true);
+    }
+    try {
+        const auto began = std::chrono::steady_clock::now();
+        states->capture(tick, [&](StateArchive &archive) { serialize_machine(scheduler, archive); });
+        const double spent = probe::milliseconds(began);
+        captureMs += spent;
+        if (++captures <= 3 || captures % 150 == 0)
+            std::cout << "[replay] kept replay point " << captures << " in " << spent << " ms, average "
+                      << captureMs / double(captures) << " ms" << std::endl;
+    } catch (const std::exception &error) {
+        std::cerr << "[replay] could not keep a replay point: " << error.what() << std::endl;
+        forget();
+        return;
+    }
+    std::lock_guard lock(mutex);
+    marks.push_back({tick, readBase + reads.size()});
+    while (marks.size() > kept)
+        marks.pop_front();
+    while (readBase < marks.front().read && !reads.empty()) {
+        reads.pop_front();
+        ++readBase;
+    }
+}
+}
+
 void configure_run_ahead(unsigned frames) {
     runahead::frames = std::min(frames, 3u);
     if (!frames)
@@ -517,10 +736,14 @@ void machine_state_point(EeScheduler &scheduler) {
     const bool pendingRequest = hasPending.load(std::memory_order_acquire);
     auto *session = netplay::active();
     const bool runAhead = runahead::frames.load(std::memory_order_relaxed) && !session && !probe::enabled && !probe::rollbackEnabled;
-    if (!probe::enabled && !probe::rollbackEnabled && !pendingRequest && !session && !runAhead && !runahead::active)
+    if (!probe::enabled && !probe::rollbackEnabled && !pendingRequest && !session && !runAhead && !runahead::active &&
+        !replay::allowed.load() && !replay::installed)
         return;
     std::string reason;
     const bool savable = scheduler.stateSavable(&reason);
+    replay::point(scheduler, savable);
+    if (replay::playing.load())
+        return;
     if (runahead::active && (!runAhead || pendingRequest || !savable))
         runahead::leave();
     if (runAhead && savable && !pendingRequest)
@@ -585,6 +808,7 @@ void machine_state_point(EeScheduler &scheduler) {
             if (!loading.finished())
                 throw std::runtime_error("Save state has extra data");
             result.ok = true;
+            replay::forget();
         } catch (const std::exception &error) {
             result.message = error.what();
             if (!backup.empty()) {
@@ -649,6 +873,18 @@ bool unwrap_machine_state(const std::vector<uint8_t> &file, std::vector<uint8_t>
     }
     return true;
 }
+
+void enable_instant_replay(bool enabled) { replay::allowed = enabled; }
+uint64_t replay::machine_hash() { return machine_memory_hash(); }
+void request_instant_replay(std::function<void(std::string)> notice) {
+    {
+        std::lock_guard lock(replay::mutex);
+        replay::notice = std::move(notice);
+    }
+    replay::requested = true;
+}
+bool instant_replay_playing() { return replay::playing.load(std::memory_order_relaxed); }
+double instant_replay_seconds_left() { return replay::left.load(std::memory_order_relaxed); }
 
 std::filesystem::path machine_state_file(unsigned slot) {
     return data_directory() / "states" / ("slot" + std::to_string(slot) + ".okstate");

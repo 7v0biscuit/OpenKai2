@@ -109,6 +109,7 @@ Change any of them on the **Controls** page: each PS2 button has a key, a second
 
 | In game | What it does |
 | --- | --- |
+| **F3** | Instant replay of the last few seconds; press again to return early |
 | **F5** / **F9** | Save and load a state (regular offline play) |
 | **F6** | Cycle CPU difficulty for this session |
 | **Ctrl+Shift+G** | Friend requests, conversations and trophies over the game |
@@ -180,6 +181,7 @@ The first thing you'll see is **Original Wave**, an animated XMB-style home scre
 
 - **Memory cards and backups.** The **Saves** page imports supported memory-card saves and makes ZIP backups. Your card files live in the disc cache. [Memory-card backups](docs/windows.md#save-import-and-backups)
 - **Save states.** **F5** saves and **F9** loads the whole console state in regular offline play. Budokai 1, 1.5 and 2.5 have their own slot; Budokai 3 (original) has none. A state needs the same build and disc it was made with. [Save states](docs/save-states.md)
+- **Instant replay.** **F3** replays the last 7 to 9 seconds of play, then returns you to the moment you pressed it, in Budokai 1, 1.5, 2 and 2.5. [Instant replay](docs/save-states.md#instant-replay)
 - **Speedrun mode.** Category profiles based on the speedrun.com rules for Budokai 2, with automatic Dragon World and World Tournament timing, splits, an on-screen overlay, LiveSplit support, optional permadeath and a checksummed run log. Each Z difficulty is its own local category, mods aren't loaded, and load times always follow the PS2. Check the category rules before submitting a run. [Speedrun guide](docs/speedrun.md)
 - **Achievements.** 46 Budokai 2 goals and 15 trophies each for Budokai 1, 1.5, 2.5 and 3, plus weekly challenges and monthly challenges that rotate each month. Select a title to see its local trophies and linked RetroAchievements progress. [Achievements guide](docs/achievements.md)
 

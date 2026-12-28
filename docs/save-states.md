@@ -31,3 +31,26 @@ Save states are not available while a movie plays. While the game is reading
 or writing the memory card, a state waits until it has finished.
 
 Save states are off in speedrun mode.
+
+## Instant replay
+
+Press **F3** to watch the last 7 to 9 seconds of play again. A **REPLAY** label
+counts down in the top-left corner. When the replay ends, the game goes back to
+the exact moment you pressed F3 and carries on. Press F3 during a replay to
+return straight away, or press it again after a replay to watch the same moment
+once more.
+
+Instant replay works in Budokai 1, 1.5, 2 and 2.5, wherever save states work.
+Budokai 3 (original) has no save states, so it has no instant replay either.
+It keeps a snapshot of the game every 2 seconds and the controller input in
+between, then plays that input back from a snapshot, so the replay shows
+exactly what happened, with sound. Trophies, achievements and the randomizer
+ignore the replayed seconds, so a knockout in a replay never counts twice.
+
+There is nothing to replay for the first 2 seconds after the game starts or a
+state is loaded. Save states wait until a replay ends. Instant replay is off in
+online play, speedrun mode and RetroAchievements hardcore mode, and while
+run-ahead is on.
+
+The log records each replay with `[replay]` lines, including whether the end of
+the replay matched the game exactly.
