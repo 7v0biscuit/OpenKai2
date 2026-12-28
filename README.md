@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.1"><img src="https://img.shields.io/badge/Download%20v0.9.8.1%20for%20Windows-e2601c?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download v0.9.8.1 for Windows"></a>
+  <a href="https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.2"><img src="https://img.shields.io/badge/Download%20v0.9.8.2%20for%20Windows-e2601c?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download v0.9.8.2 for Windows"></a>
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@
 </p>
 
 > [!NOTE]
-> **Latest: [v0.9.8.1](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.1), a Windows development prerelease.** The Budokai 1 battle camera keeps both fighters in view again, quick repeated button presses are no longer lost, and Budokai 2.5 now runs Budokai 3 as the main game with Budokai 2's Dragon World as its story. Dragon Rush works in Budokai 2.5 fights, and a game no longer keeps running in the background after its window closes or it crashes while closing. [Full notes](docs/release-notes/0.9.8.1.md)
+> **Latest: [v0.9.8.2](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.2), a Windows development prerelease.** HD textures now work in every game, the fight HUD keeps its shape at 16:9 in all three games, and Budokai 3 and the Budokai 2.5 fights widen the 3D view at 16:9. Each game's 3D geometry programs are compiled ahead of time from your disc. Budokai 1.5 computer opponents use Hyper Mode and Dragon Rush, Dragon World fights use your Budokai 3 custom skill trays, and the launcher can play your discs' soundtracks as home music. [Full notes](docs/release-notes/0.9.8.2.md)
 
 ## Start playing
 
@@ -46,7 +46,7 @@
 
 ### Up and running in three steps
 
-1. Download a package from [v0.9.8.1](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.1).
+1. Download a package from [v0.9.8.2](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.2).
 2. Open **OpenKai2** and pick your **Budokai 2 USA ISO** (**Ctrl+O**). The launcher checks the disc before anything starts.
 3. Choose **Play** (or press **F5**). The first time, make a local profile and pick a starter look for your player card, then press Play again. Profile setup works offline. [Windows setup and controls](docs/windows.md)
 
