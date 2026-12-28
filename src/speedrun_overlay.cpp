@@ -2,6 +2,7 @@
 #include "cpu_difficulty.h"
 #include "discord_presence.h"
 #include "speedrun_overlay.h"
+#include "budokai3_mechanics.h"
 #include "speedrun_host.h"
 #include "speedrun_items.h"
 #include "speedrun_images.h"
@@ -279,7 +280,7 @@ struct Overlay {
     openkai2::achievements::DrillInput drillInput;
     double challengeAt = 0, playClock = 0, fightClock = 0, careerSaved = 0;
     void challenge(openkai2::achievements::Measure measure, unsigned amount, int64_t stamp) {
-        for (const auto &done : openkai2::achievements::record(career, openkai2::achievements::Game::budokai2, stamp, measure, amount))
+        for (const auto &done : openkai2::achievements::record(career, options.game, stamp, measure, amount))
             banners.push_back({done.daily ? "DAILY FIGHT" : done.monthly ? "MONTHLY CHALLENGE" : "WEEKLY CHALLENGE", done.challenge->title, done.challenge->description,
                                done.challenge->reward, false, -1});
     }
@@ -330,11 +331,13 @@ struct Overlay {
         if (tracker) {
             const auto oldWins=tracker->progress().wins, oldBattles=tracker->progress().battles;
             tracker->set_cpu(openkai2::cpu::active_level());
-            const auto unlockedNow = tracker->update(state, now, openkai2::netplay::active() != nullptr, int64_t(std::time(nullptr)));
+            auto unlockedNow = tracker->update(state, now, openkai2::netplay::active() != nullptr, int64_t(std::time(nullptr)));
+            const bool ownList = options.game == openkai2::achievements::Game::budokai2;
+            if (!ownList) unlockedNow.clear();
             namespace a=openkai2::achievements;
             const auto stamp=int64_t(std::time(nullptr));
             const auto week=a::circuit_week(stamp);
-            const auto &drill=a::weekly_drill(a::Game::budokai2,week);
+            const auto &drill=a::weekly_drill(options.game,week);
             const auto challengesBefore=std::make_pair(career.weekly.done,career.monthly.done);
             const double step=challengeAt>0 ? std::clamp(now-challengeAt,0.0,0.25) : 0.0;
             challengeAt=now;
@@ -346,7 +349,7 @@ struct Overlay {
             }
             bool changed=drillInput.sample(drill,fighting,openkai2::primary_pad_buttons.load(),now);
             if (changed) {
-                const bool circuit=a::record_drill(career,a::Game::budokai2,week);
+                const bool circuit=a::record_drill(career,options.game,week);
                 if (circuit) banners.push_back({"WEEKLY CIRCUIT","Circuit complete",drill.label,drill.reward,false,-1});
                 challenge(a::Measure::drills,1,stamp);
                 if (circuit) challenge(a::Measure::circuits,1,stamp);
@@ -361,7 +364,8 @@ struct Overlay {
                 }
             }
             auto unlocked=unlockedNow;
-            for (const auto *d:tracker->challenges(career.weekly_challenges,career.monthly_challenges,career.monthly_sweeps,stamp)) unlocked.push_back(d);
+            if (ownList)
+                for (const auto *d:tracker->challenges(career.weekly_challenges,career.monthly_challenges,career.monthly_sweeps,stamp)) unlocked.push_back(d);
             if (challengesBefore!=std::make_pair(career.weekly.done,career.monthly.done)) changed=true;
             if (now-careerSaved>=10.0) changed=true;
             for (const auto *d:unlocked) career.xp+=d->points;
@@ -1070,6 +1074,7 @@ std::atomic<uint8_t *> guest_memory{nullptr};
 
 void draw(PS2Runtime &runtime, void *user) {
     fight_bridge::active().present();
+    draw_budokai3_mechanics();
     if (!overlay)
         return;
     const double now = seconds();
@@ -1207,7 +1212,7 @@ void install_overlay(PS2Runtime &runtime, OverlayOptions options, DiscordPresenc
                   << " splits=" << overlay->options.splits.string() << std::endl;
     }
     if (!overlay->options.achievements_paused) {
-        overlay->careerFile=openkai2::achievements::companion_path(overlay->options.profile,openkai2::achievements::Game::budokai2);
+        overlay->careerFile=openkai2::achievements::companion_path(overlay->options.profile,overlay->options.game);
         overlay->career=openkai2::achievements::load_companion(overlay->careerFile);
         overlay->tracker = std::make_unique<openkai2::achievements::Tracker>(openkai2::achievements::load(openkai2::achievements::progress_path()));
         if (!overlay->options.ra_token.empty() && !overlay->options.ra_hash.empty()) {

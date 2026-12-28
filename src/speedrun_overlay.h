@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include "achievements.h"
 #include "speedrun.h"
 #include <array>
 #include <filesystem>
@@ -13,6 +14,7 @@ namespace openkai2::speedrun {
 
 struct OverlayOptions {
     Category category = Category::off;
+    openkai2::achievements::Game game = openkai2::achievements::Game::budokai2;
     bool permadeath = false;
     bool fps_counter = false;
     bool achievements_paused = false, ra_hardcore = false;

@@ -280,7 +280,7 @@ int main() {
                 achievements::load_companion(companionFile).best_session==60,
                 "Companion trophy counters survive restart");
         require(achievements::disc_number(achievements::Game::budokai15)==1 &&
-                achievements::disc_number(achievements::Game::budokai25)==3,
+                achievements::disc_number(achievements::Game::budokai25)==2,
                 "Variants use their actual discs for RetroAchievements set browsing");
         std::filesystem::remove_all(root);
         std::cout << "Achievement tests passed." << std::endl;

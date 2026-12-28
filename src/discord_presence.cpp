@@ -50,7 +50,8 @@ ActivityText describe(const discord::Activity &activity) {
     constexpr auto speedrun = "/blob/main/docs/speedrun.md";
     constexpr auto mods = "/blob/main/docs/modding.md";
     constexpr auto windows = "/blob/main/docs/windows.md";
-    constexpr auto budokai3_guide = "/blob/main/docs/budokai-2.5.md";
+    constexpr auto budokai3_guide = "/blob/main/docs/budokai-3.md";
+    constexpr auto budokai25_guide = "/blob/main/docs/budokai-2.5.md";
     constexpr auto budokai1_guide = "/blob/main/docs/budokai-1.md";
     constexpr auto budokai15_guide = "/blob/main/docs/budokai-1.5.md";
     using discord::Game;
@@ -66,7 +67,7 @@ ActivityText describe(const discord::Activity &activity) {
     switch (game) {
     case Game::budokai1: title="Dragon Ball Z: Budokai"; guide=budokai1_guide; break;
     case Game::budokai15: title="Dragon Ball Z: Budokai 1.5"; guide=budokai15_guide; break;
-    case Game::budokai25: title="Dragon Ball Z: Budokai 2.5"; guide=budokai3_guide; break;
+    case Game::budokai25: title="Dragon Ball Z: Budokai 2.5"; guide=budokai25_guide; break;
     case Game::budokai3: title="Dragon Ball Z: Budokai 3"; guide=budokai3_guide; break;
     default: break;
     }

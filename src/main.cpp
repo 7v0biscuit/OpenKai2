@@ -3,6 +3,7 @@
 #include "randomizer.h"
 #include "fight_bridge.h"
 #include "story_host.h"
+#include "budokai3_mechanics.h"
 #include "ee_disc_timing.h"
 #include "discord_presence.h"
 #include "host_audio.h"
@@ -189,6 +190,7 @@ int main(int argc, char* argv[]) {
         std::string fpsLimit=displayEnvironment ? displayEnvironment : std::to_string(preferences.fps);
         std::filesystem::path image;
         openkai2::fight_bridge::Engine fightEngine;
+        bool budokai25=false;
         openkai2::netplay::Arguments online;
         unsigned loadState=0;
 #ifdef _WIN32
@@ -220,6 +222,8 @@ int main(int argc, char* argv[]) {
             }else if(i->rfind(L"--load-state=",0u)==0u){
                 loadState=unsigned(std::wcstoul(i->c_str()+13,nullptr,10));
                 i=positional.erase(i);
+            }else if(*i==L"--budokai2.5"){
+                budokai25=true;i=positional.erase(i);
             }else if(i->rfind(L"--fight-engine=",0u)==0u){
                 fightEngine.program=i->substr(15u);i=positional.erase(i);
             }else if(i->rfind(L"--fight-disc=",0u)==0u){
@@ -265,6 +269,7 @@ int main(int argc, char* argv[]) {
                 fpsLimit=argument.substr(12u);
             else if(argument.rfind("--load-state=",0u)==0u)
                 loadState=unsigned(std::strtoul(argument.c_str()+13,nullptr,10));
+            else if(argument=="--budokai2.5")budokai25=true;
             else if(argument.rfind("--fight-engine=",0u)==0u)fightEngine.program=argument.substr(15u);
             else if(argument.rfind("--fight-disc=",0u)==0u)fightEngine.disc=argument.substr(13u);
             else if(openkai2::netplay::parse_argument(argument,online)){}
@@ -309,7 +314,7 @@ int main(int argc, char* argv[]) {
         openkai2::DiscordPresence presence;
         using openkai2::discord::Scene;
         using openkai2::discord::Game;
-        const bool hybridLaunch=!fightEngine.program.empty() && !fightEngine.disc.empty();
+        const bool hybridLaunch=budokai25 || (!fightEngine.program.empty() && !fightEngine.disc.empty());
         presence.set_game(hybridLaunch ? Game::budokai25 : Game::budokai2);
         presence.update(Scene::budokai2_start);
         presence.enable(preferences.discordPresence);
@@ -339,7 +344,7 @@ int main(int argc, char* argv[]) {
                   << "[disc] ISO SHA-256: " << disc.image_sha256 << std::endl;
         const auto category=online.enabled || hybridLaunch ? openkai2::speedrun::Category::off : openkai2::speedrun::Category(preferences.speedrun);
         const bool speedrun=category!=openkai2::speedrun::Category::off;
-        const bool hardcore=!preferences.raToken.empty() && preferences.raHardcore && !online.enabled && !preferences.achievementsPaused;
+        const bool hardcore=!preferences.raToken.empty() && preferences.raHardcore && !online.enabled && !preferences.achievementsPaused && !budokai25;
         const auto runProfile=openkai2::speedrun::run_profile(category,online.enabled ? 0u : std::min(preferences.cpuDifficulty,6u));
         openkai2::launcher::SpeedrunCards runCards;
         PS2Runtime runtime;
@@ -356,11 +361,12 @@ int main(int argc, char* argv[]) {
                 overlay.profile=openkai2::crypto::to_hex(key.data(),key.size());
             }
             overlay.category=category;
+            if (budokai25) overlay.game=openkai2::achievements::Game::budokai25;
             overlay.permadeath=speedrun && !run::tournament(category) && preferences.permadeath;
             overlay.fps_counter=preferences.fpsCounter;
             overlay.achievements_paused=preferences.achievementsPaused;
             overlay.ra_hardcore=hardcore;
-            if (!preferences.raToken.empty() && !preferences.achievementsPaused) {
+            if (!preferences.raToken.empty() && !preferences.achievementsPaused && !budokai25) {
                 overlay.ra_user=preferences.raUser;overlay.ra_token=preferences.raToken;
                 overlay.ra_hash=openkai2::retro::disc_hash(image);
                 std::cout << "[achievements] RetroAchievements hash " << (overlay.ra_hash.empty() ? std::string("unavailable") : overlay.ra_hash)
@@ -508,6 +514,13 @@ int main(int argc, char* argv[]) {
                 }
             }
             if (!started) openkai2::fight_bridge::active().start(fightEngine);
+        }
+        const bool mechanics=budokai25 && !online.enabled && !speedrun;
+        if (budokai25 && !mechanics) std::cout << "[budokai2.5] Budokai 3 battle rules are off in speedrun and online play" << std::endl;
+        if (mechanics) {
+            openkai2::install_budokai25(runtime);
+            static const bool mechanicsSaved=(openkai2::add_machine_state_part(openkai2::serialize_budokai3_mechanics),true);
+            (void)mechanicsSaved;
         }
         const unsigned cpuLevel=online.enabled || hardcore ? 0u : std::min(preferences.cpuDifficulty,6u);
         openkai2::cpu::install(runtime.memory().getRDRAM(),PS2_RAM_SIZE,cpuLevel,!online.enabled,speedrun);

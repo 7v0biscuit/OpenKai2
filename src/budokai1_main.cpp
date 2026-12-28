@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "budokai15.h"
+#include "budokai3_mechanics.h"
 #include "companion_game.h"
 #include "cpu_difficulty.h"
 #include "disc_image.h"
@@ -424,8 +424,8 @@ int main(int argc, char *argv[]) {
     game.variantFlag = "--budokai1.5";
     game.variantMode = "Budokai 1.5 gameplay";
     game.prepareVariant = openkai2::install_budokai15;
-    game.variantOverlay = openkai2::draw_budokai15;
-    game.variantState = openkai2::serialize_budokai15;
+    game.variantOverlay = openkai2::draw_budokai3_mechanics;
+    game.variantState = openkai2::serialize_budokai3_mechanics;
     game.hostState = [](StateArchive &archive) {
         archive(humanSide, computerSide, computerRuns, cpuTracker, tournamentPicked, randomState, lastRandom);
     };

@@ -101,12 +101,13 @@ int main() {
         const openkai2::discord::Activity budokai3{Scene::budokai3, {}};
         const auto b3 = openkai2::discord::activity_payload(42, &budokai3, 100, 2);
         require(b3.find("Dragon Ball Z: Budokai 3") != std::string::npos &&
-                b3.find("docs/budokai-2.5.md") != std::string::npos,
+                b3.find("docs/budokai-3.md") != std::string::npos,
                 "Budokai 3 did not get its own title and guide");
         const Activity hybrid{Scene::dragon_world, {}, Game::budokai25};
         const auto b25 = openkai2::discord::activity_payload(42, &hybrid, 100, 3);
         require(b25.find("Dragon Ball Z: Budokai 2.5") != std::string::npos &&
-                b25.find("Exploring Dragon World") != std::string::npos,
+                b25.find("Exploring Dragon World") != std::string::npos &&
+                b25.find("docs/budokai-2.5.md") != std::string::npos,
                 "Budokai 2.5 lost its name in Dragon World");
         const Activity variant{Scene::budokai1, {}, Game::budokai15};
         const auto b15 = openkai2::discord::activity_payload(42, &variant, 100, 4);

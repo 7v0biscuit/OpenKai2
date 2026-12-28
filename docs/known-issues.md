@@ -73,12 +73,13 @@ Save states are unavailable during movies, speedruns and online matches.
 
 ## Budokai 2.5 gameplay
 
-Choose **Play Budokai 2.5** with your Budokai 2 and Budokai 3 USA discs. The hybrid runs the Budokai 2 menus and story, then hands fights to the Budokai 3 engine. The Windows fight engine can stop during startup. The startup log records the failure.
+Choose **Play Budokai 2.5** with your Budokai 2 USA disc. It plays Budokai 2 in one window with Budokai 3 battle mechanics added.
 
 | Issue | Current status |
 | --- | --- |
-| Progress | Development testing covers all main menu modes, including Dragon Universe's story screens and world map, Dueling, World Tournament, Practice, Skill Editing and Options. Longer story playthroughs are still being tested. |
-| Budokai 2 options | Mod tools and speedrun splits apply to Budokai 2 only; HD textures apply to every game except Budokai 3 (original). CPU difficulty, save states and run-ahead also apply to Budokai 2.5; the randomizer applies to Budokai 2.5 and Budokai 3 (original). |
+| Progress | Ki charge, Dragon Dash, Hyper Mode, Dragon Rush and computer teleport counters have been tested in Dueling and Practice. Your own teleport counters, computer Dragon Rushes and Dragon World battles are still being tested. |
+| Hyper Mode | Budokai 2 has no aura to reuse, so Hyper Mode shows a **HYPER MODE** label under the fighter's gauge instead. |
+| R2 | R2 is the Dragon Dash button, so its Budokai 2 shortcut is gone; press its two buttons together instead. |
 
 See [Budokai 2.5 gameplay](budokai-2.5.md).
 
@@ -96,8 +97,7 @@ resolution scaling, see [Graphics](graphics.md).
 
 Include your OpenKai2 version, the mode or launcher page, and the steps that
 trigger the problem. Mention whether the window closes or stays open.
-Attach `startup.log` for Budokai 2, `budokai3.log` for Budokai 3 (with
-`budokai3-fights.log` for Budokai 2.5 fights), or `launcher.log` for launcher and import-tool issues. The files are in
+Attach `startup.log` for Budokai 2 and 2.5, `budokai1.log` for Budokai 1 and 1.5, `budokai3.log` for Budokai 3, or `launcher.log` for launcher and import-tool issues. The files are in
 `%LOCALAPPDATA%\OpenKai2\logs`.
 
 For music problems, include where playback stopped and whether voices and

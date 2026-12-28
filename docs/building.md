@@ -101,7 +101,7 @@ built without Direct3D 12 and the other renderers are unchanged.
 
 `--upstream` is a clean PS2Recomp checkout at the pinned revision. Both
 executables must come from the same OpenKai2 commit; the packager checks the
-revision stamped into each one. See [Budokai 2.5 gameplay](budokai-2.5.md).
+revision stamped into each one. See [Budokai 3](budokai-3.md).
 
 ## Linux development runtime
 

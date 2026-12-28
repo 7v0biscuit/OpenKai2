@@ -99,7 +99,7 @@ const char *game_name(Game game) {
 }
 
 unsigned disc_number(Game game) {
-    return game == Game::budokai2 ? 2u : game == Game::budokai1 || game == Game::budokai15 ? 1u : 3u;
+    return game == Game::budokai2 || game == Game::budokai25 ? 2u : game == Game::budokai1 || game == Game::budokai15 ? 1u : 3u;
 }
 
 int64_t circuit_week(int64_t stamp) { return (stamp + 3 * 86400) / 604800; }

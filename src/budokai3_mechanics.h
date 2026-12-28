@@ -7,7 +7,8 @@ class StateArchive;
 namespace openkai2 {
 
 void install_budokai15(PS2Runtime &runtime);
-void draw_budokai15();
-void serialize_budokai15(StateArchive &archive);
+void install_budokai25(PS2Runtime &runtime);
+void draw_budokai3_mechanics();
+void serialize_budokai3_mechanics(StateArchive &archive);
 
 }

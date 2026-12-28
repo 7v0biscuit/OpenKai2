@@ -74,8 +74,8 @@ Budokai 2 is the main game and the most complete. The others run on the same run
 | **Dragon Ball Z: Budokai 2** | Budokai 2 (`SLUS-207.79`) | **Playable start to finish.** Dragon World has been played through all nine stages and the ending, at about 60 FPS. Dueling, World Tournament, saves and online play run here. [Validation](docs/dragon-world-validation.md) |
 | **Dragon Ball Z: Budokai** | Budokai (`SLUS-205.91`) | **Playable in testing.** Menus, Story Mode, Duel, World Tournament, Practice, Edit Skills and saves, in 4:3 or true 16:9. [Notes](docs/budokai-1.md) |
 | **Budokai 1.5** | Budokai (`SLUS-205.91`) | **In development.** Budokai with Budokai 3's battle mechanics rebuilt on its own moves. [Notes](docs/budokai-1.5.md) |
-| **Budokai 2.5** | Budokai 2 and Budokai 3 | **In development.** Budokai 3 as the main game, with Budokai 2's Dragon World as its story. [Notes](docs/budokai-2.5.md) |
-| **Dragon Ball Z: Budokai 3** | Budokai 3 (`SLUS-209.98`) | **In testing.** The original game at 60 FPS, without OpenKai2's enhancements. [Notes](docs/budokai-2.5.md#budokai-3-original) |
+| **Budokai 2.5** | Budokai 2 (`SLUS-207.79`) | **In development.** Budokai 2 with Budokai 3 battle mechanics, in one window. [Notes](docs/budokai-2.5.md) |
+| **Dragon Ball Z: Budokai 3** | Budokai 3 (`SLUS-209.98`) | **In testing.** The original game at 60 FPS, without OpenKai2's enhancements. [Notes](docs/budokai-3.md) |
 
 <details open>
 <summary><strong>Each game in more detail</strong></summary>
@@ -87,9 +87,9 @@ Budokai 2 is the main game and the most complete. The others run on the same run
 
 **Budokai 1.5.** Budokai with ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, used by the computer too. Dragon Rush exchanges play Budokai's own strike for each button. Every mechanic has been tested in Duel and in Story Mode battles against Raditz and Nappa, and the story carries on between battles as usual. Next: balancing from player feedback. [Budokai 1.5](docs/budokai-1.5.md)
 
-**Budokai 2.5.** Budokai 3's title, menus, saves, Dueling, World Tournament, Practice, Skill Editing, capsule shop and fusions run as in Budokai 3. Choosing **Dragon Universe** opens Budokai 2's Dragon World instead, with its board, story scenes and rewards, and every fight is played on the Budokai 3 engine with its characters, move sets, stages, Hyper Mode and Dragon Rush. Needs both the Budokai 2 and Budokai 3 USA discs. On Windows the Budokai 3 fight engine can stop while starting, and the startup log records why. Longer story playthroughs are still being tested. [Budokai 2.5](docs/budokai-2.5.md)
+**Budokai 2.5.** Budokai 2 with Budokai 3's ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, used by the computer too, in one window with Budokai 2's story, characters, stages and menus. Only the Budokai 2 disc is needed. Ki charge, Dragon Dash, Hyper Mode, Dragon Rush and computer teleport counters have been tested in Dueling and Practice; Dragon World battles are still being tested. [Budokai 2.5](docs/budokai-2.5.md)
 
-**Dragon Ball Z: Budokai 3 (original).** Plays your Budokai 3 disc on its own at 60 FPS: Dragon Universe, Dueling, World Tournament and Practice, with the randomizer. It skips OpenKai2's additions (no high frame rate, PS2 load times, native internal resolution), while window, audio, controller, image effect and colour settings still apply. Longer Dragon Universe playthroughs are still being tested. [Budokai 3](docs/budokai-2.5.md#budokai-3-original)
+**Dragon Ball Z: Budokai 3 (original).** Plays your Budokai 3 disc on its own at 60 FPS: Dragon Universe, Dueling, World Tournament and Practice, with the randomizer. It skips OpenKai2's additions (no high frame rate, PS2 load times, native internal resolution), while window, audio, controller, image effect and colour settings still apply. Longer Dragon Universe playthroughs are still being tested. [Budokai 3](docs/budokai-3.md)
 
 </details>
 
@@ -245,7 +245,6 @@ It isn't finished yet. These are the problems you're most likely to bump into, w
 - **Music can go quiet after a fight or on the way back to character select.** Set **Music** to **Off** for offline play if it's distracting; voices, effects and movie audio stay on. [Music playback](docs/known-issues.md#music-playback)
 - **Heavy fights can slow down at high internal resolutions.** If you fixed the resolution at 2× to 4×, try **Auto** or **Native**. Lowering it helps when drawing is the bottleneck. [Internal resolution](docs/graphics.md#internal-resolution)
 - **RetroAchievements may say the disc isn't supported by its set.** The official Budokai 2 set needs the Skill Cheat Patch, and Budokai 3 needs USA Greatest Hits. Stock discs still show account progress and earn local trophies. [RetroAchievements](docs/achievements.md#retroachievements)
-- **Budokai 2.5's fight engine can stop while starting on Windows.** The startup log records the failure. [Budokai 2.5 gameplay](docs/known-issues.md#budokai-25-gameplay)
 - **Online matches need matching versions.** If the launcher refuses to start a match, check that both players have the same OpenKai2 version and disc. [Online versus](docs/known-issues.md#online-versus)
 
 [Every known issue and workaround](docs/known-issues.md)
@@ -254,7 +253,7 @@ It isn't finished yet. These are the problems you're most likely to bump into, w
 
 If something breaks, a report with the right log attached makes it much easier to fix.
 
-- **[Report a problem](https://github.com/7v0biscuit/OpenKai2/issues/new/choose)** with your version, the game mode or launcher page, the steps that cause it, and whether the window closes or stays open. Attach the log that fits: `startup.log` for Budokai 2, `budokai3.log` for Budokai 3 (with `budokai3-fights.log` for Budokai 2.5 fights), or `launcher.log` for the launcher and import tools. They're all in `%LOCALAPPDATA%\OpenKai2\logs`, and **Ctrl+L** opens the folder. [Reporting guide](docs/known-issues.md#reporting-a-problem)
+- **[Report a problem](https://github.com/7v0biscuit/OpenKai2/issues/new/choose)** with your version, the game mode or launcher page, the steps that cause it, and whether the window closes or stays open. Attach the log that fits: `startup.log` for Budokai 2 and 2.5, `budokai1.log` for Budokai 1 and 1.5, `budokai3.log` for Budokai 3, or `launcher.log` for the launcher and import tools. They're all in `%LOCALAPPDATA%\OpenKai2\logs`, and **Ctrl+L** opens the folder. [Reporting guide](docs/known-issues.md#reporting-a-problem)
 - **Changes between builds** are in the [release notes](https://github.com/7v0biscuit/OpenKai2/releases) and in [docs/release-notes](docs/release-notes).
 - **Development status** is in [docs/status.md](docs/status.md), and the [contribution guidelines](CONTRIBUTING.md) cover sending changes.
 
