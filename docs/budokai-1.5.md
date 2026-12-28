@@ -24,8 +24,9 @@ battles.
 | Teleport counter | Guard (✕) just as a hit lands | Costs one ki bar (half a bar in Hyper Mode). The hit is cancelled and you reappear at an angle beside the attacker, staying on your side so both fighters keep facing each other. |
 | Dragon Rush | L1 in Hyper Mode, close to the opponent, while not attacking or being hit | Up to three exchanges: the attacker picks Square, Triangle or Circle and the defender guesses. Each exchange plays the attacker's Budokai strike for the chosen button; the defender blocks it on a right guess, which ends the rush. Wrong guesses cost the defender 150, 200, then 300 health, and no other damage lands during the rush. Hyper Mode ends with the rush. |
 
-Computer opponents charge ki at range, enter Hyper Mode with five ki bars,
-sometimes teleport-counter and sometimes start a Dragon Rush. Mechanics stay
+Computer opponents charge ki at range, enter Hyper Mode with four ki bars,
+Dragon Dash in close while in Hyper Mode, sometimes teleport-counter and
+sometimes start a Dragon Rush. Mechanics stay
 off during round intros. Hyper Mode glows with Budokai's charge aura while it
 lasts. Dragon Rush exchanges use Budokai's own strike and block animations, with
 on-screen prompts for the choices. The defender holds still between strikes.

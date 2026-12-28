@@ -28,8 +28,8 @@ constexpr unsigned counter_window = 8u, computer_streak = 1800u;
 constexpr int8_t action_idle = 0, action_guard = 1, action_charge = 4, action_dash = 5, action_strike = 13, action_follow_up = 14, action_special = 22;
 constexpr float dash_speed = 3.0f, dash_stop = 14.0f, dash_cost = ki_bar / 200.0f;
 constexpr float rush_range = 18.0f, rush_spacing = 10.0f;
-constexpr float computer_charge_range = 40.0f, computer_charge_until = 4.0f * ki_bar, computer_hyper_at = 5.0f * ki_bar;
-constexpr unsigned computer_counter_chance = 6u, computer_rush_chance = 90u;
+constexpr float computer_charge_range = 40.0f, computer_hyper_at = 4.0f * ki_bar, computer_charge_until = computer_hyper_at;
+constexpr unsigned computer_counter_chance = 6u, computer_rush_chance = 30u;
 constexpr unsigned rush_rounds = 3u, rush_choice_frames = 120u, rush_result_frames = 50u, rush_hold_frames = 8u;
 constexpr std::array<float, rush_rounds> rush_damage{150.0f, 200.0f, 300.0f};
 constexpr std::array<uint16_t, 3> rush_buttons{button_square, button_triangle, button_circle};
@@ -129,9 +129,11 @@ float distanceToOpponent(const uint8_t *memory, int index, uint32_t player) {
                       readFloat(memory, opponent + root + 8u) - readFloat(memory, player + root + 8u));
 }
 
+bool computer(int index);
+
 bool dashing(const uint8_t *memory, int index, uint32_t player) {
-    return fighters[index].held & button_r2 && readFloat(memory, player + ki) >= dash_cost &&
-           distanceToOpponent(memory, index, player) > dash_stop;
+    const bool wanted = fighters[index].held & button_r2 || (computer(index) && fighters[index].hyper && !rush.active);
+    return wanted && readFloat(memory, player + ki) >= dash_cost && distanceToOpponent(memory, index, player) > dash_stop;
 }
 
 void chooseAction(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
@@ -164,7 +166,8 @@ void chooseAction(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
 bool computer(int index) { return computerPlayer[index] && !humanPlayer[index]; }
 
 void chooseComputerAction(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
-    const int index = playerIndex(memory, getRegU32(context, 4) & 0x1ffffffu);
+    const uint32_t player = getRegU32(context, 4) & 0x1ffffffu;
+    const int index = playerIndex(memory, player);
     if (index >= 0) {
         computerPlayer[index] = true;
         if (++computerStreak[index] >= computer_streak) humanPlayer[index] = false;
@@ -174,11 +177,20 @@ void chooseComputerAction(uint8_t *memory, R5900Context *context, PS2Runtime *ru
         setReturnS32(context, rushAction(index));
         return;
     }
-    const uint32_t player = getRegU32(context, 4) & 0x1ffffffu;
     if (index < 0 || !fighting(memory, player)) return;
     const int32_t wish = int32_t(getRegU32(context, 2));
     const int8_t state = int8_t(memory[player + action]);
     const float energy = readFloat(memory, player + ki), distance = distanceToOpponent(memory, index, player);
+    if (fighters[index].hyper) {
+        if (dashing(memory, index, player) && (state == action_idle || state == action_guard || state == action_charge || state == action_dash ||
+                                               wish < 0 || wish == action_idle || wish == action_charge))
+            setReturnS32(context, action_dash);
+        else if (wish == action_charge)
+            setReturnS32(context, action_idle);
+        else if (state == action_charge && wish < 0)
+            setReturnS32(context, action_idle);
+        return;
+    }
     if ((wish < 0 || wish == action_idle) && (state == action_idle || state == action_charge) && distance > computer_charge_range &&
         energy < computer_charge_until && readFloat(memory, player + ki) < readFloat(memory, player + ki_max))
         setReturnS32(context, action_charge);
@@ -302,7 +314,8 @@ void updateFighter(uint8_t *memory, int index, uint32_t player) {
         const float energy = readFloat(memory, player + ki);
         int16_t incoming = 0;
         std::memcpy(&incoming, memory + player + pending_hit, 2);
-        if (!fighter.hyper && energy >= computer_hyper_at) pressed |= button_l1;
+        const float ready = std::max(hyper_entry, std::min(computer_hyper_at, readFloat(memory, player + ki_max)));
+        if (!fighter.hyper && energy >= ready) pressed |= button_l1;
         if (fighter.hyper && distanceToOpponent(memory, index, player) < rush_range && chance(computer_rush_chance)) pressed |= button_l1;
         if (incoming && !fighter.incoming && chance(computer_counter_chance)) pressed |= button_guard;
         fighter.incoming = incoming != 0;
