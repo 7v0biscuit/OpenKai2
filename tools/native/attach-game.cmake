@@ -1,5 +1,8 @@
 enable_testing()
 include("${CMAKE_CURRENT_LIST_DIR}/rcheevos.cmake")
+set(CUSTOMIZE_BUILD ON CACHE BOOL "" FORCE)
+set(SUPPORT_SCREEN_CAPTURE OFF CACHE BOOL "" FORCE)
+set(SUPPORT_GIF_RECORDING OFF CACHE BOOL "" FORCE)
 
 function(openkai2_attach_generated_sources)
     option(OPENKAI2_RUNTIME_TESTS_ONLY "Build runtime integration tests without translated game code" OFF)
@@ -719,6 +722,12 @@ function(openkai2_attach_generated_sources)
             set_source_files_properties("${project_root}/src/budokai3_mechanics.cpp" TARGET_DIRECTORY ps2EntryRunner
                 PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
         endif()
+    endif()
+    target_sources(ps2EntryRunner PRIVATE "${project_root}/src/screenshot_folder.cpp")
+    set_source_files_properties("${project_root}/src/screenshot_folder.cpp" TARGET_DIRECTORY ps2EntryRunner
+        PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+    if(WIN32)
+        target_link_libraries(ps2EntryRunner PRIVATE shell32 ole32)
     endif()
     if(NOT WIN32)
         if(openkai2_game STREQUAL "budokai2")

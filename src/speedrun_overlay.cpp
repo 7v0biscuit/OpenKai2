@@ -26,6 +26,7 @@
 #include <thread>
 #include "ps2_runtime.h"
 #include "instant_replay_banner.h"
+#include "game_screenshot.h"
 #include <raylib.h>
 #include "rlgl.h"
 #include <algorithm>
@@ -1076,6 +1077,8 @@ std::atomic<uint8_t *> guest_memory{nullptr};
 void draw(PS2Runtime &runtime, void *user) {
     fight_bridge::active().present();
     draw_budokai3_mechanics();
+    if (IsKeyPressed(KEY_F12))
+        openkai2::take_game_screenshot([](std::string text) { toast(text); });
     if (!overlay)
         return;
     const double now = seconds();

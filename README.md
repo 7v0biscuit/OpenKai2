@@ -112,6 +112,7 @@ Change any of them on the **Controls** page: each PS2 button has a key, a second
 | **F3** | Instant replay of the last few seconds; press again to return early |
 | **F5** / **F9** | Save and load a state (regular offline play) |
 | **F6** | Cycle CPU difficulty for this session |
+| **F12** | Save a screenshot of the game to the launcher's Screenshots page |
 | **Ctrl+Shift+G** | Friend requests, conversations and trophies over the game |
 
 - **CPU difficulty Z1–Z6.** At higher levels the computer deals more damage, takes less, gains ki faster and recovers health between exchanges. Set it in Settings or change it with F6. [CPU difficulty](docs/cpu-difficulty.md)

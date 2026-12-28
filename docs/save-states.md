@@ -52,5 +52,9 @@ state is loaded. Save states wait until a replay ends. Instant replay is off in
 online play, speedrun mode and RetroAchievements hardcore mode, and while
 run-ahead is on.
 
+Press **F12** at any time, including during a replay, to save a screenshot of
+the game. Screenshots leave out the REPLAY label, messages and the FPS counter.
+They go to `Pictures\OpenKai2` and show on the launcher's **Screenshots** page.
+
 The log records each replay with `[replay]` lines, including whether the end of
 the replay matched the game exactly.

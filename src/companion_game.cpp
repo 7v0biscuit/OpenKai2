@@ -41,6 +41,7 @@
 #include <deque>
 #include <vector>
 #include "instant_replay_banner.h"
+#include "game_screenshot.h"
 
 namespace openkai2 {
 namespace {
@@ -206,6 +207,7 @@ void followServerWindow() {
 void drawFpsCounter(PS2Runtime &, void *) {
     followServerWindow();
     if (gameOverlay) gameOverlay();
+    if (IsKeyPressed(KEY_F12)) take_game_screenshot([](std::string text) { toast(std::move(text)); });
     drawStates();
     if (!showFpsCounter) return;
     if (IsKeyPressed(KEY_F7)) fpsCounter.hidden = !fpsCounter.hidden;

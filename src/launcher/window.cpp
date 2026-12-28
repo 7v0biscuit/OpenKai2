@@ -1761,7 +1761,7 @@ struct Window {
         {OpenAchievements,L"Achievements",L"trophies retroachievements points unlocks hardcore"},
         {OpenPlayStats,L"Play history",L"game stats playtime hours sessions last played"},
         {ShareMatchCard,L"Share match card",L"match card image share rival opponent picture vs"},
-        {OpenScreenshots,L"Screenshots",L"gallery pictures captures images photos in game quick menu"},
+        {OpenScreenshots,L"Screenshots",L"gallery pictures captures images photos in game quick menu f12"},
         {OpenSettingsHistory,L"Settings history",L"changelog changes undo what changed before after log options"},
         {OpenTournament,L"Local tournament",L"bracket knockout couch party friends local cup elimination"},
         {OpenGettingStarted,L"Getting started",L"first launch setup guide steps new tutorial begin"},
@@ -2811,7 +2811,7 @@ struct Window {
                               {HomeControls,L"Controls",L"Keyboard and controller bindings.",ControlsTab},
                               {OpenAchievements,L"Achievements",L"Built-in trophies and RetroAchievements.",OpenAchievements},
                               {OpenPlayStats,L"Play history",L"Compare the time spent in each game.",OpenAchievements},
-                              {OpenScreenshots,L"Screenshots",L"Pictures you took from the in-game quick menu.",OpenAchievements},
+                              {OpenScreenshots,L"Screenshots",L"Pictures you took in game with F12 or the quick menu.",OpenAchievements},
                               {OpenTournament,L"Local tournament",L"A knockout bracket for up to 16 players on one PC.",OpenAchievements},
                               {ChooseIso,L"Choose ISO",L"Pick the Budokai 2 disc image.",UpdatesTab},
                               {VerifyIso,L"Verify ISO",L"Check the disc against the USA retail release.",FindAction}}},
@@ -9366,7 +9366,7 @@ struct Window {
             L"Review invitations, manage sender filters and protect rooms you host.",
             L"Save your favorite card looks and try new launcher palettes.",
             L"Compare playtime and sessions across all five titles.",
-            L"Pictures from the in-game quick menu and match cards, newest first.",
+            L"Pictures from F12, the in-game quick menu and match cards, newest first.",
             L"Five short steps to set OpenKai2 up the way you like.",
             L"A knockout bracket for couch nights. Everything stays on this PC.",
             L"What you changed in Settings and when. Click a change to see that setting's history."};
@@ -11323,7 +11323,7 @@ struct Window {
             xmbStatusDisc(dc,cx,cy,30,false,orange);
             navigationIcon(dc,CameraIcon,{p(cx-14),p(cy-14),p(cx+14),p(cy+14)},mix(panel,RGB(255,250,240),230),p(26));
             text(dc,L"No screenshots yet",contentLeft,cy+42,content,26,fonts.strong,ink,DT_CENTER|DT_SINGLELINE|DT_NOPREFIX);
-            text(dc,L"Turn on the in-game quick menu in Settings > Launcher, then press Screenshot in the Guide while you play.",
+            text(dc,L"Press F12 while you play. You can also turn on the in-game quick menu in Settings > Launcher and press Screenshot in the Guide.",
                  contentLeft+40,cy+70,content-80,40,fonts.caption,muted,DT_CENTER|DT_WORDBREAK|DT_NOPREFIX);
             return;
         }
