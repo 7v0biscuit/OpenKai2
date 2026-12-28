@@ -1837,7 +1837,7 @@ struct Window {
         const auto selected=SendMessageW(list,LB_GETCURSEL,0,0);
         std::optional<size_t> previous;
         if (sameQuery && selected>=0 && size_t(selected)<actionRows.size()) previous=actionRows[size_t(selected)];
-        const std::string oldPlayer=!contextualFinder && previous && *previous>=actions.size() ?
+        const std::string oldPlayer=!contextualFinder && previous && *previous>=actions.size() && *previous<jukeboxRowBase ?
             finderPlayers[*previous-actions.size()].first : std::string();
         const bool redraw=IsWindowVisible(list);
         if (redraw) SendMessageW(list,WM_SETREDRAW,FALSE,0);
@@ -1853,7 +1853,7 @@ struct Window {
         } else populateGlobalActions(list,query);
         if (!actionRows.empty()) {
             const auto same=std::find_if(actionRows.begin(),actionRows.end(),[&](size_t index) {
-                if (contextualFinder || index<actions.size()) return previous==index;
+                if (contextualFinder || index<actions.size() || index>=jukeboxRowBase) return previous==index;
                 return !oldPlayer.empty() && finderPlayers[index-actions.size()].first==oldPlayer;
             });
             SendMessageW(list,LB_SETCURSEL,same==actionRows.end() ? 0 : WPARAM(same-actionRows.begin()),0);
@@ -1919,6 +1919,15 @@ struct Window {
             if (std::find(settings.launcherPins.begin(),settings.launcherPins.end(),unsigned(action.id))!=settings.launcherPins.end())
                 label=L"★  "+label;
             SendMessageW(list,LB_ADDSTRING,0,LPARAM(label.c_str()));
+        }
+        if (!query.empty() && jukeboxQuery(query)) {
+            requestJukeboxTracks();
+            for (size_t i=0;i<jukeboxTracks.size();++i) {
+                const auto label=jukeboxLabel(jukeboxTracks[i]);
+                if (!jukeboxMatches(jukeboxTracks[i],query)) continue;
+                actionRows.push_back(jukeboxRowBase+i);
+                SendMessageW(list,LB_ADDSTRING,0,LPARAM(label.c_str()));
+            }
         }
         finderPlayers.clear();
         if (const auto profile = activeProfile(); profile && !query.empty()) {
@@ -2031,6 +2040,14 @@ struct Window {
                 openProfile(waveStyle() ? profilePrivacyPage : profilePage);
                 if (!waveStyle()) focusControl(ProfileNotifications);
             } else command(choice,BN_CLICKED);
+            return;
+        }
+        if (index >= jukeboxRowBase) {
+            if (index-jukeboxRowBase >= jukeboxTracks.size()) return;
+            const auto track = jukeboxTracks[index-jukeboxRowBase];
+            returnFromFinder(false);
+            navigatingBack=false;
+            playJukeboxTrack(track);
             return;
         }
         if (index >= actions.size()) {
@@ -16539,8 +16556,91 @@ struct Window {
         std::mutex lock;
         std::array<std::filesystem::path,3> discs;
         std::vector<SoundtrackTrack> tracks;
+        std::optional<SoundtrackTrack> chosen;
         bool built=false;
     };
+    static constexpr size_t jukeboxRowBase=size_t(1)<<24;
+    std::vector<SoundtrackTrack> jukeboxTracks;
+    std::array<std::filesystem::path,3> jukeboxDiscs;
+    std::future<std::vector<SoundtrackTrack>> jukeboxScan;
+    bool jukeboxScanned=false;
+    static bool jukeboxQuery(const std::wstring &query) {
+        for (const auto *word:{L"track",L"soundtrack",L"jukebox",L"song",L"music"})
+            if (query.find(word)!=std::wstring::npos) return true;
+        return false;
+    }
+    void requestJukeboxTracks() {
+        const std::array<std::filesystem::path,3> discs{settings.budokai1Iso,settings.iso,settings.importIso};
+        if (jukeboxScan.valid() || (jukeboxScanned && jukeboxDiscs==discs)) return;
+        jukeboxDiscs=discs;
+        jukeboxScanned=false;
+        jukeboxScan=std::async(std::launch::async,[discs] {
+            std::vector<SoundtrackTrack> found;
+            for (unsigned game=0;game<discs.size();++game) {
+                try {
+                    auto tracks=list_soundtrack(discs[game],game+1u);
+                    found.insert(found.end(),tracks.begin(),tracks.end());
+                } catch (const std::exception &) {}
+            }
+            std::sort(found.begin(),found.end(),[](const SoundtrackTrack &a,const SoundtrackTrack &b) {
+                return a.game!=b.game ? a.game<b.game : a.number<b.number;
+            });
+            return found;
+        });
+    }
+    void collectJukeboxTracks() {
+        if (!jukeboxScan.valid() || jukeboxScan.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready) return;
+        try { jukeboxTracks=jukeboxScan.get(); } catch (const std::exception &) { jukeboxTracks.clear(); }
+        jukeboxScanned=true;
+        if (page==finderPage && !contextualFinder) refreshActions();
+    }
+    static bool jukeboxMatches(const SoundtrackTrack &track,const std::wstring &query) {
+        static const std::wstring words=L"play budokai soundtrack track jukebox song music";
+        std::vector<std::wstring> terms;
+        std::wistringstream split(query);
+        for (std::wstring term;split>>term;) terms.push_back(term);
+        std::optional<unsigned> game,number;
+        for (size_t i=0;i<terms.size();++i) {
+            const auto &term=terms[i];
+            if (!std::all_of(term.begin(),term.end(),[](wchar_t c){return c>=L'0' && c<=L'9';})) {
+                if (words.find(term)==std::wstring::npos) return false;
+                continue;
+            }
+            if (term.size()>4) return false;
+            const unsigned value=unsigned(std::stoul(term));
+            const std::wstring before=i ? terms[i-1] : std::wstring();
+            if (before==L"budokai" || (before!=L"track" && !game && !number && value>=1 && value<=3)) game=value;
+            else number=value;
+        }
+        return (!game || *game==track.game) && (!number || *number==track.number);
+    }
+    static std::wstring jukeboxLabel(const SoundtrackTrack &track) {
+        const unsigned seconds=unsigned(track.seconds+0.5);
+        wchar_t length[16];
+        swprintf(length,16,L"%u:%02u",seconds/60u,seconds%60u);
+        return L"Play Budokai "+std::to_wstring(track.game)+L" soundtrack, track "+std::to_wstring(track.number)+L"  \u00b7  "+length;
+    }
+    void playJukeboxTrack(const SoundtrackTrack &track) {
+        {
+            std::lock_guard guard(soundtrack->lock);
+            soundtrack->chosen=track;
+        }
+        homeMusicPaused=false;
+        homeMusic.stop();
+        homeMusicAttempt.reset();
+        ++soundtrackTurn;
+        if (settings.feature("home_music")!=3) {
+            auto next=settings;
+            next.features[feature_index("home_music")]=3;
+            commitPreferences(std::move(next),L"Home music now plays the game soundtrack.");
+            syncOptions();
+        }
+        syncHomeMusic();
+        status=L"Playing Budokai "+std::to_wstring(track.game)+L" soundtrack, track "+std::to_wstring(track.number)+L".";
+        error=false;
+        pageDirty=true;
+        InvalidateRect(hwnd,nullptr,FALSE);
+    }
     std::shared_ptr<Soundtrack> soundtrack=std::make_shared<Soundtrack>();
     unsigned soundtrackTurn=0;
     bool homeMusicPaused=false;
@@ -16560,6 +16660,11 @@ struct Window {
             std::shuffle(list->tracks.begin(),list->tracks.end(),shuffle);
             list->discs=std::move(discs);
             list->built=true;
+        }
+        if (list->chosen) {
+            picked=*list->chosen;
+            list->chosen.reset();
+            return load_soundtrack_track(picked);
         }
         if (list->tracks.empty()) throw std::runtime_error("Add a Budokai disc in Settings to play its soundtrack");
         picked=list->tracks[turn%list->tracks.size()];
@@ -16681,6 +16786,7 @@ struct Window {
         if (sessionRecap && page==wavePage && !animateAmbient() && motionTicks()-sessionRecap->shown>=sessionRecapLife) InvalidateRect(hwnd,nullptr,FALSE);
         if (page==screenshotsPage && screenshotsPending) {pageDirty=true;InvalidateRect(hwnd,nullptr,FALSE);}
         watchSettings();
+        collectJukeboxTracks();
         syncHomeMusic();
         if(minute!=displayedMinute) {if(waveStyle() && settings.waveSky==0 && minute%60==0 && displayedMinute!=~0u)restyle();displayedMinute=minute;RECT header{};GetClientRect(hwnd,&header);header.bottom=p(shellHeader);(pageDirty=true),InvalidateRect(hwnd,&header,FALSE);}
         slowTick = GetTickCount64();

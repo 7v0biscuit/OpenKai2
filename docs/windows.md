@@ -211,6 +211,12 @@ Search for **Next soundtrack track** in Quick Access (Ctrl+K), or press your
 keyboard's Next track media key, to skip to another track. Nothing is copied
 off the disc.
 
+To pick a track yourself, type **track** in Quick Access with a game and track
+number, such as `budokai 3 track 12`, or just `budokai 2 track` to list every
+track on that disc with its length. Choosing one plays it straight away and
+switches Home music to Game soundtrack if it was set to something else; the
+shuffle carries on after it ends.
+
 **Pause or resume home music** in Quick Access, or the Play/Pause media key,
 pauses any home music and picks it up from the same spot.
 
