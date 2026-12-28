@@ -117,7 +117,7 @@ struct GpuRasterBackend::Impl {
     mutable std::recursive_mutex mutex;GSCpuBackend cpu;uint8_t* vram=nullptr;uint32_t size=0;
     const std::vector<uint32_t>& lut=gpu::address_tables();
     std::shared_ptr<gpu::Device> device;std::shared_ptr<Resources> resources;
-    Pages cpuDirty,gpuDirty,batchWrites,batchSources;bool disabled=false,cpuFrame=false;
+    Pages cpuDirty,gpuDirty,batchWrites,batchSources;bool disabled=false,cpuFrame=false;unsigned areaFallbacks=0u;
     GSTransferCommand transfer{};GpuRenderStats statistics{};
     std::array<uint16_t,512> clut{};std::array<uint32_t,2> cbp{};uint32_t clutGeneration=0;
     std::array<uint32_t,8> loadedPaletteKey{};Pages loadedPalettePages;bool loadedPaletteValid=false;
@@ -521,6 +521,36 @@ struct GpuRasterBackend::Impl {
             if(t.cpsm==1u)raw&=0xffffffu;palette.push_back(textureAlpha(state.texa,t.cpsm,raw));
         }return start;
     }
+    static Pages drawnPages(const GSPrimitiveBatch& batch){
+        const auto& c=batch.state.context;Pages pages;
+        if(c.scissor.x0>c.scissor.x1 || c.scissor.y0>c.scissor.y1){pages.set();return pages;}
+        const unsigned width=std::max<unsigned>(c.frame.fbw,1u),x=c.scissor.x0,y=c.scissor.y0,w=c.scissor.x1-c.scissor.x0+1u,h=c.scissor.y1-c.scissor.y0+1u;
+        pages=rectanglePages(c.frame.psm,c.frame.fbp*32u,width,x,y,w,h);
+        if(!c.zbuf.zmask)pages|=rectanglePages(c.zbuf.psm,c.zbuf.zbp*32u,width,x,y,w,h);
+        return pages;
+    }
+    static bool spriteSourceWindow(const GSPrimitiveBatch& batch,unsigned mx,unsigned my,Pages& pages){
+        const auto& s=batch.state;const auto& c=s.context;const auto& t=c.tex0;
+        const auto& a=batch.vertices[0];const auto& b=batch.vertices[1];
+        const auto q=[](float value){return std::fabs(value)>1.0e-8f ? value : 1.0f;};
+        const float u0=s.prim.fst ? float(a.u)/16.0f : a.s/q(a.q)*float(s.textureWidth),u1=s.prim.fst ? float(b.u)/16.0f : b.s/q(b.q)*float(s.textureWidth);
+        const float v0=s.prim.fst ? float(a.v)/16.0f : a.t/q(a.q)*float(s.textureHeight),v1=s.prim.fst ? float(b.v)/16.0f : b.t/q(b.q)*float(s.textureHeight);
+        if(!std::isfinite(u0) || !std::isfinite(u1) || !std::isfinite(v0) || !std::isfinite(v1))return false;
+        const bool linear=s.linearFilter;
+        const auto range=[linear](float low,float high,unsigned wrap,unsigned regionLow,unsigned limit,unsigned& first,unsigned& last){
+            const float from=std::floor(linear ? low-0.5f : low),to=linear ? std::floor(high+0.5f) : std::ceil(high)-1.0f;
+            if(wrap==3u || to<from)return false;
+            if(wrap==0u && (from<0.0f || to>float(limit)))return false;
+            const float bottom=wrap==2u ? float(std::min(regionLow,limit)) : 0.0f;
+            first=unsigned(std::clamp(from,bottom,float(limit)));last=unsigned(std::clamp(to,bottom,float(limit)));
+            return first<=last;
+        };
+        unsigned firstU=0u,lastU=0u,firstV=0u,lastV=0u;
+        if(!range(std::min(u0,u1),std::max(u0,u1),unsigned(c.clamp&3u),unsigned((c.clamp>>4u)&1023u),mx,firstU,lastU) ||
+           !range(std::min(v0,v1),std::max(v0,v1),unsigned((c.clamp>>2u)&3u),unsigned((c.clamp>>24u)&1023u),my,firstV,lastV))return false;
+        pages=rectanglePages(t.psm,t.tbp0,t.tbw,firstU,firstV,lastU-firstU+1u,lastV-firstV+1u);
+        return true;
+    }
     bool encode(const GSPrimitiveBatch& batch,uint32_t* cmd,Pages& writes,Pages& sources,bool& footprint){
         const auto& s=batch.state;const auto& c=s.context;const auto& t=c.tex0;
         const bool sprite=s.prim.type==GS_PRIM_SPRITE,point=s.prim.type==GS_PRIM_POINT;
@@ -601,13 +631,17 @@ struct GpuRasterBackend::Impl {
         const auto frame=rectanglePages(c.frame.psm,cmd[6],width,x0,y0,unsigned(x1-x0+1),unsigned(y1-y0+1));
         const auto depth=usesDepth ? rectanglePages(c.zbuf.psm,cmd[7],width,x0,y0,unsigned(x1-x0+1),unsigned(y1-y0+1)) : Pages{};
         if(usesDepth && (frame&depth).any())return false;writes=frame;if(cmd[14]==0u)writes|=depth;
+        bool window=false;
         if(textured){
             const std::array<uint32_t,5> key={t.psm,t.tbp0,t.tbw,mx,my};
             if(!sourceValid || sourceKey!=key){sourcePages=rectanglePages(t.psm,t.tbp0,t.tbw,0u,0u,mx+1u,my+1u);sourceKey=key;sourceValid=true;}
             sources=sourcePages;
-            if((sources&writes).any())return false;
+            if((sources&writes).any()){
+                if(!sprite || !spriteSourceWindow(batch,mx,my,sources) || (sources&writes).any())return false;
+                window=true;
+            }
         }
-        footprintKey=key;footprintValid=(cmd[6]&31u)==0u && (!usesDepth || (cmd[7]&31u)==0u);
+        footprintKey=key;footprintValid=!window && (cmd[6]&31u)==0u && (!usesDepth || (cmd[7]&31u)==0u);
         if(footprintValid){
             const auto align=[&](unsigned psm,int* r){const int pw=int(lut[(psm&63u)*8u]),ph=int(lut[(psm&63u)*8u+1u]);
                 r[0]=std::max(r[0],x0/pw*pw);r[1]=std::max(r[1],y0/ph*ph);r[2]=std::min(r[2],(x1/pw+1)*pw-1);r[3]=std::min(r[3],(y1/ph+1)*ph-1);};
@@ -628,9 +662,9 @@ void GpuRasterBackend::Initialize(uint8_t* vram,uint32_t size){
     std::lock_guard lock(m->mutex);
     if(vram==m->vram)m->materialize();
     else if(m->resources){m->submit();m->device->invoke([r=m->resources](gpu::Host&){r->compute->finish();});}
-    m->vram=vram;m->size=size;m->dropShadows();m->cpu.Initialize(vram,size);m->cpuDirty.set();m->gpuDirty.reset();m->cleanBlocks.reset();m->cleanPages.reset();++m->blockEpoch;m->clut.fill(0u);m->cbp.fill(0u);++m->clutGeneration;m->cpuFrame=false;m->loadedPaletteValid=false;
+    m->vram=vram;m->size=size;m->dropShadows();m->cpu.Initialize(vram,size);m->cpuDirty.set();m->gpuDirty.reset();m->cleanBlocks.reset();m->cleanPages.reset();++m->blockEpoch;m->clut.fill(0u);m->cbp.fill(0u);++m->clutGeneration;m->cpuFrame=false;m->areaFallbacks=0u;m->loadedPaletteValid=false;
 }
-void GpuRasterBackend::Reset(){std::lock_guard lock(m->mutex);m->materialize();m->dropShadows();m->cpu.Reset();m->clut.fill(0u);m->cbp.fill(0u);++m->clutGeneration;m->cpuFrame=false;m->loadedPaletteValid=false;}
+void GpuRasterBackend::Reset(){std::lock_guard lock(m->mutex);m->materialize();m->dropShadows();m->cpu.Reset();m->clut.fill(0u);m->cbp.fill(0u);++m->clutGeneration;m->cpuFrame=false;m->areaFallbacks=0u;m->loadedPaletteValid=false;}
 void GpuRasterBackend::Submit(const GSPrimitiveBatch& batch){
     thread_local unsigned sampled=0;
     struct Sample{bool on;std::chrono::steady_clock::time_point began;
@@ -642,9 +676,13 @@ void GpuRasterBackend::Submit(const GSPrimitiveBatch& batch){
     if(m->cpuFrame || !m->encode(batch,m->commands.data()+at,writes,sources,footprint) || !m->ready()){
         m->commands.resize(at);
         const char* reason=gpu_draw_unsupported(batch);
+        const bool area=!reason && !m->cpuFrame && m->ready();
         countFallback(batch,reason ? reason : m->cpuFrame ? "after-earlier-fallback" : !m->ready() ? "device-not-ready" : "draw-area");
         m->footprintValid=false;m->loadedPaletteValid=false;
-        m->materialize();m->cpu.Submit(batch);m->cpuDirty.set();m->cpuFrame=true;++m->statistics.cpuDraws;totalCpuDraws.fetch_add(1u,std::memory_order_relaxed);return;
+        m->materialize();m->cpu.Submit(batch);++m->statistics.cpuDraws;totalCpuDraws.fetch_add(1u,std::memory_order_relaxed);
+        if(area && m->areaFallbacks<4u){++m->areaFallbacks;m->cpuDirty|=Impl::drawnPages(batch);}
+        else{m->cpuDirty.set();m->cpuFrame=true;}
+        return;
     }
     ++m->statistics.gpuDraws;totalGpuDraws.fetch_add(1u,std::memory_order_relaxed);
     if(m->commands[at+2u]>m->commands[at+4u]){m->commands.resize(at);++m->statistics.culled;totalCulled.fetch_add(1u,std::memory_order_relaxed);return;}
@@ -772,7 +810,7 @@ PresentationFrame GpuRasterBackend::Present(const GSPresentationRequest& request
     struct GiveBack{std::vector<uint8_t>* spare;std::shared_ptr<std::vector<uint8_t>> output;~GiveBack(){if(spare && output->size()>spare->size())spare->swap(*output);}} giveBack{request.reusePixels,output};
     {
         std::lock_guard lock(m->mutex);
-        const Pages pages=presentationPages(request),dirty=m->gpuDirty&pages;m->cpuFrame=false;
+        const Pages pages=presentationPages(request),dirty=m->gpuDirty&pages;m->cpuFrame=false;m->areaFallbacks=0u;
         if(!m->resources || (!dirty.any() && !m->hires))return m->cpu.Present(request);
         m->submit();
         if(m->hires)m->adapt();

@@ -471,6 +471,39 @@ void checkClears(){
         if((format==0u || format==1u || !(mode&2u)) && pair.gpu->stats().gpuDraws!=2u)throw std::runtime_error("Eligible framebuffer clear did not execute on GPU");
     }
 }
+void checkSpriteSourceWindow(){
+    const auto screen=[](unsigned top,unsigned wrap){
+        GSPrimitiveBatch p{};p.vertexCount=2u;auto& s=p.state;auto& c=s.context;
+        s.prim.type=GS_PRIM_SPRITE;s.prim.tme=s.prim.abe=s.prim.fst=true;s.colclamp=1u;s.textureWidth=1024u;s.textureHeight=256u;
+        c.frame.fbp=70u;c.frame.fbw=10u;c.zbuf.zbp=140u;c.zbuf.psm=GS_PSM_Z32;c.zbuf.zmask=true;
+        c.scissor={0u,639u,0u,223u};c.test=(1u<<16u)|(2u<<17u);c.alpha=0x44u|(uint64_t(68u)<<32u);
+        c.tex0.psm=GS_PSM_CT32;c.tex0.tbp0=0u;c.tex0.tbw=10u;c.tex0.tfx=0u;c.tex0.tcc=true;
+        c.clamp=wrap|(uint64_t(wrap)<<2u);
+        for(unsigned i=0;i<2u;++i){auto& v=p.vertices[i];v.r=v.g=v.b=128u;v.a=68u;v.z=0x7ffffffu;v.q=1.0f;}
+        p.vertices[1].x=640.0f;p.vertices[1].y=224.0f;
+        p.vertices[0].u=0u;p.vertices[0].v=uint16_t(top*16u);p.vertices[1].u=uint16_t(640u*16u);p.vertices[1].v=uint16_t((top+224u)*16u);
+        return p;
+    };
+    for(unsigned wrap:{0u,1u}){
+        Comparison pair;pair.textureFlush();pair.draw(screen(0u,wrap));
+        pair.compare("Full-screen sprite reading the other buffer, wrap "+std::to_string(wrap));
+        if(pair.gpu->stats().gpuDraws!=1u || pair.gpu->stats().cpuDraws)throw std::runtime_error("Full-screen sprite reading the other buffer fell back to CPU rendering");
+    }
+    for(bool linear:{false,true}){
+        Comparison pair;auto own=screen(224u,1u),other=screen(0u,1u);own.state.linearFilter=other.state.linearFilter=linear;
+        other.vertices[1].u=uint16_t(632u*16u);other.vertices[1].v=uint16_t(192u*16u);
+        pair.textureFlush();pair.draw(own);
+        pair.compare("Full-screen sprite reading the buffer it draws into, filter "+std::to_string(linear));
+        if(pair.gpu->stats().cpuDraws!=1u)throw std::runtime_error("Sprite reading the buffer it draws into did not use the compatibility fallback");
+        pair.draw(other);pair.compare("GPU draw after a compatibility fallback, filter "+std::to_string(linear));
+        if(pair.gpu->stats().gpuDraws!=1u)throw std::runtime_error("Rendering stayed on the CPU after one compatibility fallback");
+    }
+    {
+        Comparison pair;auto edge=screen(0u,1u);edge.state.linearFilter=true;pair.textureFlush();pair.draw(edge);
+        pair.compare("Linear sprite whose filter reaches the buffer it draws into");
+        if(pair.gpu->stats().cpuDraws!=1u)throw std::runtime_error("Linear sprite reading one row of its own buffer stayed on the GPU");
+    }
+}
 void checkSourceChanges(){
     Comparison pair;
     constexpr unsigned formats[]={0u,1u,2u,10u,19u,20u,27u,36u,44u,48u,49u,50u,58u};
@@ -870,7 +903,7 @@ int run_gpu_checks(bool required){
 #endif
         if(!initialized){std::cout<<"GPU checks unavailable: "<<error<<'\n';return required ? 1 : 77;}
         std::cout<<"GPU checks device: "<<gpu::current_device()->description()<<'\n';
-        checkDepthEnable();checkFlatDepth();checkDepthPlanes();checkPaletteReuse();checkPresentationReadbacks();checkEmptyTriangles();checkOffscreenTriangles();checkMaterials();checkIntegerPipeline();checkFormats();checkLines();checkCoherence();checkTransferPages();checkGpuTransfers();checkLargeTransfers();checkRebind();checkClears();checkSourceChanges();checkPartialReadbacks();checkGsWorker(false);checkGsWorker(true);checkInternalResolution();checkHiresTextureSources();checkPartialShadowSeeds();checkHiresOrdering();checkHdTextures();
+        checkDepthEnable();checkFlatDepth();checkDepthPlanes();checkPaletteReuse();checkPresentationReadbacks();checkEmptyTriangles();checkOffscreenTriangles();checkMaterials();checkIntegerPipeline();checkFormats();checkLines();checkCoherence();checkTransferPages();checkGpuTransfers();checkLargeTransfers();checkRebind();checkClears();checkSourceChanges();checkSpriteSourceWindow();checkPartialReadbacks();checkGsWorker(false);checkGsWorker(true);checkInternalResolution();checkHiresTextureSources();checkPartialShadowSeeds();checkHiresOrdering();checkHdTextures();
         const auto before=gpu_render_statistics().gpuDraws;verify_vector_runtime_gpu();
         if(gpu_render_statistics().gpuDraws-before!=8u)throw std::runtime_error("VIF/PATH1 integration did not execute eight GPU triangles");
         auto device=gpu::current_device();device->post([](gpu::Host&){throw std::runtime_error("GPU failure propagation fixture");});
