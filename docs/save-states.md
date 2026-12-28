@@ -52,6 +52,11 @@ state is loaded. Save states wait until a replay ends. Instant replay is off in
 online play, speedrun mode and RetroAchievements hardcore mode, and while
 run-ahead is on.
 
+Press **F1** during a replay to watch it in slow motion at half speed, and
+again to go back to normal speed. The sound slows down with it. Slow motion
+only changes how fast the replay is shown, so the replay still matches the
+game, and the game always returns at full speed.
+
 Press **F2** to save the last few seconds as a clip. It starts an instant
 replay and records it as an animated GIF at 480×360, at the game's own speed;
 press F2 during a replay to record the rest of it. Pressing F3 ends the replay

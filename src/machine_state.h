@@ -44,4 +44,6 @@ void enable_instant_replay(bool enabled);
 void request_instant_replay(std::function<void(std::string)> notice);
 bool instant_replay_playing();
 double instant_replay_seconds_left();
+bool toggle_instant_replay_slow_motion();
+bool instant_replay_slow_motion();
 }

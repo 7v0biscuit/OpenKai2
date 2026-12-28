@@ -537,6 +537,7 @@ void finish(EeScheduler &scheduler, bool complete) {
     }
     present.clear();
     present.shrink_to_fit();
+    slow_motion.store(1u, std::memory_order_relaxed);
     playing = false;
     left = 0.0;
     reset_host_input();
@@ -885,6 +886,14 @@ void request_instant_replay(std::function<void(std::string)> notice) {
 }
 bool instant_replay_playing() { return replay::playing.load(std::memory_order_relaxed); }
 double instant_replay_seconds_left() { return replay::left.load(std::memory_order_relaxed); }
+bool toggle_instant_replay_slow_motion() {
+    if (!replay::playing.load(std::memory_order_relaxed))
+        return false;
+    const bool slow = slow_motion.load(std::memory_order_relaxed) == 1u;
+    slow_motion.store(slow ? 2u : 1u, std::memory_order_relaxed);
+    return slow;
+}
+bool instant_replay_slow_motion() { return slow_motion.load(std::memory_order_relaxed) > 1u; }
 
 std::filesystem::path machine_state_file(unsigned slot) {
     return data_directory() / "states" / ("slot" + std::to_string(slot) + ".okstate");

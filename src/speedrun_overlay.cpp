@@ -1107,6 +1107,8 @@ void draw(PS2Runtime &runtime, void *user) {
         else
             openkai2::request_instant_replay([](std::string text) { toast(text); });
     }
+    if (IsKeyPressed(KEY_F1) && openkai2::instant_replay_playing())
+        openkai2::toggle_instant_replay_slow_motion();
     if (IsKeyPressed(KEY_F2)) {
         if (session)
             toast("Clips are off in online play");

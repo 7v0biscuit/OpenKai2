@@ -169,6 +169,7 @@ void drawStates() {
         if (stateFile.empty()) toast("Instant replay is off in this mode");
         else request_instant_replay([](std::string text) { toast(std::move(text)); });
     }
+    if (IsKeyPressed(KEY_F1) && instant_replay_playing()) toggle_instant_replay_slow_motion();
     if (IsKeyPressed(KEY_F2)) {
         if (stateFile.empty()) toast("Clips are off in this mode");
         else clip::request();

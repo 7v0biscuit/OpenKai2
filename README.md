@@ -112,6 +112,7 @@ Change any of them on the **Controls** page: each PS2 button has a key, a second
 | **F3** | Instant replay of the last few seconds; press again to return early |
 | **F5** / **F9** | Save and load a state (regular offline play) |
 | **F6** | Cycle CPU difficulty for this session |
+| **F1** | During an instant replay, switch between normal speed and half-speed slow motion |
 | **F2** | Save the last few seconds as an animated GIF clip |
 | **F12** | Save a screenshot of the game to the launcher's Screenshots page |
 | **Ctrl+Shift+G** | Friend requests, conversations and trophies over the game |

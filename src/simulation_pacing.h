@@ -12,6 +12,7 @@ struct FieldLateness {
 inline FieldLateness field_lateness;
 inline std::atomic<uint64_t> pacing_oversleep{0};
 inline std::atomic<bool> replay_turbo{false};
+inline std::atomic<unsigned> slow_motion{1};
 inline std::atomic<uint64_t> replay_skipped_packets{0};
 inline std::atomic<bool> runahead_drawing{false};
 inline std::atomic<int64_t> restore_rebase_ns{0};
@@ -39,6 +40,8 @@ field_pacing_anchor(std::chrono::steady_clock::time_point scheduled,
     if (replay_turbo.load(std::memory_order_relaxed))
         return now;
     record_field_lateness(now - scheduled);
-    return now - scheduled > period ? now : scheduled;
+    const auto anchor = now - scheduled > period ? now : scheduled;
+    const unsigned slow = slow_motion.load(std::memory_order_relaxed);
+    return slow > 1u ? anchor + period * (slow - 1u) : anchor;
 }
 }
