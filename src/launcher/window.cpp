@@ -11249,7 +11249,7 @@ struct Window {
             std::error_code typeError;
             auto extension=file->path().extension().wstring();
             std::transform(extension.begin(),extension.end(),extension.begin(),::towlower);
-            if (!file->is_regular_file(typeError) || (extension!=L".png" && extension!=L".jpg" && extension!=L".jpeg")) continue;
+            if (!file->is_regular_file(typeError) || (extension!=L".png" && extension!=L".jpg" && extension!=L".jpeg" && extension!=L".gif")) continue;
             std::error_code timeError;
             found.push_back({file->path(),file->last_write_time(timeError),nullptr,false});
         }

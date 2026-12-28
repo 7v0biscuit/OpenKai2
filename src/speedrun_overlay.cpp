@@ -27,6 +27,7 @@
 #include "ps2_runtime.h"
 #include "instant_replay_banner.h"
 #include "game_screenshot.h"
+#include "clip_recorder.h"
 #include <raylib.h>
 #include "rlgl.h"
 #include <algorithm>
@@ -1079,6 +1080,7 @@ void draw(PS2Runtime &runtime, void *user) {
     draw_budokai3_mechanics();
     if (IsKeyPressed(KEY_F12))
         openkai2::take_game_screenshot([](std::string text) { toast(text); });
+    openkai2::clip::frame(runtime.memory().gs().vsyncTick.load(std::memory_order_acquire), [](std::string text) { toast(text); });
     if (!overlay)
         return;
     const double now = seconds();
@@ -1105,7 +1107,17 @@ void draw(PS2Runtime &runtime, void *user) {
         else
             openkai2::request_instant_replay([](std::string text) { toast(text); });
     }
-    openkai2::draw_instant_replay_banner();
+    if (IsKeyPressed(KEY_F2)) {
+        if (session)
+            toast("Clips are off in online play");
+        else if (overlay->options.ra_hardcore)
+            toast("Clips are off in RetroAchievements hardcore mode");
+        else if (overlay->speedrun)
+            toast("Clips are off during speedruns");
+        else
+            openkai2::clip::request();
+    }
+    openkai2::draw_instant_replay_banner(openkai2::clip::recording());
     if (openkai2::instant_replay_playing() && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
         toast("Save states wait until the replay ends");
     else if (session && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))

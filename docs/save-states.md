@@ -52,9 +52,16 @@ state is loaded. Save states wait until a replay ends. Instant replay is off in
 online play, speedrun mode and RetroAchievements hardcore mode, and while
 run-ahead is on.
 
+Press **F2** to save the last few seconds as a clip. It starts an instant
+replay and records it as an animated GIF at 480×360, at the game's own speed;
+press F2 during a replay to record the rest of it. Pressing F3 ends the replay
+and the clip early. Clips follow the same rules as instant replay.
+
 Press **F12** at any time, including during a replay, to save a screenshot of
 the game. Screenshots leave out the REPLAY label, messages and the FPS counter.
-They go to `Pictures\OpenKai2` and show on the launcher's **Screenshots** page.
+Screenshots and clips are cropped to the game picture, without the black side
+bars. They go to `Pictures\OpenKai2` and show on the launcher's **Screenshots**
+page, where a clip shows its first frame and opens in your GIF viewer.
 
 The log records each replay with `[replay]` lines, including whether the end of
 the replay matched the game exactly.

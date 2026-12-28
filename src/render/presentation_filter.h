@@ -24,4 +24,5 @@ class PresentationFilter {
     RenderTexture2D target_{}, fsrTarget_{}, output_{}, effectTarget_{};
 };
 int test_presentation_filters();
+Rectangle last_game_area();
 }

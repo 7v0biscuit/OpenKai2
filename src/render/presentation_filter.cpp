@@ -366,7 +366,13 @@ void PresentationFilter::drawCached(Rectangle destination) {
     DrawTexturePro(output_.texture,{0,0,float(output_.texture.width),-float(output_.texture.height)},
                    destination,{0,0},0,WHITE);
 }
+namespace {
+Rectangle shownArea{};
+}
+Rectangle last_game_area() { return shownArea; }
+
 void PresentationFilter::draw(Texture2D frame, Rectangle source, Rectangle destination, uint64_t generation) {
+    shownArea=destination;
     const auto& settings=graphics_settings();
     if(!generation || (!settings.antialiasing && settings.upscaler<2u && !settings.effect && !settings.color && settings.brightness==1u) ||
        destination.width<=0 || destination.height<=0){

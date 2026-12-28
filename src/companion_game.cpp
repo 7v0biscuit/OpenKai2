@@ -42,6 +42,7 @@
 #include <vector>
 #include "instant_replay_banner.h"
 #include "game_screenshot.h"
+#include "clip_recorder.h"
 
 namespace openkai2 {
 namespace {
@@ -168,7 +169,11 @@ void drawStates() {
         if (stateFile.empty()) toast("Instant replay is off in this mode");
         else request_instant_replay([](std::string text) { toast(std::move(text)); });
     }
-    draw_instant_replay_banner();
+    if (IsKeyPressed(KEY_F2)) {
+        if (stateFile.empty()) toast("Clips are off in this mode");
+        else clip::request();
+    }
+    draw_instant_replay_banner(clip::recording());
     if (instant_replay_playing() && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
         toast("Save states wait until the replay ends");
     else if (!stateFile.empty() && !machine_state_pending()) {
@@ -204,10 +209,11 @@ void followServerWindow() {
     set_host_audio_muted(!show);
 }
 
-void drawFpsCounter(PS2Runtime &, void *) {
+void drawFpsCounter(PS2Runtime &runtime, void *) {
     followServerWindow();
     if (gameOverlay) gameOverlay();
     if (IsKeyPressed(KEY_F12)) take_game_screenshot([](std::string text) { toast(std::move(text)); });
+    clip::frame(runtime.memory().gs().vsyncTick.load(std::memory_order_acquire), [](std::string text) { toast(std::move(text)); });
     drawStates();
     if (!showFpsCounter) return;
     if (IsKeyPressed(KEY_F7)) fpsCounter.hidden = !fpsCounter.hidden;

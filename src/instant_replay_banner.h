@@ -7,14 +7,14 @@
 #include <cstdio>
 
 namespace openkai2 {
-inline void draw_instant_replay_banner() {
+inline void draw_instant_replay_banner(bool saving = false) {
     if (!instant_replay_playing())
         return;
     const float scale = std::max(0.75f, float(GetScreenHeight()) / 1080.0f);
     const int size = int(30.0f * scale + 0.5f), small = int(18.0f * scale + 0.5f);
     char seconds[16];
     std::snprintf(seconds, sizeof seconds, "%.1f", std::max(0.0, instant_replay_seconds_left()));
-    const char *hint = "F3 returns to the game";
+    const char *hint = saving ? "Saving a clip. F3 ends it early" : "F3 returns to the game";
     const float title = float(MeasureText("REPLAY", size)), count = float(MeasureText(seconds, size));
     const float pad = 14.0f * scale, dot = 9.0f * scale, gap = 12.0f * scale;
     const float width = std::max(dot * 2.0f + gap + title + gap * 2.0f + count, float(MeasureText(hint, small))) + pad * 2.0f;
