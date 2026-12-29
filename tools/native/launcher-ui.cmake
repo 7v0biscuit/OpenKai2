@@ -42,7 +42,7 @@ function(openkai2_add_launcher_ui project_root enable_tests)
     target_link_libraries(openkai2_launcher_ui PUBLIC openkai2_launcher_model openkai2_discord_presence openkai2_speedrun openkai2_retro
         comctl32 comdlg32 shell32 ole32 uuid gdi32 gdiplus windowscodecs winhttp ws2_32 winmm crypt32)
     if(MSVC)
-        target_compile_options(openkai2_launcher_ui PRIVATE /utf-8)
+        target_compile_options(openkai2_launcher_ui PRIVATE /utf-8 /bigobj)
     endif()
     if(enable_tests)
         add_executable(openkai2_launcher_ui_tests "${project_root}/tests/launcher_ui_tests.cpp")
