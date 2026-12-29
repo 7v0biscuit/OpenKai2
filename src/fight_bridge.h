@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -24,6 +25,23 @@ inline constexpr int strike_damage = 100, strike_retry_frames = 30, release_fram
 inline constexpr unsigned start_retries = 2, lost_restarts = 2;
 inline constexpr uint32_t task_first = 0x3b5358u, task_end = 0x3b53b0u, task_next = 40u;
 
+struct Host {
+    const char *name = "";
+    uint32_t request_bytes = 0, request_header = 0, request_side = 0, side_character = 0, side_costume = 0, side_port = 0;
+    uint32_t current_stage = 0, battle_pointer = 0, battle_over = 0;
+    uint32_t fighter_base = 0, fighter_health = 0, fighter_stride = 0, battle_state = 0;
+    uint8_t fighting = 0, knockout = 0;
+    uint32_t task_first = 0, task_end = 0, task_next = 0;
+    const char *battle_task = "";
+    const int16_t *fighters = nullptr;
+    size_t fighter_count = 0;
+    const int16_t *stages = nullptr;
+    size_t stage_count = 0;
+};
+
+extern const Host budokai2_host;
+extern const Host budokai1_host;
+
 struct Engine {
     std::filesystem::path program;
     std::filesystem::path disc;
@@ -32,8 +50,12 @@ struct Engine {
 
 int16_t budokai3_fighter(uint8_t budokai2);
 int16_t budokai3_stage(uint8_t budokai2);
+int16_t budokai3_fighter(const Host &host, uint8_t id);
+int16_t budokai3_stage(const Host &host, uint8_t id);
 bool computer_only(const uint8_t *request);
+bool computer_only(const Host &host, const uint8_t *request);
 fight_link::Fight fight_from_request(const uint8_t *request, uint32_t stage, uint32_t id);
+fight_link::Fight fight_from_request(const Host &host, const uint8_t *request, uint32_t stage, uint32_t id);
 
 struct Health {
     float health = 0.0f, limit = 0.0f;
@@ -46,6 +68,10 @@ enum class Phase { idle, sent, frozen, settling, orphaned };
 class Bridge {
   public:
     ~Bridge();
+    void set_host(const Host &host) { host_ = &host; }
+    const Host &host() const { return *host_; }
+    std::function<std::vector<int16_t>(int16_t)> tray;
+    std::function<bool()> covered, parked;
     void start(const Engine &engine);
     bool linked() const { return linked_; }
     void request(uint8_t *memory, size_t bytes, uint32_t request);
@@ -69,6 +95,7 @@ class Bridge {
     void fallBack(const char *reason);
     void lost();
     void watchRematch(uint8_t *memory, size_t bytes);
+    const Host *host_ = &budokai2_host;
     fight_link::Channel channel_;
     std::thread linker_;
     std::mutex pendingMutex_;
@@ -84,7 +111,7 @@ class Bridge {
     Phase phase_ = Phase::idle;
     uint32_t next_ = 1;
     uint32_t waiting_ = 0;
-    std::array<uint8_t, request_bytes> request_{};
+    std::array<uint8_t, 0x100> request_{};
     std::optional<fight_link::Outcome> outcome_;
     std::atomic<bool> hidden_{false};
     bool shown_ = true;

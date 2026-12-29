@@ -94,7 +94,7 @@ fights. It reads the launcher's display, graphics and game settings:
 window mode, resolution, aspect ratio, frame rate cap, vsync, renderer,
 anti-aliasing, texture filtering, upscaling, internal resolution, image
 effect, brightness, game audio and volume, controller bindings, Discord
-activity, PS2 load times, high frame rate and the FPS counter (F7 hides it). The keyboard direction keys also steer the left
+activity, PS2 load times and the FPS counter (F7 hides it). The keyboard direction keys also steer the left
 stick, so Goku can fly across the Dragon Universe map without a controller.
 HD textures work in the fights and menus too, and F4 compares them with the
 originals. Budokai 3 (original) keeps the game's own textures. The Budokai 2
@@ -111,32 +111,13 @@ is off in RetroAchievements hardcore mode. A message in the corner names your ch
 the fight starts.
 **CPU difficulty** (Z1 to Z6) applies as in Budokai 2: it comes from Settings,
 and **F6** changes it during play. **F5** saves a state and **F9** loads it; see
-[Save states](save-states.md). **Run-ahead** in Settings applies to Budokai 2.5
-and turns high frame rate off, as in Budokai 2. While Budokai 3 is on screen,
+[Save states](save-states.md). Run-ahead and high frame rate are off in
+Budokai 2.5, because Budokai 2 waits while Budokai 3 plays each fight. While Budokai 3 is on screen,
 F1 to F6 and F9 go to Budokai 3. In Budokai 3's menus that means save states,
 instant replay and clips work as in Budokai 3; in Dragon World they work as in
 Budokai 2. During a fight, F6 still changes the CPU difficulty and F4 still
 switches HD textures, but save states, instant replay and clips are off, and
 F5 or F9 says so.
-
-## High frame rate
-
-**Settings → Display → High frame rate** presents Budokai 2.5 battles at
-120, 180 or 240 frames per second while the game itself still runs at 60.
-During a fight the runtime raises the vertical blank rate. On every extra
-frame only the game's draw tasks run, on a copy of the battle state blended
-between the last two game frames, so fighters and the camera move between
-logic frames. The real state is put back before the next game frame, and the
-game's frame step keeps timers, animation and round clocks at their 60 FPS
-pace. Menus, the Dragon Universe map and movies stay at 60. The rate never
-goes above the frame rate cap, and a display that refreshes that fast shows
-the difference. Each extra frame costs a full render, so a slower
-graphics card may not hold 240.
-
-The startup log is `logs/budokai3.log` beside the Budokai 2 `startup.log`.
-The disc is verified against the Budokai 3 USA executable
-(`SLUS_209.98`, SHA-256 `c9e0dc83…99d1b1`) and extracted to the same disc
-cache as Budokai 2.
 
 ## Building
 

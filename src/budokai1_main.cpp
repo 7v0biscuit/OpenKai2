@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "budokai3_mechanics.h"
+#include "fight_bridge.h"
+#include "fight_screen.h"
 #include "companion_game.h"
 #include "cpu_difficulty.h"
 #include "disc_image.h"
@@ -152,6 +153,9 @@ constexpr std::array<const char *, 25> fighter_names{"Goku", "Kid Gohan", "Teen 
                                                       "Raditz", "Nappa", "Ginyu", "Recoome", "Zarbon", "Dodoria", "Frieza", "Android 16",
                                                       "Android 17", "Android 18", "Android 19", "Cell", "Hercule", "Saibaman", "Cell Jr.", "Great Saiyaman"};
 PS2Runtime::RecompiledFunction originalStartBattle = nullptr;
+openkai2::fight_bridge::Engine fightEngine;
+bool fightBridge = false;
+PS2Runtime *activeRuntime = nullptr;
 PS2Runtime::RecompiledFunction originalTournamentMatch = nullptr;
 std::atomic<bool> randomizing{false};
 std::atomic<bool> tournamentPicked{false};
@@ -273,6 +277,7 @@ void startRandomBattle(uint8_t *memory, R5900Context *context, PS2Runtime *runti
             announce(id);
         }
     }
+    if (fightBridge) openkai2::fight_bridge::active().request(memory, PS2_RAM_SIZE, request);
     originalStartBattle(memory, context, runtime);
 }
 
@@ -356,6 +361,7 @@ void keepFightersInView(uint8_t *memory, R5900Context *context, PS2Runtime *runt
 }
 
 void prepareBudokai1(PS2Runtime &runtime) {
+    activeRuntime = &runtime;
     originalApplyHits = runtime.lookupFunction(apply_hits);
     if (!originalApplyHits || !runtime.replaceFunction(apply_hits, watchFighter))
         throw std::runtime_error("Cannot bind the Budokai fight watch");
@@ -383,6 +389,27 @@ void prepareBudokai1(PS2Runtime &runtime) {
 }
 
 constexpr uint32_t task_scheduler = 0x1533f0u, task_head = 0x4e8fd8u, task_sentinel = 0x4e9030u;
+constexpr uint32_t change_health = 0x1acda0u, lethal_hit = 0u;
+PS2Runtime::RecompiledFunction originalScheduler = nullptr;
+
+void strikeFighter(uint8_t *memory, R5900Context *context, PS2Runtime *runtime, uint32_t fighter) {
+    const R5900Context saved = *context;
+    context->r[4] = _mm_set_epi64x(0, int64_t(fighter));
+    context->r[5] = _mm_set_epi64x(0, openkai2::fight_bridge::strike_damage);
+    context->r[6] = _mm_set_epi64x(0, lethal_hit);
+    context->r[31] = _mm_set_epi64x(0, task_scheduler);
+    context->pc = change_health;
+    for (unsigned step = 0; step < 256u && context->pc != task_scheduler && runtime->hasFunction(context->pc); ++step)
+        runtime->lookupFunction(context->pc)(memory, context, runtime);
+    *context = saved;
+}
+
+void scheduleWithFightEngine(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
+    auto &bridge = openkai2::fight_bridge::active();
+    const bool run = bridge.frame(memory, PS2_RAM_SIZE);
+    for (const uint32_t fighter : bridge.take_strikes()) strikeFighter(memory, context, runtime, fighter);
+    if (run) originalScheduler(memory, context, runtime);
+}
 
 openkai2::HighFrameRateGame taskLayout(const char *name) {
     openkai2::HighFrameRateGame layout;
@@ -426,9 +453,44 @@ int main(int argc, char *argv[]) {
     };
     game.variantFlag = "--budokai1.5";
     game.variantMode = "Budokai 1.5 gameplay";
-    game.prepareVariant = openkai2::install_budokai15;
-    game.variantOverlay = openkai2::draw_budokai3_mechanics;
-    game.variantState = openkai2::serialize_budokai3_mechanics;
+    game.option = [](const std::string &argument) {
+        if (argument.rfind("--fight-engine=", 0u) == 0u) fightEngine.program = std::filesystem::u8path(argument.substr(15u));
+        else if (argument.rfind("--fight-disc=", 0u) == 0u) fightEngine.disc = std::filesystem::u8path(argument.substr(13u));
+        else return false;
+        return true;
+    };
+    game.fightHost = [](bool variant) {
+        if (!variant) return false;
+        if (fightEngine.program.empty() || fightEngine.disc.empty()) {
+            std::cout << "[budokai1.5] Budokai 3 fights need the Budokai 3 ISO; Budokai 1 plays its own fights" << std::endl;
+            return false;
+        }
+        openkai2::fight_bridge::active().set_host(openkai2::fight_bridge::budokai1_host);
+        openkai2::fight_screen::host_start();
+        return true;
+    };
+    game.fightStart = [](const std::string &renderer, const std::string &fps) {
+        PS2Runtime &runtime = *activeRuntime;
+        originalScheduler = runtime.lookupFunction(task_scheduler);
+        if (!originalScheduler || !runtime.replaceFunction(task_scheduler, scheduleWithFightEngine)) {
+            std::cout << "[fight-bridge] cannot hook the Budokai 1 task scheduler; Budokai 1 plays its own fights" << std::endl;
+            return;
+        }
+        fightEngine.arguments = {"--fps-limit=" + fps, "--renderer=" + renderer};
+        try {
+            openkai2::fight_bridge::active().start(fightEngine);
+            fightBridge = true;
+            std::cout << "[fight-bridge] Budokai 1.5: every fight plays on the Budokai 3 engine" << std::endl;
+        } catch (const std::exception &error) {
+            std::cout << "[fight-bridge] " << error.what() << "; Budokai 1 plays its own fights" << std::endl;
+        }
+    };
+    game.fightPresent = [] { openkai2::fight_bridge::active().present(); };
+    game.fightStop = [] {
+        fightBridge = false;
+        openkai2::fight_bridge::active().stop();
+        openkai2::fight_screen::host_stop();
+    };
     game.hostState = [](StateArchive &archive) {
         archive(humanSide, computerSide, computerRuns, cpuTracker, tournamentPicked, randomState, lastRandom);
     };

@@ -21,13 +21,13 @@ mode, resolution, aspect ratio, frame rate cap, vsync, renderer,
 anti-aliasing, texture filtering, upscaling, internal resolution, image effect,
 brightness, game audio and volume, controller bindings, Discord activity, PS2
 load times, high frame rate and the FPS counter (F7 hides it). High frame rate
-draws Budokai 1 and 1.5 battles at 120, 180 or 240 frames per second while the
+draws Budokai 1 battles at 120, 180 or 240 frames per second while the
 game runs at 60, as in Budokai 2; on a PC that cannot draw that fast it lowers
 itself after a few seconds so the fight stays at full speed. The keyboard direction keys also
 steer the left stick. **F5** saves a state and **F9** loads it, as in Budokai 2;
 see [Save states](save-states.md). **Run-ahead** in Settings applies to
-Budokai 1 and Budokai 1.5 too and turns high frame rate off, as in Budokai 2.
-**CPU difficulty** (Z1 to Z6) applies to Budokai 1 and 1.5 as in Budokai 2:
+Budokai 1 too and turns high frame rate off, as in Budokai 2.
+**CPU difficulty** (Z1 to Z6) applies to Budokai 1 as in Budokai 2:
 it comes from Settings, and **F6** changes it during play. The CPU deals more
 damage, takes less, gains ki faster and recovers health between exchanges at
 higher levels. **Randomizer: On** in Settings gives you a random character

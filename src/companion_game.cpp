@@ -38,6 +38,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <chrono>
 #include <deque>
 #include <vector>
@@ -87,6 +88,7 @@ struct FpsCounter {
 } fpsCounter;
 bool showFpsCounter = false;
 std::function<void()> gameOverlay;
+std::function<void()> fightPresent;
 std::function<bool()> serverWindow;
 constexpr int hidden_present_ms = 50;
 std::filesystem::path stateFile;
@@ -182,7 +184,7 @@ void drawStates() {
     if (instant_replay_playing() && (fight_screen::key_pressed(KEY_F5) || fight_screen::key_pressed(KEY_F9)))
         toast("Save states wait until the replay ends");
     else if (stateFile.empty() && fight_screen::guest_active() && (fight_screen::key_pressed(KEY_F5) || fight_screen::key_pressed(KEY_F9)))
-        toast("Save states work outside fights in Budokai 2.5");
+        toast("Save states work outside Budokai 3 fights");
     else if (!stateFile.empty() && !machine_state_pending()) {
         if (fight_screen::key_pressed(KEY_F5)) saveState();
         else if (fight_screen::key_pressed(KEY_F9)) loadState();
@@ -229,6 +231,7 @@ void followServerWindow() {
 
 void drawFpsCounter(PS2Runtime &runtime, void *) {
     followServerWindow();
+    if (fightPresent) fightPresent();
     if (gameOverlay) gameOverlay();
     if (IsKeyPressed(KEY_F12)) take_game_screenshot([](std::string text) { toast(std::move(text)); });
     clip::frame(runtime.memory().gs().vsyncTick.load(std::memory_order_acquire), [](std::string text) { toast(std::move(text)); });
@@ -417,6 +420,11 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
                             : original ? achievements::Game::budokai3 : achievements::Game::budokai25;
         const bool useRetro = gameMode == achievements::Game::budokai1 || gameMode == achievements::Game::budokai3;
         const bool hardcore = useRetro && !preferences.raToken.empty() && preferences.raHardcore;
+        const bool fightHost = !original && !hardcore && !serving && !linked && game.fightHost && game.fightHost(variant);
+        struct StopFights {
+            std::function<void()> stop;
+            ~StopFights() { if (stop) stop(); }
+        } stopFights{fightHost ? game.fightStop : std::function<void()>{}};
         std::optional<launcher::SessionLock> gameSession;
         if (!serving && !linked) gameSession.emplace();
         if (original) {
@@ -550,6 +558,10 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         PS2Runtime::setIoPaths(paths);
         if (game.prepare) game.prepare(runtime);
         if (variant && !original && game.prepareVariant) game.prepareVariant(runtime);
+        if (fightHost) {
+            fightPresent = game.fightPresent;
+            if (game.fightStart) game.fightStart(renderer, fpsLimit);
+        }
         const char *discMode = std::getenv("OPENKAI2_DISC_TIMING");
         eeDisc.enable(!(discMode && std::string(discMode) == "instant") && preferences.ps2LoadTimes);
         bindDiscReads(runtime, game);
@@ -564,7 +576,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             takeNotice = game.takeNotice;
             std::cout << "[randomizer] on: " << game.randomizerModes << " fights use a random character" << std::endl;
         }
-        if (!original && !hardcore && !serving) {
+        if (!original && !hardcore && !serving && !fightHost) {
             const char *runAheadEnvironment = std::getenv("OPENKAI2_RUNAHEAD");
             configure_run_ahead(runAheadEnvironment && *runAheadEnvironment ? unsigned(std::strtoul(runAheadEnvironment, nullptr, 10))
                                                                              : preferences.runAhead);
@@ -572,7 +584,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
                 std::cout << "[runahead] showing the game " << run_ahead_frames() << " frame(s) ahead to cut input lag" << std::endl;
         }
         install_high_frame_rate(runtime, std::move(game.highFrameRate),
-                                original || hardcore || run_ahead_frames() ? 1u : high_frame_rate_limit(preferences.highFrameRate, fpsLimit));
+                                original || hardcore || fightHost || run_ahead_frames() ? 1u : high_frame_rate_limit(preferences.highFrameRate, fpsLimit));
         std::cout << "[cdvd:timing] game reads " << (eeDisc.enabled() ? "take PS2 drive time (4x DVD CAV, 30/100 ms seeks)"
                                                                        : "are as fast as this PC allows") << std::endl;
         if (presence)
@@ -584,6 +596,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             }
         }).detach();
         runtime.run();
+        if (stopFights.stop) std::exchange(stopFights.stop, {})();
         achievements::save_companion(trophies.file,trophies.tracker.progress());
         trophies.retro.reset();
         presence.reset();

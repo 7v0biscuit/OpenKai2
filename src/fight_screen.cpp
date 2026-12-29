@@ -118,7 +118,7 @@ bool guest_open(const std::string &name) {
         std::cout << "[fight-screen] cannot open the shared screen " << name << std::endl;
         return false;
     }
-    std::cout << "[fight-screen] showing inside the Budokai 2 window" << std::endl;
+    std::cout << "[fight-screen] showing inside the host game's window" << std::endl;
     return true;
 }
 

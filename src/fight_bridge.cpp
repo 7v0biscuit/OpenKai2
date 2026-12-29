@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "fight_bridge.h"
-#include "story_host.h"
 #include "fight_screen.h"
 #include <algorithm>
 #include <chrono>
@@ -36,35 +35,39 @@ uint32_t read32(const uint8_t *memory, size_t bytes, uint32_t address) {
     return value;
 }
 
-bool battleRunning(const uint8_t *memory, size_t bytes) {
-    uint32_t task = read32(memory, bytes, task_first);
+bool battleRunning(const Host &host, const uint8_t *memory, size_t bytes) {
+    uint32_t task = read32(memory, bytes, host.task_first);
     bool found = false;
-    for (unsigned count = 0; task && (task & 0x1ffffffu) != task_end && count < 1024u; ++count) {
+    for (unsigned count = 0; task && (task & 0x1ffffffu) != host.task_end && count < 1024u; ++count) {
         const uint32_t at = task & 0x1ffffffu;
         if (size_t(at) + 48u > bytes) return false;
-        if (std::memcmp(memory + at, "[BTL] MAIN", 11) == 0) found = true;
-        task = read32(memory, bytes, at + task_next);
+        if (std::strncmp(reinterpret_cast<const char *>(memory + at), host.battle_task, 16) == 0) found = true;
+        task = read32(memory, bytes, at + host.task_next);
     }
     return found;
 }
 
-uint32_t battleWork(const uint8_t *memory, size_t bytes) {
-    const uint32_t work = read32(memory, bytes, battle_pointer) & 0x1ffffffu;
-    if (work < 0x100000u || size_t(work) + fighter_health + 2u * fighter_stride > bytes) return 0;
+uint32_t battleWork(const Host &host, const uint8_t *memory, size_t bytes) {
+    const uint32_t work = read32(memory, bytes, host.battle_pointer) & 0x1ffffffu;
+    if (work < 0x100000u || size_t(work) + std::max(host.fighter_health + 2u * host.fighter_stride, host.battle_state + 1u) > bytes) return 0;
     return work;
 }
 
-bool fighting(const uint8_t *memory, size_t bytes) {
-    const uint32_t work = battleWork(memory, bytes);
-    return work && memory[work + battle_state] == battle_fighting;
+bool fighting(const Host &host, const uint8_t *memory, size_t bytes) {
+    const uint32_t work = battleWork(host, memory, bytes);
+    return work && memory[work + host.battle_state] == host.fighting;
 }
 
-std::optional<std::array<Health, 2>> fighterHealth(const uint8_t *memory, size_t bytes) {
-    const uint32_t work = battleWork(memory, bytes);
+bool over(const Host &host, const uint8_t *memory, size_t bytes) {
+    return host.battle_over && read32(memory, bytes, host.battle_over) == 1u;
+}
+
+std::optional<std::array<Health, 2>> fighterHealth(const Host &host, const uint8_t *memory, size_t bytes) {
+    const uint32_t work = battleWork(host, memory, bytes);
     if (!work) return std::nullopt;
     std::array<Health, 2> sides{};
     for (unsigned side = 0; side < 2u; ++side) {
-        std::memcpy(&sides[side], memory + work + fighter_health + side * fighter_stride, sizeof(Health));
+        std::memcpy(&sides[side], memory + work + host.fighter_health + side * host.fighter_stride, sizeof(Health));
         if (!std::isfinite(sides[side].health) || !std::isfinite(sides[side].limit) || sides[side].limit <= 0.0f || sides[side].limit > 100000.0f)
             return std::nullopt;
     }
@@ -205,7 +208,7 @@ bool Bridge::adopt() {
 }
 
 void Bridge::fallBack(const char *reason) {
-    std::cout << "[fight-bridge] " << reason << "; Budokai 2 plays its own fights" << std::endl;
+    std::cout << "[fight-bridge] " << reason << "; " << host_->name << " plays its own fights" << std::endl;
     linked_ = false;
     started_ = false;
     phase_ = Phase::idle;
@@ -223,7 +226,7 @@ void Bridge::lost() {
         fallBack("the fight engine closed");
         return;
     }
-    std::cout << "[fight-bridge] the fight engine closed; Budokai 2 plays this fight and a new engine starts for the next one" << std::endl;
+    std::cout << "[fight-bridge] the fight engine closed; " << host_->name << " plays this fight and a new engine starts for the next one" << std::endl;
     used_ = true;
     restart();
 }
@@ -248,8 +251,8 @@ void Bridge::request(uint8_t *memory, size_t bytes, uint32_t request) {
         if (!started_) return;
     }
     request &= 0x1ffffffu;
-    if (size_t(request) + request_bytes > bytes || computer_only(memory + request)) return;
-    std::memcpy(request_.data(), memory + request, request_bytes);
+    if (size_t(request) + host_->request_bytes > bytes || computer_only(*host_, memory + request)) return;
+    std::memcpy(request_.data(), memory + request, host_->request_bytes);
     waiting_ = 0;
     outcome_.reset();
     knocked_ = false;
@@ -258,10 +261,10 @@ void Bridge::request(uint8_t *memory, size_t bytes, uint32_t request) {
 }
 
 bool Bridge::send(uint8_t *memory, size_t bytes) {
-    auto fight = fight_from_request(request_.data(), read32(memory, bytes, current_stage), next_++);
-    if (story_host::active().running())
+    auto fight = fight_from_request(*host_, request_.data(), read32(memory, bytes, host_->current_stage), next_++);
+    if (tray)
         for (auto &side : fight.sides)
-            if (side.pad >= 0 && side.skills.empty()) side.skills = story_host::active().tray(side.character);
+            if (side.pad >= 0 && side.skills.empty()) side.skills = tray(side.character);
     if (!channel_.send(fight_link::format(fight))) {
         fallBack("the fight engine stopped answering");
         return false;
@@ -276,7 +279,7 @@ bool Bridge::send(uint8_t *memory, size_t bytes) {
 bool Bridge::frame(uint8_t *memory, size_t bytes) {
     if (!adopt()) {
         if (phase_ == Phase::orphaned) watchRematch(memory, bytes);
-        return !(started_ && phase_ == Phase::sent && battleRunning(memory, bytes) && fighterHealth(memory, bytes));
+        return !(started_ && phase_ == Phase::sent && battleRunning(*host_, memory, bytes) && fighterHealth(*host_, memory, bytes));
     }
     receive();
     if (phase_ != Phase::idle && phase_ != Phase::settling && phase_ != Phase::orphaned && !channel_.connected()) {
@@ -287,12 +290,12 @@ bool Bridge::frame(uint8_t *memory, size_t bytes) {
     case Phase::idle:
         return true;
     case Phase::sent:
-        if (!battleRunning(memory, bytes) || !fighterHealth(memory, bytes)) return true;
+        if (!battleRunning(*host_, memory, bytes) || !fighterHealth(*host_, memory, bytes)) return true;
         if (!send(memory, bytes)) return true;
         phase_ = Phase::frozen;
         return false;
     case Phase::frozen:
-        if (!outcome_) return !fighting(memory, bytes);
+        if (!outcome_) return !fighting(*host_, memory, bytes);
         phase_ = Phase::settling;
         knocked_ = false;
         strikeWait_ = 0;
@@ -329,19 +332,19 @@ void Bridge::restart() {
 }
 
 void Bridge::settle(uint8_t *memory, size_t bytes) {
-    if (!battleRunning(memory, bytes)) {
+    if (!battleRunning(*host_, memory, bytes)) {
         if (hidden_) release();
         phase_ = Phase::idle;
         outcome_.reset();
         return;
     }
-    const uint32_t work = battleWork(memory, bytes);
-    const auto health = fighterHealth(memory, bytes);
+    const uint32_t work = battleWork(*host_, memory, bytes);
+    const auto health = fighterHealth(*host_, memory, bytes);
     if (!work || !health) return;
     const bool down = (*health)[0].health <= 0.0f || (*health)[1].health <= 0.0f;
-    const uint8_t state = memory[work + battle_state];
+    const uint8_t state = memory[work + host_->battle_state];
     if (knocked_) {
-        if (!down && read32(memory, bytes, battle_over) != 1u && state == battle_fighting) {
+        if (!down && !over(*host_, memory, bytes) && state == host_->fighting) {
             release();
             outcome_.reset();
             waiting_ = 0;
@@ -350,10 +353,10 @@ void Bridge::settle(uint8_t *memory, size_t bytes) {
             hidden_ = linked_;
             return;
         }
-        if (hidden_ && ((state != battle_fighting && state != battle_knockout) || ++knockedFrames_ >= release_frames)) release();
+        if (hidden_ && ((state != host_->fighting && state != host_->knockout) || ++knockedFrames_ >= release_frames)) release();
         return;
     }
-    if (down || read32(memory, bytes, battle_over) == 1u) {
+    if (down || over(*host_, memory, bytes)) {
         knocked_ = true;
         knockedFrames_ = 0;
         return;
@@ -362,29 +365,29 @@ void Bridge::settle(uint8_t *memory, size_t bytes) {
     const auto beaten = losers(*outcome_);
     for (unsigned side = 0; side < 2u; ++side) {
         const float value = beaten[side] ? 1.0f : settled[side];
-        std::memcpy(memory + work + fighter_health + side * fighter_stride, &value, 4);
+        std::memcpy(memory + work + host_->fighter_health + side * host_->fighter_stride, &value, 4);
     }
-    if (!fighting(memory, bytes) || strikeWait_-- > 0) return;
+    if (!fighting(*host_, memory, bytes) || strikeWait_-- > 0) return;
     strikeWait_ = strike_retry_frames;
     for (unsigned side = 0; side < 2u; ++side)
-        if (beaten[side]) strikes_.push_back(work + fighter_base + side * fighter_stride);
+        if (beaten[side]) strikes_.push_back(work + host_->fighter_base + side * host_->fighter_stride);
 }
 
 void Bridge::watchRematch(uint8_t *memory, size_t bytes) {
-    if (!battleRunning(memory, bytes)) {
+    if (!battleRunning(*host_, memory, bytes)) {
         phase_ = Phase::idle;
         knocked_ = false;
         return;
     }
-    const uint32_t work = battleWork(memory, bytes);
-    const auto health = fighterHealth(memory, bytes);
+    const uint32_t work = battleWork(*host_, memory, bytes);
+    const auto health = fighterHealth(*host_, memory, bytes);
     if (!work || !health) return;
     const bool down = (*health)[0].health <= 0.0f || (*health)[1].health <= 0.0f;
     if (!knocked_) {
-        knocked_ = down || read32(memory, bytes, battle_over) == 1u;
+        knocked_ = down || over(*host_, memory, bytes);
         return;
     }
-    if (!down && read32(memory, bytes, battle_over) != 1u && memory[work + battle_state] == battle_fighting) {
+    if (!down && !over(*host_, memory, bytes) && memory[work + host_->battle_state] == host_->fighting) {
         knocked_ = false;
         waiting_ = 0;
         phase_ = Phase::sent;

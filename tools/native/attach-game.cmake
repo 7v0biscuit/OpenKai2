@@ -722,9 +722,9 @@ function(openkai2_attach_generated_sources)
             TARGET_DIRECTORY ps2EntryRunner
             PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
         if(openkai2_game STREQUAL "budokai1")
-            target_sources(ps2EntryRunner PRIVATE "${project_root}/src/budokai3_mechanics.cpp")
-            set_source_files_properties("${project_root}/src/budokai3_mechanics.cpp" TARGET_DIRECTORY ps2EntryRunner
-                PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+            target_sources(ps2EntryRunner PRIVATE "${project_root}/src/fight_bridge.cpp" "${project_root}/src/fight_bridge_rules.cpp" "${project_root}/src/fight_bridge_window.cpp")
+            set_source_files_properties("${project_root}/src/fight_bridge.cpp" "${project_root}/src/fight_bridge_rules.cpp" "${project_root}/src/fight_bridge_window.cpp"
+                TARGET_DIRECTORY ps2EntryRunner PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
         endif()
     endif()
     target_sources(ps2EntryRunner PRIVATE "${project_root}/src/screenshot_folder.cpp" "${project_root}/src/clip_recorder.cpp" "${project_root}/src/replay_camera.cpp")

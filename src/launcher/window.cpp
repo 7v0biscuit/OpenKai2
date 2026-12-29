@@ -1704,7 +1704,7 @@ struct Window {
         {ContinueGame, L"Continue last game", L"resume continue last played save state"},
         {LoadState, L"Load state", L"continue resume last save state f9"},
         {PlayBudokai1,L"Play Budokai 1",L"launch original first game"},
-        {PlayBudokai15,L"Play Budokai 1.5",L"launch first game with budokai 3 battles"},
+        {PlayBudokai15,L"Play Budokai 1.5",L"launch first game with budokai 3 fights"},
         {PlayBudokai2,L"Play Budokai 2",L"launch dragon world original"},
         {PlayBudokai25,L"Play Budokai 2.5",L"launch dragon world with budokai 3 fights hyper mode dragon rush"},
         {PlayBudokai3Original,L"Play Budokai 3",L"launch dragon universe original"},
@@ -2819,7 +2819,7 @@ struct Window {
     std::vector<WaveCategory> waveCategoryList() const {
         return {
             {PlayTab,L"Game",{{PlayBudokai1,L"Play Budokai 1",L"The first game from your Budokai USA ISO.",PlayTab},
-                              {PlayBudokai15,L"Play Budokai 1.5",L"Budokai with Budokai 3 battle mechanics, from your Budokai USA ISO.",PlayTab},
+                              {PlayBudokai15,L"Play Budokai 1.5",L"Budokai's story with Budokai 3's own fights, in one window. Needs both ISOs.",PlayTab},
                               {PlayBudokai2,L"Play Budokai 2",L"Start the game from your USA disc.",PlayTab},
                               {PlayBudokai25,L"Play Budokai 2.5",L"Budokai 2's Dragon World with Budokai 3's own fights, in one window. Needs both ISOs.",PlayTab},
                               {PlayBudokai3Original,L"Play Budokai 3",L"The original Budokai 3 from your Budokai 3 ISO.",PlayTab},
@@ -7953,7 +7953,7 @@ struct Window {
         combo(LoadTimes, {L"Fastest (this PC)", L"Accurate (PS2)"}, settings.ps2LoadTimes ? 1 : 0);
         combo(RunAhead, {L"Off", L"1 frame", L"2 frames"}, int(std::min(settings.runAhead, 2u)));
         combo(HudLayout, {L"Original", L"Inside the screen"}, int(std::min(settings.hudLayout, 1u)));
-        combo(GameplayMode, {L"Original (Budokai 2)", L"Budokai 2.5 (Budokai 3 fights)", L"Budokai 1", L"Budokai 3 (original)", L"Budokai 1.5 (Budokai 3 mechanics)"}, int(std::min(settings.gameplay, 4u)));
+        combo(GameplayMode, {L"Original (Budokai 2)", L"Budokai 2.5 (Budokai 3 fights)", L"Budokai 1", L"Budokai 3 (original)", L"Budokai 1.5 (Budokai 3 fights)"}, int(std::min(settings.gameplay, 4u)));
         combo(HighFrameRate, {L"Off (60 FPS)", L"120 FPS", L"180 FPS", L"240 FPS"}, int(std::clamp(settings.highFrameRate, 1u, 4u) - 1u));
         {
             std::vector<std::wstring> padNames;
@@ -16474,6 +16474,14 @@ struct Window {
             if (const auto problem = disc_problem(settings.budokai1Iso, "SLUS_205.91", L"Budokai"); !problem.empty())
                 throw std::runtime_error(utf8(problem));
             disc = settings.budokai1Iso;
+            if (budokai15) {
+                const auto engine = companionPath(L"OpenKai2-Budokai3.exe");
+                if (!std::filesystem::is_regular_file(engine))
+                    throw std::runtime_error("Budokai 3 runtime missing. Extract the complete OpenKai2 ZIP or run the installer again.");
+                if (const auto problem = disc_problem(settings.importIso, "SLUS_209.98", L"Budokai 3"); !problem.empty())
+                    throw std::runtime_error(utf8(problem));
+                fightEngine = L" " + quote_argument(L"--fight-engine=" + engine.wstring()) + L" " + quote_argument(L"--fight-disc=" + settings.importIso.wstring());
+            }
         }
         std::wstring command = quote_argument(program.wstring()) + (original ? L" --original" : L"") + (budokai15 ? L" --budokai1.5" : L"") +
                                (budokai25 ? L" --budokai2.5" : L"") + L" --fps-limit=" +
@@ -22114,7 +22122,7 @@ struct Window {
             status=settings.gameplay == 1 ? L"Budokai 2.5 plays Budokai 2's Dragon World story with every fight on Budokai 3's own engine, shown in the same window. Needs both the Budokai 2 and Budokai 3 ISOs."
                              : settings.gameplay == 2 ? L"Budokai 1 plays the original game from your Budokai USA ISO with OpenKai2 enhancements. Play asks for the ISO the first time."
                              : settings.gameplay == 3 ? L"Budokai 3 plays the original game from the Budokai 3 ISO chosen under Import, without OpenKai2 enhancements."
-                             : settings.gameplay == 4 ? L"Budokai 1.5 plays Budokai with Budokai 3 battle mechanics: ki charge (hold L2), Dragon Dash (hold R2), Hyper Mode (L1), Dragon Rush (L1 in Hyper Mode) and teleport counters (Guard just as a hit lands)."
+                             : settings.gameplay == 4 ? L"Budokai 1.5 plays Budokai's story, menus and modes with every fight on Budokai 3's own engine, shown in the same window. Needs both the Budokai and Budokai 3 ISOs."
                                                       : L"Original Budokai 2 gameplay.";
             error=false;
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
@@ -22632,6 +22640,13 @@ struct Window {
                     if (const auto problem = disc_problem(chosen, executable, game); !problem.empty())
                         throw std::runtime_error(utf8(problem));
                     image = chosen;
+                }
+                if (next.gameplay == 4 && !disc_problem(next.importIso, "SLUS_209.98", L"Budokai 3").empty()) {
+                    const auto chosen = choose(false, true, L"Choose your Budokai 3 USA ISO");
+                    if (chosen.empty()) return;
+                    if (const auto problem = disc_problem(chosen, "SLUS_209.98", L"Budokai 3"); !problem.empty())
+                        throw std::runtime_error(utf8(problem));
+                    next.importIso = chosen;
                 }
                 if (next.iso!=settings.iso || next.budokai1Iso!=settings.budokai1Iso || next.importIso!=settings.importIso) {
                     write_settings(settings_path(),next);

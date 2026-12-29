@@ -1,39 +1,58 @@
 # Budokai 1.5 gameplay
 
-Budokai 1.5 plays Dragon Ball Z: Budokai (USA) with battle mechanics from
-Budokai 3. It runs the same translated Budokai executable as Budokai 1 and adds
-the mechanics in OpenKai2 code, using Budokai's own animations, auras and
-sounds. No Budokai 3 data is needed.
+Budokai 1.5 is Dragon Ball Z: Budokai (USA) with every fight played on
+Budokai 3's own battle engine. Budokai's story, cutscenes, menus, modes and
+rewards stay as they are; when Budokai starts a fight, the window switches to
+Budokai 3 playing the same matchup, with Budokai 3's real mechanics: ki charge,
+Hyper Mode, Dragon Rush, Dragon Dash, teleport counters and Budokai 3's combos.
+Nothing is recreated: the fight is Budokai 3 itself.
 
 ## Turning it on
 
 1. Choose **Play Budokai 1.5** under **Game** on the XMB. In the Classic layout, select Budokai 1.5 on **Play**, then press **Play game**.
-2. The first time, the launcher asks for your Budokai USA ISO
-   and remembers it; Budokai 1 and Budokai 1.5 share it.
+2. The launcher needs two ISOs: your Budokai USA ISO (shared with Budokai 1)
+   and your Budokai 3 USA ISO (chosen under **Import**, shared with Budokai 3
+   and 2.5).
 
-Every Budokai 1 setting and enhancement applies, including high frame rate
-battles.
+## How it works
 
-## Mechanics
+Budokai 3 runs in the background and draws into the Budokai window; only one
+window opens. The controller and the F-keys go to whichever game is on screen.
 
-| Mechanic | Input | Rules |
-| --- | --- | --- |
-| Ki charge | Hold L2 while standing | Charges ki with Budokai's charge stance and aura until you let go or the gauge is full. |
-| Dragon Dash | Hold R2 | Dashes straight at the opponent until you are close, using a little ki as you go. R2 no longer does its Budokai move. |
-| Hyper Mode | L1 with at least 3 ki bars, while not attacking or being hit | Ki drains one bar every two seconds; your attacks deal 25% more damage and you take 20% less. Hyper Mode ends when ki runs out. |
-| Teleport counter | Guard (✕) just as a hit lands | Costs one ki bar (half a bar in Hyper Mode). The hit is cancelled and you reappear at an angle beside the attacker, staying on your side so both fighters keep facing each other. |
-| Dragon Rush | L1 in Hyper Mode, close to the opponent, while not attacking or being hit | Up to three exchanges: the attacker picks Square, Triangle or Circle and the defender guesses. Each exchange plays the attacker's Budokai strike for the chosen button; the defender blocks it on a right guess, which ends the rush. Wrong guesses cost the defender 150, 200, then 300 health, and no other damage lands during the rush. Hyper Mode ends with the rush. |
+Fights the computer plays against itself, such as the title demo, stay on
+Budokai. In every other fight, both fighters, their costumes, the stage and
+who is played by a controller or by the computer are handed to Budokai 3.
+Budokai characters that Budokai 3 does not play are replaced by the closest
+Budokai 3 character: Zarbon by Ginyu, Dodoria by Recoome and Android 19 by
+Dr. Gero. Each Budokai stage plays on the Budokai 3 stage of the same place:
 
-Computer opponents charge ki at range, enter Hyper Mode with four ki bars,
-Dragon Dash in close while in Hyper Mode, sometimes teleport-counter and
-sometimes start a Dragon Rush. Mechanics stay
-off during round intros. Hyper Mode glows with Budokai's charge aura while it
-lasts. Dragon Rush exchanges use Budokai's own strike and block animations, with
-on-screen prompts for the choices. The defender holds still between strikes.
+| Budokai | Budokai 3 |
+| --- | --- |
+| Grassland and the other grass fields | Plains |
+| Rocky areas, the wasteland and the mountain valley | Rocky Field |
+| Islands | Island |
+| Namek / Namek in ruins | Namek / Namek (destroyed) |
+| Cell Games arena | Cell Games Arena |
+| Hyperbolic Time Chamber | Hyperbolic Time Chamber |
+| World Tournament | World Tournament |
+| Kami's Lookout | Supreme Kai's World (Budokai 3 has no Lookout) |
+
+Each fighter uses Budokai 3's default skills; capsules equipped in Budokai are
+not carried over, because the games number their skills differently.
+
+When the Budokai 3 fight ends, Budokai takes the result: the loser is knocked
+out, the winner keeps the same share of health they had left, and Budokai shows
+its own victory screen, story scenes and rewards. Story progress and unlocks
+are kept by Budokai. After each fight Budokai closes the Budokai 3 engine and
+starts a fresh one for the next fight, so there is a short black moment when a
+fight starts.
+
+If the Budokai 3 ISO or engine is missing, or the engine closes three times in
+one session, Budokai plays its own fights and `budokai1.log` says why.
+Run-ahead and high frame rate are off in Budokai 1.5, because Budokai only
+waits while Budokai 3 plays the fight.
 
 ## Status
 
-Budokai 1.5 is in development. Every mechanic has been tested in Duel and in
-Story Mode battles against Raditz and Nappa, including three-exchange Dragon
-Rushes and computer teleport counters, and the story carries on between
-battles as usual. Next: balancing from player feedback.
+Budokai 1.5 is in development. The Budokai story and Duel fights hand over to
+Budokai 3 and back.

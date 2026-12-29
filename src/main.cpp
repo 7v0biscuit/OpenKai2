@@ -501,6 +501,12 @@ int main(int argc, char* argv[]) {
             }
         } stopFightEngine;
         if (fightEngineOn) {
+            auto &bridge=openkai2::fight_bridge::active();
+            bridge.covered=[] { return openkai2::story_host::active().hidden(); };
+            bridge.parked=[] { return openkai2::story_host::active().parked(); };
+            bridge.tray=[](int16_t character) {
+                return openkai2::story_host::active().running() ? openkai2::story_host::active().tray(character) : std::vector<int16_t>{};
+            };
             fightEngine.arguments={"--fps-limit="+fpsLimit,"--renderer="+renderer};
             bool started=false;
             if (storyHost) {
@@ -553,7 +559,7 @@ int main(int argc, char* argv[]) {
             std::cout << "[cdvd:timing] game reads " << (eeDisc.enabled() ? (preferences.ps2LoadTimes ? "take PS2 drive time (4x DVD CAV, 30/100 ms seeks)" : online.enabled ? "take PS2 drive time so both players stay in sync" : "take PS2 drive time because speedrun mode requires it") : "are as fast as this PC allows") << std::endl;
             const char *runAheadEnvironment=std::getenv("OPENKAI2_RUNAHEAD");
             unsigned runAhead=runAheadEnvironment && *runAheadEnvironment ? unsigned(std::strtoul(runAheadEnvironment,nullptr,10)) : preferences.runAhead;
-            if (speedrun || online.enabled) runAhead=0;
+            if (speedrun || online.enabled || fightEngineOn) runAhead=0;
             openkai2::configure_run_ahead(runAhead);
             if (openkai2::run_ahead_frames())
                 std::cout << "[runahead] showing the game " << openkai2::run_ahead_frames() << " frame(s) ahead to cut input lag" << std::endl;

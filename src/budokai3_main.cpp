@@ -305,7 +305,7 @@ void serveFights(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     auto &link = server;
     if (link.stage == Serving::off) return;
     if (!link.channel.connected()) {
-        std::cout << "[fight-server] Budokai 2 closed the link" << std::endl;
+        std::cout << "[fight-server] the host game closed the link" << std::endl;
         std::_Exit(0);
     }
     const uint32_t task = findTask(memory, "# SYSTEM #");
@@ -548,11 +548,11 @@ int main(int argc, char *argv[]) {
         if (server.port) {
             std::string error;
             if (!openkai2::fight_link::connect_server(server.channel, server.port, error))
-                throw std::runtime_error("Cannot reach Budokai 2 on port " + std::to_string(server.port) + ": " + error);
+                throw std::runtime_error("Cannot reach the host game on port " + std::to_string(server.port) + ": " + error);
             if (!runtime.hasFunction(battle_exit))
                 throw std::runtime_error("Cannot bind the Budokai 3 fight server");
             server.stage = Serving::boot;
-            std::cout << "[fight-server] linked to Budokai 2 on port " << server.port << std::endl;
+            std::cout << "[fight-server] linked to the host game on port " << server.port << std::endl;
         } else if (story.port) {
             std::string error;
             if (!openkai2::fight_link::connect_server(story.channel, story.port, error))
