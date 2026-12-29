@@ -195,8 +195,9 @@ use a copy in `%LOCALAPPDATA%\OpenKai2\netplay\`.
 
 ## Watching a match
 
-Up to four people can watch a match that's already running. Type the host's
-address in **Host & Direct Join**, plus the host's room password in the
+Up to four people can watch a match that's already running. Choose a room
+marked **In a match** in the **Rooms** list, or type the host's address in
+**Host & Direct Join**, plus the host's room password in the
 direct-join password box if the room has one, and press **Watch match**.
 The game starts, receives the host's game state, and then plays the match
 from both players' confirmed button presses, so it shows the same fight a
@@ -214,8 +215,10 @@ people are watching.
   the host's game state again, at most three times.
 - When a spectator joins, the host's game pauses briefly while it waits for
   the other player's latest input and saves its state.
-- Rooms in a match are not listed in the **Rooms** list, so there is no
-  Watch button there yet.
+- A listed room stays in the **Rooms** list while its match runs, marked
+  **In a match**. Choose it and press **Watch match**; a room with a password
+  asks for it first. Rooms that connected through the online service are taken
+  off the list when the match starts, because they can't be watched.
 
 ## The online service
 

@@ -112,15 +112,16 @@ std::string format_room(const Room &room) {
     const std::string context = "room:" + room.id + ":" + room.address + ":" + std::to_string(room.port);
     return "1\t" + clean(room.name, 40) + '\t' + clean(name, 24) + '\t' + (room.locked ? "1" : "0") + '\t' +
            clean(room.address, 64) + '\t' + std::to_string(room.port) + '\t' + clean(room.version, 24) + '\t' +
-           developer_proof(name, context);
+           developer_proof(name, context) + (room.playing ? "\t1" : "");
 }
 
 std::optional<Room> parse_room(const std::string &id, const std::string &payload) {
     const auto f = fields(payload);
-    if (!valid_id(id) || f.size() != 8 || f[0] != "1")
+    if (!valid_id(id) || (f.size() != 8 && f.size() != 9) || f[0] != "1")
         return std::nullopt;
     Room room;
     room.id = id;
+    room.playing = f.size() == 9 && f[8] == "1";
     room.name = clean(f[1], 40);
     room.address = clean(f[4], 64);
     room.port = uint16_t(port_number(f[5]));

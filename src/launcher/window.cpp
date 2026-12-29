@@ -8066,7 +8066,7 @@ struct Window {
         SetWindowTextW(controls[VerifyIso], L"Verify ISO");
         SetWindowTextW(controls[Play], !active_profile_index(settings) ? L"Create profile" : disc || (settings.gameplay != 0) ? L"Play game" : L"Choose ISO");
         SetWindowTextW(controls[HostGame], room && roomHost ? L"Close room" : L"Host room");
-        SetWindowTextW(controls[JoinRoom], room && !roomHost && !directJoin ? L"Cancel" : L"Join room");
+        if (room) SetWindowTextW(controls[JoinRoom], !roomHost && !directJoin ? L"Cancel" : L"Join room");
         SetWindowTextW(controls[JoinGame], room && !roomHost && directJoin ? L"Cancel" : L"Join address");
         EnableWindow(controls[WatchGame], active && !room);
         const bool profileEditable=!nameCheck && !busy() && !running() && !room;
@@ -8100,6 +8100,8 @@ struct Window {
         const auto roomRow=SendMessageW(controls[RoomList],LB_GETCURSEL,0,0);
         const bool joinable=roomRow>=0 && size_t(roomRow)<roomRows.size() && roomRows[size_t(roomRow)].version==application_version && roomRows[size_t(roomRow)].id!=hostingRoom;
         if(!room)EnableWindow(controls[JoinRoom],active && joinable);
+        const bool watchable=joinable && roomRows[size_t(roomRow)].playing;
+        if(!room && textOf(JoinRoom)!=(watchable ? L"Watch match" : L"Join room"))SetWindowTextW(controls[JoinRoom],watchable ? L"Watch match" : L"Join room");
         EnableWindow(controls[RoomCopyDetails],roomRow>=0 && size_t(roomRow)<roomRows.size());
         const auto match=playerMatch(player);
         const std::wstring matchLabel=match==PlayerMatch::join ? L"Join room" : L"Invite";
@@ -11711,7 +11713,7 @@ struct Window {
             const auto ping=roomPings.find(chosen->id);
             const auto latency=ping==roomPings.end() ? std::wstring(L"Checking…") : ping->second<0 ? std::wstring(L"Via relay") : std::to_wstring(ping->second)+L" ms";
             const std::wstring labels[]={L"Connection",L"Access",L"Mode",L"Version"};
-            const std::wstring values[]={latency,chosen->locked ? L"Password" : L"Open room",L"Versus",chosen->version==application_version ? L"Compatible" : wide(chosen->version)};
+            const std::wstring values[]={latency,chosen->locked ? L"Password" : L"Open room",chosen->playing ? L"In a match" : L"Versus",chosen->version==application_version ? L"Compatible" : wide(chosen->version)};
             for(int i=0;i<4;++i) {
                 text(dc,labels[i],g.details+20,(g.detailsTop+238)+i*28,g.detailsWidth()/2-20,20,fonts.label,muted,DT_LEFT|DT_SINGLELINE|DT_NOPREFIX);
                 text(dc,values[i],g.details+g.detailsWidth()/2,(g.detailsTop+238)+i*28,g.detailsWidth()/2-20,20,fonts.label,i==0 ? green : ink,DT_RIGHT|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -13699,7 +13701,7 @@ struct Window {
                     ping->second<0 ? L"Relay connection" : std::to_wstring(ping->second)+L" ms";
                 const bool compatible=chosen.version==application_version;
                 const std::wstring access=chosen.id==hostingRoom ? L"YOUR ROOM" :
-                    !compatible ? L"VERSION MISMATCH" : chosen.locked ? L"PASSWORD" : L"OPEN ROOM";
+                    !compatible ? L"VERSION MISMATCH" : chosen.playing ? L"IN A MATCH" : chosen.locked ? L"PASSWORD" : L"OPEN ROOM";
                 tag(dc,p(hub.right-31),p(hub.detail+22),access,!compatible ? red : chosen.locked ? gold : green);
                 int meter=0;
                 if (compatible && chosen.id!=hostingRoom) {
@@ -14956,7 +14958,8 @@ struct Window {
             const bool friendHost = !hostId.empty() && isFriend(hostId);
             if (waveStyle()) {
                 right -= p(10);
-                std::wstring access = room.locked ? L"Password" : L"Open";
+                std::wstring access = room.playing ? (room.locked ? L"In a match \u00b7 Password to watch" : L"In a match \u00b7 Watch")
+                                                   : room.locked ? L"Password" : L"Open";
                 if (!same) {
                     const auto value = room.version.empty() ? std::wstring(L"OTHER VERSION") : L"V" + wide(room.version);
                     tag(dc, right, cy, value, red);
@@ -14980,6 +14983,10 @@ struct Window {
                 if (room.locked) {
                     padlock(dc, right - p(8), cy, p(8), gold);
                     right -= p(16) + p(10);
+                }
+                if (room.playing && same) {
+                    tag(dc, right, cy, L"IN A MATCH", orange);
+                    right -= tagWidth(dc, L"IN A MATCH") + p(6);
                 }
                 if (room.id == hostingRoom) {
                     tag(dc, right, cy, L"YOURS", orange, true);
@@ -15005,6 +15012,10 @@ struct Window {
                                                                                    : red;
                 tag(dc, right, cy, value, tone);
                 right -= tagWidth(dc, value) + p(6);
+            }
+            if (!waveStyle() && room.playing && same) {
+                tag(dc, right, cy, L"IN A MATCH", orange);
+                right -= tagWidth(dc, L"IN A MATCH") + p(6);
             }
             if (!waveStyle() && room.locked) {
                 tag(dc, right, cy, L"PASSWORD", gold);
@@ -20288,9 +20299,13 @@ struct Window {
                 if(roomRows[i].id==room.id)SendMessageW(controls[RoomList],LB_SETCURSEL,i,0);
             syncRoomPassword();
             layout();
-            status = L"Enter the password for "+(room.name.empty() ? wide(room.host)+L"'s room" : wide(room.name))+L".";
+            status = L"Enter the password for "+(room.name.empty() ? wide(room.host)+L"'s room" : wide(room.name))+(room.playing ? L" to watch the match." : L".");
             error = true;
             focusControl(JoinPassword);
+            return;
+        }
+        if (room.playing) {
+            launchWatch(wide(room.address) + L":" + std::to_wstring(room.port), password);
             return;
         }
         directJoin = false;
@@ -20445,8 +20460,11 @@ struct Window {
         std::wstring target = wide(settings.onlineAddress);
         if (std::count(settings.onlineAddress.begin(), settings.onlineAddress.end(), ':') != 1)
             target += L":" + std::to_wstring(settings.onlinePort);
+        launchWatch(target, textOf(DirectPassword));
+    }
+    void launchWatch(const std::wstring &target, const std::wstring &password) {
         onlineArguments = L" --netplay=watch:" + target + L" " + quote_argument(L"--netplay-name=" + wide(settings.onlineName)) +
-                          L" " + quote_argument(L"--netplay-password=" + textOf(DirectPassword)) + netplayStyle();
+                          L" " + quote_argument(L"--netplay-password=" + password) + netplayStyle();
         std::cout << "[launcher:online] watching " << utf8(target) << std::endl;
         start(Job::launch, settings.iso);
         status = L"Watching the match at " + target + L"\u2026";

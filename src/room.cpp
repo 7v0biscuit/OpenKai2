@@ -4,6 +4,7 @@
 #include "online.h"
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <vector>
@@ -67,6 +68,12 @@ void Room::stop() {
     }
     if (worker_.joinable())
         worker_.join();
+    std::unique_ptr<online::Listing> watching;
+    {
+        std::lock_guard lock(mutex_);
+        watching = std::move(watchListing_);
+    }
+    watching.reset();
 }
 
 void Room::release_port() { mapping_.close(); }
@@ -221,6 +228,7 @@ void Room::run_host() {
     const std::string roomName = options_.room.empty() ? options_.name + "'s room" : options_.room;
     std::string waiting = "Waiting for a player on port " + std::to_string(port);
     online::Listing listing;
+    std::optional<online::Room> listed;
     if (options_.listed) {
         std::string error, address = options_.address;
         const bool mapped = address.empty() && options_.upnp && mapping_.open(port, address, error);
@@ -240,8 +248,10 @@ void Room::run_host() {
             room.address = "relay";
         if (!listing.open(options_.lobby, room, error))
             waiting += " (not listed: " + error + ")";
-        else
+        else {
             waiting = "Waiting for a player in " + roomName;
+            listed = room;
+        }
         (void)mapped;
     } else if (options_.upnp) {
         std::string error, address;
@@ -299,6 +309,15 @@ void Room::run_host() {
             knocker.close();
             listing.close();
             listener.close();
+            if (listed && channel.empty() && listed->address != "relay") {
+                listed->playing = true;
+                auto watching = std::make_unique<online::Listing>();
+                std::string error;
+                if (watching->open(options_.lobby, *listed, error)) {
+                    std::lock_guard lock(mutex_);
+                    watchListing_ = std::move(watching);
+                }
+            }
             if (!channel.empty())
                 bridger_ = std::thread([this, channel, port] { bridge_host(channel + "g", port); });
             set(RoomPhase::ready, "Connection checked. Starting the match.");

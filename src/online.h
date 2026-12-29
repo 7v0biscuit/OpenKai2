@@ -29,7 +29,7 @@ std::optional<RoleAssignment> parse_role(const std::string& id,const std::string
 struct Room {
     std::string id, name, host, address, version;
     uint16_t port = 0;
-    bool locked = false, hidden = false;
+    bool locked = false, hidden = false, playing = false;
 };
 
 struct GameActivity {

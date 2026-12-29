@@ -305,6 +305,11 @@ void service_format() {
     require(back && back->name == "Cell Games" && back->host == "Gohan" && back->locked && back->port == 7350 &&
                 back->address == "203.0.113.9" && back->version == "0.1.67",
             "room records round trip");
+    require(!back->playing, "a waiting room is not in a match");
+    room.playing = true;
+    const auto playing = on::parse_room(room.id, on::format_room(room));
+    require(playing && playing->playing && playing->host == "Gohan" && playing->port == 7350, "a room in a match round trips");
+    room.playing = false;
     room.host = "Joint [DEV]";
     const auto forged = on::parse_room(room.id, on::format_room(room));
     require(forged && forged->host == "Joint", "an unsigned [DEV] host loses the tag");
@@ -1038,6 +1043,64 @@ void spectators_watch_a_rollback_match() {
     require(pressed0 > 20 && pressed1 > 20, "the spectator saw both players press buttons");
 }
 
+void listed_rooms_stay_watchable_in_a_match() {
+    namespace on = openkai2::online;
+    std::atomic<bool> stopping{false};
+    std::atomic<uint16_t> servicePort{0};
+    std::thread server([&] {
+        openkai2::mqtt::serve(0, stopping, [&](uint16_t port) { servicePort = port; }, &on::allow_service_publish);
+    });
+    for (int i = 0; i < 300 && !servicePort; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    require(servicePort != 0, "service starts");
+    const std::string service = "127.0.0.1:" + std::to_string(servicePort.load());
+    auto wait_for = [](const std::function<bool()> &condition) {
+        for (int i = 0; i < 500; ++i) {
+            if (condition())
+                return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return false;
+    };
+    on::Directory viewer;
+    std::string error;
+    require(viewer.open(service, on::make_profile(on::new_seed(), "Yamcha"), "test", error), "viewer connects: " + error);
+    auto listed = [&](bool playing) {
+        const auto rooms = viewer.rooms();
+        return rooms.size() == 1 && rooms[0].playing == playing && rooms[0].host == "Goku" && rooms[0].address == "127.0.0.1";
+    };
+    {
+        RoomOptions hostOptions;
+        hostOptions.port = 0;
+        hostOptions.name = "Goku";
+        hostOptions.version = "test";
+        hostOptions.upnp = false;
+        hostOptions.listed = true;
+        hostOptions.lobby = service;
+        hostOptions.address = "127.0.0.1";
+        hostOptions.room_id = on::new_id();
+        Room host(hostOptions);
+        host.start();
+        require(wait_for([&] { return listed(false); }), "a waiting room is listed as open");
+        RoomOptions guestOptions;
+        guestOptions.host = false;
+        guestOptions.address = "127.0.0.1";
+        guestOptions.port = host.status().port;
+        guestOptions.name = "Vegeta";
+        guestOptions.version = "test";
+        Room guest(guestOptions);
+        guest.start();
+        require(wait_for([&] { return guest.status().phase == RoomPhase::ready && host.status().phase == RoomPhase::ready; }),
+                "the guest gets in: " + guest.status().message);
+        require(wait_for([&] { return listed(true); }), "a room stays listed as in a match once both players are in");
+        require(viewer.rooms()[0].port == host.status().port, "the listing keeps the host's port for spectators");
+    }
+    require(wait_for([&] { return viewer.rooms().empty(); }), "the listing goes away when the host's room closes");
+    viewer.close();
+    stopping = true;
+    server.join();
+}
+
 void room_checks_before_launch() {
     auto wait = [](Room &room) {
         for (int i = 0; i < 400; ++i) {
@@ -1284,6 +1347,7 @@ int main() {
         desync_recovers_with_a_fresh_state();
         spectators_watch_a_rollback_match();
         room_checks_before_launch();
+        listed_rooms_stay_watchable_in_a_match();
         unreachable_hosts_time_out();
         direct_link_on_one_machine();
         relay_through_service();

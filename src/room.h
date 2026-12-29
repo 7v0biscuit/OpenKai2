@@ -7,6 +7,7 @@
 #include <thread>
 #include "nat.h"
 #include "net_socket.h"
+#include "online.h"
 #include "relay.h"
 #include <memory>
 
@@ -71,6 +72,7 @@ class Room {
     RelayBridge bridge_;
     std::thread bridger_;
     void track(net::Socket *socket);
+    std::unique_ptr<online::Listing> watchListing_;
 };
 
 std::string new_session_key();
