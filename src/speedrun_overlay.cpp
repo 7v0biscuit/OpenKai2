@@ -322,7 +322,10 @@ struct Overlay {
         achievement_fields = fields;
         const auto state = read_guest(runtime.memory().getRDRAM(), PS2_RAM_SIZE);
         const bool fighting=state.battle && !state.battle_over;
-        if (openkai2::netplay::active()) publish_game_scene(GetWindowHandle(), fighting ? GameScene::online_battle : GameScene::versus);
+        auto *online=openkai2::netplay::active();
+        const bool watching=online && online->status().watching;
+        if (watching) publish_game_scene(GetWindowHandle(), GameScene::playing);
+        else if (online) publish_game_scene(GetWindowHandle(), fighting ? GameScene::online_battle : GameScene::versus);
         else if (speedrun) publish_game_scene(GetWindowHandle(), GameScene::speedrun);
         else if (fighting) publish_game_scene(GetWindowHandle(), GameScene::battle);
         else {
@@ -331,7 +334,7 @@ struct Overlay {
                 scene==discord::Scene::tournament ? GameScene::tournament :
                 scene==discord::Scene::menus ? GameScene::menus : GameScene::playing);
         }
-        if (tracker) {
+        if (tracker && !watching) {
             const auto oldWins=tracker->progress().wins, oldBattles=tracker->progress().battles;
             tracker->set_cpu(openkai2::cpu::active_level());
             auto unlockedNow = tracker->update(state, now, openkai2::netplay::active() != nullptr, int64_t(std::time(nullptr)));
@@ -672,12 +675,18 @@ struct Overlay {
         namespace net = openkai2::netplay;
         std::string before, name, after;
         Color color{245, 245, 240, 235};
-        if (status.phase == net::Phase::playing) {
+        if (status.phase == net::Phase::playing && status.watching) {
+            before = "Watching  " + status.opponent + "   " + std::to_string(status.ping_ms) + " ms";
+            if (status.waiting)
+                after = "   waiting for the match";
+        } else if (status.phase == net::Phase::playing) {
             before = "Online  vs ";
             name = status.opponent;
             after = "   " + std::to_string(status.ping_ms) + " ms   delay " + std::to_string(status.delay);
             if (status.rollback_frames)
                 after += "   rollback " + std::to_string(status.rollback_frames);
+            if (status.spectators)
+                after += "   " + std::to_string(status.spectators) + " watching";
             if (status.waiting)
                 after += "   waiting for " + status.opponent;
         } else {

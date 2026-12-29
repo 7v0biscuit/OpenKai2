@@ -866,6 +866,178 @@ void time_sync_slows_the_faster_player() {
     require(guest.stalls <= 10, "time sync kept the faster player from stalling: " + std::to_string(guest.stalls));
 }
 
+void spectators_watch_a_rollback_match() {
+    RollbackMachine hostMachine, guestMachine;
+    hostMachine.host = true;
+    guestMachine.host = false;
+    hostMachine.tick = 300;
+    guestMachine.tick = 12;
+    Options hostOptions;
+    hostOptions.host = true;
+    hostOptions.port = 0;
+    hostOptions.name = "Goku";
+    hostOptions.identity = "build:disc";
+    hostOptions.lag_ms = 40;
+    Session host(hostOptions, hostMachine.bindRollback());
+    host.start();
+    for (int i = 0; i < 200 && !host.listening_port(); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    require(host.listening_port() != 0, "spectated host listens");
+    Options early = hostOptions;
+    early.host = false;
+    early.spectate = true;
+    early.address = "127.0.0.1";
+    early.port = host.listening_port();
+    early.name = "Early";
+    FakeMachine earlyMachine;
+    earlyMachine.host = false;
+    {
+        Session waiting(early, earlyMachine.bind());
+        waiting.start();
+        for (int i = 0; i < 300 && waiting.status().phase != Phase::ended; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        require(waiting.status().message.find("has not started") != std::string::npos,
+                "a spectator is told the match has not started: " + waiting.status().message);
+        waiting.stop();
+    }
+    Options guestOptions = hostOptions;
+    guestOptions.host = false;
+    guestOptions.address = "127.0.0.1";
+    guestOptions.port = host.listening_port();
+    guestOptions.name = "Vegeta";
+    Session guest(guestOptions, guestMachine.bindRollback());
+    guest.start();
+
+    constexpr uint64_t frames = 900;
+    std::map<uint64_t, uint64_t> hostSums;
+    std::atomic<uint64_t> hostAt{0};
+    auto play = [](Session &session, RollbackMachine &machine, bool &ok, uint64_t &began, std::map<uint64_t, uint64_t> *sums,
+                   std::atomic<uint64_t> *at) {
+        ok = false;
+        auto next = std::chrono::steady_clock::now();
+        for (int step = 0; step < 60000; ++step) {
+            const auto status = session.status();
+            if (status.phase == Phase::ended)
+                return;
+            Input port0{}, port1{};
+            if (!session.inputs(port0, port1) && session.status().phase == Phase::ended)
+                return;
+            if (status.phase == Phase::playing) {
+                if (!began)
+                    began = machine.tick;
+                machine.seen[machine.tick] = {port0, port1};
+                machine.sum = machine.sum * 31 + port0[0] * 7 + port1[0];
+                if (sums)
+                    (*sums)[machine.tick] = machine.sum;
+            }
+            session.state_point();
+            if (at && began)
+                *at = machine.tick - began;
+            if (status.phase == Phase::playing && machine.tick >= began + frames && !session.rolling_back()) {
+                ok = true;
+                return;
+            }
+            ++machine.tick;
+            if (status.phase != Phase::playing) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                next = std::chrono::steady_clock::now();
+            } else if (!session.rolling_back()) {
+                next += machine.period;
+                if (const auto now = std::chrono::steady_clock::now(); now - next > machine.period)
+                    next = now;
+                std::this_thread::sleep_until(next);
+            }
+        }
+    };
+    bool hostOk = false, guestOk = false;
+    uint64_t hostBegan = 0, guestBegan = 0;
+    std::thread hostThread([&] { play(host, hostMachine, hostOk, hostBegan, &hostSums, &hostAt); });
+    std::thread guestThread([&] { play(guest, guestMachine, guestOk, guestBegan, nullptr, nullptr); });
+
+    for (int i = 0; i < 2000 && hostAt.load() < 150; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    Options wrong = early;
+    wrong.identity = "other:disc";
+    FakeMachine wrongMachine;
+    wrongMachine.host = false;
+    std::string wrongMessage;
+    {
+        Session refused(wrong, wrongMachine.bind());
+        refused.start();
+        for (int i = 0; i < 300 && refused.status().phase != Phase::ended; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        wrongMessage = refused.status().message;
+        refused.stop();
+    }
+    Options watcherOptions = early;
+    watcherOptions.name = "Krillin";
+    FakeMachine watcherMachine;
+    watcherMachine.host = false;
+    watcherMachine.tick = 5;
+    Session watcher(watcherOptions, watcherMachine.bind());
+    watcher.start();
+    std::map<uint64_t, uint64_t> watcherSums;
+    uint64_t watcherFirst = 0;
+    unsigned shownSpectators = 0;
+    Status watched{};
+    std::thread watcherThread([&] {
+        for (int step = 0; step < 200000; ++step) {
+            const auto status = watcher.status();
+            if (status.phase == Phase::ended)
+                return;
+            Input port0{}, port1{};
+            const bool got = watcher.inputs(port0, port1);
+            if (status.phase == Phase::playing && got) {
+                if (!watcherFirst)
+                    watcherFirst = watcherMachine.tick;
+                watcherMachine.seen[watcherMachine.tick] = {port0, port1};
+                watcherMachine.sum = watcherMachine.sum * 31 + port0[0] * 7 + port1[0];
+                watcherSums[watcherMachine.tick] = watcherMachine.sum;
+                watched = status;
+            }
+            watcher.state_point();
+            ++watcherMachine.tick;
+            if (status.phase != Phase::playing)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            shownSpectators = std::max(shownSpectators, host.status().spectators);
+        }
+    });
+    hostThread.join();
+    guestThread.join();
+    const auto hostStatus = host.status(), guestStatus = guest.status();
+    host.stop();
+    guest.stop();
+    watcherThread.join();
+    const auto endStatus = watcher.status();
+    const auto watcherStats = watcher.rollback_stats();
+    watcher.stop();
+    require(hostOk && guestOk, "spectated players finish: " + hostStatus.message + " / " + guestStatus.message);
+    require(wrongMessage.find("different OpenKai2 build") != std::string::npos,
+            "a spectator with another build is refused: " + wrongMessage);
+    require(watched.watching && watched.opponent == "Goku vs Vegeta", "the spectator sees who is playing: " + watched.opponent);
+    require(shownSpectators == 1, "the host counts one spectator: " + std::to_string(shownSpectators));
+    require(endStatus.message == "The match ended", "the spectator is told the match ended: " + endStatus.message);
+    require(!watched.desynced, "the spectator stays in sync");
+    const uint64_t settled = hostBegan + frames - 30;
+    size_t compared = 0, pressed0 = 0, pressed1 = 0;
+    for (const auto &[tick, inputs] : watcherMachine.seen) {
+        if (tick > settled)
+            continue;
+        const auto found = hostMachine.seen.find(tick);
+        require(found != hostMachine.seen.end(), "the host played watched frame " + std::to_string(tick));
+        require(found->second == inputs, "the spectator saw the host's confirmed inputs at frame " + std::to_string(tick));
+        require(hostSums.at(tick) == watcherSums.at(tick), "the spectator's game matches the host at frame " + std::to_string(tick));
+        ++compared;
+        pressed0 += inputs.first[0] != 0xff;
+        pressed1 += inputs.second[0] != 0xff;
+    }
+    std::cout << "spectator watched " << compared << " frames from frame " << (watcherFirst - hostBegan) << " of the match\n";
+    require(compared >= 400, "the spectator watched most of the match: " + std::to_string(compared));
+    require(watcherStats.checks >= 3 && watcherStats.resyncs == 0,
+            "the spectator compared its game with the host's: " + std::to_string(watcherStats.checks) + " checks");
+    require(pressed0 > 20 && pressed1 > 20, "the spectator saw both players press buttons");
+}
+
 void room_checks_before_launch() {
     auto wait = [](Room &room) {
         for (int i = 0; i < 400; ++i) {
@@ -1110,6 +1282,7 @@ int main() {
         rollback_corrects_late_inputs();
         time_sync_slows_the_faster_player();
         desync_recovers_with_a_fresh_state();
+        spectators_watch_a_rollback_match();
         room_checks_before_launch();
         unreachable_hosts_time_out();
         direct_link_on_one_machine();

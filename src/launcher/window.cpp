@@ -374,7 +374,7 @@ enum Id {
     OnlinePlayerScope=1408, OnlineFriendScope, CardClose = 1450, CardProfile, CardCopyId, CardMatch, OpenSelectedCard,
     OpenOnlinePeople, OpenOnlineHost, CardOverview, CardAbout, CardPrevious, CardNext, NoticePlayer, OpenOnlineFriends, FriendsPopout,
     PageBackAction = 1470, PageTools, CardFriend, DevRenderReport, DevStyleReport, CopyCreatorCard, CardActivity, ProfileLookPreset, UndoProfileLook, RoomCopyDetails,
-    PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch,
+    PlayBudokai2 = 1480, PlayBudokai25, PlayBudokai1, PlayBudokai15, PlayBudokai3Original, ProfileDiscard, ActionClear, SearchAllSettings, RevealSave, PasteOnlineAddress, RefreshCurrentPage, NoticeNext, NotificationFilter, PausePopups, ModSearch, ModScope, ClearModSearch, WatchGame,
     FirstToast = 1500,
     OpenDeveloperStudio = 1560, DevSample, DevClearSample, DevCopyTiming, DevGuides, DevToastKind, DevToastPreview, DevLookChoice, DevApplyLook, SetupLook, LegacySetupPrivacy, ProfilePublicView, OpenProfileGallery, GalleryDesign, GalleryApply, SetupLocal, ContinueProfilePlay, GalleryPopout,
     OpenGuide = 1580, RaGame, DevGuideReport, DevInvitePause, DevClearInvites, SocialGuide, DevRoomAdmission, DevLobbyReport, CardMessage, DevFriendsOnlyInvites, NotificationHistory, OpenHistoryAlert, LatestRunLog, ActionPin, UndoAlertClear, ResetOnlineView, RedoSettings,
@@ -7583,6 +7583,7 @@ struct Window {
                                                           {SpeedrunTab, L"Speedrun"},
                                                           {HostGame, L"Host room"},
                                                           {JoinGame, L"Join address"},
+                                                          {WatchGame, L"Watch match"},
                                                           {ProfileAdd, L"Add"},
                                                           {ProfileRename, L"Rename"},
                                                           {ProfileRemove, L"Remove"},
@@ -8067,6 +8068,7 @@ struct Window {
         SetWindowTextW(controls[HostGame], room && roomHost ? L"Close room" : L"Host room");
         SetWindowTextW(controls[JoinRoom], room && !roomHost && !directJoin ? L"Cancel" : L"Join room");
         SetWindowTextW(controls[JoinGame], room && !roomHost && directJoin ? L"Cancel" : L"Join address");
+        EnableWindow(controls[WatchGame], active && !room);
         const bool profileEditable=!nameCheck && !busy() && !running() && !room;
         for (int id=ProfileSectionCard;id<ProfileSectionUsers;++id) EnableWindow(controls[id],!settings.onlineProfiles.empty());
         EnableWindow(controls[ProfileRemove], !settings.onlineProfiles.empty() && profileEditable);
@@ -8853,12 +8855,13 @@ struct Window {
                     position(OnlinePassword,left+10,hub.hostRows+waveOptionRow+15,width-20,22);
                     position(OnlineDelay,left,hub.hostRows+2*waveOptionRow+8,width,34);
                     position(OnlineListed,left,hub.hostRows+3*waveOptionRow+8,width,34);
-                    const auto address=hub.action(hub.directTop+62,0,4);
-                    const auto password=hub.action(hub.directTop+62,2,4);
+                    const auto address=hub.action(hub.directTop+62,0,5);
+                    const auto password=hub.action(hub.directTop+62,2,5);
                     position(OnlineAddress,address.x+10,address.y+7,address.width-20,22);
-                    placeCell(PasteOnlineAddress,hub.action(hub.directTop+62,1,4));
+                    placeCell(PasteOnlineAddress,hub.action(hub.directTop+62,1,5));
                     position(DirectPassword,password.x+10,password.y+7,password.width-20,22);
-                    placeCell(JoinGame,hub.action(hub.directTop+62,3,4));
+                    placeCell(JoinGame,hub.action(hub.directTop+62,3,5));
+                    placeCell(WatchGame,hub.action(hub.directTop+62,4,5));
                 }
             } else {
             const HostRow host(content,contentLeft);
@@ -8887,12 +8890,13 @@ struct Window {
             const auto copy=ui::actionCell(contentLeft+20,roomWidth,bottom-94,locked ? 2 : 1,columns,34);
             position(JoinRoom,join.x,join.y,join.width,join.height);
             position(RoomCopyDetails,copy.x,copy.y,copy.width,copy.height);
-            const auto direct=[&](int column){return ui::actionCell(contentLeft+20,roomWidth,bottom-48,column,4,34,6);};
-            const auto address=direct(0),paste=direct(1),password=direct(2),directJoinButton=direct(3);
+            const auto direct=[&](int column){return ui::actionCell(contentLeft+20,roomWidth,bottom-48,column,5,34,6);};
+            const auto address=direct(0),paste=direct(1),password=direct(2),directJoinButton=direct(3),watchButton=direct(4);
             position(OnlineAddress,address.x+10,address.y+6,address.width-20,22);
             position(PasteOnlineAddress,paste.x,paste.y,paste.width,paste.height);
             position(DirectPassword,password.x+10,password.y+6,password.width-20,22);
             position(JoinGame,directJoinButton.x,directJoinButton.y,directJoinButton.width,directJoinButton.height);
+            position(WatchGame,watchButton.x,watchButton.y,watchButton.width,watchButton.height);
 
             position(PlayerList, playersLeft + 20, listTop, playersWidth, std::max(50, bottom - 60 - listTop));
             {
@@ -20406,7 +20410,10 @@ struct Window {
                                                       : L"join:" + wide(joinAddress) + L":" + std::to_wstring(roomPort)) +
                                      L" --netplay-delay=" + std::to_wstring(state.delay) + L" " +
                                      quote_argument(L"--netplay-name=" + wide(settings.onlineName)) + L" " +
-                                     quote_argument(L"--netplay-password=" + wide(state.key)) + netplayStyle();
+                                     quote_argument(L"--netplay-password=" + wide(state.key)) +
+                                     (roomHost ? L" " + quote_argument(L"--netplay-watch-password=" + wide(settings.onlinePassword))
+                                               : std::wstring()) +
+                                     netplayStyle();
             onlineArguments = arguments;
             std::cout << "[launcher:online] room ready with " << state.opponent << " ping " << state.ping_ms
                       << " ms delay " << state.delay << (state.relayed ? " via relay" : " direct") << std::endl;
@@ -20425,6 +20432,27 @@ struct Window {
             error = false;
             (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
         }
+    }
+    void watchOnline() {
+        if (!saveOnline())
+            return;
+        if (settings.onlineAddress.empty()) {
+            status = L"Type the host's address to watch their match.";
+            error = true;
+            (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
+            return;
+        }
+        std::wstring target = wide(settings.onlineAddress);
+        if (std::count(settings.onlineAddress.begin(), settings.onlineAddress.end(), ':') != 1)
+            target += L":" + std::to_wstring(settings.onlinePort);
+        onlineArguments = L" --netplay=watch:" + target + L" " + quote_argument(L"--netplay-name=" + wide(settings.onlineName)) +
+                          L" " + quote_argument(L"--netplay-password=" + textOf(DirectPassword)) + netplayStyle();
+        std::cout << "[launcher:online] watching " << utf8(target) << std::endl;
+        start(Job::launch, settings.iso);
+        status = L"Watching the match at " + target + L"\u2026";
+        error = false;
+        refreshEnabled();
+        (pageDirty=true),InvalidateRect(hwnd, nullptr, FALSE);
     }
     void startOnline(bool host) {
         if (!saveOnline())
@@ -22630,6 +22658,8 @@ struct Window {
             closeRoom(L"Room closed.");
         else if ((id == HostGame || id == JoinGame) && notification == BN_CLICKED && disc)
             startOnline(id == HostGame);
+        else if (id == WatchGame && notification == BN_CLICKED && disc && !room)
+            watchOnline();
         else if (((id == JoinRoom && notification == BN_CLICKED) || (id == RoomList && notification == LBN_DBLCLK)) && disc && !room)
             joinRoom();
         else if (id == InvitePlayer && notification == BN_CLICKED && disc) {

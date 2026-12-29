@@ -19,7 +19,7 @@
 
 namespace openkai2::netplay {
 
-inline constexpr uint32_t protocol_version = 6;
+inline constexpr uint32_t protocol_version = 7;
 inline constexpr uint16_t default_port = 7350;
 inline constexpr unsigned max_delay = 8;
 inline constexpr uint64_t hash_interval = 120;
@@ -30,6 +30,7 @@ inline constexpr unsigned sync_interval = 10;
 inline constexpr unsigned max_sync_wait = 3;
 inline constexpr unsigned rollback_display_frames = 120;
 inline constexpr unsigned max_resyncs = 3;
+inline constexpr unsigned default_spectators = 4;
 
 using Input = std::array<uint8_t, 6>;
 Input neutral_input();
@@ -63,6 +64,9 @@ struct Options {
     bool rollback = true;
     unsigned lag_ms = 0;
     std::string invite_token;
+    bool spectate = false;
+    unsigned spectators = default_spectators;
+    std::optional<std::string> watch_password;
 };
 
 struct Machine {
@@ -82,6 +86,7 @@ struct Machine {
 
 struct RollbackStats {
     uint64_t predicted = 0, mispredicted = 0, rollbacks = 0, replayed = 0, longest = 0, stalls = 0, waits = 0, waited = 0, resyncs = 0;
+    uint64_t watched = 0, checks = 0;
 };
 
 enum class Phase { connecting, syncing, playing, ended };
@@ -95,6 +100,8 @@ struct Status {
     uint64_t rollback_frames = 0;
     bool waiting = false, desynced = false;
     uint64_t desync_tick = 0;
+    bool watching = false;
+    unsigned spectators = 0;
 };
 
 class Session {
@@ -129,6 +136,37 @@ class Session {
     void mark_desync(uint64_t tick, uint64_t start);
     std::chrono::microseconds time_sync(uint64_t tick, uint64_t start, unsigned delay);
     int64_t pacingDebt_ = 0;
+
+    struct Watcher {
+        net::Socket socket;
+        std::deque<std::vector<uint8_t>> queue;
+        size_t bytes = 0;
+        bool wants_state = true, ready = false, gone = false, closing = false, finished = false;
+        std::condition_variable wake;
+        std::thread thread;
+    };
+    void watch_loop();
+    void admit_watcher(net::Socket socket);
+    void watcher_loop(Watcher &watcher);
+    void serve_watchers();
+    void forward_to_watchers(uint64_t start, unsigned delay);
+    void to_watchers(uint8_t type, const std::vector<uint8_t> &payload);
+    void close_watchers();
+    void count_watchers();
+    int spectate_handshake();
+    bool spectate_inputs(Input &port0, Input &port1);
+    void spectate_point();
+    std::mutex watchMutex_;
+    std::vector<std::unique_ptr<Watcher>> watchers_;
+    std::thread watchAccept_;
+    std::atomic<bool> watcherWantsState_{false};
+    std::deque<std::pair<uint64_t, std::array<uint8_t, 12>>> watchInputs_;
+    uint64_t watchForwarded_ = 0;
+    std::map<uint64_t, std::pair<Input, Input>> watched_;
+    uint64_t watchedNewest_ = 0, watchFrom_ = 0;
+    bool watchTurbo_ = false, watchStateReady_ = false, watchResyncAsked_ = false;
+    unsigned watchResyncs_ = 0;
+    std::vector<uint8_t> watchState_;
 
     Options options_;
     Machine machine_;

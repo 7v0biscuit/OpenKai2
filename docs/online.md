@@ -193,6 +193,30 @@ The disc drive's position and the game's random numbers travel with the
 starting state, so both games begin from exactly the same point. Your own memory card is not changed: matches
 use a copy in `%LOCALAPPDATA%\OpenKai2\netplay\`.
 
+## Watching a match
+
+Up to four people can watch a match that's already running. Type the host's
+address in **Host & Direct Join**, plus the host's room password in the
+direct-join password box if the room has one, and press **Watch match**.
+The game starts, receives the host's game state, and then plays the match
+from both players' confirmed button presses, so it shows the same fight a
+moment behind the players. Rollback never reaches a spectator, and nothing a
+spectator does is sent to the players. The bar at the top shows
+**Watching** with both players' names, and the host's bar shows how many
+people are watching.
+
+- A room without a password can be watched by anyone who knows the host's
+  address.
+- Watching works only when the host can be reached directly. A match that
+  runs through the online service (**RELAY**) can't be watched.
+- A spectator who falls behind plays the backlog without drawing until it
+  catches up. If a spectator's game ever differs from the host's, it asks for
+  the host's game state again, at most three times.
+- When a spectator joins, the host's game pauses briefly while it waits for
+  the other player's latest input and saves its state.
+- Rooms in a match are not listed in the **Rooms** list, so there is no
+  Watch button there yet.
+
 ## The online service
 
 Rooms, player lists, friend requests and invites go through a public MQTT broker

@@ -14,12 +14,17 @@
 
 namespace openkai2::netplay {
 namespace {
-enum Message : uint8_t { hello = 1, welcome, reject, snapshot, input, hash, ping, pong, bye, profile, confirm, probe, advantage, resync };
+enum Message : uint8_t {
+    hello = 1, welcome, reject, snapshot, input, hash, ping, pong, bye, profile, confirm, probe, advantage, resync,
+    watch, watching, watch_inputs, watch_state, watch_hash, watch_resync
+};
 static_assert(probe == probe_message);
 constexpr uint32_t max_message = 96u << 20;
 constexpr size_t max_snapshot = 160u << 20;
 constexpr auto remote_timeout = std::chrono::seconds(20);
 constexpr auto first_input_timeout = std::chrono::minutes(5);
+constexpr size_t watcher_backlog = 32u << 20;
+constexpr size_t watch_history = 900;
 const std::string loading_message = "Waiting for the other player to load the match";
 std::atomic<Session *> current{nullptr};
 
@@ -99,6 +104,47 @@ struct Reader {
 };
 
 uint32_t shown_color(uint32_t color) { return (color >> 24u) == 1u ? color : 0u; }
+
+namespace {
+std::vector<uint8_t> frame_of(uint8_t type, const std::vector<uint8_t> &payload) {
+    std::vector<uint8_t> frame;
+    frame.reserve(payload.size() + 5);
+    put32(frame, uint32_t(payload.size() + 1));
+    frame.push_back(type);
+    frame.insert(frame.end(), payload.begin(), payload.end());
+    return frame;
+}
+
+bool read_frame(net::Socket &socket, uint8_t &type, std::vector<uint8_t> &payload, int timeout_ms, uint32_t limit = 65536) {
+    if (!socket.readable(timeout_ms))
+        return false;
+    uint8_t header[5];
+    if (!socket.receive_all(header, 5))
+        return false;
+    const uint32_t length = uint32_t(header[0]) | uint32_t(header[1]) << 8 | uint32_t(header[2]) << 16 |
+                            uint32_t(header[3]) << 24;
+    if (length < 1 || length > limit)
+        return false;
+    type = header[4];
+    payload.resize(length - 1);
+    return payload.empty() || socket.receive_all(payload.data(), payload.size());
+}
+
+bool write_frame(net::Socket &socket, uint8_t type, const std::vector<uint8_t> &payload) {
+    const auto frame = frame_of(type, payload);
+    return socket.send_all(frame.data(), frame.size());
+}
+
+std::vector<uint8_t> inputs_frame(const std::vector<std::pair<uint64_t, std::array<uint8_t, 12>>> &entries, size_t from) {
+    std::vector<uint8_t> payload;
+    const size_t count = std::min<size_t>(entries.size() - from, 255);
+    put64(payload, entries[from].first);
+    payload.push_back(uint8_t(count));
+    for (size_t i = from; i < from + count; ++i)
+        payload.insert(payload.end(), entries[i].second.begin(), entries[i].second.end());
+    return frame_of(watch_inputs, payload);
+}
+}
 
 unsigned shown_effect(const std::string &verified, unsigned effect) {
     const auto tag = identity::claimed_tag(verified);
@@ -303,6 +349,9 @@ void Session::stop() {
         listener_.shutdown();
     }
     changed_.notify_all();
+    if (watchAccept_.joinable())
+        watchAccept_.join();
+    close_watchers();
     if (worker_.joinable())
         worker_.join();
     socket_.close();
@@ -329,8 +378,12 @@ void Session::end(const std::string &message) {
     std::cerr << "[netplay] " << message << '\n';
     changed_.notify_all();
     outgoingReady_.notify_all();
-    std::lock_guard lock(socketMutex_);
-    socket_.shutdown();
+    {
+        std::lock_guard lock(socketMutex_);
+        socket_.shutdown();
+    }
+    if (options_.host)
+        close_watchers();
 }
 
 void Session::send(uint8_t type, std::vector<uint8_t> payload) {
@@ -398,6 +451,12 @@ int Session::handshake() {
         }
         if (type == probe) {
             write_frame(probe, {});
+            return -1;
+        }
+        if (type == watch) {
+            std::vector<uint8_t> out;
+            put_text(out, "The match has not started yet. Try again once both players are in");
+            write_frame(reject, out);
             return -1;
         }
         if (type != hello) {
@@ -581,7 +640,7 @@ void Session::run() {
                 status_.message = result < 0 ? waiting : waiting + " (a player could not join: " + reason + ")";
             }
             listing.close();
-            {
+            if (!options_.spectators) {
                 std::lock_guard lock(socketMutex_);
                 listener_.close();
             }
@@ -591,6 +650,8 @@ void Session::run() {
                     return;
             }
             writer_ = std::thread([this] { write_loop(); });
+            if (options_.spectators)
+                watchAccept_ = std::thread([this] { watch_loop(); });
             read_loop();
             return;
         } else {
@@ -615,7 +676,7 @@ void Session::run() {
                 return;
             }
         }
-        if (stopping_ || handshake() <= 0)
+        if (stopping_ || (options_.spectate ? spectate_handshake() : handshake()) <= 0)
             return;
         writer_ = std::thread([this] { write_loop(); });
         read_loop();
@@ -704,6 +765,58 @@ void Session::read_loop() {
                 snapshotReady_ = true;
             }
             break;
+        case watch_inputs:
+            if (options_.spectate) {
+                const uint64_t first = in.u64();
+                if (!in.need(1))
+                    break;
+                const unsigned count = in.data[in.at++];
+                if (!in.need(size_t(count) * 12))
+                    break;
+                {
+                    std::lock_guard lock(mutex_);
+                    for (unsigned i = 0; i < count; ++i) {
+                        std::pair<Input, Input> both;
+                        std::memcpy(both.first.data(), payload.data() + in.at, 6);
+                        std::memcpy(both.second.data(), payload.data() + in.at + 6, 6);
+                        in.at += 12;
+                        watched_[first + i] = both;
+                        watchedNewest_ = std::max(watchedNewest_, first + i);
+                    }
+                }
+                changed_.notify_all();
+            }
+            break;
+        case watch_state:
+            if (options_.spectate) {
+                std::lock_guard lock(mutex_);
+                watchState_ = std::move(payload);
+                watchStateReady_ = true;
+            }
+            break;
+        case watch_hash:
+            if (options_.spectate) {
+                const uint64_t tick = in.u64(), value = in.u64();
+                if (!in.ok)
+                    break;
+                bool mismatch = false;
+                {
+                    std::lock_guard lock(mutex_);
+                    remoteHashes_[tick] = value;
+                    if (auto found = localHashes_.find(tick); found != localHashes_.end() && found->second == value)
+                        ++rollbackStats_.checks;
+                    else if (found != localHashes_.end() && !watchResyncAsked_) {
+                        watchResyncAsked_ = mismatch = true;
+                        status_.desynced = true;
+                        status_.desync_tick = tick;
+                    }
+                }
+                if (mismatch) {
+                    std::cerr << "[netplay] spectator out of sync at frame " << tick << ", asking for a fresh state\n";
+                    send(watch_resync, {});
+                }
+            }
+            break;
         case ping:
             send(pong, {});
             break;
@@ -715,14 +828,14 @@ void Session::read_loop() {
             break;
         }
         case bye:
-            end("The other player left");
+            end(options_.spectate ? "The match ended" : "The other player left");
             return;
         default:
             break;
         }
     }
     if (!stopping_)
-        end("Connection lost");
+        end(options_.spectate ? "Lost the connection to the match" : "Connection lost");
 }
 
 void Session::accept_remote(uint64_t tick, const Input &value) {
@@ -955,14 +1068,34 @@ bool Session::rolling_back() const {
 }
 
 void Session::state_point() {
-    bool rollback = false;
+    if (options_.spectate) {
+        try {
+            spectate_point();
+        } catch (const std::exception &error) {
+            end(error.what());
+        }
+        return;
+    }
+    bool rollback = false, playing = false;
     {
         std::lock_guard lock(mutex_);
-        rollback = status_.phase == Phase::playing && options_.rollback && machine_.capture && machine_.restore;
+        playing = status_.phase == Phase::playing;
+        rollback = playing && options_.rollback && machine_.capture && machine_.restore;
     }
     if (rollback) {
         try {
             rollback_point();
+            if (watcherWantsState_.load())
+                serve_watchers();
+        } catch (const std::exception &error) {
+            end(error.what());
+        }
+        return;
+    }
+    if (playing) {
+        try {
+            if (watcherWantsState_.load())
+                serve_watchers();
         } catch (const std::exception &error) {
             end(error.what());
         }
@@ -994,6 +1127,7 @@ void Session::state_point() {
             confirmed_ = startTick_ + options_.delay - 1;
             frontier_ = tick;
             cachedTick_ = ~0ull;
+            watchForwarded_ = tick ? tick - 1 : 0;
             locked_ = true;
             status_.phase = Phase::playing;
             status_.message.clear();
@@ -1047,6 +1181,8 @@ bool Session::wait_remote(uint64_t tick, Input &out) {
 }
 
 bool Session::inputs(Input &port0, Input &port1) {
+    if (options_.spectate)
+        return spectate_inputs(port0, port1);
     uint64_t tick = 0, start = 0, from = 0, to = 0;
     unsigned delay = 0;
     {
@@ -1115,8 +1251,13 @@ bool Session::inputs(Input &port0, Input &port1) {
             it = provisionalHashes_.erase(it);
         }
     }
-    for (auto &payload : confirmedHashes)
+    for (auto &payload : confirmedHashes) {
+        if (options_.host && options_.spectators)
+            to_watchers(watch_hash, std::vector<uint8_t>(payload.begin(), payload.begin() + 16));
         send(hash, std::move(payload));
+    }
+    if (options_.host && options_.spectators)
+        forward_to_watchers(start, delay);
     if (const auto pause = time_sync(tick, start, delay); pause.count() > 0)
         std::this_thread::sleep_for(pause);
     std::lock_guard lock(mutex_);
@@ -1133,6 +1274,500 @@ bool Session::inputs(Input &port0, Input &port1) {
         localHashes_.erase(localHashes_.begin());
     while (!remoteHashes_.empty() && remoteHashes_.begin()->first + 3600 < tick)
         remoteHashes_.erase(remoteHashes_.begin());
+    return true;
+}
+
+void Session::count_watchers() {
+    unsigned count = 0;
+    {
+        std::lock_guard lock(watchMutex_);
+        for (const auto &watcher : watchers_)
+            count += watcher->ready && !watcher->gone;
+    }
+    std::lock_guard lock(mutex_);
+    status_.spectators = count;
+}
+
+void Session::to_watchers(uint8_t type, const std::vector<uint8_t> &payload) {
+    const auto frame = frame_of(type, payload);
+    std::lock_guard lock(watchMutex_);
+    for (auto &watcher : watchers_) {
+        if (watcher->gone || watcher->closing || !watcher->ready)
+            continue;
+        if (watcher->bytes + frame.size() > watcher_backlog) {
+            watcher->gone = true;
+        } else {
+            watcher->queue.push_back(frame);
+            watcher->bytes += frame.size();
+        }
+        watcher->wake.notify_one();
+    }
+}
+
+void Session::forward_to_watchers(uint64_t start, unsigned delay) {
+    std::vector<std::pair<uint64_t, std::array<uint8_t, 12>>> fresh;
+    {
+        std::lock_guard lock(mutex_);
+        if (watchForwarded_ + 1 < start)
+            watchForwarded_ = start - 1;
+        const uint64_t upTo = std::min(confirmed_, lastSent_);
+        for (uint64_t tick = watchForwarded_ + 1; tick <= upTo; ++tick) {
+            Input first = neutral_input(), second = neutral_input();
+            if (tick >= start + delay) {
+                const auto own = local_.find(tick), theirs = remote_.find(tick);
+                if (own == local_.end() || theirs == remote_.end())
+                    break;
+                first = own->second;
+                second = theirs->second;
+            }
+            std::array<uint8_t, 12> both{};
+            std::copy(first.begin(), first.end(), both.begin());
+            std::copy(second.begin(), second.end(), both.begin() + 6);
+            fresh.push_back({tick, both});
+            watchForwarded_ = tick;
+        }
+    }
+    if (fresh.empty())
+        return;
+    std::vector<std::vector<uint8_t>> frames;
+    for (size_t at = 0; at < fresh.size(); at += 255)
+        frames.push_back(inputs_frame(fresh, at));
+    std::lock_guard lock(watchMutex_);
+    for (const auto &entry : fresh)
+        watchInputs_.push_back(entry);
+    while (watchInputs_.size() > watch_history)
+        watchInputs_.pop_front();
+    for (auto &watcher : watchers_) {
+        if (watcher->gone || watcher->closing || !watcher->ready)
+            continue;
+        for (const auto &frame : frames) {
+            if (watcher->bytes + frame.size() > watcher_backlog) {
+                watcher->gone = true;
+                break;
+            }
+            watcher->queue.push_back(frame);
+            watcher->bytes += frame.size();
+        }
+        watcher->wake.notify_one();
+    }
+}
+
+void Session::serve_watchers() {
+    const uint64_t tick = machine_.tick();
+    const bool predicting = options_.rollback && machine_.capture && machine_.restore;
+    uint64_t start = 0;
+    {
+        std::lock_guard lock(mutex_);
+        if (status_.phase != Phase::playing || replaying_ || rollbackTo_ <= tick)
+            return;
+        start = startTick_;
+    }
+    if (predicting) {
+        Input confirmed{};
+        if (!wait_remote(tick, confirmed))
+            return;
+        std::lock_guard lock(mutex_);
+        if (confirmed_ < tick || rollbackTo_ <= tick || replaying_)
+            return;
+    }
+    {
+        std::lock_guard lock(watchMutex_);
+        bool waiting = false;
+        for (const auto &watcher : watchers_)
+            waiting = waiting || (!watcher->gone && watcher->wants_state);
+        if (!waiting) {
+            watcherWantsState_ = false;
+            return;
+        }
+    }
+    std::vector<uint8_t> payload;
+    put64(payload, tick);
+    put64(payload, start);
+    const auto packed = pack_snapshot(machine_.read_cards(), machine_.save());
+    payload.insert(payload.end(), packed.begin(), packed.end());
+    const auto state = frame_of(watch_state, payload);
+    unsigned served = 0;
+    {
+        std::lock_guard lock(watchMutex_);
+        std::vector<std::pair<uint64_t, std::array<uint8_t, 12>>> backlog;
+        for (const auto &entry : watchInputs_)
+            if (entry.first >= tick)
+                backlog.push_back(entry);
+        for (auto &watcher : watchers_) {
+            if (watcher->gone || !watcher->wants_state)
+                continue;
+            watcher->queue.clear();
+            watcher->queue.push_back(state);
+            watcher->bytes = state.size();
+            for (size_t at = 0; at < backlog.size(); at += 255) {
+                auto frame = inputs_frame(backlog, at);
+                watcher->bytes += frame.size();
+                watcher->queue.push_back(std::move(frame));
+            }
+            watcher->wants_state = false;
+            watcher->ready = true;
+            watcher->wake.notify_one();
+            ++served;
+        }
+        watcherWantsState_ = false;
+    }
+    std::cerr << "[netplay] sent the match state at frame " << tick << " to " << served << " spectator"
+              << (served == 1 ? "" : "s") << '\n';
+    count_watchers();
+}
+
+void Session::watcher_loop(Watcher &watcher) {
+    auto heard = std::chrono::steady_clock::now();
+    for (;;) {
+        std::deque<std::vector<uint8_t>> frames;
+        bool closing = false;
+        {
+            std::unique_lock lock(watchMutex_);
+            watcher.wake.wait_for(lock, std::chrono::milliseconds(100),
+                                  [&] { return !watcher.queue.empty() || watcher.gone || watcher.closing; });
+            if (watcher.gone)
+                break;
+            frames.swap(watcher.queue);
+            watcher.bytes = 0;
+            closing = watcher.closing;
+        }
+        bool failed = false;
+        for (const auto &frame : frames)
+            if (!watcher.socket.send_all(frame.data(), frame.size())) {
+                failed = true;
+                break;
+            }
+        if (closing && !failed) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(800);
+            uint8_t sink[512];
+            while (std::chrono::steady_clock::now() < until)
+                if (watcher.socket.readable(50) && watcher.socket.receive_some(sink, sizeof(sink)) <= 0)
+                    break;
+        }
+        if (failed || closing)
+            break;
+        while (!failed && watcher.socket.readable(0)) {
+            uint8_t type = 0;
+            std::vector<uint8_t> payload;
+            if (!read_frame(watcher.socket, type, payload, 2000)) {
+                failed = true;
+                break;
+            }
+            heard = std::chrono::steady_clock::now();
+            if (type == ping) {
+                failed = !write_frame(watcher.socket, pong, {});
+            } else if (type == watch_resync) {
+                std::lock_guard lock(watchMutex_);
+                watcher.wants_state = true;
+                watcher.ready = false;
+                watcher.queue.clear();
+                watcher.bytes = 0;
+                watcherWantsState_ = true;
+            } else if (type == bye) {
+                failed = true;
+            }
+        }
+        if (failed || std::chrono::steady_clock::now() - heard > remote_timeout)
+            break;
+    }
+    {
+        std::lock_guard lock(watchMutex_);
+        watcher.gone = true;
+        watcher.finished = true;
+    }
+    watcher.socket.shutdown();
+    count_watchers();
+}
+
+void Session::admit_watcher(net::Socket socket) {
+    uint8_t type = 0;
+    std::vector<uint8_t> payload;
+    if (!read_frame(socket, type, payload, 5000))
+        return;
+    if (type == probe) {
+        write_frame(socket, probe, {});
+        return;
+    }
+    auto refuse = [&](const std::string &why) {
+        std::vector<uint8_t> out;
+        put_text(out, why);
+        write_frame(socket, reject, out);
+    };
+    if (type != watch) {
+        refuse("This match has already started");
+        return;
+    }
+    Reader in{payload.data(), payload.size()};
+    const uint32_t version = in.u32();
+    const std::string identity = in.text(), name = in.text(64), password = in.text(128), theirVersion = in.text(32);
+    if (!in.ok || version != protocol_version) {
+        refuse("The match has a different OpenKai2 version");
+        return;
+    }
+    if (!options_.version.empty() && !theirVersion.empty() && theirVersion != options_.version) {
+        refuse("The match uses OpenKai2 v" + options_.version + " and you have v" + theirVersion +
+               ". Spectators need the same version");
+        return;
+    }
+    if (identity != options_.identity) {
+        refuse("The match uses a different OpenKai2 build or game disc");
+        return;
+    }
+    const bool allowed = options_.watch_password ? password == *options_.watch_password
+                                                 : password == options_.password ||
+                                                       (!options_.invite_token.empty() && password == options_.invite_token);
+    if (!allowed) {
+        refuse("Wrong room password");
+        return;
+    }
+    {
+        std::lock_guard lock(watchMutex_);
+        unsigned seated = 0;
+        for (const auto &watcher : watchers_)
+            seated += !watcher->gone;
+        if (seated >= options_.spectators) {
+            refuse("This match has no free spectator seats");
+            return;
+        }
+    }
+    std::string opponent;
+    {
+        std::lock_guard lock(mutex_);
+        opponent = status_.opponent;
+    }
+    std::vector<uint8_t> out;
+    put_text(out, options_.name);
+    put_text(out, opponent);
+    if (!write_frame(socket, watching, out))
+        return;
+    auto watcher = std::make_unique<Watcher>();
+    watcher->socket = std::move(socket);
+    Watcher &seat = *watcher;
+    {
+        std::lock_guard lock(watchMutex_);
+        watchers_.push_back(std::move(watcher));
+        seat.thread = std::thread([this, &seat] { watcher_loop(seat); });
+        watcherWantsState_ = true;
+    }
+    std::cerr << "[netplay] a spectator joined\n";
+}
+
+void Session::watch_loop() {
+    while (!stopping_) {
+        {
+            std::lock_guard lock(mutex_);
+            if (status_.phase == Phase::ended)
+                break;
+        }
+        net::Socket accepted = listener_.accept(250);
+        if (accepted.valid())
+            admit_watcher(std::move(accepted));
+        std::vector<std::unique_ptr<Watcher>> finished;
+        {
+            std::lock_guard lock(watchMutex_);
+            for (auto it = watchers_.begin(); it != watchers_.end();) {
+                if ((*it)->finished) {
+                    finished.push_back(std::move(*it));
+                    it = watchers_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+        for (auto &watcher : finished)
+            if (watcher->thread.joinable())
+                watcher->thread.join();
+    }
+}
+
+void Session::close_watchers() {
+    {
+        std::lock_guard lock(watchMutex_);
+        if (watchers_.empty())
+            return;
+        for (auto &watcher : watchers_) {
+            if (!watcher->gone && !watcher->closing) {
+                watcher->queue.push_back(frame_of(bye, {}));
+                watcher->closing = true;
+            }
+            watcher->wake.notify_one();
+        }
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+    while (std::chrono::steady_clock::now() < deadline) {
+        bool done = true;
+        {
+            std::lock_guard lock(watchMutex_);
+            for (const auto &watcher : watchers_)
+                done = done && watcher->finished;
+        }
+        if (done)
+            break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::vector<std::unique_ptr<Watcher>> leaving;
+    {
+        std::lock_guard lock(watchMutex_);
+        for (auto &watcher : watchers_) {
+            watcher->gone = true;
+            watcher->socket.shutdown();
+            watcher->wake.notify_one();
+        }
+        leaving.swap(watchers_);
+    }
+    for (auto &watcher : leaving)
+        if (watcher->thread.joinable())
+            watcher->thread.join();
+    std::lock_guard lock(mutex_);
+    status_.spectators = 0;
+}
+
+int Session::spectate_handshake() {
+    std::vector<uint8_t> out;
+    put32(out, protocol_version);
+    put_text(out, options_.identity);
+    put_text(out, options_.name);
+    put_text(out, options_.password);
+    put_text(out, options_.version);
+    uint8_t type = 0;
+    std::vector<uint8_t> payload;
+    if (!write_frame(socket_, watch, out) || !read_frame(socket_, type, payload, 15000)) {
+        end("The match did not answer");
+        return 0;
+    }
+    Reader in{payload.data(), payload.size()};
+    if (type == reject) {
+        end(in.text());
+        return 0;
+    }
+    const std::string first = in.text(64), second = in.text(64);
+    if (type != watching || !in.ok) {
+        end("The match sent an unexpected reply");
+        return 0;
+    }
+    std::lock_guard lock(mutex_);
+    status_.watching = true;
+    status_.opponent = (first.empty() ? std::string("Player 1") : first) + " vs " +
+                       (second.empty() ? std::string("Player 2") : second);
+    status_.phase = Phase::syncing;
+    status_.message = "Waiting for the match to reach you";
+    return 1;
+}
+
+void Session::spectate_point() {
+    std::vector<uint8_t> packed;
+    {
+        std::lock_guard lock(mutex_);
+        if (!watchStateReady_)
+            return;
+        watchStateReady_ = false;
+        packed = std::move(watchState_);
+    }
+    Reader in{packed.data(), packed.size()};
+    const uint64_t tick = in.u64(), start = in.u64();
+    if (!in.ok)
+        throw std::runtime_error("The match sent a damaged game state");
+    std::vector<CardFile> files;
+    std::vector<uint8_t> state;
+    if (!unpack_snapshot(std::vector<uint8_t>(packed.begin() + std::ptrdiff_t(in.at), packed.end()), files, state))
+        throw std::runtime_error("The match sent a damaged game state");
+    machine_.write_cards(files);
+    machine_.load(state);
+    if (machine_.forget)
+        machine_.forget();
+    const uint64_t loaded = machine_.tick();
+    {
+        std::lock_guard lock(mutex_);
+        startTick_ = start;
+        watchFrom_ = loaded;
+        cachedTick_ = ~0ull;
+        locked_ = true;
+        watchResyncAsked_ = false;
+        localHashes_.clear();
+        remoteHashes_.clear();
+        watched_.erase(watched_.begin(), watched_.lower_bound(loaded));
+        if (status_.phase == Phase::playing) {
+            ++watchResyncs_;
+            ++rollbackStats_.resyncs;
+        }
+        status_.phase = Phase::playing;
+        status_.desynced = false;
+        status_.message.clear();
+    }
+    std::cerr << "[netplay] watching from frame " << loaded << " (match state of frame " << tick << ")\n";
+    if (watchResyncs_ > max_resyncs)
+        throw std::runtime_error("The match kept going out of sync for this spectator");
+}
+
+bool Session::spectate_inputs(Input &port0, Input &port1) {
+    std::unique_lock lock(mutex_);
+    if (status_.phase == Phase::ended || !locked_)
+        return false;
+    const uint64_t tick = machine_.tick();
+    if (tick == cachedTick_) {
+        port0 = cached0_;
+        port1 = cached1_;
+        return true;
+    }
+    const auto began = std::chrono::steady_clock::now();
+    auto found = watched_.find(tick);
+    while (found == watched_.end()) {
+        if (status_.phase == Phase::ended || stopping_ || (machine_.stopping && machine_.stopping()))
+            return false;
+        const auto waited = std::chrono::steady_clock::now() - began;
+        if (waited > remote_timeout) {
+            lock.unlock();
+            end("The match stopped sending");
+            return false;
+        }
+        if (waited > std::chrono::milliseconds(50))
+            status_.waiting = true;
+        changed_.wait_for(lock, std::chrono::milliseconds(50));
+        found = watched_.find(tick);
+    }
+    status_.waiting = false;
+    port0 = found->second.first;
+    port1 = found->second.second;
+    ++rollbackStats_.watched;
+    cachedTick_ = tick;
+    cached0_ = port0;
+    cached1_ = port1;
+    const uint64_t backlog = watchedNewest_ > tick ? watchedNewest_ - tick : 0;
+    bool turbo = watchTurbo_;
+    if (!watchTurbo_ && backlog > 90)
+        turbo = true;
+    else if (watchTurbo_ && backlog <= 6)
+        turbo = false;
+    const bool turboChanged = turbo != watchTurbo_;
+    watchTurbo_ = turbo;
+    watched_.erase(watched_.begin(), watched_.lower_bound(tick > 2 ? tick - 2 : 0));
+    const bool check = machine_.hash && tick > watchFrom_ + 1 && tick > startTick_ && (tick - startTick_) % hash_interval == 0;
+    while (!localHashes_.empty() && localHashes_.begin()->first + 3600 < tick)
+        localHashes_.erase(localHashes_.begin());
+    while (!remoteHashes_.empty() && remoteHashes_.begin()->first + 3600 < tick)
+        remoteHashes_.erase(remoteHashes_.begin());
+    lock.unlock();
+    if (turboChanged && machine_.replaying)
+        machine_.replaying(turbo);
+    if (check) {
+        const uint64_t value = machine_.hash();
+        bool mismatch = false;
+        {
+            std::lock_guard relock(mutex_);
+            localHashes_[tick] = value;
+            if (auto theirs = remoteHashes_.find(tick); theirs != remoteHashes_.end() && theirs->second == value)
+                ++rollbackStats_.checks;
+            else if (theirs != remoteHashes_.end() && !watchResyncAsked_) {
+                watchResyncAsked_ = mismatch = true;
+                status_.desynced = true;
+                status_.desync_tick = tick;
+            }
+        }
+        if (mismatch) {
+            std::cerr << "[netplay] spectator out of sync at frame " << tick << ", asking for a fresh state\n";
+            send(watch_resync, {});
+        }
+    }
     return true;
 }
 

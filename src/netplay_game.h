@@ -18,7 +18,8 @@ struct Arguments {
     uint32_t name_color = 0;
     unsigned name_effect = 0;
     std::string password, lobby, room, room_id, invite_token;
-    bool listed = false, hidden = false;
+    std::optional<std::string> watch_password;
+    bool listed = false, hidden = false, spectate = false;
 };
 
 bool parse_argument(const std::string &argument, Arguments &arguments);

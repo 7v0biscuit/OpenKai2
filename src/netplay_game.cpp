@@ -27,7 +27,7 @@ void setStableCardDates(bool stable);
 namespace openkai2::netplay {
 namespace {
 std::filesystem::path card_root(const Arguments &arguments) {
-    return data_directory() / "netplay" / (arguments.host ? "host" : "join");
+    return data_directory() / "netplay" / (arguments.host ? "host" : arguments.spectate ? "watch" : "join");
 }
 
 bool pad_source(int port, LatchedPadState::Packet &packet) {
@@ -59,9 +59,10 @@ bool parse_argument(const std::string &argument, Arguments &arguments) {
             arguments.host = true;
             if (value.size() > 4 && value[4] == ':')
                 arguments.port = uint16_t(parse_number(value.substr(5), 1, 65535));
-        } else if (value.rfind("join:", 0) == 0) {
+        } else if (value.rfind("join:", 0) == 0 || value.rfind("watch:", 0) == 0) {
             arguments.host = false;
-            std::string target = value.substr(5);
+            arguments.spectate = value[0] == 'w';
+            std::string target = value.substr(arguments.spectate ? 6 : 5);
             const auto colon = target.rfind(':');
             if (colon != std::string::npos && target.find(':') == colon) {
                 arguments.port = uint16_t(parse_number(target.substr(colon + 1), 1, 65535));
@@ -93,6 +94,13 @@ bool parse_argument(const std::string &argument, Arguments &arguments) {
         text("--netplay-room=", arguments.room, 40) || text("--netplay-room-id=", arguments.room_id, 40) ||
         text("--netplay-invite-token=", arguments.invite_token, 64))
         return true;
+    if (argument.rfind("--netplay-watch-password=", 0) == 0) {
+        std::string value = argument.substr(25);
+        if (value.size() > 64)
+            value.resize(64);
+        arguments.watch_password = value;
+        return true;
+    }
     if (argument == "--netplay-list" || argument == "--netplay-invite-only") {
         arguments.listed = true;
         arguments.hidden = argument == "--netplay-invite-only";
@@ -157,6 +165,8 @@ std::unique_ptr<Session> start_game_session(PS2Runtime &runtime, const Arguments
     options.room_id = arguments.room_id;
     options.hidden = arguments.hidden;
     options.invite_token = arguments.invite_token;
+    options.spectate = arguments.spectate;
+    options.watch_password = arguments.watch_password;
     options.version = launcher::application_version;
     if (const char *rollback = std::getenv("OPENKAI2_NETPLAY_ROLLBACK"); rollback && *rollback == '0')
         options.rollback = false;
@@ -222,7 +232,9 @@ std::unique_ptr<Session> start_game_session(PS2Runtime &runtime, const Arguments
         };
     }
     machine.stopping = [&runtime] { return runtime.isStopRequested(); };
-    if (options.rollback) {
+    if (options.spectate)
+        machine.replaying = [](bool on) { replay_turbo.store(on, std::memory_order_relaxed); };
+    else if (options.rollback) {
         auto states = std::make_shared<DeltaStates>(max_prediction + 4u,
                                                     std::clamp(std::thread::hardware_concurrency(), 2u, 4u) - 1u);
         states->pictureless(true);
@@ -243,8 +255,9 @@ std::unique_ptr<Session> start_game_session(PS2Runtime &runtime, const Arguments
     set_active(session.get());
     set_pad_source(&pad_source);
     session->start();
-    std::cout << "[netplay] " << (arguments.host ? "hosting on port " + std::to_string(arguments.port)
-                                                : "joining " + arguments.address + ":" + std::to_string(arguments.port))
+    std::cout << "[netplay] " << (arguments.host       ? "hosting on port " + std::to_string(arguments.port)
+                                  : arguments.spectate ? "watching " + arguments.address + ":" + std::to_string(arguments.port)
+                                                       : "joining " + arguments.address + ":" + std::to_string(arguments.port))
               << " delay " << (arguments.delay ? std::to_string(arguments.delay) : std::string("auto")) << std::endl;
     return session;
 }
@@ -256,6 +269,9 @@ void stop_game_session(std::unique_ptr<Session> &session) {
     set_active(nullptr);
     replay_turbo.store(false, std::memory_order_relaxed);
     const auto stats = session->rollback_stats();
+    if (session->status().watching)
+        std::cout << "[netplay] watched frames=" << stats.watched << " state_checks=" << stats.checks
+                  << " fresh_states=" << stats.resyncs << std::endl;
     std::cout << "[netplay] rollback predicted=" << stats.predicted << " mispredicted=" << stats.mispredicted
               << " rollbacks=" << stats.rollbacks << " replayed_frames=" << stats.replayed << " longest=" << stats.longest
               << " stalls=" << stats.stalls << " sync_waits=" << stats.waits << " sync_frames=" << stats.waited
