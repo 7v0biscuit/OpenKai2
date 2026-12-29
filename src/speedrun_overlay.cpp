@@ -2,7 +2,7 @@
 #include "cpu_difficulty.h"
 #include "discord_presence.h"
 #include "speedrun_overlay.h"
-#include "budokai3_mechanics.h"
+#include "fight_screen.h"
 #include "speedrun_host.h"
 #include "speedrun_items.h"
 #include "speedrun_images.h"
@@ -751,7 +751,7 @@ struct Overlay {
     static float s_scale(float size) { return size / 16.0f; }
 
     void count(double now) {
-        const uint64_t frame = openkai2::latest_presented_frame();
+        const uint64_t frame = openkai2::fight_screen::host_showing() ? openkai2::fight_screen::host_frames() : openkai2::latest_presented_frame();
         if (frame != counted_frame) {
             counted_frame = frame;
             ++host_frames;
@@ -1087,7 +1087,6 @@ std::atomic<uint8_t *> guest_memory{nullptr};
 
 void draw(PS2Runtime &runtime, void *user) {
     fight_bridge::active().present();
-    draw_budokai3_mechanics();
     if (IsKeyPressed(KEY_F12))
         openkai2::take_game_screenshot([](std::string text) { toast(text); });
     openkai2::clip::frame(runtime.memory().gs().vsyncTick.load(std::memory_order_acquire), [](std::string text) { toast(text); });
@@ -1106,8 +1105,11 @@ void draw(PS2Runtime &runtime, void *user) {
         overlay->update(runtime, now, fields);
     overlay->last_fields = fields;
     auto *session = openkai2::netplay::active();
-    openkai2::enable_instant_replay(!session && !overlay->speedrun && !overlay->options.ra_hardcore);
-    if (IsKeyPressed(KEY_F3)) {
+    const bool otherGame = openkai2::fight_screen::host_showing();
+    openkai2::enable_instant_replay(!session && !overlay->speedrun && !overlay->options.ra_hardcore && !otherGame);
+    if (const auto notice = openkai2::fight_screen::host_take_notice(); !notice.empty()) toast(notice);
+    if (otherGame) {
+    } else if (IsKeyPressed(KEY_F3)) {
         if (session)
             toast("Instant replay is off in online play");
         else if (overlay->options.ra_hardcore)
@@ -1117,9 +1119,9 @@ void draw(PS2Runtime &runtime, void *user) {
         else
             openkai2::request_instant_replay([](std::string text) { toast(text); });
     }
-    if (IsKeyPressed(KEY_F1) && openkai2::instant_replay_playing())
+    if (!otherGame && IsKeyPressed(KEY_F1) && openkai2::instant_replay_playing())
         openkai2::toggle_instant_replay_slow_motion();
-    if (IsKeyPressed(KEY_F2)) {
+    if (!otherGame && IsKeyPressed(KEY_F2)) {
         if (session)
             toast("Clips are off in online play");
         else if (overlay->options.ra_hardcore)
@@ -1131,7 +1133,8 @@ void draw(PS2Runtime &runtime, void *user) {
     }
     openkai2::update_replay_camera();
     openkai2::draw_instant_replay_banner(openkai2::clip::recording());
-    if (openkai2::instant_replay_playing() && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
+    if (otherGame) {
+    } else if (openkai2::instant_replay_playing() && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
         toast("Save states wait until the replay ends");
     else if (session && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
         toast("Save states are off in online play");
@@ -1151,7 +1154,8 @@ void draw(PS2Runtime &runtime, void *user) {
     if (openkai2::widescreen_hud_sprites() && openkai2::cpu::in_battle(runtime.memory().getRDRAM(), PS2_RAM_SIZE))
         openkai2::note_widescreen_hud_scene();
     capture_frame(fields);
-    if (overlay->options.ra_hardcore && IsKeyPressed(KEY_F6))
+    if (otherGame) {
+    } else if (overlay->options.ra_hardcore && IsKeyPressed(KEY_F6))
         toast("CPU difficulty is locked in RetroAchievements hardcore mode");
     else if (!overlay->speedrun && !session && IsKeyPressed(KEY_F6)) {
         unsigned level = 0;
@@ -1166,7 +1170,7 @@ void draw(PS2Runtime &runtime, void *user) {
             toast(std::string("Randomizer: you are ") + openkai2::randomizer::display_name(random.last()));
         }
     }
-    if (IsKeyPressed(KEY_F4)) {
+    if (!otherGame && IsKeyPressed(KEY_F4)) {
         auto &textures = openkai2::hd::library();
         if (!textures.replacing())
             toast("HD textures are off. Choose them in Settings, with internal resolution 2x or higher");

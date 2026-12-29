@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "story_host.h"
+#include "fight_screen.h"
 #include "input_bindings.h"
 #include "speedrun.h"
 #include <chrono>
@@ -31,6 +32,7 @@ void Host::start(const fight_bridge::Engine &engine, std::function<void()> ready
     listener_ = net::Socket::listen(0, true);
     std::vector<std::string> arguments{engine.program.string(), "--story-host=" + std::to_string(listener_.local_port())};
     arguments.insert(arguments.end(), engine.arguments.begin(), engine.arguments.end());
+    if (const auto screen = fight_screen::host_argument(fight_screen::Role::story); !screen.empty()) arguments.push_back(screen);
     arguments.push_back(engine.disc.string());
     process_ = fight_bridge::launch_process(engine.program, std::move(arguments));
     if (!process_) {

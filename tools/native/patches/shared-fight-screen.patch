@@ -1,0 +1,69 @@
+--- a/runtime/ps2_runtime.cpp
++++ b/runtime/ps2_runtime.cpp
+@@ -5,6 +5,7 @@
+ #include "startup_diagnostics.h"
+ #include "host_input.h"
+ #include "frame_presenter.h"
++#include "fight_screen.h"
+ #include "display_settings.h"
+ #include "graphics_settings.h"
+ #include "render/presentation_filter.h"
+@@ -394,6 +395,50 @@
+     static bool s_hasUploadedFrame = false;
+     static std::vector<uint8_t> s_scratch;
+     static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
++    static bool s_embedded = false;
++
++    {
++        uint32_t embeddedWidth = 0u;
++        uint32_t embeddedHeight = 0u;
++        const auto embedded = openkai2::fight_screen::host_take(s_scratch, embeddedWidth, embeddedHeight);
++        if (embedded != openkai2::fight_screen::Frame::off)
++        {
++            s_embedded = true;
++            if (embedded == openkai2::fight_screen::Frame::same && s_hasUploadedFrame)
++            {
++                outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
++                outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
++                return;
++            }
++            if (embedded != openkai2::fight_screen::Frame::same)
++            {
++                const int textureWidth = int(std::max<uint32_t>(embeddedWidth, FB_WIDTH)), textureHeight = int(std::max<uint32_t>(embeddedHeight, FB_HEIGHT));
++                if (tex.width != textureWidth || tex.height != textureHeight)
++                {
++                    Image resized = GenImageColor(textureWidth, textureHeight, BLANK);
++                    UnloadTexture(tex);
++                    tex = LoadTextureFromImage(resized);
++                    UnloadImage(resized);
++                }
++                s_uploadBuffer.assign(size_t(textureWidth) * size_t(textureHeight) * 4u, 0u);
++                for (uint32_t y = 0; y < embeddedHeight; ++y)
++                    std::memcpy(s_uploadBuffer.data() + size_t(y) * size_t(textureWidth) * 4u,
++                                s_scratch.data() + size_t(y) * size_t(embeddedWidth) * 4u, size_t(embeddedWidth) * 4u);
++                UpdateTexture(tex, s_uploadBuffer.data());
++                s_lastWidth = embeddedWidth;
++                s_lastHeight = embeddedHeight;
++                s_hasUploadedFrame = true;
++                outWidth = embeddedWidth;
++                outHeight = embeddedHeight;
++                return;
++            }
++        }
++        else if (s_embedded)
++        {
++            s_embedded = false;
++            s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
++        }
++    }
+ 
+     const uint64_t currentTick = completedSequence;
+     if (completedSequence == 0u || (s_hasUploadedFrame && currentTick == s_lastPresentationTick))
+@@ -426,6 +471,7 @@
+         s_hasUploadedFrame = true;
+         return;
+     }
++    openkai2::fight_screen::guest_publish(s_scratch.data(), width, height);
+ 
+     PS2_IF_AGRESSIVE_LOGS({
+         static uint32_t s_uploadDebugCount = 0u;

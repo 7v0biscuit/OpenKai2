@@ -74,7 +74,7 @@ Budokai 2 is the main game and the most complete. The others run on the same run
 | **Dragon Ball Z: Budokai 2** | Budokai 2 (`SLUS-207.79`) | **Playable start to finish.** Dragon World has been played through all nine stages and the ending, at about 60 FPS. Dueling, World Tournament, saves and online play run here. [Validation](docs/dragon-world-validation.md) |
 | **Dragon Ball Z: Budokai** | Budokai (`SLUS-205.91`) | **Playable in testing.** Menus, Story Mode, Duel, World Tournament, Practice, Edit Skills and saves, in 4:3 or true 16:9. [Notes](docs/budokai-1.md) |
 | **Budokai 1.5** | Budokai (`SLUS-205.91`) | **In development.** Budokai with Budokai 3's battle mechanics rebuilt on its own moves. [Notes](docs/budokai-1.5.md) |
-| **Budokai 2.5** | Budokai 2 (`SLUS-207.79`) | **In development.** Budokai 2 with Budokai 3 battle mechanics, in one window. [Notes](docs/budokai-2.5.md) |
+| **Budokai 2.5** | Budokai 2 (`SLUS-207.79`) and Budokai 3 (`SLUS-209.98`) | **In development.** Budokai 3 with Budokai 2's Dragon World, every fight on the real Budokai 3 engine, in one window. [Notes](docs/budokai-2.5.md) |
 | **Dragon Ball Z: Budokai 3** | Budokai 3 (`SLUS-209.98`) | **In testing.** The original game at 60 FPS, without OpenKai2's enhancements. [Notes](docs/budokai-3.md) |
 
 <details open>
@@ -87,7 +87,7 @@ Budokai 2 is the main game and the most complete. The others run on the same run
 
 **Budokai 1.5.** Budokai with ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, used by the computer too. Dragon Rush exchanges play Budokai's own strike for each button. Every mechanic has been tested in Duel and in Story Mode battles against Raditz and Nappa, and the story carries on between battles as usual. Next: balancing from player feedback. [Budokai 1.5](docs/budokai-1.5.md)
 
-**Budokai 2.5.** Budokai 2 with Budokai 3's ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, used by the computer too, in one window with Budokai 2's story, characters, stages and menus. Only the Budokai 2 disc is needed. Every mechanic has been tested in Dueling, Practice and a Dragon World battle; longer story playthroughs are still being tested. [Budokai 2.5](docs/budokai-2.5.md)
+**Budokai 2.5.** Budokai 3 is the main game, and **Dragon Universe** opens Budokai 2's Dragon World. Every fight, in the story and in Budokai 2's own modes, runs on Budokai 3's real battle engine, so its mechanics are the original ones, not a recreation. Both games share one window: Budokai 3 runs in the background and its picture and sound appear in the OpenKai2 window. It needs your Budokai 2 and Budokai 3 USA discs. [Budokai 2.5](docs/budokai-2.5.md)
 
 **Dragon Ball Z: Budokai 3 (original).** Plays your Budokai 3 disc on its own at 60 FPS: Dragon Universe, Dueling, World Tournament and Practice, with the randomizer. It skips OpenKai2's additions (no high frame rate, PS2 load times, native internal resolution), while window, audio, controller, image effect and colour settings still apply. Longer Dragon Universe playthroughs are still being tested. [Budokai 3](docs/budokai-3.md)
 

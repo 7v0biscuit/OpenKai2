@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "fight_bridge.h"
 #include "story_host.h"
+#include "fight_screen.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -122,6 +123,7 @@ void Bridge::start(const Engine &engine) {
     const uint16_t port = listener_.local_port();
     std::vector<std::string> arguments{engine.program.string(), "--fight-server=" + std::to_string(port)};
     arguments.insert(arguments.end(), engine.arguments.begin(), engine.arguments.end());
+    if (const auto screen = fight_screen::host_argument(fight_screen::Role::fights); !screen.empty()) arguments.push_back(screen);
     arguments.push_back(engine.disc.string());
     process_ = launch_process(engine.program, std::move(arguments));
     if (!process_) throw std::runtime_error("Cannot start the Budokai 3 fight engine");

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "companion_game.h"
+#include "fight_screen.h"
 #include "host_input.h"
 #include <ctime>
 #include "disc_image.h"
@@ -98,6 +99,7 @@ double toastUntil = 0.0;
 
 void toast(std::string text) {
     std::lock_guard lock(toastMutex);
+    fight_screen::guest_notice(text);
     toastText = std::move(text);
     toastUntil = GetTime() + 2.5;
 }
@@ -149,12 +151,12 @@ void loadState() {
 void drawStates() {
     if (takeNotice)
         if (std::string text = takeNotice(); !text.empty()) toast(std::move(text));
-    if (cpuDifficulty && IsKeyPressed(KEY_F6)) {
+    if (cpuDifficulty && fight_screen::key_pressed(KEY_F6)) {
         cpuLevel = (cpuLevel + 1u) % cpu::level_count;
         cpuDifficulty(cpuLevel);
         toast(std::string("CPU difficulty: ") + cpu::level_name(cpuLevel));
     }
-    if (IsKeyPressed(KEY_F4)) {
+    if (fight_screen::key_pressed(KEY_F4)) {
         auto &textures = hd::library();
         if (!textures.replacing())
             toast("HD textures are off. Choose them in Settings, with internal resolution 2x or higher");
@@ -166,22 +168,24 @@ void drawStates() {
         }
     }
     enable_instant_replay(!stateFile.empty());
-    if (IsKeyPressed(KEY_F3)) {
+    if (fight_screen::key_pressed(KEY_F3)) {
         if (stateFile.empty()) toast("Instant replay is off in this mode");
         else request_instant_replay([](std::string text) { toast(std::move(text)); });
     }
-    if (IsKeyPressed(KEY_F1) && instant_replay_playing()) toggle_instant_replay_slow_motion();
-    if (IsKeyPressed(KEY_F2)) {
+    if (fight_screen::key_pressed(KEY_F1) && instant_replay_playing()) toggle_instant_replay_slow_motion();
+    if (fight_screen::key_pressed(KEY_F2)) {
         if (stateFile.empty()) toast("Clips are off in this mode");
         else clip::request();
     }
     update_replay_camera();
     draw_instant_replay_banner(clip::recording());
-    if (instant_replay_playing() && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
+    if (instant_replay_playing() && (fight_screen::key_pressed(KEY_F5) || fight_screen::key_pressed(KEY_F9)))
         toast("Save states wait until the replay ends");
+    else if (stateFile.empty() && fight_screen::guest_active() && (fight_screen::key_pressed(KEY_F5) || fight_screen::key_pressed(KEY_F9)))
+        toast("Save states work outside fights in Budokai 2.5");
     else if (!stateFile.empty() && !machine_state_pending()) {
-        if (IsKeyPressed(KEY_F5)) saveState();
-        else if (IsKeyPressed(KEY_F9)) loadState();
+        if (fight_screen::key_pressed(KEY_F5)) saveState();
+        else if (fight_screen::key_pressed(KEY_F9)) loadState();
     }
     std::string text;
     {
@@ -200,6 +204,17 @@ void drawStates() {
 void followServerWindow() {
     if (!serverWindow) return;
     const bool show = serverWindow();
+    if (fight_screen::guest_active()) {
+        static bool serving = false;
+        fight_screen::guest_serving(show);
+        fight_screen::guest_poll_keys();
+        if (!show) std::this_thread::sleep_for(std::chrono::milliseconds(hidden_present_ms));
+        if (show == serving) return;
+        serving = show;
+        input::set_blocked(!show);
+        set_host_audio_muted(!show);
+        return;
+    }
     if (!show && IsWindowHidden()) std::this_thread::sleep_for(std::chrono::milliseconds(hidden_present_ms));
     if (show != IsWindowHidden()) return;
     if (show) {
@@ -381,6 +396,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             else if (!game.variantFlag.empty() && argument == game.variantFlag) variant = true;
             else if (argument.rfind("--renderer=", 0u) == 0u) renderer = argument.substr(11u);
             else if (argument.rfind("--fps-limit=", 0u) == 0u) fpsLimit = argument.substr(12u);
+            else if (argument.rfind("--screen=", 0u) == 0u) fight_screen::guest_open(argument.substr(9u));
             else if (game.option && game.option(argument)) continue;
             else positional.push_back(argument);
         }
@@ -427,6 +443,10 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
         display.hdTextures = display.internalScale > 1u ? preferences.hdTextures : 0u;
         display.textureFolder = launcher::textures_directory();
         display.borderless = preferences.windowMode != 0; display.vsync = preferences.vsync;
+        if (fight_screen::guest_active()) {
+            display.borderless = false;
+            display.vsync = false;
+        }
         set_graphics_settings(display);
         set_renderer_preference(renderer);
         set_asynchronous_raster(true);
@@ -509,7 +529,7 @@ int run_companion_game(int argc, char *argv[], CompanionGame game) {
             if (variant && game.variantState) add_machine_state_part(game.variantState);
         }
         runtime.setDebugUiCallbacks([](PS2Runtime &, void *) {}, GameTrophies::render, nullptr, &trophies);
-        if (serving) {
+        if (serving || (linked && fight_screen::guest_active())) {
             SetConfigFlags(FLAG_WINDOW_HIDDEN);
             set_host_audio_muted(true);
             input::set_blocked(true);
