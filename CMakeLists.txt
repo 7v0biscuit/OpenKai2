@@ -94,6 +94,7 @@ if(BUILD_TESTING)
     target_link_libraries(openkai2_randomizer_tests PRIVATE openkai2_disc)
     add_test(NAME randomizer COMMAND openkai2_randomizer_tests)
     add_executable(openkai2_replay_camera_tests tests/replay_camera_tests.cpp)
+    target_compile_features(openkai2_replay_camera_tests PRIVATE cxx_std_17)
     add_test(NAME replay_camera COMMAND openkai2_replay_camera_tests)
 endif()
 
