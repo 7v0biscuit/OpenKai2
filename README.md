@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.3"><img src="https://img.shields.io/badge/Download%20v0.9.8.3%20for%20Windows-e2601c?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download v0.9.8.3 for Windows"></a>
+  <a href="https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.4"><img src="https://img.shields.io/badge/Download%20v0.9.8.4%20for%20Windows-e2601c?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download v0.9.8.4 for Windows"></a>
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@
 </p>
 
 > [!NOTE]
-> **Latest: [v0.9.8.3](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.3), a Windows development prerelease.** Budokai 2.5 is now one game in one window: Budokai 2 with Budokai 3's ki charging, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, needing only the Budokai 2 disc. Every game has instant replay on F3 with slow motion on F1, GIF clips on F2 and screenshots on F12. Up to four people can watch an online match, and Quick Access can play any soundtrack track from your discs. [Full notes](docs/release-notes/0.9.8.3.md)
+> **Latest: [v0.9.8.4](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.4), a Windows development prerelease.** Budokai 1.5 and Budokai 2.5 now play every fight on Budokai 3's own engine, shown inside the Budokai or Budokai 2 window, so Hyper Mode, Dragon Rush, teleport counters and the combos are Budokai 3's real ones. Both need the Budokai 3 ISO too. The instant replay camera turns and zooms, and listed online matches can be watched from the Rooms list. [Full notes](docs/release-notes/0.9.8.4.md)
 
 ## Start playing
 
@@ -46,7 +46,7 @@
 
 ### Up and running in three steps
 
-1. Download a package from [v0.9.8.3](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.3).
+1. Download a package from [v0.9.8.4](https://github.com/7v0biscuit/OpenKai2/releases/tag/v0.9.8.4).
 2. Open **OpenKai2** and pick your **Budokai 2 USA ISO** (**Ctrl+O**). The launcher checks the disc before anything starts.
 3. Choose **Play** (or press **F5**). The first time, make a local profile and pick a starter look for your player card, then press Play again. Profile setup works offline. [Windows setup and controls](docs/windows.md)
 
