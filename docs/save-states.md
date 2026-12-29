@@ -10,9 +10,9 @@ VU1, sound, and timers. Loading one puts the game back exactly where it was.
 
 A short message shows when the state is saved or loaded.
 
-Budokai 1, Budokai 1.5 and Budokai 2.5 have save states too, with F5 and F9 and
-one slot each, stored separately from Budokai 2's slot. Budokai 3 (original)
-has none. Load state on the Play page applies to Budokai 2 only.
+Budokai 1, Budokai 1.5, Budokai 2.5 and Budokai 3 have save states too, with F5
+and F9 and one slot each, stored separately from Budokai 2's slot. Load state on
+the Play page applies to Budokai 2 only.
 
 **Load state** on the launcher's Play page starts the game and loads slot 1 as
 soon as the game is running. If the state cannot load yet (for example while
@@ -40,9 +40,8 @@ the exact moment you pressed F3 and carries on. Press F3 during a replay to
 return straight away, or press it again after a replay to watch the same moment
 once more.
 
-Instant replay works in Budokai 1, 1.5, 2 and 2.5, wherever save states work.
-Budokai 3 (original) has no save states, so it has no instant replay either.
-It keeps a snapshot of the game every 2 seconds and the controller input in
+Instant replay works in every game, Budokai 1, 1.5, 2, 2.5 and 3, wherever save
+states work. It keeps a snapshot of the game every 2 seconds and the controller input in
 between, then plays that input back from a snapshot, so the replay shows
 exactly what happened, with sound. Trophies, achievements and the randomizer
 ignore the replayed seconds, so a knockout in a replay never counts twice.
@@ -56,6 +55,20 @@ Press **F1** during a replay to watch it in slow motion at half speed, and
 again to go back to normal speed. The sound slows down with it. Slow motion
 only changes how fast the replay is shown, so the replay still matches the
 game, and the game always returns at full speed.
+
+During a replay you can move the camera around the fight:
+
+| Key | Gamepad | Action |
+|---|---|---|
+| Arrow keys | Right stick | Turn the camera around the fighters, or tilt it up and down |
+| Page Up / Page Down | R1 / L1 | Zoom in / out |
+| Backspace | R3 | Put the camera back where the game had it |
+
+The camera turns around the point between the two fighters, and can't go below
+the ground. It only changes what you see: the fight itself replays exactly as
+it happened, and the game always returns with its own camera. Because the
+game's drawing data changes with the view, a replay you turned the camera in is
+logged as drifted, with a line saying that the camera was turned.
 
 Press **F2** to save the last few seconds as a clip. It starts an instant
 replay and records it as an animated GIF at 480×360, at the game's own speed;

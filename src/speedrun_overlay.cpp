@@ -26,6 +26,7 @@
 #include <thread>
 #include "ps2_runtime.h"
 #include "instant_replay_banner.h"
+#include "replay_camera.h"
 #include "game_screenshot.h"
 #include "clip_recorder.h"
 #include <raylib.h>
@@ -1128,6 +1129,7 @@ void draw(PS2Runtime &runtime, void *user) {
         else
             openkai2::clip::request();
     }
+    openkai2::update_replay_camera();
     openkai2::draw_instant_replay_banner(openkai2::clip::recording());
     if (openkai2::instant_replay_playing() && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
         toast("Save states wait until the replay ends");

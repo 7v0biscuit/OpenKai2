@@ -6,8 +6,8 @@ internal resolution and no texture filtering. Window, audio, controller,
 image effect and color correction settings still apply, as do the FPS
 counter (F7 hides it) and Discord activity. The keyboard direction keys also
 steer the left stick, so Goku can fly across the Dragon Universe map without
-a controller. Budokai 3 keeps the game's own textures. Budokai 3 has no save
-states or run-ahead.
+a controller. Budokai 3 keeps the game's own textures. Save states (F5 and F9)
+and instant replay (F3) work as in the other games; run-ahead does not.
 
 The launcher asks for the Budokai 3 USA ISO the first time and remembers it;
 the character importer under **Import** uses the same file. The disc is

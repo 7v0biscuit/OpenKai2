@@ -41,6 +41,7 @@
 #include <deque>
 #include <vector>
 #include "instant_replay_banner.h"
+#include "replay_camera.h"
 #include "game_screenshot.h"
 #include "clip_recorder.h"
 
@@ -174,6 +175,7 @@ void drawStates() {
         if (stateFile.empty()) toast("Clips are off in this mode");
         else clip::request();
     }
+    update_replay_camera();
     draw_instant_replay_banner(clip::recording());
     if (instant_replay_playing() && (IsKeyPressed(KEY_F5) || IsKeyPressed(KEY_F9)))
         toast("Save states wait until the replay ends");

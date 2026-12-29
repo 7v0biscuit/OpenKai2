@@ -5,6 +5,7 @@
 #include "disc_image.h"
 #include "graphics_settings.h"
 #include "ps2_runtime.h"
+#include "replay_camera.h"
 #include "state_archive.h"
 #include <algorithm>
 #include <array>
@@ -20,6 +21,7 @@
 #include <stdexcept>
 
 namespace {
+constexpr uint32_t set_view = 0x13df50u;
 constexpr uint32_t set_double_buffers = 0x101248u, double_buffer_bytes = 0x330u, display_bytes = 0x50u;
 constexpr uint64_t frame_1 = 0x4cu, frame_2 = 0x4du, zbuf_1 = 0x4eu, zbuf_2 = 0x4fu, page_mask = 0x1ffu;
 PS2Runtime::RecompiledFunction originalSetDoubleBuffers = nullptr;
@@ -374,6 +376,7 @@ void prepareBudokai1(PS2Runtime &runtime) {
     originalBattleCamera = runtime.lookupFunction(battle_camera);
     if (!originalBattleCamera || !runtime.replaceFunction(battle_camera, keepFightersInView))
         throw std::runtime_error("Cannot bind the Budokai battle camera");
+    openkai2::install_replay_camera(runtime, set_view, 0x60u, openkai2::CameraLayout::eye_then_target);
     readHud(runtime.memory().getRDRAM());
     placeHud(runtime.memory().getRDRAM());
 }

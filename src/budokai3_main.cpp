@@ -6,6 +6,7 @@
 #include "graphics_settings.h"
 #include "high_frame_rate.h"
 #include "ps2_runtime.h"
+#include "replay_camera.h"
 #include "state_archive.h"
 #include "story_host.h"
 #include <algorithm>
@@ -23,6 +24,7 @@
 #include <utility>
 
 namespace {
+constexpr uint32_t set_view = 0x132df0u;
 constexpr uint32_t task_scheduler = 0x144ec0u, battle_pointer = 0x470570u, fighter_stride = 0x2020u;
 constexpr uint32_t task_head = 0x47e458u, task_sentinel = 0x47e470u;
 constexpr uint32_t fighter_health = 0x1ff0u, fighter_max_health = 0x1ff4u, fighter_ki = 0x2000u, fighter_max_ki = 0x2004u, fighter_control = 0x14a4u;
@@ -564,6 +566,7 @@ int main(int argc, char *argv[]) {
         originalStartBattle = runtime.lookupFunction(start_battle);
         if (!originalStartBattle || !runtime.replaceFunction(start_battle, startRandomBattle))
             throw std::runtime_error("Cannot bind the Budokai 3 battle start");
+        openkai2::install_replay_camera(runtime, set_view, 0x40u, openkai2::CameraLayout::two_focus_points);
         Ps2MpegSdkLayout mpeg;
         mpeg.refillDispatcher = 0x00107e58u;
         mpeg.backPointer = 0x868u;

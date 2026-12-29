@@ -27,6 +27,7 @@
 #include "retroachievements.h"
 #include "speedrun_items.h"
 #include "machine_state.h"
+#include "replay_camera.h"
 #include "high_frame_rate.h"
 #include "guest_random.h"
 #include "netplay_game.h"
@@ -75,6 +76,7 @@ void initializeBattleAi(uint8_t *memory, R5900Context *context, PS2Runtime *runt
 }
 openkai2::EeDiscClock eeDisc;
 PS2Runtime::RecompiledFunction originalCdRead = nullptr, originalCdSeek = nullptr, originalCdSync = nullptr;
+constexpr uint32_t set_view = 0x132680u;
 constexpr uint32_t cd_read_entry = 0x117bf0u, cd_seek_entry = 0x117dd0u, cd_sync_entry = 0x1171e0u;
 void timedCdRead(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     const uint32_t lsn = getRegU32(context, 4), sectors = getRegU32(context, 5);
@@ -581,6 +583,7 @@ int main(int argc, char* argv[]) {
             openkai2::install_high_frame_rate(runtime,std::move(highFrameRate),
                 exactFrames ? 1u : openkai2::high_frame_rate_limit(preferences.highFrameRate,fpsLimit));
         }
+        openkai2::install_replay_camera(runtime,set_view,0x60u,openkai2::CameraLayout::eye_then_target);
         struct RestoreDiscReads {
             PS2Runtime& runtime;
             ~RestoreDiscReads() {

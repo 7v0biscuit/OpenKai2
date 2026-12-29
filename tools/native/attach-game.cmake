@@ -723,8 +723,8 @@ function(openkai2_attach_generated_sources)
                 PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
         endif()
     endif()
-    target_sources(ps2EntryRunner PRIVATE "${project_root}/src/screenshot_folder.cpp" "${project_root}/src/clip_recorder.cpp")
-    set_source_files_properties("${project_root}/src/screenshot_folder.cpp" "${project_root}/src/clip_recorder.cpp" TARGET_DIRECTORY ps2EntryRunner
+    target_sources(ps2EntryRunner PRIVATE "${project_root}/src/screenshot_folder.cpp" "${project_root}/src/clip_recorder.cpp" "${project_root}/src/replay_camera.cpp")
+    set_source_files_properties("${project_root}/src/screenshot_folder.cpp" "${project_root}/src/clip_recorder.cpp" "${project_root}/src/replay_camera.cpp" TARGET_DIRECTORY ps2EntryRunner
         PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
     if(WIN32)
         target_link_libraries(ps2EntryRunner PRIVATE shell32 ole32)
