@@ -911,8 +911,8 @@ void spectators_watch_a_rollback_match() {
     constexpr uint64_t frames = 900;
     std::map<uint64_t, uint64_t> hostSums;
     std::atomic<uint64_t> hostAt{0};
-    auto play = [](Session &session, RollbackMachine &machine, bool &ok, uint64_t &began, std::map<uint64_t, uint64_t> *sums,
-                   std::atomic<uint64_t> *at) {
+    auto play = [frames](Session &session, RollbackMachine &machine, bool &ok, uint64_t &began, std::map<uint64_t, uint64_t> *sums,
+                         std::atomic<uint64_t> *at) {
         ok = false;
         auto next = std::chrono::steady_clock::now();
         for (int step = 0; step < 60000; ++step) {
