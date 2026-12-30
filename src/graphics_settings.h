@@ -20,7 +20,6 @@ const GraphicsSettings &graphics_settings() noexcept;
 bool texture_filter_enabled(bool gameFilter, bool sprite = false) noexcept;
 void note_widescreen_scene() noexcept;
 bool widescreen_scene_active() noexcept;
-void set_widescreen_scene_override(int value) noexcept;
 void set_widescreen_hud(uint32_t firstDepth, uint32_t secondDepth, bool anySprite) noexcept;
 bool widescreen_hud_wanted(double depth, bool sprite) noexcept;
 bool widescreen_hud_sprites() noexcept;

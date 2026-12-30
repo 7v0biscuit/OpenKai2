@@ -86,30 +86,6 @@ void bridge_maps_requests() {
     require(computer_only(request.data()), "a demo fight stays in Budokai 2");
 }
 
-void budokai1_bridge_maps_requests() {
-    using namespace openkai2::fight_bridge;
-    const Host &host = budokai1_host;
-    std::array<uint8_t, 0x80> request{};
-    uint8_t *left = request.data() + host.request_header, *right = left + host.request_side;
-    left[host.side_character] = 0;
-    left[host.side_costume] = 2;
-    left[host.side_port] = 0;
-    right[host.side_character] = 9;
-    right[host.side_port] = 0xff;
-    const auto fight = fight_from_request(host, request.data(), 8, 3);
-    require(fight.id == 3 && fight.stage == 0, "the Budokai tournament stage plays on Budokai 3's tournament");
-    require(fight.sides[0].character == 0 && fight.sides[0].costume == 0 && fight.sides[0].pad == 0, "Goku plays for side one");
-    require(fight.sides[1].character == 18 && fight.sides[1].pad == -1, "Raditz is the computer");
-    require(budokai3_fighter(host, 13) == 20 && budokai3_fighter(host, 19) == 32 && budokai3_fighter(host, 24) == 5 && budokai3_fighter(host, 25) == 0,
-            "Budokai fighter stand-ins");
-    require(budokai3_stage(host, 3) == 7 && budokai3_stage(host, 6) == 1 && budokai3_stage(host, 10) == 14 && budokai3_stage(host, 17) == 0,
-            "Budokai stages by place");
-    require(!computer_only(host, request.data()), "a Budokai player fight goes to Budokai 3");
-    left[host.side_port] = 0xff;
-    require(computer_only(host, request.data()), "a Budokai demo fight stays in Budokai");
-    require(parse_fight(line(format(fight))).has_value(), "mapped Budokai fight is valid on the wire");
-}
-
 void bridge_settles_health() {
     using namespace openkai2::fight_bridge;
     const std::array<Health, 2> budokai2{Health{1000.0f, 3000.0f}, Health{2000.0f, 3000.0f}};
@@ -204,7 +180,6 @@ int main() {
         outcomes_round_trip();
         rejects_bad_lines();
         bridge_maps_requests();
-        budokai1_bridge_maps_requests();
         bridge_settles_health();
         channel_carries_lines();
         story_hands_over();

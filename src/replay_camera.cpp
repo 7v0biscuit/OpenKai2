@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "replay_camera.h"
-#include "fight_screen.h"
 #include "machine_state.h"
 #include "ps2_runtime.h"
 #include <raylib.h>
@@ -71,13 +70,13 @@ void update_replay_camera() {
         return;
     }
     const bool pad = IsGamepadAvailable(0);
-    if (fight_screen::key_pressed(KEY_BACKSPACE) || (pad && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_THUMB))) {
+    if (IsKeyPressed(KEY_BACKSPACE) || (pad && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_THUMB))) {
         reset();
         return;
     }
-    float across = float(fight_screen::key_down(KEY_RIGHT)) - float(fight_screen::key_down(KEY_LEFT));
-    float upward = float(fight_screen::key_down(KEY_UP)) - float(fight_screen::key_down(KEY_DOWN));
-    float farther = float(fight_screen::key_down(KEY_PAGE_DOWN)) - float(fight_screen::key_down(KEY_PAGE_UP));
+    float across = float(IsKeyDown(KEY_RIGHT)) - float(IsKeyDown(KEY_LEFT));
+    float upward = float(IsKeyDown(KEY_UP)) - float(IsKeyDown(KEY_DOWN));
+    float farther = float(IsKeyDown(KEY_PAGE_DOWN)) - float(IsKeyDown(KEY_PAGE_UP));
     if (pad) {
         across += stick(GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_X));
         upward -= stick(GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_Y));

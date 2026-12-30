@@ -73,14 +73,13 @@ Save states are unavailable during movies, speedruns and online matches.
 
 ## Budokai 2.5 gameplay
 
-Choose **Play Budokai 2.5** with your Budokai 2 and Budokai 3 USA discs. Budokai 3's menus and every fight run on Budokai 3, and Dragon World runs on Budokai 2, all in one window.
+Choose **Play Budokai 2.5** with your Budokai 2 USA disc. It plays Budokai 2 in one window with Budokai 3 battle mechanics added.
 
 | Issue | Current status |
 | --- | --- |
-| Progress | Budokai 3's menus, the switch to Dragon World, a Budokai 2 Dueling fight played on Budokai 3 and the result handed back to Budokai 2 have been tested in one window. Longer story playthroughs are still being tested. |
-| Starting a fight | Each fight starts a fresh Budokai 3 engine in the background, so the window can stay black for a moment before the fight appears. |
-| Save states | During a fight, save states, instant replay and clips are off; F5 and F9 say so. They work in Budokai 3's menus and in Dragon World. |
-| Characters | Budokai 2 characters and stages that Budokai 3 does not have are replaced by the closest Budokai 3 ones. |
+| Progress | Every mechanic has been tested for both sides in Dueling, Practice and a Dragon World battle. Longer story playthroughs are still being tested. |
+| Hyper Mode | Budokai 2 has no aura to reuse, so Hyper Mode shows a **HYPER MODE** label under the fighter's gauge instead. The label stays on screen during wall-crash scenes. |
+| R2 | R2 is the Dragon Dash button, so its Budokai 2 shortcut is gone; press its two buttons together instead. |
 
 See [Budokai 2.5 gameplay](budokai-2.5.md).
 

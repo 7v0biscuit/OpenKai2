@@ -73,8 +73,8 @@ Budokai 2 is the main game and the most complete. The others run on the same run
 | --- | --- | --- |
 | **Dragon Ball Z: Budokai 2** | Budokai 2 (`SLUS-207.79`) | **Playable start to finish.** Dragon World has been played through all nine stages and the ending, at about 60 FPS. Dueling, World Tournament, saves and online play run here. [Validation](docs/dragon-world-validation.md) |
 | **Dragon Ball Z: Budokai** | Budokai (`SLUS-205.91`) | **Playable in testing.** Menus, Story Mode, Duel, World Tournament, Practice, Edit Skills and saves, in 4:3 or true 16:9. [Notes](docs/budokai-1.md) |
-| **Budokai 1.5** | Budokai (`SLUS-205.91`) and Budokai 3 (`SLUS-209.98`) | **In development.** Budokai's story, menus and modes with every fight played on Budokai 3's own engine in the same window. [Notes](docs/budokai-1.5.md) |
-| **Budokai 2.5** | Budokai 2 (`SLUS-207.79`) and Budokai 3 (`SLUS-209.98`) | **In development.** Budokai 3 with Budokai 2's Dragon World, every fight on the real Budokai 3 engine, in one window. [Notes](docs/budokai-2.5.md) |
+| **Budokai 1.5** | Budokai (`SLUS-205.91`) | **In development.** Budokai with Budokai 3's battle mechanics rebuilt on its own moves. [Notes](docs/budokai-1.5.md) |
+| **Budokai 2.5** | Budokai 2 (`SLUS-207.79`) | **In development.** Budokai 2 with Budokai 3 battle mechanics, in one window. [Notes](docs/budokai-2.5.md) |
 | **Dragon Ball Z: Budokai 3** | Budokai 3 (`SLUS-209.98`) | **In testing.** The original game at 60 FPS, without OpenKai2's enhancements. [Notes](docs/budokai-3.md) |
 
 <details open>
@@ -85,9 +85,9 @@ Budokai 2 is the main game and the most complete. The others run on the same run
 
 **Dragon Ball Z: Budokai.** The game boots, checks the disc, plays the intro and attract battles, creates and loads its memory card save, and runs the main menu, Story Mode cutscenes, character and stage selection, Duel, World Tournament, Practice and Edit Skills, on the GPU and CPU renderers. It runs at the original 60 FPS or with high frame rate battles, and an optional HUD setting moves the capsule rings inside the screen. The randomizer covers Story Mode and World Tournament. Next: fixing reported mid-fight crashes, fighters and the camera flying away, and crackling audio. [Budokai](docs/budokai-1.md)
 
-**Budokai 1.5.** Budokai's story and modes with every fight played on Budokai 3's own engine, shown inside the Budokai window: Budokai 3's real ki charge, Hyper Mode, Dragon Rush, Dragon Dash, teleport counters and combos. Budokai takes the result and carries on with its own victory screens and story. Tested in Duel, including a computer Dragon Rush and Battle Again.
+**Budokai 1.5.** Budokai with ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, used by the computer too. Dragon Rush exchanges play Budokai's own strike for each button. Every mechanic has been tested in Duel and in Story Mode battles against Raditz and Nappa, and the story carries on between battles as usual. Next: balancing from player feedback. [Budokai 1.5](docs/budokai-1.5.md)
 
-**Budokai 2.5.** Budokai 3 is the main game, and **Dragon Universe** opens Budokai 2's Dragon World. Every fight, in the story and in Budokai 2's own modes, runs on Budokai 3's real battle engine, so its mechanics are the original ones, not a recreation. Both games share one window: Budokai 3 runs in the background and its picture and sound appear in the OpenKai2 window. It needs your Budokai 2 and Budokai 3 USA discs. [Budokai 2.5](docs/budokai-2.5.md)
+**Budokai 2.5.** Budokai 2 with Budokai 3's ki charge, Dragon Dash, Hyper Mode, Dragon Rush and teleport counters, used by the computer too, in one window with Budokai 2's story, characters, stages and menus. Only the Budokai 2 disc is needed. Every mechanic has been tested in Dueling, Practice and a Dragon World battle; longer story playthroughs are still being tested. [Budokai 2.5](docs/budokai-2.5.md)
 
 **Dragon Ball Z: Budokai 3 (original).** Plays your Budokai 3 disc on its own at 60 FPS: Dragon Universe, Dueling, World Tournament and Practice, with the randomizer. It skips OpenKai2's additions (no high frame rate, PS2 load times, native internal resolution), while window, audio, controller, image effect and colour settings still apply. Longer Dragon Universe playthroughs are still being tested. [Budokai 3](docs/budokai-3.md)
 
@@ -169,7 +169,7 @@ The first thing you'll see is **Original Wave**, an animated XMB-style home scre
 | **Picture** | 640×448 | Native, 2×, 3× or 4× (up to 2560×1792) on Direct3D 12 or Vulkan |
 | **Screen shape** | 4:3 | Widescreen as an option |
 | **Frame rate on screen** | 60 frames a second | A display cap up to 240 FPS, or none; the game itself keeps its original 60 |
-| **Fights** | 60 frames a second | **High frame rate** draws fights at 120, 180 or 240 in Budokai 2 and Budokai 1, blending fighter and camera movement between game frames |
+| **Fights** | 60 frames a second | **High frame rate** draws fights at 120, 180 or 240 in Budokai 2, 2.5, 1 and 1.5, blending fighter and camera movement between game frames |
 | **Input delay** | The original's | **Run-ahead** simulates extra frames in regular offline play and scales back when your PC can't keep up |
 | **Textures** | The disc's own | Optional HD texture packs at 2× and above |
 | **Edges and scaling** | The original's | FXAA (three strengths), NFAA and DLAA anti-aliasing, FSR 1 upscaling, image effects and colour correction |

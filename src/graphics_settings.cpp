@@ -7,7 +7,6 @@ namespace openkai2 {
 namespace {
 GraphicsSettings options;
 std::atomic<int64_t> widescreenScene{0};
-std::atomic<int> widescreenOverride{-1};
 std::atomic<uint32_t> hudDepth{0}, hudFrameDepth{0};
 std::atomic<bool> hudSprites{false};
 std::atomic<int64_t> hudScene{0};
@@ -16,9 +15,7 @@ int64_t nowMilliseconds() noexcept {
 }
 }
 void note_widescreen_scene() noexcept { widescreenScene.store(nowMilliseconds(), std::memory_order_relaxed); }
-void set_widescreen_scene_override(int value) noexcept { widescreenOverride.store(value, std::memory_order_relaxed); }
 bool widescreen_scene_active() noexcept {
-    if (const int forced = widescreenOverride.load(std::memory_order_relaxed); forced >= 0) return forced != 0;
     const int64_t last = widescreenScene.load(std::memory_order_relaxed);
     return last && nowMilliseconds() - last < 500;
 }

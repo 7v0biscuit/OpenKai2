@@ -42,10 +42,6 @@ struct CompanionGame {
     std::function<bool()> linked;
     std::function<bool(const uint8_t *)> battleActive;
     std::function<float(const uint8_t *)> opponentHealth;
-    std::function<bool(bool)> fightHost;
-    std::function<void(const std::string &, const std::string &)> fightStart;
-    std::function<void()> fightPresent;
-    std::function<void()> fightStop;
     HighFrameRateGame highFrameRate;
 };
 

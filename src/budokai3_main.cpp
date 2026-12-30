@@ -146,7 +146,7 @@ constexpr uint32_t scene_now = 0x4b4b40u, scene_reset = 0x4b4bb1u, scene_reset_t
 constexpr uint32_t scene_commit = 0x76f8u, scene_ready = 0x76f4u, scene_next = 0x76f0u, scene_argument = 0x76e8u;
 constexpr uint32_t menu_idle = 0x1ee6d0u, menu_leaving = 0x1ee530u, versus_idle = 0x1ecf70u, fight_loading = 0x1ecea0u;
 constexpr uint32_t fight_running = 0x1ecd10u, fight_leaving = 0x1ecc50u;
-constexpr int32_t logo_scene = 1, main_menu_scene = 5, universe_scene = 6, versus_scene = 14, fight_scene = 15;
+constexpr int32_t main_menu_scene = 5, universe_scene = 6, versus_scene = 14, fight_scene = 15;
 constexpr uint32_t battle_exit = 0x1ad070u;
 constexpr uint32_t request_health = 0x34u, request_health_limit = 0x38u, request_stage = 0x154u;
 constexpr unsigned outcome_linger = 150u, release_wait = 1800u, menu_settle = 90u;
@@ -305,7 +305,7 @@ void serveFights(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     auto &link = server;
     if (link.stage == Serving::off) return;
     if (!link.channel.connected()) {
-        std::cout << "[fight-server] the host game closed the link" << std::endl;
+        std::cout << "[fight-server] Budokai 2 closed the link" << std::endl;
         std::_Exit(0);
     }
     const uint32_t task = findTask(memory, "# SYSTEM #");
@@ -317,7 +317,7 @@ void serveFights(uint8_t *memory, R5900Context *context, PS2Runtime *runtime) {
     case Serving::off:
         break;
     case Serving::boot:
-        if (scene && current >= logo_scene) {
+        if (scene && link.frames > 30u) {
             memory[scene_reset_target] = uint8_t(main_menu_scene);
             memory[scene_reset] = 1u;
             link.stage = Serving::menu;
@@ -548,11 +548,11 @@ int main(int argc, char *argv[]) {
         if (server.port) {
             std::string error;
             if (!openkai2::fight_link::connect_server(server.channel, server.port, error))
-                throw std::runtime_error("Cannot reach the host game on port " + std::to_string(server.port) + ": " + error);
+                throw std::runtime_error("Cannot reach Budokai 2 on port " + std::to_string(server.port) + ": " + error);
             if (!runtime.hasFunction(battle_exit))
                 throw std::runtime_error("Cannot bind the Budokai 3 fight server");
             server.stage = Serving::boot;
-            std::cout << "[fight-server] linked to the host game on port " << server.port << std::endl;
+            std::cout << "[fight-server] linked to Budokai 2 on port " << server.port << std::endl;
         } else if (story.port) {
             std::string error;
             if (!openkai2::fight_link::connect_server(story.channel, story.port, error))

@@ -325,8 +325,8 @@ every frame shown, so it needs a fast PC. If more than a quarter of recent
 frames arrive late, OpenKai2 lowers run-ahead by one frame, and turns it off if
 even 1 frame is too much, so it never slows the game down. The log notes each
 step with `[runahead] ... run-ahead is now N frame(s)`. It is off online, where rollback handles timing, and in speedrun
-mode. Budokai 1 uses the same setting; Budokai 1.5, Budokai 2.5 and
-Budokai 3 (original) do not. During loading screens, memory card saves and other moments the game
+mode. Budokai 1, Budokai 1.5 and Budokai 2.5 use the same setting;
+Budokai 3 (original) does not. During loading screens, memory card saves and other moments the game
 cannot be saved, run-ahead pauses and the game runs normally. The log shows
 `[runahead] showing the game N frame(s) ahead` at startup. Developers can set
 `OPENKAI2_RUNAHEAD=0`, `1` or `2` to override the setting.
@@ -334,7 +334,7 @@ cannot be saved, run-ahead pauses and the game runs normally. The log shows
 ### High frame rate
 
 **Settings > Display > High frame rate** shows fights at 120, 180 or 240 frames
-a second in Budokai 2 and Budokai 1. The game still runs its logic 60 times a
+a second in Budokai 2, Budokai 2.5, Budokai 1 and Budokai 1.5. The game still runs its logic 60 times a
 second, so timing, combos and round clocks are unchanged. Between two game
 frames OpenKai2 draws one to three extra frames. Only the game's drawing tasks
 run on those frames, on a copy of the fight blended between the last two game

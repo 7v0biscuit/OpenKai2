@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "input_bindings.h"
-#include "fight_screen.h"
 #include "raylib.h"
 #include <algorithm>
 #include <atomic>
@@ -41,11 +40,9 @@ Bindings active() {
     return activeBindings;
 }
 
-bool sample(int port, uint8_t *data, bool ignore_blocked) {
+bool sample(int port, uint8_t *data) {
     if (!data)
         return false;
-    if (!ignore_blocked && fight_screen::guest_input(port, data))
-        return true;
     const auto bindings = active();
     bool stick = false;
     {
@@ -72,7 +69,7 @@ bool sample(int port, uint8_t *data, bool ignore_blocked) {
             if (keyHeld(bindings.keys[i]) || keyHeld(bindings.alternate[i]))
                 keys |= pad_masks[i];
     held |= keys;
-    if (!ignore_blocked && blocked.load(std::memory_order_relaxed)) {
+    if (blocked.load(std::memory_order_relaxed)) {
         held = keys = 0;
         data[4] = data[5] = data[6] = data[7] = 0x80;
     }
